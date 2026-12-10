@@ -23,6 +23,7 @@
 //! demás se dibujan con el modelo de un enemigo del nivel.
 
 mod cielo;
+mod efectos;
 mod hud;
 mod personajes;
 mod sonido;
@@ -67,6 +68,7 @@ struct Escena {
     /// La malla del modelo de cada clase de recogible (índice de `Escenario::recogibles`) y su escala.
     recogibles: Vec<Option<(MeshId, [i32; 3])>>,
     sky: Option<cielo::SkyMeshes>,
+    efectos: efectos::Efectos,
 }
 
 /// Qué se hace con los comandos de la sesión.
@@ -287,6 +289,7 @@ impl Visor {
                 .chain(old.cuerpos.meshes())
                 .chain(old.arma.mesh())
                 .chain(old.sky.iter().flat_map(|s| s.meshes()))
+                .chain(std::iter::once(old.efectos.mesh()))
             {
                 gpu.free_mesh(id);
             }
@@ -354,6 +357,7 @@ impl Visor {
             personajes.len()
         );
         let sky = cielo::SkyMeshes::new(gpu, &nivel.bsd.scene);
+        let efectos = efectos::Efectos::new(gpu);
         let s = &nivel.bsd.scene;
         log::info!(
             "nivel {id}: {} compartimentos, {tris} triángulos, niebla {} ({:?}), fondo {:?}, cielo {:?}, en {:.0} ms",
@@ -385,6 +389,7 @@ impl Visor {
             arma,
             recogibles,
             sky,
+            efectos,
         });
     }
 
@@ -769,6 +774,7 @@ impl Visor {
         .chain(e.personajes.draws(alpha))
         .chain(e.cuerpos.draws(alpha))
         .chain(recogibles)
+        .chain(std::iter::once(e.efectos.draw()))
         .chain(e.arma.draw(camera))
         .collect()
     }
@@ -795,6 +801,11 @@ impl Visor {
             self.fin_de_tick();
         }
         let camera = self.camera;
+        if let Some(e) = &self.escena {
+            let fogonazos = &e.personajes.fogonazos;
+            e.efectos
+                .actualizar(self.renderer.gpu(), &e.mundo, fogonazos, &camera, 1.0);
+        }
         let draws = self.draws(&camera, 1.0);
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);
@@ -999,6 +1010,11 @@ impl App for Visor {
             pitch: self.prev.pitch + (self.camera.pitch - self.prev.pitch) * alpha,
             ..self.camera
         };
+        if let Some(e) = &self.escena {
+            let fogonazos = &e.personajes.fogonazos;
+            e.efectos
+                .actualizar(self.renderer.gpu(), &e.mundo, fogonazos, &camera, alpha);
+        }
         let draws = self.draws(&camera, alpha);
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);

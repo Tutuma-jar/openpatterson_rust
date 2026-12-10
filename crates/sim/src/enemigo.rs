@@ -401,6 +401,8 @@ pub struct Cuerpo {
     /// Pasos que le quedan de voz: lo que sigue sonando el último sonido con posición de su programa
     /// (`soundVoice`, `SYS_TALKING`), como mucho 0x78.
     pub voz: u32,
+    /// Ha disparado en este paso (`Flash_Trigger`).
+    pub fogonazo: bool,
 }
 
 /// Un soldado o un perro.
@@ -760,6 +762,7 @@ impl Enemigo {
                 piezas,
                 acoples: if perro { Vec::new() } else { acoples(esc, d) },
                 voz: 0,
+                fogonazo: false,
             },
         })
     }
@@ -897,6 +900,7 @@ impl Enemigo {
         self.anim.peticion = 0;
         self.anim.guion = 0;
         self.c.voz = self.c.voz.saturating_sub(1);
+        self.c.fogonazo = false;
         if let Some(actor) = esc.actor(self.modelo) {
             self.mover(esc, actor);
         }
@@ -1730,6 +1734,7 @@ impl Ctx<'_> {
                 self.sal.proyectiles.push(t.p);
             }
             self.c.fuego.estado = efire::NADA;
+            self.c.fogonazo = true;
             return;
         }
         if !matches!(
@@ -1785,6 +1790,7 @@ impl Ctx<'_> {
             self.sal.proyectiles.push(t.p);
         }
         self.sonido_arma(&w, if w.cohete { 3 } else { 0 });
+        self.c.fogonazo = true;
         let fu = &mut self.c.fuego;
         fu.rafaga -= 1;
         if fu.rafaga == 0 {

@@ -53,6 +53,8 @@ pub struct Personajes {
     acoples: HashMap<u32, Option<MeshId>>,
     /// Los soldados y perros que no se pueden dibujar, para no volver a intentarlo.
     sin_malla: Vec<Handle>,
+    /// Dónde están los fogonazos de los que han disparado en este paso: delante de su arma.
+    pub fogonazos: Vec<Vec3>,
 }
 
 /// Una matriz de giro de la GTE (4.12, `m · v`).
@@ -167,6 +169,7 @@ impl Personajes {
                 self.sin_malla.push(h);
             }
         }
+        self.fogonazos.clear();
         for a in &mut self.list {
             if let Some(c) = &mut a.cuerpo {
                 let ahora = mundo
@@ -221,6 +224,18 @@ impl Personajes {
                                 )
                             }
                         });
+                        // El fogonazo, delante del arma en la mano (el acople 0) hacia donde mira.
+                        if en.c.fogonazo
+                            && std::ptr::eq(x, &en.c.acoples[0])
+                            && let (Lugar::Cuerpo(m), Some((p, g))) = (lugar, c.ahora)
+                        {
+                            let cuerpo = Mat4::from_translation(p)
+                                * Mat4::from_rotation_y(g)
+                                * Mat4::from_scale(c.escala);
+                            let arma = (cuerpo * m).transform_point3(Vec3::ZERO);
+                            let frente = Vec3::new(g.sin(), 0.0, g.cos());
+                            self.fogonazos.push(arma + frente * 80.0);
+                        }
                         a.piezas.push((mesh, lugar));
                     }
                 }
