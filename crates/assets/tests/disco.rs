@@ -3,7 +3,7 @@
 //! variable, la prueba se salta: el repositorio no contiene datos del disco.
 
 use assets::tsp::{NodeKind, Tsp};
-use assets::{Format, exe::Exe, gfx, rsc::Rsc, sst, taf::Taf, tim, vab::Vab, vb};
+use assets::{Format, exe::Exe, gfx, movie, rsc::Rsc, sst, taf::Taf, tim, vab::Vab, vb};
 
 /// Lee un archivo o entrada según su formato. Devuelve el error como texto.
 fn parse(path: &str, data: &[u8]) -> Result<(), String> {
@@ -113,6 +113,38 @@ fn tsp(t: &Tsp) -> Result<(), String> {
     Ok(())
 }
 
+/// Separa un vídeo de sus sectores en bruto, descomprime todos los fotogramas y decodifica el audio.
+/// Devuelve los fotogramas.
+fn parse_str(raw: &[u8]) -> Result<usize, String> {
+    let e = |e: assets::Error| e.to_string();
+    let movie = movie::demux(raw).map_err(e)?;
+    if movie.frames.is_empty() || movie.audio.is_empty() {
+        return Err("vídeo sin fotogramas o sin audio".into());
+    }
+    if movie.incomplete != 0 {
+        return Err(format!("{} fotogramas incompletos", movie.incomplete));
+    }
+    for f in &movie.frames {
+        if (f.width, f.height) != (320, 240) {
+            return Err(format!(
+                "fotograma {} de {}×{}",
+                f.number, f.width, f.height
+            ));
+        }
+        let rgba = f
+            .decode()
+            .map_err(|err| format!("fotograma {}: {err}", f.number))?;
+        assert_eq!(rgba.len(), 320 * 240 * 4);
+    }
+    for t in &movie.audio {
+        let pcm = t.decode().map_err(e)?;
+        if pcm.samples.is_empty() {
+            return Err("pista de audio vacía".into());
+        }
+    }
+    Ok(movie.frames.len())
+}
+
 #[test]
 fn disco_completo() {
     let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
@@ -121,8 +153,17 @@ fn disco_completo() {
     };
     let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
     let mut fallos = Vec::new();
+    let (mut videos, mut fotogramas) = (0, 0);
     for (path, entry) in disc.files() {
         if Format::from_path(&path) == Format::Str {
+            let raw = disc.read_file_raw(&entry).expect("leer del disco");
+            match parse_str(&raw) {
+                Ok(n) => {
+                    videos += 1;
+                    fotogramas += n;
+                }
+                Err(err) => fallos.push(format!("{path}: {err}")),
+            }
             continue;
         }
         let data = disc.read_entry(&entry).expect("leer del disco");
@@ -130,6 +171,7 @@ fn disco_completo() {
             fallos.push(format!("{path}: {err}"));
         }
     }
+    eprintln!("{videos} vídeos, {fotogramas} fotogramas");
     assert!(
         fallos.is_empty(),
         "{} fallos:\n{}",

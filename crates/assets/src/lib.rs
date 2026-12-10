@@ -10,6 +10,7 @@
 pub mod adpcm;
 pub mod exe;
 pub mod gfx;
+pub mod movie;
 pub mod reader;
 pub mod rsc;
 pub mod sst;
