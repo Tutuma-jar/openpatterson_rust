@@ -124,6 +124,50 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Los centros de las piezas de golpe** de los enemigos se calculan al cargar, con las poses del disco,
   para cada fotograma de cada animación; el desplazamiento de la pieza se gira con `Quat_ToMatrix`.
 
+## Enemigos y guiones
+
+- **«El jugador» es el más cercano.** El original tiene un solo jugador (`g_pPlayerObj`), al que miran
+  todas las consultas de los soldados, su fuego y sus granadas. Aquí cada soldado atiende al jugador
+  vivo más cercano, y el jugador que guarda su programa (la variable 0x1F de su primera animación)
+  pasa a ser ese mismo. Con un jugador es lo mismo que el original.
+- **Se dan por dibujados.** `SYS_DRAWN` dice si la cámara dibujó al soldado en el fotograma anterior;
+  la simulación no tiene cámara (y con varios jugadores no habría una), así que vale siempre 1.
+- **Sin sondeo de paredes** (`Ai_ProbeWalls`) en la conducta que rodea obstáculos: el soldado se desliza
+  por las paredes con el choque de siempre. Los objetos que tapan la vista (`OBJ2_BLOCKS_SIGHT`) no se
+  miran al ver: solo el escenario.
+- **Sin límite de soldados vivos.** El original deja vivos 5 como mucho (`g_MaxEnemies`, con colas de 4)
+  y borra los que quedan fuera de la vista (`OBJ_DELETE_OFFSCREEN`); un guion que pide uno más lo pone en
+  cola. Aquí se crean todos los que piden los guiones, en el momento, y no se borran por no verse.
+- **Los acoples se colocan en la simulación** (arma en la mano, casco, granada): su posición depende de
+  la pose, que aquí calcula la simulación en vez de quien dibuja. Lo que sueltan cae a sus pies.
+- **Las explosiones de los guiones** (`Entity_SpawnEffect`) no hacen daño ni sueltan restos ni humo: se
+  ven y suenan. Las fuentes de humo (efecto 2) no se crean.
+- **Los recogibles de mensaje** (clases 15–19) mandan su mensaje con su entidad como emisor: el objeto
+  del recogible, que es el emisor en el original, aquí no existe.
+- **Los objetos fijos se crean al cargar**, no cuando su entidad entra en juego (`Entity_SpawnOnce`); los
+  soldados y los recogibles, sí, cuando los crean los guiones.
+- **Los textos de los guiones** (objetivos, avisos) se guardan en la simulación pero no se muestran:
+  el HUD aún no los dibuja.
+- **Al pasar de nivel** el paso sigue contando desde el del nivel anterior (el original empieza de
+  nuevo): así una grabación sigue siendo una sola secuencia de pasos. Los jugadores empiezan el nivel
+  nuevo con la salud y las armas de partida nueva.
+
+## Sonido
+
+- **Siempre hay voz.** El original tiene 23 voces para los efectos y, sin ninguna libre, el sonido no
+  suena, ni lo oyen los soldados. La simulación apunta todos los sonidos y lo que oyen los soldados
+  (`QRY_HEARS`, `SYS_TALKING`) no depende de las voces; solo la mezcla de la aplicación se queda sin
+  sonar cuando las 23 están ocupadas.
+- **El azar del tono y del volumen es cosmético**: lo pone la aplicación con su generador, no el de la
+  partida (ver **Simulación**).
+- **El volumen se recalcula cada paso** y se suaviza dentro de él; el original lo hace cada cuatro
+  fotogramas. El de los efectos y el de la música son los de las opciones por defecto (4 de 6).
+- **La música empieza de una vez**: se decodifica la pista entera al pedirla el guion, sin el flujo del
+  CD por medios búferes. Al morir no vuelve a empezar (en el original, `InitNewLife` la para y la
+  arranca de nuevo).
+- **Los sonidos en bucle** se cortan cuando desaparece quien los emite; en el original siguen hasta que
+  alguien para su voz.
+
 ## Red
 
 El original no tiene juego en red: dos jugadores en pantalla partida en la misma consola. Todo esto es
@@ -158,21 +202,13 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   la animación de muerte, el fundido ni el menú de volver a empezar.
 - Sin la máscara de la mira telescópica (`Player_DrawScope`): con el francotirador apuntado solo cambia
   el zum.
-- Los enemigos son solo blancos: no se mueven ni disparan (su IA es de la fase 7). Al morir se quedan
-  quietos en su última pose y dejan de chocar con las balas, sin animación de muerte ni casco que
-  salta.
-- Los recogibles de mensaje (clases 15–19) desaparecen al tocarlos sin mandar su mensaje: no hay
-  guiones que lo reciban.
-- Sin sonido: los disparos, impactos y explosiones no suenan (llega con el sonido de la fase 7).
-- Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación no corre hasta que se
-  interpreten los guiones.
-- Los personajes reproducen en bucle una animación de pose, la 0 al empezar, sin los programas de
-  animación (`AnimDef.cmds`), sin mezcla entre animaciones, sin el movimiento de la raíz
-  (`PoseFrame.motion`/`rot`) y sin su equipo (casco, arma).
+- Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación no corre.
+- Los efectos de los disparos son cuadros de color (el fuego de las explosiones, los fogonazos de los
+  soldados, las marcas de bala), sin las partículas, los restos, el humo ni la sangre del original.
 - Apuntar deja los pies quietos sin asomarse de lado (`aimStrafe`), y sin la mira móvil de los modos de
   apuntar (`PlayerScaleAim`, `Player_UpdateAim`).
-- Los programas de animación interpretan lo que usa el arma del jugador; las órdenes de movimiento, IA,
-  luces, sonido, mensajes y piezas se saltan por su longitud, sin efecto. Los disparadores de botones
-  del mando no saltan (la simulación recibe acciones, no botones).
+- Los programas de animación de los objetos que no son personajes ni el arma del jugador no corren. Las
+  órdenes de luces se saltan por su longitud, sin efecto. Los disparadores de botones del mando no
+  saltan (la simulación recibe acciones, no botones).
 - Las animaciones de textura de los compartimentos (`TexAnim_Step`) las arrancan los guiones de nivel;
   hasta que se interpreten, las texturas no se animan.

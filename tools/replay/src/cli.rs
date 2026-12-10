@@ -35,7 +35,8 @@ pub fn main() -> ExitCode {
 const USO: &str = "uso:
   replay <imagen> <grabación.opgrab> [--traza salida.txt] [--comparar esperada.txt]
   replay todas <imagen> <carpeta>
-  replay generar <salida.opgrab> [--nivel 1_1] [--pasos 900] [--semilla 1] [--jugadores 1] [--municion 1]";
+  replay generar <salida.opgrab> [--nivel 1_1] [--pasos 900] [--semilla 1] [--jugadores 1] [--municion 1]
+                 [--piloto <imagen>]";
 
 /// Los argumentos sueltos y el valor de cada `--opción`.
 type Partidos<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
@@ -197,8 +198,23 @@ fn generar(args: &[String]) -> Result<(), String> {
     });
     let mut r = Rand::new(semilla);
     let mut actual = vec![(Comando::default(), 0u32); usize::from(jugadores)];
+    // Con piloto, la partida en marcha para decidir el comando del jugador 0.
+    let mut partida = match opcion(&opciones, "piloto") {
+        Some(imagen) => {
+            let mut disco = abrir(imagen)?;
+            let ids = game::nivel::ids(&disco);
+            let nivel = game::nivel::cargar(&mut disco, &g.arranque.nivel)?;
+            let mundo = game::partida::crear(&nivel, &g.arranque);
+            let esc = game::escenario::escenario(&nivel);
+            let piloto = crate::piloto::Piloto::new(&esc);
+            Some((disco, ids, nivel, mundo, esc, piloto))
+        }
+        None => None,
+    };
+    // Los soldados que se han visto morir (sus cuerpos se borran luego).
+    let mut muertos = std::collections::HashSet::new();
     for _ in 0..pasos {
-        let paso = actual
+        let mut paso: Vec<Comando> = actual
             .iter_mut()
             .map(|(c, quedan)| {
                 if *quedan == 0 {
@@ -209,7 +225,36 @@ fn generar(args: &[String]) -> Result<(), String> {
                 *c
             })
             .collect();
+        if let Some((disco, ids, nivel, mundo, esc, piloto)) = &mut partida {
+            paso[0] = piloto.comando(mundo, esc);
+            mundo.paso(esc, &paso);
+            for en in mundo.enemigos.iter().filter(|e| e.muerto()) {
+                muertos.insert((nivel.id.clone(), en.entidad));
+            }
+            if mundo.guiones.ganado
+                && let Some(id) = game::partida::siguiente(ids, &nivel.id)
+            {
+                println!(
+                    "paso {}: nivel {} ganado, sigue el {id}",
+                    g.comandos.len() + 1,
+                    nivel.id
+                );
+                *nivel = game::nivel::cargar(disco, &id)?;
+                *esc = game::escenario::escenario(nivel);
+                *mundo = game::partida::pasar(nivel, &g.arranque, mundo);
+                *piloto = crate::piloto::Piloto::new(esc);
+            }
+        }
         g.comandos.push(paso);
+    }
+    if let Some((_, _, nivel, mundo, _, _)) = &partida {
+        println!(
+            "piloto: acaba en {} con {} soldados en pie, {} muertos por el camino, vida {}",
+            nivel.id,
+            mundo.enemigos.iter().filter(|e| !e.muerto()).count(),
+            muertos.len(),
+            mundo.jugadores[0].vida >> 16
+        );
     }
     std::fs::write(salida, g.to_bytes()).map_err(|e| format!("{salida}: {e}"))?;
     println!("{salida}: nivel {}, {pasos} pasos", g.arranque.nivel);

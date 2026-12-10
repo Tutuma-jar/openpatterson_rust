@@ -96,12 +96,17 @@ Hallazgos al leer el disco completo. Cada uno está comentado también junto a s
   - Las imágenes del HUD (fuente, iconos de las armas, aguja) y sus CLUT llegan a la VRAM con las
     texturas del `.TAF` de cada nivel: ocupan x 0x3E0–0x3FF en las filas 0–0xFF.
 
+- Sonido: los programas de los bancos de los TAF están vacíos (`ps` = 0), así que cada muestra
+  suena con el tono de la nota base (0x800 en `k_VabPitch`, 22050 Hz). Una muestra de menos de 13
+  bloques de 8 bytes no suena. La música (`DATA\MSNm\LVLl\Mm_l.VB`) es ADPCM sin cabecera, en bucle
+  a 22050 Hz.
+
 ## Pendiente para fases posteriores
 
 - Los programas de animación (`AnimDef`) se guardan como palabras sin separar: el largo de cada orden
   lo decide su función (`ANIM_NEXT`), no una tabla (`k_AnimOpWords` es solo para copiarlas dentro de
   un disparador, y `AnimCmd_If` ocupa 4 palabras aunque `g_AnimCmds` diga 10). Los interpreta la
   simulación.
-- El bytecode de los guiones de nivel se lee sin interpretar; se interpretará en la fase 8.
-- Las tablas de los enemigos (`g_EnemyWeapons`…) y las de LEVEL2P están en el `.data` de los
-  overlays; se leerán con la fase 7 y la 9, como `armas` lee las de LEVEL.
+- Las tablas de LEVEL2P están en el `.data` de su overlay; se leerán con la fase 9, como `armas` lee
+  las de LEVEL (que ya trae las de los enemigos, `g_EnemyWeapons` y `g_AttachmentDefs`, y el tono de
+  cada nota de la SPU, `k_VabPitch`).

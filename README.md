@@ -191,7 +191,18 @@ avisos de lo recogido y la mira al apuntar). Se dispara, se recarga, se cambia d
 granadas con la cadencia de los programas de animación de cada arma; las balas son proyectiles que
 chocan con el escenario y con los soldados, que mueren (un tiro en la cabeza mata, salvo si salta el
 casco) y sueltan su munición. Se recoge munición y salud, y se muere (también al caer del mapa) y se
-reaparece. Los soldados aún no se mueven ni disparan: su IA es de la fase 7. El jugador es el 0 de la simulación
+reaparece.
+
+Los soldados y los perros los crean los guiones del nivel cuando el jugador pisa sus volúmenes, y
+juegan con los programas de animación de su modelo, como en el original: ven y oyen al jugador, se
+cubren, avanzan por los puntos y caminos del escenario, disparan ráfagas, lanzan granadas (y devuelven
+las del jugador), dan la voz de alerta a los demás y pierden el casco o el arma al recibir un tiro. Los
+guiones abren puertas, cuentan objetivos y terminan el nivel al llegar a la salida; entonces se pasa al
+siguiente (1_1, 1_2, 1_3) con los mismos jugadores. Suenan los efectos (disparos, casquillos, rebotes,
+explosiones, voces, golpes y recogidas), con el volumen por distancia y el paneo del original, y la
+música del nivel. Se ven las explosiones, los fogonazos de los soldados y las marcas de bala.
+
+El jugador es el 0 de la simulación
 determinista (`crates/sim`), que avanza con los comandos que salen del teclado y el ratón, así que cada
 sesión se puede grabar y reproducir con el mismo resultado. Un modo vuelo de desarrollo, sin gravedad ni
 choques, deja recorrer el mapa como una cámara libre. Necesita la imagen propia del disco.
@@ -289,18 +300,24 @@ visor)
 cargo run -p replay --release -- "<imagen>.cue" sesion.opgrab --traza traza.txt --comparar esperada.txt
 cargo run -p replay --release -- todas "<imagen>.cue" grabaciones/   # cada X.opgrab con su X.traza
 cargo run -p replay --release -- generar sesion.opgrab --nivel 1_1 --pasos 900 --semilla 1 --municion 1
+cargo run -p replay --release -- generar combate.opgrab --nivel 1_1 --pasos 5400 --municion 1 --piloto "<imagen>.cue"
 ```
 
 `todas` es la comprobación de regresión: reproduce cada grabación de la carpeta y la compara con su
 traza (si falta, la escribe); dice el primer paso distinto y sale con código 1 si alguna cambia.
 `generar` hace una grabación de comandos al azar para probar sin jugar a mano (dispara, apunta,
-recarga y cambia de arma a veces; con `--municion 1`, con las armas cargadas). Las grabaciones y
-trazas no contienen datos del disco.
+recarga y cambia de arma a veces; con `--municion 1`, con las armas cargadas). Con `--piloto`, el
+jugador 0 no va al azar: la partida se simula sobre el disco mientras se graba y el jugador va a los
+volúmenes de los guiones, del más cercano al más lejano, y dispara a los soldados que ve; así los
+guiones crean soldados y la grabación recorre los combates. Las grabaciones y trazas no contienen datos
+del disco.
 
 Las grabaciones de regresión están en [`grabaciones/`](grabaciones): un paseo al azar por cada nivel de
-la misión 1, uno con dos jugadores, una subida por cada escalera de mano y tres de combate con las
-armas cargadas: en 1_1, en 1_3 y con dos jugadores que se disparan (y se matan con una granada). Si un cambio altera alguna a
-propósito, se borra su `.traza` y `todas` la vuelve a escribir.
+la misión 1, uno con dos jugadores, una subida por cada escalera de mano, tres de combate al azar con las
+armas cargadas (en 1_1, en 1_3 y con dos jugadores que se disparan y se matan con una granada) y cuatro
+del piloto contra los soldados de los guiones: tres minutos en cada nivel de la misión 1 y dos minutos
+en 1_1 con un segundo jugador al azar. Si un cambio altera alguna a propósito, se borra su `.traza` y
+`todas` la vuelve a escribir.
 
 **Extraer el disco** (hace falta la imagen propia del juego: `.cue`/`.bin` o `.iso`)
 
@@ -332,7 +349,9 @@ tardías y plazas heredadas acaban con el mismo mundo) y con un servidor WebSock
 Con `OPENPATTERSON_DISC=<imagen>.cue`, `cargo test --release` también pasa todos los archivos del
 disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s), compara la tabla de senos con la del
 SLUS (`crates/sim/tests/disco.rs`), crea y avanza la partida de cada nivel de la misión 1 y
-reproduce las grabaciones de `grabaciones/` (`crates/game/tests/disco.rs`), y lo dibuja sin ventana desde su punto de inicio (`crates/app`). La ruta tiene que ser absoluta: las pruebas se
+reproduce las grabaciones de `grabaciones/`, recorre los volúmenes de los guiones de cada nivel hasta
+ganarlo y mata a un soldado oyendo los disparos (`crates/game/tests/disco.rs`), y lo dibuja sin ventana
+desde su punto de inicio (`crates/app`). La ruta tiene que ser absoluta: las pruebas se
 ejecutan desde la carpeta de cada crate. Sin la variable, esas pruebas se saltan: el repositorio no
 contiene datos del disco.
 
