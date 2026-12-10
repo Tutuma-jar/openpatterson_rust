@@ -2,6 +2,7 @@
 //! sin errores). La imagen se indica en `OPENPATTERSON_DISC` (un `.cue`, `.bin` o `.iso`); sin la
 //! variable, la prueba se salta: el repositorio no contiene datos del disco.
 
+use assets::tsp::{NodeKind, Tsp};
 use assets::{Format, rsc::Rsc, taf::Taf, tim, vab::Vab, vb};
 
 /// Lee un archivo o entrada según su formato. Devuelve el error como texto.
@@ -37,7 +38,58 @@ fn parse(path: &str, data: &[u8]) -> Result<(), String> {
             }
             vb::decode(data);
         }
+        Format::Tsp => tsp(&Tsp::parse(data).map_err(e)?)?,
         _ => {}
+    }
+    Ok(())
+}
+
+/// Coherencia de un compartimento: índices dentro de sus tablas, un color por vértice y zona presente.
+fn tsp(t: &Tsp) -> Result<(), String> {
+    let nv = t.vertices.len();
+    if t.header.num_nodes as usize != t.nodes.len() {
+        return Err(format!("{} nodos de {}", t.nodes.len(), t.header.num_nodes));
+    }
+    if t.colors.len() != nv {
+        return Err(format!("{} colores para {nv} vértices", t.colors.len()));
+    }
+    if let Some(f) = t
+        .faces
+        .iter()
+        .find(|f| f.verts.iter().any(|&v| v as usize >= nv))
+    {
+        return Err(format!("cara {:?} con {nv} vértices", f.verts));
+    }
+    let leaves: usize = t
+        .nodes
+        .iter()
+        .map(|n| match &n.kind {
+            NodeKind::Leaf { faces } => faces.len(),
+            NodeKind::Internal { .. } => 0,
+        })
+        .sum();
+    if leaves != t.faces.len() || t.header.max_faces < leaves as i32 {
+        return Err(format!(
+            "{leaves} caras en hojas, {} caras, maxFaces {}",
+            t.faces.len(),
+            t.header.max_faces
+        ));
+    }
+    for a in &t.tex_anims {
+        if a.faces.iter().any(|&f| f as usize >= t.faces.len()) {
+            return Err(format!("textura animada {} con caras fuera", a.id));
+        }
+    }
+    let z = t.zone.as_ref().ok_or("sin zona de colisión")?;
+    if z.indices.iter().any(|&i| i as usize >= z.tris.len()) {
+        return Err("índice de zona fuera de los triángulos".into());
+    }
+    for tri in &z.tris {
+        if tri.verts.iter().any(|&v| v as usize >= z.vertices.len())
+            || tri.normal as usize >= z.normals.len()
+        {
+            return Err(format!("triángulo de zona {tri:?} fuera"));
+        }
     }
     Ok(())
 }
