@@ -249,6 +249,15 @@ fn cliente(s: TcpStream, id: Id, tx: &Sender<Evento>) -> Result<(), String> {
             Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
                 return Ok(());
             }
+            // Un cliente que sale sin cerrar (se cierra su ventana) es una salida normal.
+            Err(tungstenite::Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                return Ok(());
+            }
             Err(e) => return Err(e.to_string()),
         }
     }
