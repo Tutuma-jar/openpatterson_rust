@@ -29,6 +29,7 @@ Crate `disc`: `open_path` (`.cue`, `.bin` o `.iso`), `Disc::files`, `read_file`,
 | GFX | Modelos de los menús (en `GLOBAL2.RSC`) | `gfx` | `shell.h` `ModelHdr`, `Model_Load` |
 | STR | Vídeos (MDEC versión 2 y audio XA) | `movie` | `shell.h` `StHEADER`, `Movie_Play` |
 | EXE | `SLUS_009.74` (PS-X EXE) y los overlays `SHELL`, `LEVEL`, `LEVEL2P` | `exe` | `LoadOverlayFile`, `g_Overlays` |
+| Tablas de LEVEL | Armas, clases de recogible y sus textos, en el `.data` de `LEVEL.BIN` | `armas` | `g_Weapons`, `g_PickupKinds`, `Weapons_SetAmmoText` |
 
 No hay compresión general. Lo único empaquetado son los cuaterniones de las poses (12 bits por
 componente, `Pose_Unpack`), los índices de vértice de las mallas (10 bits) y el vídeo (VLC del MDEC).
@@ -83,12 +84,18 @@ Hallazgos al leer el disco completo. Cada uno está comentado también junto a s
   - El audio es XA estéreo de 4 bits a 37 800 Hz.
   - `frameSize` no indica los bytes comprimidos del fotograma.
 - **Overlays:** sus ids son 5 (LEVEL), 6 (LEVEL2P) y 7 (SHELL).
+- **Tablas de LEVEL:**
+  - `g_Weapons` (0x80093640) tiene 13 `WeaponDef` de 0x44 bytes; `ammo` vale 0xFFFF en todas (la pone
+    el nivel) y `ammoText` es 0 (lo rellena `Weapons_SetAmmoText` desde `g_AmmoText0`…`12`).
+  - `g_PickupKinds` (0x8009E8E8) tiene 20 clases: 0–2 de salud, 3–14 de munición (el arma en +0xA) y
+    15–19 de mensaje. Las dos últimas no tienen modelo (0xFFFFFFFF).
 
 ## Pendiente para fases posteriores
 
-- Los programas de animación (`AnimDef`) se guardan como palabras sin separar. El largo de cada orden
-  está en `k_AnimOpWords`, una tabla del overlay, y se leerá cuando se interpreten, con los enemigos
-  (fase 7). La fase 2 solo reproduce las poses.
+- Los programas de animación (`AnimDef`) se guardan como palabras sin separar: el largo de cada orden
+  lo decide su función (`ANIM_NEXT`), no una tabla (`k_AnimOpWords` es solo para copiarlas dentro de
+  un disparador, y `AnimCmd_If` ocupa 4 palabras aunque `g_AnimCmds` diga 10). Los interpreta la
+  simulación.
 - El bytecode de los guiones de nivel se lee sin interpretar; se interpretará en la fase 8.
-- Las tablas de jugabilidad (`g_Weapons`, `g_EnemyWeapons`…) están en el `.data` de los overlays.
-  `exe::Image::offset` ya traduce sus direcciones; se leerán en las fases 6 y 7.
+- Las tablas de los enemigos (`g_EnemyWeapons`…) y las de LEVEL2P están en el `.data` de los
+  overlays; se leerán con la fase 7 y la 9, como `armas` lee las de LEVEL.

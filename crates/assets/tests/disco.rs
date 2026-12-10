@@ -280,3 +280,45 @@ fn disco_completo() {
         fallos.join("\n")
     );
 }
+
+/// La tabla de armas de LEVEL.BIN, con los valores de `g_Weapons` que da el decomp (research Z11,
+/// AQ3: cadencia, cargador, reserva, daño en 16.16 y banderas de cada arma).
+#[test]
+fn tabla_de_armas() {
+    use assets::armas::{PickupEffect, Tables, wpn};
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let data = disc.read_file("LEVEL.BIN").expect("leer LEVEL.BIN");
+    let ov = assets::exe::Overlay::parse(&data).expect("overlay");
+    let t = Tables::read(&ov.image()).expect("tablas");
+    let esperado: [(i16, i16, i16, i32, u16); 13] = [
+        (12, 8, 999, 0x18000, 0xC),
+        (4, 32, 999, 0x13333, 0x8),
+        (-15, 1, 99, 0x1E0000, 0xA),
+        (-60, 1, 99, 0xA0000, 0),
+        (25, 8, 99, 0x20000, 0x8),
+        (50, 5, 999, 0x50000, 0x8),
+        (2, 20, 999, 0x13333, 0x8),
+        (-45, 0, 0, 0, 0x1),
+        (12, 7, 999, 0x18000, 0xC),
+        (12, 7, 999, 0x18000, 0x1C),
+        (-60, 1, 99, 0xA0000, 0),
+        (3, 20, 999, 0x38000, 0x8),
+        (20, 8, 999, 0x28000, 0x8),
+    ];
+    for (i, (w, e)) in t.weapons.iter().zip(esperado).enumerate() {
+        assert_eq!(
+            (w.fire_delay, w.clip_size, w.ammo_max, w.damage, w.flags),
+            e,
+            "arma {i}"
+        );
+    }
+    assert_eq!(t.weapons[wpn::SMG].ammo_text, "SMG ROUNDS");
+    assert_eq!(t.health_texts[1], "FIRST AID KIT");
+    assert_eq!(t.pickups[0].effect, PickupEffect::Health(0));
+    assert_eq!(t.pickups[14].effect, PickupEffect::Ammo(wpn::GARAND as u8));
+    assert_eq!(t.pickups[15].effect, PickupEffect::Message);
+}
