@@ -1,0 +1,112 @@
+//! Carga de un nivel desde el disco: la escena (`.BSD`), las texturas (`.TAF`) y los compartimentos
+//! (`.TSP`).
+
+use std::io::{Read, Seek};
+
+use assets::bsd::Bsd;
+use assets::tim::Vram;
+use assets::tsp::Tsp;
+use disc::Disc;
+
+/// `EntityDef.kind` del punto de inicio de un jugador (decomp: ETYPE_START, FindPlayerStart).
+const ETYPE_START: u32 = 0x8877_B646;
+
+/// Altura del ojo sobre la posición del jugador, en unidades del mundo (+Y abajo; decomp:
+/// Camera_ResetOffsets, `CameraCtl.eyeHeight`).
+pub const EYE_HEIGHT: i16 = -0xF0;
+
+/// Un nivel cargado.
+pub struct Nivel {
+    /// `misión_nivel`, como en los nombres de archivo (`1_1`).
+    pub id: String,
+    pub bsd: Bsd,
+    pub vram: Vram,
+    /// Los compartimentos, del 1 a `SceneDef.num_files`.
+    pub tsps: Vec<Tsp>,
+}
+
+/// Los niveles del disco (`1_1`, `1_2`…), en orden de misión y nivel.
+pub fn ids<R: Read + Seek>(disc: &Disc<R>) -> Vec<String> {
+    let mut out: Vec<(u32, u32)> = disc
+        .files()
+        .into_iter()
+        .filter_map(|(path, _)| {
+            let parts: Vec<&str> = path.split('\\').collect();
+            let [data, msn, lvl, file] = parts.as_slice() else {
+                return None;
+            };
+            let m: u32 = msn.strip_prefix("MSN")?.parse().ok()?;
+            let l: u32 = lvl.strip_prefix("LVL")?.parse().ok()?;
+            (data.eq_ignore_ascii_case("DATA") && *file == format!("{m}_{l}.BSD")).then_some((m, l))
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out.into_iter().map(|(m, l)| format!("{m}_{l}")).collect()
+}
+
+fn leer<R: Read + Seek>(disc: &mut Disc<R>, path: &str) -> Result<Vec<u8>, String> {
+    disc.read_file(path).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Carga el nivel `id` (`1_1`).
+pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, String> {
+    let (m, l) = id
+        .split_once('_')
+        .ok_or_else(|| format!("nivel no válido: {id} (se espera misión_nivel, como 1_1)"))?;
+    let dir = format!("DATA\\MSN{m}\\LVL{l}");
+
+    let path = format!("{dir}\\{id}.BSD");
+    let bsd = Bsd::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
+
+    // Texturas: la variante 0 (la 1 es la del truco de texturas alternativas; decomp: LoadScene,
+    // g_TafVariant).
+    let path = format!("{dir}\\{id}0.TAF");
+    let taf = assets::taf::Taf::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
+    let mut vram = Vram::new();
+    for tim in &taf.tims {
+        vram.put(tim);
+    }
+
+    let scene = &bsd.scene;
+    let mut tsps = Vec::new();
+    for n in 1..=scene.num_files.max(0) {
+        let path = format!("{}{n}.tsp", scene.name);
+        tsps.push(Tsp::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?);
+    }
+    Ok(Nivel {
+        id: id.to_string(),
+        bsd,
+        vram,
+        tsps,
+    })
+}
+
+impl Nivel {
+    /// Dónde empieza el jugador 0: posición de su entidad de inicio y el ángulo Y (4096 por vuelta).
+    pub fn inicio(&self) -> Option<([i16; 3], i16)> {
+        let ents = self.bsd.entities.as_ref()?;
+        ents.list.iter().find_map(|e| {
+            let d = &e.def;
+            let var5 = d.script.as_ref().map(|s| s.var5);
+            (d.kind == ETYPE_START && var5 == Some(0))
+                .then_some(([d.pos[0], d.pos[1], d.pos[2]], d.rot[1]))
+        })
+    }
+
+    /// Centro de la caja de todos los compartimentos, por si no hay inicio.
+    pub fn centro(&self) -> [i16; 3] {
+        let mut min = [i32::MAX; 3];
+        let mut max = [i32::MIN; 3];
+        for node in self.tsps.iter().filter_map(|t| t.nodes.first()) {
+            for i in 0..3 {
+                min[i] = min[i].min(i32::from(node.min[i]));
+                max[i] = max[i].max(i32::from(node.max[i]));
+            }
+        }
+        if min[0] > max[0] {
+            return [0; 3];
+        }
+        [0, 1, 2].map(|i| ((min[i] + max[i]) / 2) as i16)
+    }
+}

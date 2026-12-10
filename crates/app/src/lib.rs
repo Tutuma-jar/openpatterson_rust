@@ -1,39 +1,340 @@
-//! La aplicación. De momento, la ventana con el fondo del renderer; el visor de niveles llega después.
+//! La aplicación: por ahora, un visor de niveles con cámara libre.
+//!
+//! Controles: clic para capturar el ratón (Esc lo suelta), WASD para moverse, E y Q para subir y
+//! bajar, Mayús para ir rápido, N y B para el nivel siguiente y el anterior, R para volver al inicio
+//! y F para quitar o poner la niebla.
+//!
+//! Parámetros (`--nombre valor` en escritorio, `?nombre=valor` en web): `nivel` (`1_1`); en
+//! escritorio además `disco` (o `OPENPATTERSON_DISC`), `vista` (`x,y,z,guiñada,cabeceo`, ángulos en
+//! grados) y `captura` (dibuja un fotograma en ese PNG y sale).
 
-use platform::{App, Input, Options, Window};
-use render::{Camera, Frame, Renderer};
+mod nivel;
 
-pub struct Demo {
-    window: Window,
-    renderer: Renderer,
-    camera: Camera,
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+use disc::Disc;
+use platform::{App, Input, Key, MouseButton, Options, Window};
+use render::glam::{Mat4, Vec3};
+use render::{Camera, Draw, Fog, Frame, MeshId, Renderer};
+
+use nivel::Nivel;
+
+#[cfg(not(target_arch = "wasm32"))]
+type Fuente = std::io::BufReader<std::fs::File>;
+#[cfg(target_arch = "wasm32")]
+type Fuente = platform::web::JsBytes;
+
+/// Velocidad de la cámara, en unidades del mundo por paso de lógica (×4 con Mayús).
+const SPEED: f32 = 24.0;
+/// Radianes por unidad de movimiento del ratón.
+const MOUSE: f32 = 0.0025;
+
+/// Lo que se dibuja de un nivel.
+struct Escena {
+    nivel: Nivel,
+    meshes: Vec<MeshId>,
 }
 
-impl App for Demo {
+pub struct Visor {
+    window: Window,
+    renderer: Renderer,
+    disc: Disc<Fuente>,
+    ids: Vec<String>,
+    escena: Option<Escena>,
+    prev: Camera,
+    camera: Camera,
+    fog: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    captura: Option<String>,
+}
+
+async fn abrir_disco() -> Result<Disc<Fuente>, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        loop {
+            let bytes = platform::web::pick_disc().await?;
+            match Disc::open(bytes) {
+                Ok(d) => return Ok(d),
+                Err(e) => platform::web::set_disc_status(&format!(
+                    "No es una imagen del disco: {e}. Elige el .bin o el .iso."
+                )),
+            }
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = platform::arg("disco")
+            .filter(|p| !p.is_empty())
+            .or_else(|| std::env::var("OPENPATTERSON_DISC").ok())
+            .ok_or("falta la imagen del disco: --disco <imagen.cue> u OPENPATTERSON_DISC")?;
+        disc::open_path(std::path::Path::new(&path)).map_err(|e| format!("{path}: {e}"))
+    }
+}
+
+/// `x,y,z,guiñada,cabeceo` (ángulos en grados).
+fn parse_vista(s: &str) -> Option<Camera> {
+    let v: Vec<f32> = s
+        .split(',')
+        .map(|x| x.trim().parse().ok())
+        .collect::<Option<_>>()?;
+    let [x, y, z, yaw, pitch] = v.as_slice() else {
+        return None;
+    };
+    Some(Camera {
+        pos: Vec3::new(*x, *y, *z),
+        yaw: yaw.to_radians(),
+        pitch: pitch.to_radians(),
+        ..Default::default()
+    })
+}
+
+impl Visor {
+    fn cargar(&mut self, id: &str) {
+        let t0 = platform::time::Instant::now();
+        let nivel = match nivel::cargar(&mut self.disc, id) {
+            Ok(n) => n,
+            Err(e) => {
+                log::error!("no se pudo cargar el nivel {id}: {e}");
+                return;
+            }
+        };
+        let gpu = self.renderer.gpu();
+        gpu.upload_vram(0, 0, 1024, 512, &nivel.vram.data);
+        // Se reaprovechan las mallas del nivel anterior.
+        let old = self.escena.take().map(|e| e.meshes).unwrap_or_default();
+        let mut meshes = Vec::new();
+        let mut tris = 0;
+        for (i, tsp) in nivel.tsps.iter().enumerate() {
+            let data = render::escena::tsp_mesh(tsp);
+            tris += data.triangles();
+            meshes.push(match old.get(i) {
+                Some(&id) => {
+                    gpu.update_mesh(id, &data);
+                    id
+                }
+                None => gpu.create_mesh(&data),
+            });
+        }
+        let s = &nivel.bsd.scene;
+        log::info!(
+            "nivel {id}: {} compartimentos, {tris} triángulos, niebla {} ({:?}), fondo {:?}, cielo {:?}, en {:.0} ms",
+            nivel.tsps.len(),
+            s.fog_dist,
+            if s.fog_gray != 0 { "gris" } else { "fondo" },
+            s.back_color,
+            s.sky_color,
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
+        self.escena = Some(Escena { nivel, meshes });
+        self.al_inicio();
+    }
+
+    fn al_inicio(&mut self) {
+        let Some(e) = &self.escena else { return };
+        let (pos, yaw) = match e.nivel.inicio() {
+            Some((p, rot)) => (p, f32::from(rot) * TAU / 4096.0),
+            None => {
+                log::warn!("el nivel no tiene punto de inicio: al centro");
+                (e.nivel.centro(), 0.0)
+            }
+        };
+        self.camera = Camera {
+            pos: Vec3::new(
+                f32::from(pos[0]),
+                f32::from(pos[1]) + f32::from(nivel::EYE_HEIGHT),
+                f32::from(pos[2]),
+            ),
+            yaw,
+            ..Default::default()
+        };
+        self.prev = self.camera;
+    }
+
+    fn cambiar_nivel(&mut self, delta: isize) {
+        if self.ids.is_empty() {
+            return;
+        }
+        let cur = self
+            .escena
+            .as_ref()
+            .and_then(|e| self.ids.iter().position(|i| *i == e.nivel.id))
+            .unwrap_or(0) as isize;
+        let n = self.ids.len() as isize;
+        let id = self.ids[(cur + delta).rem_euclid(n) as usize].clone();
+        self.cargar(&id);
+    }
+
+    fn frame_desc<'a>(&self, camera: &'a Camera, draws: &'a [Draw]) -> Frame<'a> {
+        let Some(e) = &self.escena else {
+            return Frame {
+                camera,
+                clear: [0; 3],
+                fog: None,
+                anim_colors: None,
+                draws,
+            };
+        };
+        let s = &e.nivel.bsd.scene;
+        let fog = (self.fog && s.fog_dist != 0).then_some(Fog {
+            dist: s.fog_dist,
+            far_color: if s.fog_gray != 0 {
+                [0x80; 3]
+            } else {
+                s.back_color
+            },
+        });
+        Frame {
+            camera,
+            clear: if s.no_back_color != 0 {
+                [0; 3]
+            } else {
+                s.back_color
+            },
+            fog,
+            anim_colors: None,
+            draws,
+        }
+    }
+
+    fn draws(&self) -> Vec<Draw> {
+        self.escena
+            .as_ref()
+            .map(|e| {
+                e.meshes
+                    .iter()
+                    .map(|&mesh| Draw {
+                        mesh,
+                        model: Mat4::IDENTITY,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `--captura`: dibuja un fotograma en un PNG y sale.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn capturar(&mut self, path: &str) {
+        let draws = self.draws();
+        let camera = self.camera;
+        let frame = self.frame_desc(&camera, &draws);
+        let img = self.renderer.capture(&frame);
+        let res = std::fs::File::create(path)
+            .map_err(|e| e.to_string())
+            .and_then(|f| {
+                let mut enc = png::Encoder::new(std::io::BufWriter::new(f), img.width, img.height);
+                enc.set_color(png::ColorType::Rgba);
+                enc.set_depth(png::BitDepth::Eight);
+                enc.write_header()
+                    .and_then(|mut w| w.write_image_data(&img.rgba))
+                    .map_err(|e| e.to_string())
+            });
+        match res {
+            Ok(()) => log::info!("captura: {path}"),
+            Err(e) => log::error!("no se pudo guardar {path}: {e}"),
+        }
+        std::process::exit(if self.escena.is_some() { 0 } else { 1 });
+    }
+}
+
+impl App for Visor {
     async fn create(window: Window) -> Self {
         let (w, h) = window.size();
         let renderer = match Renderer::new(window.clone(), w, h).await {
             Ok(r) => r,
             Err(e) => panic!("{e}"),
         };
-        Self {
+        let disc = match abrir_disco().await {
+            Ok(d) => d,
+            Err(e) => panic!("{e}"),
+        };
+        let ids = nivel::ids(&disc);
+        log::info!("niveles: {}", ids.join(" "));
+        let mut visor = Self {
             window,
             renderer,
+            disc,
+            ids,
+            escena: None,
+            prev: Camera::default(),
             camera: Camera::default(),
+            fog: true,
+            #[cfg(not(target_arch = "wasm32"))]
+            captura: platform::arg("captura").filter(|p| !p.is_empty()),
+        };
+        let id = platform::arg("nivel")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "1_1".into());
+        visor.cargar(&id);
+        if let Some(cam) = platform::arg("vista").as_deref().and_then(parse_vista) {
+            visor.camera = cam;
+            visor.prev = cam;
+        }
+        visor
+    }
+
+    fn tick(&mut self, input: &Input) {
+        self.prev = self.camera;
+
+        if input.clicked(MouseButton::Left) && !self.window.grabbed() {
+            self.window.set_grab(true);
+        }
+        if input.pressed(Key::Escape) {
+            self.window.set_grab(false);
+        }
+        if input.pressed(Key::KeyN) {
+            self.cambiar_nivel(1);
+        }
+        if input.pressed(Key::KeyB) {
+            self.cambiar_nivel(-1);
+        }
+        if input.pressed(Key::KeyR) {
+            self.al_inicio();
+        }
+        if input.pressed(Key::KeyF) {
+            self.fog = !self.fog;
+            log::info!("niebla: {}", if self.fog { "sí" } else { "no" });
+        }
+
+        let cam = &mut self.camera;
+        if self.window.grabbed() {
+            let (dx, dy) = input.mouse_delta();
+            cam.yaw = (cam.yaw + dx as f32 * MOUSE).rem_euclid(TAU);
+            cam.pitch = (cam.pitch - dy as f32 * MOUSE).clamp(-FRAC_PI_2 + 0.01, FRAC_PI_2 - 0.01);
+        }
+        let axis = |pos: Key, neg: Key| {
+            f32::from(u8::from(input.held(pos))) - f32::from(u8::from(input.held(neg)))
+        };
+        let fwd = axis(Key::KeyW, Key::KeyS);
+        let side = axis(Key::KeyD, Key::KeyA);
+        // Subir es −Y en la PS1.
+        let up = axis(Key::KeyE, Key::KeyQ);
+        let mut dir = cam.forward() * fwd + cam.right() * side + Vec3::NEG_Y * up;
+        if dir != Vec3::ZERO {
+            dir = dir.normalize();
+            let fast = input.held(Key::ShiftLeft) || input.held(Key::ShiftRight);
+            cam.pos += dir * SPEED * if fast { 4.0 } else { 1.0 };
+        }
+        // Al girar no se interpola la guiñada a través de la vuelta completa.
+        if (self.camera.yaw - self.prev.yaw).abs() > std::f32::consts::PI {
+            self.prev.yaw = self.camera.yaw;
         }
     }
 
-    fn tick(&mut self, _input: &Input) {}
-
-    fn frame(&mut self, _alpha: f32) {
+    fn frame(&mut self, alpha: f32) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = self.captura.take() {
+            self.capturar(&path);
+        }
+        let camera = Camera {
+            pos: self.prev.pos.lerp(self.camera.pos, alpha),
+            yaw: self.prev.yaw + (self.camera.yaw - self.prev.yaw) * alpha,
+            pitch: self.prev.pitch + (self.camera.pitch - self.prev.pitch) * alpha,
+            ..self.camera
+        };
+        let draws = self.draws();
+        let frame = self.frame_desc(&camera, &draws);
         self.window.pre_present_notify();
-        self.renderer.render(&Frame {
-            camera: &self.camera,
-            clear: [8, 8, 10],
-            fog: None,
-            anim_colors: None,
-            draws: &[],
-        });
+        self.renderer.render(&frame);
     }
 
     fn resize(&mut self, width: u32, height: u32) {
@@ -43,5 +344,5 @@ impl App for Demo {
 
 /// Punto de entrada común a escritorio y web.
 pub fn run() {
-    platform::run::<Demo>(Options::from_env("openpatterson"));
+    platform::run::<Visor>(Options::from_env("openpatterson"));
 }
