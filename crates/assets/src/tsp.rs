@@ -269,7 +269,7 @@ pub struct ZoneTri {
     pub verts: [u16; 3],
     /// Índice en [`Zone::normals`].
     pub normal: u16,
-    /// Término independiente del plano.
+    /// Término independiente del plano `n · p + d · 32768 = 0`: en unidades del mundo.
     pub d: i16,
 }
 

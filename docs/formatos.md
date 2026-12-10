@@ -45,6 +45,12 @@ Hallazgos al leer el disco completo. Cada uno está comentado también junto a s
   - `CompPoly` (`comp_draw.h`) tiene los nombres desplazados. El orden real es el de `TspFace`: uv0,
     clut, uv1, tpage, uv2.
   - Las coordenadas de `ZoneFile` llevan signo aunque se declaren `u16`.
+  - El plano de un `ZoneTri` es `n · p + d · 32768 = 0`, con la normal en 1.15: `d` va en unidades del
+    mundo. La altura del suelo en (x, z) es `−(nx·x + nz·z + (d << 15)) / ny` si `|ny| > 0x100`, y si
+    no, la `y` del primer vértice (`Floor_HeightAt`).
+  - El corte de un nodo de la rejilla de suelo se mide desde la esquina de la celda en curso, no desde
+    el origen: al bajar por la rama `hi`, la esquina avanza lo que diga el corte (`Zone_FindFloor`). La
+    raíz empieza en la esquina (`x0`, `z0`) de la zona.
 - **BSD:**
   - La palabra que sigue a `SceneDef` es el número de `ObjDef`, que siempre vale el número de partes
     más 1.

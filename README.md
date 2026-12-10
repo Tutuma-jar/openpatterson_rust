@@ -182,10 +182,12 @@ Referencias al decomp como «decomp: NombreFunción (0x8001ABCD)» o
 Requisitos: Rust estable (el `rust-toolchain.toml` instala el target `wasm32-unknown-unknown`, `clippy` y
 `rustfmt`) y, para la web, [Trunk](https://trunkrs.dev): `cargo install --locked trunk`.
 
-La aplicación es por ahora un **visor de niveles**: dibuja el nivel con sus objetos y sus personajes
-animados, y se recorre con la cámara libre. La cámara es el jugador 0 de la simulación determinista
-(`crates/sim`), que vuela con los comandos que salen del teclado y el ratón, así que cada sesión se
-puede grabar y reproducir con el mismo resultado. Necesita la imagen propia del disco.
+La aplicación dibuja el nivel con sus objetos y sus personajes animados, y se recorre con el jugador:
+anda, gira, mira, salta, se agacha y sube escaleras de mano, y choca con el suelo, las paredes y los
+objetos fijos como en el original. La cámara va en su ojo. El jugador es el 0 de la simulación
+determinista (`crates/sim`), que avanza con los comandos que salen del teclado y el ratón, así que cada
+sesión se puede grabar y reproducir con el mismo resultado. Un modo vuelo de desarrollo, sin gravedad ni
+choques, deja recorrer el mapa como una cámara libre. Necesita la imagen propia del disco.
 
 **Escritorio**
 
@@ -221,7 +223,7 @@ local (con CORS) en vez de pedirlo.
 |---|---|
 | `nivel` | nivel con el que empieza, `misión_nivel` (`1_1` por defecto); el registro lista los que hay |
 | `disco` | escritorio: la imagen (`.cue`, `.bin` o `.iso`); navegador: una dirección de donde descargarla |
-| `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados) |
+| `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados); el jugador arranca ahí en modo vuelo |
 | `animacion` | número de la animación de pose con la que arrancan los personajes que la tienen |
 | `semilla` | semilla del generador de la simulación (1 por defecto) |
 | `reproducir` | una grabación (`.opgrab`) que se reproduce en vez de leer la entrada, con su nivel, semilla, animación y vista; escritorio: su archivo; navegador: una dirección. Al acabar, el registro muestra la última línea de la traza y vuelve el control |
@@ -230,10 +232,20 @@ local (con CORS) en vez de pedirlo.
 | `captura` | solo escritorio: dibuja un fotograma en ese PNG y sale |
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes |
 
-**Controles:** clic para capturar el ratón (Esc lo suelta), ratón para mirar, WASD para moverse, E y Q
-para subir y bajar, Mayús para ir 4 veces más rápido, N y B para el nivel siguiente y el anterior, R
-para volver al punto de inicio, F para quitar o poner la niebla y M para pasar los personajes a su
-siguiente animación.
+**Controles:**
+
+| tecla | qué hace |
+|---|---|
+| clic, Esc | captura el ratón y lo suelta |
+| ratón, flechas | girar y mirar arriba y abajo |
+| W, S, A, D | andar adelante y atrás, y de lado |
+| Espacio | saltar |
+| C o Ctrl | agacharse o levantarse |
+| V | modo vuelo, sin gravedad ni choques: ahí E y Q suben y bajan y Mayús va 4 veces más rápido |
+| R | volver al punto de inicio |
+| N, B | nivel siguiente y anterior |
+| F | quitar o poner la niebla |
+| M | pasar los personajes a su siguiente animación |
 
 Lo que el visor hace distinto del original está en [`docs/divergencias.md`](docs/divergencias.md).
 
@@ -250,6 +262,10 @@ cargo run -p replay --release -- generar sesion.opgrab --nivel 1_1 --pasos 900 -
 traza (si falta, la escribe); dice el primer paso distinto y sale con código 1 si alguna cambia.
 `generar` hace una grabación de comandos al azar para probar sin jugar a mano. Las grabaciones y
 trazas no contienen datos del disco.
+
+Las grabaciones de regresión están en [`grabaciones/`](grabaciones): un paseo al azar por cada nivel de
+la misión 1, uno con dos jugadores y una subida por cada escalera de mano. Si un cambio altera alguna a
+propósito, se borra su `.traza` y `todas` la vuelve a escribir.
 
 **Extraer el disco** (hace falta la imagen propia del juego: `.cue`/`.bin` o `.iso`)
 
@@ -277,8 +293,8 @@ Las pruebas no abren ventanas: el renderer se prueba dibujando sobre una textura
 
 Con `OPENPATTERSON_DISC=<imagen>.cue`, `cargo test --release` también pasa todos los archivos del
 disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s), compara la tabla de senos con la del
-SLUS (`crates/sim/tests/disco.rs`), crea y avanza la partida de cada nivel de la misión 1
-(`crates/game/tests/disco.rs`) y lo dibuja sin ventana desde su punto de inicio (`crates/app`). La ruta tiene que ser absoluta: las pruebas se
+SLUS (`crates/sim/tests/disco.rs`), crea y avanza la partida de cada nivel de la misión 1 y
+reproduce las grabaciones de `grabaciones/` (`crates/game/tests/disco.rs`), y lo dibuja sin ventana desde su punto de inicio (`crates/app`). La ruta tiene que ser absoluta: las pruebas se
 ejecutan desde la carpeta de cada crate. Sin la variable, esas pruebas se saltan: el repositorio no
 contiene datos del disco.
 

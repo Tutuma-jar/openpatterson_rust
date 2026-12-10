@@ -64,16 +64,44 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   no el estado del mando; la traducción del mando o del teclado (`CtlLoadScheme`) queda fuera de la
   simulación. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick.
 
-## Provisional (visor)
+## Jugador y colisiones
 
-No son divergencias del juego, sino del visor mientras la simulación no tiene jugador:
+- **El suelo con varias zonas** (research BY1). `World_FloorAt` compara la `y` del punto en 16.16 con
+  alturas enteras, así que donde se solapan zonas gana el suelo más alto por encima del origen, o la
+  última zona. Aquí se compara en unidades, que es lo que buscaba: el suelo más cercano por debajo.
+- **Cámara sin retraso.** En el original la cámara sigue al jugador con un paso de lógica de retraso;
+  aquí va en su ojo en el mismo paso y se interpola entre pasos para que vaya suave a más de 30
+  fotogramas por segundo.
+- **Ejes analógicos lineales.** Un stick a medias da una velocidad proporcional, sin la curva ni la
+  zona muerta del mando del original (eso es de la traducción del mando, fuera de la simulación). Con
+  el eje al máximo, la rampa de `CtlDigitalUpdate` es la del original.
+- **El vaivén del ojo agachado** mira si el jugador giró en el paso anterior, en vez de la velocidad de
+  giro (`spin.y`) del cuerpo, que aquí no existe.
+- **Escaleras de mano sin el sistema de volúmenes.** El original crea el objeto de la escalera cuando
+  el jugador entra en la celda de su entidad (`Entity_OnPlayerEnter`) y lo borra al entrar en otra
+  (`PendingEntity_Set`). Aquí la escalera se elige al entrar en su cilindro, con las mismas medidas.
+- **Los objetos fijos están siempre.** El original crea los objetos al verlos y los borra al cabo de
+  unos fotogramas fuera de la vista (`OBJ_DELETE_OFFSCREEN`); aquí sus cajas de choque existen desde
+  el principio. Un `TYPE_PROP` a menos de 55 del suelo se pone en él desde el principio (el original
+  lo hace en la entidad, así que vale desde que se vuelve a crear).
+- **Entre jugadores se apartan.** El original no tiene choque entre jugadores (en pantalla partida,
+  `Player_OnTouch` con el otro jugador no hace nada). Aquí se apartan como el jugador se aparta de un
+  soldado: lo que se meten, 65 como mucho, en el paso siguiente.
+- **`VectorNormalSS`** (libgte) sale en el original de una tabla; aquí, de la raíz entera. El empuje
+  entre jugadores puede diferir en una unidad.
+- **Modo vuelo.** Un modo de desarrollo que no está en el original (V): sin gravedad ni choques, a 24
+  unidades por paso (×4 con Mayús).
 
-- El jugador 0 vuela como una cámara libre (24 unidades por paso, ×4 con Mayús), sin gravedad ni
-  colisiones, con el ojo a `EYE_HEIGHT` de su posición.
+## Provisional
 
+Lo que falta mientras no lleguen las fases que lo hacen:
+
+- Caer por debajo de y = 5000 devuelve al jugador al punto de inicio: en el original muere, pero aún
+  no hay vida.
+- Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación no corre hasta que se
+  interpreten los guiones.
 - Los personajes reproducen en bucle una animación de pose, la 0 al empezar, sin los programas de
   animación (`AnimDef.cmds`), sin mezcla entre animaciones, sin el movimiento de la raíz
   (`PoseFrame.motion`/`rot`) y sin su equipo (casco, arma).
 - Las animaciones de textura de los compartimentos (`TexAnim_Step`) las arrancan los guiones de nivel;
   hasta que se interpreten, las texturas no se animan.
-- La cámara se interpola entre pasos de lógica para que vaya suave a más de 30 fotogramas por segundo.
