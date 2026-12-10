@@ -1,6 +1,6 @@
 [package]
 name = "platform"
-description = "Capa de plataforma: ventana, bucle, tiempo y registro, para escritorio y navegador"
+description = "Capa de plataforma: ventana, bucle, tiempo, registro y red, para escritorio y navegador"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ web-time.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger.workspace = true
 pollster.workspace = true
+tungstenite.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_log.workspace = true
@@ -36,6 +37,11 @@ web-sys = { workspace = true, features = [
     "Location",
     "UrlSearchParams",
     "Response",
+    "WebSocket",
+    "MessageEvent",
+    "BinaryType",
+    "CloseEvent",
+    "Event",
 ] }
 
 [lints]

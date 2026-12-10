@@ -1,4 +1,4 @@
-//! Capa de plataforma: ventana, bucle principal, tiempo y registro.
+//! Capa de plataforma: ventana, bucle principal, tiempo, registro y red.
 //!
 //! Es lo único que conoce winit y las diferencias entre escritorio y navegador. La aplicación implementa
 //! [`App`] y la plataforma la llama: pasos de lógica a ritmo fijo ([`time::FixedStep`]) y un dibujo por
@@ -6,6 +6,7 @@
 
 pub mod input;
 pub mod log;
+pub mod red;
 pub mod time;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
