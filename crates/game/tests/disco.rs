@@ -663,3 +663,40 @@ fn vida_nueva_al_morir() {
     assert_eq!(otra.estadisticas, Default::default());
     assert!(!partida::toca_vida_nueva(&otra));
 }
+
+/// Las pantallas de la shell se montan desde los guiones de `GLOBAL.RSC`, con los enlaces resueltos.
+#[test]
+fn pantallas_de_la_shell() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    for t in [1, 2] {
+        let m = game::shell::cargar(&mut disc, t).expect("montar las pantallas");
+        let titulo = &m.pantallas[m.buscar("m_title").expect("m_title")];
+        assert_eq!(titulo.elementos.len(), 7, "mtitle{t}");
+        assert!(titulo.fondo.is_some());
+        for p in &m.pantallas {
+            for e in &p.elementos {
+                assert!(
+                    e.enlace.is_some() || e.nombre_enlace == "_no_link",
+                    "{}: {} lleva a {} y no está",
+                    p.nombre,
+                    e.nombre,
+                    e.nombre_enlace
+                );
+            }
+        }
+        for n in [
+            "m_war",
+            "m_mission",
+            "m_brief",
+            "m_pmeval",
+            "m_postmis",
+            "m_option",
+        ] {
+            assert!(m.buscar(n).is_some(), "falta {n}");
+        }
+    }
+}

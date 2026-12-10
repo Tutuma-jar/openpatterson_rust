@@ -4,5 +4,6 @@ pub mod campana;
 pub mod escenario;
 pub mod nivel;
 pub mod partida;
+pub mod shell;
 
 pub use nivel::Nivel;

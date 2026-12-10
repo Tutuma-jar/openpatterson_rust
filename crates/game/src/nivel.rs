@@ -51,7 +51,7 @@ pub fn ids<R: Read + Seek>(disc: &Disc<R>) -> Vec<String> {
     out.into_iter().map(|(m, l)| format!("{m}_{l}")).collect()
 }
 
-fn leer<R: Read + Seek>(disc: &mut Disc<R>, path: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn leer<R: Read + Seek>(disc: &mut Disc<R>, path: &str) -> Result<Vec<u8>, String> {
     disc.read_file(path).map_err(|e| format!("{path}: {e}"))
 }
 

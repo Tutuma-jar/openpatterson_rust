@@ -52,6 +52,7 @@ web-sys = { workspace = true, features = [
     "AudioScheduledSourceNode",
     "AudioDestinationNode",
     "AudioNode",
+    "Storage",
 ] }
 
 [lints]
