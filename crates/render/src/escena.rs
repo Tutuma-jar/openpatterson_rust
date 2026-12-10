@@ -1,6 +1,7 @@
 //! De los formatos del juego (`assets`) a mallas del renderer.
 
-use assets::bsd::ObjDef;
+use assets::bsd::pose::Skinned;
+use assets::bsd::{ObjDef, SkinMesh};
 use assets::tsp::{Face, Tsp};
 use glam::{Mat3, Mat4, Vec3};
 
@@ -74,6 +75,44 @@ pub fn objdef_mesh(def: &ObjDef) -> Option<MeshData> {
     Some(out)
 }
 
+/// Malla de un modelo con piel ya colocado por su pose, como la emite `RenderObj_DrawSkinMesh`
+/// (`render.c`): cada polígono toma sus vértices de `groups[grupo][índice]`, sus colores (sin el byte
+/// alto, el código de primitiva) y su textura, opaco y sin los colores animados de la escena. Los
+/// polígonos con un vértice que la pose no colocó se saltan.
+pub fn skin_mesh(mesh: &SkinMesh, skinned: &Skinned) -> MeshData {
+    let mut out = MeshData::new();
+    for p in &mesh.polys {
+        let pos = p.verts.map(|[i, g]| {
+            skinned
+                .groups
+                .get(usize::from(g))
+                .and_then(|g| g.get(usize::from(i)))
+                .copied()
+        });
+        let [Some(a), Some(b), Some(c)] = pos else {
+            continue;
+        };
+        let color = p.colors.map(|c| {
+            let [r, g, b, _] = c.to_le_bytes();
+            [r, g, b]
+        });
+        out.push_flags(
+            &Tri {
+                pos: [a, b, c],
+                color,
+                tex: Some(TriTex {
+                    uv: p.uv,
+                    clut: p.clut,
+                    tpage: p.tpage,
+                }),
+                blend: None,
+            },
+            FACE_MODEL | FACE_NO_ANIM,
+        );
+    }
+    out
+}
+
 /// Ángulo de la PS1 (4096 por vuelta) en radianes.
 pub fn angle(units: i32) -> f32 {
     units as f32 * std::f32::consts::TAU / 4096.0
@@ -91,4 +130,34 @@ pub fn obj_matrix(pos: [i16; 3], rot: [i16; 3], scale: [i32; 3]) -> Mat4 {
     let [x, y, z] = pos.map(f32::from);
     let s = Vec3::from(scale.map(|v| v as f32 / 65536.0));
     Mat4::from_translation(Vec3::new(x, y, z)) * Mat4::from_mat3(rot_yxz(rot)) * Mat4::from_scale(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use assets::bsd::SkinPoly;
+
+    #[test]
+    fn malla_con_piel() {
+        let poly = |verts| SkinPoly {
+            colors: [0x3400_1020, 0x80_8080, 0x10_2030],
+            uv: [[0, 0], [10, 0], [0, 10]],
+            clut: 0x7FC0,
+            tpage: 0x8,
+            verts,
+        };
+        let mesh = SkinMesh {
+            polys: vec![
+                poly([[0, 0], [1, 0], [0, 1]]),
+                // El grupo 1 no tiene un segundo vértice: se salta.
+                poly([[0, 0], [1, 1], [0, 1]]),
+            ],
+        };
+        let skinned = Skinned {
+            groups: vec![vec![[0, 0, 0], [5, 0, 0]], vec![[0, 5, 0]]],
+            joints: vec![None, None],
+        };
+        let m = skin_mesh(&mesh, &skinned);
+        assert_eq!(m.triangles(), 1);
+    }
 }

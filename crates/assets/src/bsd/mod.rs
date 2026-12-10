@@ -25,6 +25,7 @@
 mod entity;
 mod level;
 mod objdef;
+pub mod pose;
 mod scene;
 mod skel;
 
