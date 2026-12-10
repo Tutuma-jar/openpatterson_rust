@@ -1,0 +1,8 @@
+/target
+/dist
+/crates/app/dist
+
+# Nada del disco del juego en el repositorio (README §9).
+*.bin
+*.cue
+*.iso
