@@ -1,1 +1,162 @@
-# Patterson_Rust
+# # openpatterson_rust
+
+Reimplementación en Rust del motor de **Medal of Honor (PlayStation, 1999)**, escrita desde cero y
+tomando como referencia la descompilación del juego,
+[moh_decomp](https://github.com/Tutuma-jar/moh_decomp): el código de
+los cuatro ejecutables en C, con nombres, tipos y comentarios, que reproduce el original byte a byte.
+
+El nombre viene del teniente Jimmy Patterson, el protagonista del juego; «open» porque es un motor
+libre que necesita el disco original para jugar. Proyecto no oficial, sin
+relación con Electronic Arts ni DreamWorks Interactive.
+
+El objetivo es que el juego **se sienta igual que el original**: mismo movimiento, armas, enemigos,
+misiones y ritmo. No se busca **replicarlo byte a byte**: se dejan atrás los límites de la consola y los
+apaños que hacían falta para imitarla, y se gana una base limpia para jugar en el navegador, en
+multijugador y con mods.
+
+---
+
+## 1. Objetivos
+
+1. **Jugabilidad auténtica.** Alguien que jugó el original no debe notar diferencias en el control,
+   la puntería, el daño, la IA ni el desarrollo de las misiones.
+2. **Navegador sin instalar.** Se juega en Chrome o Firefox (WebAssembly + WebGPU). La versión de
+   escritorio (Windows, y más adelante Linux/macOS) sale del mismo código.
+3. **Multijugador de 4 a 8 jugadores** en línea, con búsqueda de partidas desde una web.
+4. **Mods y mapas propios.** Los datos se cargan por capas: primero el disco del usuario, encima los
+   paquetes de mods.
+5. **Gráficos mejorados sin perder el estilo.** 3D real con profundidad, texturas sin deformar,
+   60+ fps, panorámico y más distancia de dibujo, manteniendo la estética de la PS1 (texturas, paleta,
+   niebla).
+
+## 2. Lo que no es objetivo
+
+- Reproducir los fallos de la consola: texturas que "nadan", polígonos que tiemblan, orden de dibujo
+  incorrecto, límites de memoria y de objetos.
+- Igualdad byte a byte con el original. **No se comparan memorias: se comparan comportamientos.**
+- Distribuir contenido del juego. El repositorio no contiene datos del disco, audio, vídeos ni
+  texturas originales. Cada jugador aporta su propia imagen del disco.
+- Copiar el código descompilado. El decomp se usa como **documentación** de formatos y
+  comportamiento; el código de este repositorio se escribe nuevo.
+
+## 3. Qué se conserva y qué se libera
+
+| Se conserva (define la sensación) | Se libera (detalle de implementación) |
+|---|---|
+| Velocidades, aceleraciones, alturas y tiempos del jugador | Estructura de la memoria y tamaños fijos |
+| Parámetros de armas: daño, cadencia, dispersión, retroceso, recarga, munición | Límites de entidades, polígonos y memoria por mapa |
+| Comportamiento de la IA: percepción, decisiones, puntería, reacciones | Renderer (sin GTE, sin tabla de orden de dibujo) |
+| Guiones de misión, objetivos, disparadores y orden de los sucesos | Bucle de juego (fotograma como función, para la web) |
+| Frecuencia de la lógica del juego y aritmética de punto fijo en la simulación | Formatos internos, caché y carga de datos |
+| Colisiones tal como se sienten al jugar | Número de jugadores (N en vez de 1 o 2) |
+| HUD, menús y sonido en su estilo original | Resolución, frecuencia de imagen, relación de aspecto |
+
+**Regla para dudas:** si un cambio se nota jugando, solo entra si mejora la experiencia sin cambiar el
+carácter del juego, y se puede desactivar. Si no se nota jugando, se elige la opción más simple.
+
+## 4. Principios técnicos
+
+- **Simulación determinista.** La lógica usa punto fijo (como el original) y un generador aleatorio
+  propio, sin depender del orden de iteración de tablas hash ni del reloj. Las mismas entradas dan la
+  misma partida en Windows y en el navegador. Es la base de las grabaciones, la red y las pruebas.
+- **Lógica a paso fijo y dibujo interpolado.** La lógica corre a la frecuencia del original; la imagen
+  se interpola a la frecuencia de la pantalla.
+- **Web desde el primer día.** Todo el código compila a `wasm32` desde el primer commit. Nada de APIs
+  exclusivas de escritorio en el núcleo. Sin hilos bloqueantes en la simulación.
+- **Plataforma separada del juego.** Ventana, entrada, audio, archivos y red viven detrás de una
+  capa con una implementación para escritorio y otra para navegador.
+- **Datos por capas.** Disco del usuario → paquetes de mods → archivos sueltos de desarrollo.
+- **Multijugador desde el diseño, aunque se construya después.** Desde el primer día:
+  - cada jugador (local, remoto o bot) envía **comandos** por fotograma; la simulación no lee el
+    teclado ni el mando directamente;
+  - el número de jugadores es **N**, nunca "el jugador" como variable global;
+  - el estado de la simulación está **separado del dibujo y del audio**, y se puede **serializar**
+    (guardar, restaurar y enviar);
+  - la cámara, el HUD y el sonido son **por vista**: cada jugador local tiene la suya.
+- **`unsafe` solo donde sea imprescindible** (capa de plataforma) y justificado en un comentario.
+
+## 5. Arquitectura propuesta (workspace)
+
+```
+crates/
+  platform/   ventana, entrada, audio, tiempo, archivos; backends de escritorio y web
+  disc/       lectura de la imagen del disco (sectores, ISO9660, XA/STR)
+  assets/     formatos del juego: texturas, modelos, esqueletos, mapas, sonidos, guiones, textos
+  render/     renderer wgpu: mundo, modelos, sprites, cielo, niebla, HUD
+  sim/        núcleo determinista: matemáticas de punto fijo, entidades, colisiones, aleatoriedad
+  game/       jugabilidad: jugador, armas, IA, misiones, menús
+  net/        multijugador: protocolo, sincronización, servidor
+  app/        ejecutable de escritorio y punto de entrada web
+tools/
+  extract/    lista y exporta el contenido del disco
+  viewer/     visor de mapas y modelos
+  replay/     reproduce grabaciones y compara sus trazas con las guardadas
+```
+
+## 6. Fuentes de referencia
+
+- **Descompilación del juego**
+  ([moh_decomp](https://github.com/Tutuma-jar/moh_decomp)):
+  especificación de formatos, constantes y comportamiento. Su `docs/research.md` recoge los hallazgos
+  sobre cómo funciona el juego.
+- **El juego original en un emulador**, con la imagen del disco del usuario: para comparar a simple
+  vista y medir (tiempos, velocidades, daño, reacciones de la IA) cuando el decomp no basta.
+
+## 7. Cómo se valida
+
+1. **Pruebas de comportamiento a partir del decomp.** Las reglas de jugabilidad (velocidades, daño,
+   cadencias, decisiones de la IA, disparadores de misión) se convierten en pruebas unitarias con los
+   valores que da el decomp.
+2. **Comparación con el original en emulador** para lo que no se deduce bien del código: misma
+   situación en los dos, medir y anotar el resultado como prueba.
+3. **Grabaciones de regresión.** La simulación es determinista: una grabación (entradas por
+   fotograma) produce siempre la misma **traza** (posición, ángulo, vida, munición y estado de cada
+   entidad, sucesos de misión). `tools/replay` reproduce el conjunto de grabaciones y avisa si alguna
+   traza cambia sin que se haya querido. Al menos una grabación por misión, más muerte, todas las
+   armas, escenas y menús.
+4. **Pruebas de formatos:** cada parser lee el disco completo sin errores y el resultado se puede
+   exportar y revisar.
+5. **Prueba de juego humana** para lo que las trazas no miden (sensación del ratón, sonido, imagen).
+6. **Integración continua:** compilación de escritorio y `wasm32`, pruebas y grabaciones de regresión
+   en cada cambio (las trazas, sin datos del disco, se guardan en el repo o en un almacén privado).
+
+## 8. Hoja de ruta
+
+Cada fase termina en algo que se ejecuta, preferiblemente en el navegador.
+
+| Fase | Contenido | Hito |
+|---|---|---|
+| 0 | Workspace, capa de plataforma, bucle a paso fijo, wgpu, compilación web | Ventana con un triángulo en escritorio y navegador |
+| 1 | Lectura del disco y parsers de todos los formatos | `extract` exporta todo el contenido del disco |
+| 2 | Renderer 3D del mundo, después modelos y animaciones | Recorrer la misión 1 con cámara libre en el navegador |
+| 3 | Núcleo determinista: punto fijo, entidades para N jugadores, comandos por jugador, aleatoriedad, estado serializable | Grabar y reproducir una sesión con resultado idéntico |
+| 4 | Jugador, cámara y colisiones | Moverse por la misión 1 igual que en el original |
+| 5 | **Prototipo de red**: 2–4 jugadores moviéndose en el mismo mapa, escritorio y navegador | Comprobar que la arquitectura aguanta la red, antes de que haya mucho código encima |
+| 6 | Armas, daño, munición, HUD | Combate de la misión 1 igual que en el original, también entre jugadores del prototipo |
+| 7 | Enemigos: IA, animaciones, sonido posicional | Misión 1 jugable de principio a fin |
+| 8 | Misiones, guiones, vídeos, música, menús, partidas guardadas | Campaña completa |
+| 9 | Multijugador completo: modos, servidor, búsqueda de partidas web | Partida de 4 a 8 en el navegador |
+| 10 | Mods: formato de paquetes, herramientas, mapas propios | Un mapa propio jugable |
+
+**Misión 1 completa antes que amplitud.** Hasta que la misión 1 sea jugable de principio a fin, no se
+empieza con otras misiones.
+
+**El prototipo de red se mantiene vivo.** Desde la fase 5, cada cambio debe seguir funcionando con
+varios jugadores en red: si algo lo rompe, se arregla en ese momento, no al llegar a la fase 9.
+
+## 9. Convenciones
+
+- Rust estable, edición 2024. `cargo clippy` sin avisos.
+- Comentarios, documentación y mensajes de commit en español.
+- Cada constante de jugabilidad indica de dónde viene (función o dirección del decomp).
+- Cada divergencia consciente respecto al original queda en `docs/divergencias.md`: qué cambia,
+  por qué y cómo desactivarla si aplica.
+- Nada de contenido del disco en el repositorio, ni en pruebas ni en ejemplos.
+
+## 10. Decisiones abiertas
+
+- Nombre del proyecto y licencia del código.
+- Modelo de red para 8 jugadores: servidor con autoridad vs. rollback entre pares.
+- Formato de los paquetes de mods.
+- Qué hacer con los vídeos y la música en la web (el usuario los aporta desde su disco).
+- Alojamiento del servidor y de la web de búsqueda de partidas.
