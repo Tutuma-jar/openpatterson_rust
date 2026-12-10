@@ -55,6 +55,7 @@ fn draw(gpu: &mut Gpu, mesh: &MeshData, clear: [u8; 3], fog: Option<Fog>) -> Ima
         &Frame {
             camera: &camera,
             clear,
+            sky: None,
             fog,
             anim_colors: None,
             draws: &draws,

@@ -6,6 +6,7 @@ use glam::Mat4;
 use wgpu::util::DeviceExt;
 
 use crate::camara::Camera;
+use crate::cielo::SkyBands;
 
 /// Formato de la profundidad (Z invertida: 1 cerca, 0 lejos).
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -14,6 +15,8 @@ pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth3
 pub const FACE_SEMI: i16 = 1;
 /// La cara no tiene textura: solo el color de los vértices.
 pub const FACE_UNTEXTURED: i16 = 2;
+/// La cara es del cielo: sin niebla y detrás de todo.
+pub const FACE_SKY: i16 = 4;
 
 /// Un vértice de una cara. Los datos de la textura se repiten en los tres vértices de la cara.
 #[repr(C)]
@@ -71,7 +74,12 @@ impl MeshData {
     }
 
     pub fn push(&mut self, tri: &Tri) {
-        let mut flags = 0;
+        self.push_flags(tri, 0);
+    }
+
+    /// Añade una cara con banderas `FACE_*` además de las que da la cara.
+    pub fn push_flags(&mut self, tri: &Tri, extra: i16) {
+        let mut flags = extra;
         if tri.blend.is_some() {
             flags |= FACE_SEMI;
         }
@@ -163,6 +171,8 @@ pub struct Frame<'a> {
     pub camera: &'a Camera,
     /// Color de fondo (r, g, b).
     pub clear: [u8; 3],
+    /// El degradado del cielo, si la escena lo tiene.
+    pub sky: Option<SkyBands>,
     pub fog: Option<Fog>,
     /// Los colores animados en curso (`SceneDef.animColorTab`), si la escena los tiene.
     pub anim_colors: Option<&'a [[u8; 3]]>,
@@ -180,8 +190,18 @@ struct FrameUniforms {
     anim_colors: [[f32; 4]; 40],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SkyUniforms {
+    colors: [[f32; 4]; 16],
+    size: [f32; 4],
+}
+
 /// Pipelines, VRAM y mallas.
 pub(crate) struct World {
+    sky: wgpu::RenderPipeline,
+    sky_buf: wgpu::Buffer,
+    sky_group: wgpu::BindGroup,
     opaque: wgpu::RenderPipeline,
     blend: [wgpu::RenderPipeline; 4],
     frame_buf: wgpu::Buffer,
@@ -377,7 +397,76 @@ impl World {
             ),
         ];
 
+        // El degradado del cielo: a pantalla completa, antes que nada y sin tocar la profundidad.
+        let sky_shader = device.create_shader_module(wgpu::include_wgsl!("cielo.wgsl"));
+        let sky_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cielo"),
+            size: std::mem::size_of::<SkyUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("cielo"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let sky_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cielo"),
+            layout: &sky_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: sky_buf.as_entire_binding(),
+            }],
+        });
+        let sky_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("cielo"),
+            bind_group_layouts: &[Some(&sky_layout)],
+            immediate_size: 0,
+        });
+        let sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("cielo"),
+            layout: Some(&sky_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &sky_shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &sky_shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         Self {
+            sky,
+            sky_buf,
+            sky_group,
             opaque,
             blend,
             frame_buf,
@@ -464,6 +553,14 @@ impl World {
         id
     }
 
+    /// Suelta el búfer de una malla; el identificador no vuelve a servir.
+    pub(crate) fn free_mesh(&mut self, id: MeshId) {
+        let mesh = &mut self.meshes[id.0];
+        mesh.buffer = None;
+        mesh.capacity = 0;
+        mesh.ranges = Default::default();
+    }
+
     /// Cambia los triángulos de una malla. Si caben en su búfer se escriben con la cola; si no, se crea
     /// otro.
     pub(crate) fn update_mesh(
@@ -529,6 +626,19 @@ impl World {
             }
         }
         queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&u));
+        if let Some(bands) = &frame.sky {
+            let mut sky = SkyUniforms {
+                colors: [[0.0; 4]; 16],
+                size: [size.0 as f32, size.1 as f32, 0.0, 0.0],
+            };
+            for (i, band) in bands.iter().enumerate() {
+                for (j, c) in band.iter().enumerate() {
+                    let [r, g, b] = c.map(f32::from);
+                    sky.colors[i * 2 + j] = [r, g, b, 0.0];
+                }
+            }
+            queue.write_buffer(&self.sky_buf, 0, bytemuck::bytes_of(&sky));
+        }
 
         // Matrices de los objetos, una por plaza alineada.
         let count = frame.draws.len().max(1) as u64;
@@ -575,6 +685,11 @@ impl World {
                 }),
                 ..Default::default()
             });
+            if frame.sky.is_some() {
+                pass.set_pipeline(&self.sky);
+                pass.set_bind_group(0, &self.sky_group, &[]);
+                pass.draw(0..3, 0..1);
+            }
             pass.set_bind_group(0, &self.frame_group, &[]);
 
             // Opaco: todas las caras (las semitransparentes dejan aquí sus téxeles sin STP).

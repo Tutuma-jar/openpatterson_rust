@@ -11,6 +11,7 @@ override MODO: u32 = 0u;
 
 const CARA_SEMI: u32 = 1u;
 const CARA_SIN_TEXTURA: u32 = 2u;
+const CARA_CIELO: u32 = 4u;
 
 struct Frame {
     view_proj: mat4x4<f32>,
@@ -56,8 +57,14 @@ struct VsOut {
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
     let world = object.model * vec4<f32>(vec3<f32>(in.pos.xyz), 1.0);
+    let flags = u32(in.pos.w) & 0xFFFFu;
     var out: VsOut;
     out.clip = frame.view_proj * world;
+    let cielo = (flags & CARA_CIELO) != 0u;
+    if cielo {
+        // Detrás de todo lo demás (Z invertida: casi 0).
+        out.clip.z = out.clip.w * 1e-7;
+    }
 
     var c = vec3<f32>(in.color.rgb);
     // Colores animados (Compartment_DrawPolys, RenderObj_DrawTris): azul 0 y rojo < 0x28 toman el color
@@ -66,7 +73,7 @@ fn vs_main(in: VsIn) -> VsOut {
         c = frame.anim_colors[in.color.r].rgb;
     }
     // Niebla por vértice, como DPCT con SetFogNear(fogDist, 0x190): p = 1,25 · (1 − fogDist / SZ).
-    if frame.fog.x > 0.0 {
+    if frame.fog.x > 0.0 && !cielo {
         let sz = max(dot(frame.view_z, world), 1.0);
         let p = clamp(1.25 * (1.0 - frame.fog.x / sz), 0.0, 1.0);
         c = mix(c, frame.far_color.rgb, p);
@@ -75,7 +82,7 @@ fn vs_main(in: VsIn) -> VsOut {
     out.uv = vec2<f32>(in.uv.xy);
     out.bounds = in.bounds;
     out.tex = in.tex;
-    out.flags = u32(in.pos.w) & 0xFFFFu;
+    out.flags = flags;
     return out;
 }
 

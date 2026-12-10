@@ -9,6 +9,7 @@
 //! desarrollo) y `vista` (`x,y,z,guiñada,cabeceo`, ángulos en grados). En escritorio además
 //! `captura` (dibuja un fotograma en ese PNG y sale).
 
+mod cielo;
 mod nivel;
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -34,6 +35,8 @@ const MOUSE: f32 = 0.0025;
 struct Escena {
     nivel: Nivel,
     meshes: Vec<MeshId>,
+    anim: Option<cielo::AnimColors>,
+    sky: Option<cielo::SkyMeshes>,
 }
 
 pub struct Visor {
@@ -104,22 +107,26 @@ impl Visor {
             }
         };
         let gpu = self.renderer.gpu();
+        if let Some(old) = self.escena.take() {
+            for id in old
+                .meshes
+                .iter()
+                .copied()
+                .chain(old.sky.iter().flat_map(|s| s.meshes()))
+            {
+                gpu.free_mesh(id);
+            }
+        }
         gpu.upload_vram(0, 0, 1024, 512, &nivel.vram.data);
-        // Se reaprovechan las mallas del nivel anterior.
-        let old = self.escena.take().map(|e| e.meshes).unwrap_or_default();
         let mut meshes = Vec::new();
         let mut tris = 0;
-        for (i, tsp) in nivel.tsps.iter().enumerate() {
+        for tsp in &nivel.tsps {
             let data = render::escena::tsp_mesh(tsp);
             tris += data.triangles();
-            meshes.push(match old.get(i) {
-                Some(&id) => {
-                    gpu.update_mesh(id, &data);
-                    id
-                }
-                None => gpu.create_mesh(&data),
-            });
+            meshes.push(gpu.create_mesh(&data));
         }
+        let anim = cielo::AnimColors::new(&nivel.bsd.scene);
+        let sky = cielo::SkyMeshes::new(gpu, &nivel.bsd.scene);
         let s = &nivel.bsd.scene;
         log::info!(
             "nivel {id}: {} compartimentos, {tris} triángulos, niebla {} ({:?}), fondo {:?}, cielo {:?}, en {:.0} ms",
@@ -130,7 +137,12 @@ impl Visor {
             s.sky_color,
             t0.elapsed().as_secs_f64() * 1000.0
         );
-        self.escena = Some(Escena { nivel, meshes });
+        self.escena = Some(Escena {
+            nivel,
+            meshes,
+            anim,
+            sky,
+        });
         self.al_inicio();
     }
 
@@ -143,6 +155,7 @@ impl Visor {
                 (e.nivel.centro(), 0.0)
             }
         };
+        log::info!("inicio: {pos:?}, guiñada {:.0}°", yaw.to_degrees());
         self.camera = Camera {
             pos: Vec3::new(
                 f32::from(pos[0]),
@@ -169,11 +182,18 @@ impl Visor {
         self.cargar(&id);
     }
 
-    fn frame_desc<'a>(&self, camera: &'a Camera, draws: &'a [Draw]) -> Frame<'a> {
+    /// Lo que se dibuja con la cámara `camera`; `anim` guarda los colores animados para el fotograma.
+    fn frame_desc<'a>(
+        &self,
+        camera: &'a Camera,
+        draws: &'a [Draw],
+        anim: &'a mut Vec<[u8; 3]>,
+    ) -> Frame<'a> {
         let Some(e) = &self.escena else {
             return Frame {
                 camera,
                 clear: [0; 3],
+                sky: None,
                 fog: None,
                 anim_colors: None,
                 draws,
@@ -188,6 +208,7 @@ impl Visor {
                 s.back_color
             },
         });
+        *anim = e.anim.as_ref().map(|a| a.current()).unwrap_or_default();
         Frame {
             camera,
             clear: if s.no_back_color != 0 {
@@ -195,33 +216,37 @@ impl Visor {
             } else {
                 s.back_color
             },
+            sky: (s.sky_color != [0; 3])
+                .then(|| render::cielo::sky_bands(s.sky_color, camera.pitch)),
             fog,
-            anim_colors: None,
+            anim_colors: e.anim.as_ref().map(|_| anim.as_slice()),
             draws,
         }
     }
 
-    fn draws(&self) -> Vec<Draw> {
-        self.escena
-            .as_ref()
-            .map(|e| {
-                e.meshes
-                    .iter()
-                    .map(|&mesh| Draw {
-                        mesh,
-                        model: Mat4::IDENTITY,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+    /// Los compartimentos y, centrados en el ojo, las estrellas y la luna.
+    fn draws(&self, eye: Vec3) -> Vec<Draw> {
+        let Some(e) = &self.escena else {
+            return Vec::new();
+        };
+        let sky = e.sky.iter().flat_map(|s| s.meshes()).map(|mesh| Draw {
+            mesh,
+            model: Mat4::from_translation(eye),
+        });
+        sky.chain(e.meshes.iter().map(|&mesh| Draw {
+            mesh,
+            model: Mat4::IDENTITY,
+        }))
+        .collect()
     }
 
     /// `--captura`: dibuja un fotograma en un PNG y sale.
     #[cfg(not(target_arch = "wasm32"))]
     fn capturar(&mut self, path: &str) {
-        let draws = self.draws();
         let camera = self.camera;
-        let frame = self.frame_desc(&camera, &draws);
+        let draws = self.draws(camera.pos);
+        let mut anim = Vec::new();
+        let frame = self.frame_desc(&camera, &draws, &mut anim);
         let img = self.renderer.capture(&frame);
         let res = std::fs::File::create(path)
             .map_err(|e| e.to_string())
@@ -279,6 +304,14 @@ impl App for Visor {
 
     fn tick(&mut self, input: &Input) {
         self.prev = self.camera;
+        if let Some(e) = &mut self.escena {
+            if let Some(a) = &mut e.anim {
+                a.tick();
+            }
+            if let Some(s) = &mut e.sky {
+                s.tick(self.renderer.gpu());
+            }
+        }
 
         if input.clicked(MouseButton::Left) && !self.window.grabbed() {
             self.window.set_grab(true);
@@ -336,8 +369,9 @@ impl App for Visor {
             pitch: self.prev.pitch + (self.camera.pitch - self.prev.pitch) * alpha,
             ..self.camera
         };
-        let draws = self.draws();
-        let frame = self.frame_desc(&camera, &draws);
+        let draws = self.draws(camera.pos);
+        let mut anim = Vec::new();
+        let frame = self.frame_desc(&camera, &draws, &mut anim);
         self.window.pre_present_notify();
         self.renderer.render(&frame);
     }

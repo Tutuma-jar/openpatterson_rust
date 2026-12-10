@@ -6,6 +6,7 @@
 //! semitransparente queda en el mismo espacio de color que en la consola.
 
 mod camara;
+pub mod cielo;
 pub mod escena;
 mod mundo;
 
@@ -14,7 +15,7 @@ use std::fmt;
 pub use camara::{Camera, TAN_HALF_FOV_Y};
 pub use glam;
 pub use mundo::{
-    Draw, FACE_SEMI, FACE_UNTEXTURED, Fog, Frame, MeshData, MeshId, Tri, TriTex, Vertex,
+    Draw, FACE_SEMI, FACE_SKY, FACE_UNTEXTURED, Fog, Frame, MeshData, MeshId, Tri, TriTex, Vertex,
 };
 
 use mundo::{DEPTH_FORMAT, World};
@@ -159,6 +160,11 @@ impl Gpu {
 
     pub fn create_mesh(&mut self, data: &MeshData) -> MeshId {
         self.world.create_mesh(&self.device, data)
+    }
+
+    /// Suelta una malla que ya no se va a dibujar.
+    pub fn free_mesh(&mut self, id: MeshId) {
+        self.world.free_mesh(id);
     }
 
     pub fn update_mesh(&mut self, id: MeshId, data: &MeshData) {
