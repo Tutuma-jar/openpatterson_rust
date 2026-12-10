@@ -1,16 +1,18 @@
 //! La aplicación: por ahora, un visor de niveles con cámara libre.
 //!
 //! Controles: clic para capturar el ratón (Esc lo suelta), WASD para moverse, E y Q para subir y
-//! bajar, Mayús para ir rápido, N y B para el nivel siguiente y el anterior, R para volver al inicio
-//! y F para quitar o poner la niebla.
+//! bajar, Mayús para ir rápido, N y B para el nivel siguiente y el anterior, R para volver al inicio,
+//! F para quitar o poner la niebla y M para pasar los personajes a su siguiente animación.
 //!
 //! Parámetros (`--nombre valor` en escritorio, `?nombre=valor` en web): `nivel` (`1_1`), `disco`
 //! (escritorio: la imagen, o `OPENPATTERSON_DISC`; web: una dirección de donde descargarla, para
-//! desarrollo) y `vista` (`x,y,z,guiñada,cabeceo`, ángulos en grados). En escritorio además
-//! `captura` (dibuja un fotograma en ese PNG y sale).
+//! desarrollo), `vista` (`x,y,z,guiñada,cabeceo`, ángulos en grados) y `animacion` (número de la
+//! animación con la que arrancan los personajes que la tienen). En escritorio además `captura`
+//! (dibuja un fotograma en ese PNG y sale) y `pasos` (pasos de lógica antes de la captura).
 
 mod cielo;
 mod nivel;
+mod personajes;
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -38,6 +40,7 @@ struct Escena {
     /// Mallas de los modelos y los objetos que las usan.
     model_meshes: Vec<MeshId>,
     objetos: Vec<Draw>,
+    personajes: personajes::Personajes,
     anim: Option<cielo::AnimColors>,
     sky: Option<cielo::SkyMeshes>,
 }
@@ -116,6 +119,7 @@ impl Visor {
                 .iter()
                 .chain(&old.model_meshes)
                 .copied()
+                .chain(old.personajes.meshes())
                 .chain(old.sky.iter().flat_map(|s| s.meshes()))
             {
                 gpu.free_mesh(id);
@@ -133,12 +137,20 @@ impl Visor {
         let mut por_def = std::collections::HashMap::new();
         let mut model_meshes = Vec::new();
         let mut objetos = Vec::new();
+        let mut personajes = personajes::Personajes::default();
         let (mut sin_def, mut sin_malla) = (0, 0);
         for o in nivel.objetos() {
             let Some(def) = nivel.bsd.obj_def(o.def) else {
                 sin_def += 1;
                 continue;
             };
+            let model = render::escena::obj_matrix(o.pos, o.rot, def.scale);
+            if personajes::tiene_esqueleto(def) {
+                if !personajes.add(gpu, &nivel.bsd, def, model) {
+                    sin_malla += 1;
+                }
+                continue;
+            }
             let mesh = *por_def.entry(o.def).or_insert_with(|| {
                 render::escena::objdef_mesh(def).map(|m| {
                     let id = gpu.create_mesh(&m);
@@ -150,14 +162,12 @@ impl Visor {
                 sin_malla += 1;
                 continue;
             };
-            objetos.push(Draw {
-                mesh,
-                model: render::escena::obj_matrix(o.pos, o.rot, def.scale),
-            });
+            objetos.push(Draw { mesh, model });
         }
         log::info!(
-            "objetos: {} dibujados, {sin_malla} sin malla rígida, {sin_def} sin ObjDef",
-            objetos.len()
+            "objetos: {} rígidos, {} con esqueleto, {sin_malla} sin malla, {sin_def} sin ObjDef",
+            objetos.len(),
+            personajes.len()
         );
         let anim = cielo::AnimColors::new(&nivel.bsd.scene);
         let sky = cielo::SkyMeshes::new(gpu, &nivel.bsd.scene);
@@ -176,6 +186,7 @@ impl Visor {
             meshes,
             model_meshes,
             objetos,
+            personajes,
             anim,
             sky,
         });
@@ -274,12 +285,37 @@ impl Visor {
             model: Mat4::IDENTITY,
         }))
         .chain(e.objetos.iter().copied())
+        .chain(e.personajes.draws())
         .collect()
+    }
+
+    /// Un paso de lo que se anima en la escena; con `otra`, los personajes pasan a su siguiente
+    /// animación.
+    fn avanzar(&mut self, otra: bool) {
+        let Some(e) = &mut self.escena else { return };
+        let gpu = self.renderer.gpu();
+        if let Some(a) = &mut e.anim {
+            a.tick();
+        }
+        if let Some(s) = &mut e.sky {
+            s.tick(gpu);
+        }
+        if otra {
+            e.personajes.siguiente(gpu, &e.nivel.bsd);
+        } else {
+            e.personajes.tick(gpu, &e.nivel.bsd);
+        }
     }
 
     /// `--captura`: dibuja un fotograma en un PNG y sale.
     #[cfg(not(target_arch = "wasm32"))]
     fn capturar(&mut self, path: &str) {
+        let pasos: u32 = platform::arg("pasos")
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(0);
+        for _ in 0..pasos {
+            self.avanzar(false);
+        }
         let camera = self.camera;
         let draws = self.draws(camera.pos);
         let mut anim = Vec::new();
@@ -332,6 +368,10 @@ impl App for Visor {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "1_1".into());
         visor.cargar(&id);
+        let animacion = platform::arg("animacion").and_then(|a| a.parse().ok());
+        if let (Some(n), Some(e)) = (animacion, &mut visor.escena) {
+            e.personajes.poner(visor.renderer.gpu(), &e.nivel.bsd, n);
+        }
         if let Some(cam) = platform::arg("vista").as_deref().and_then(parse_vista) {
             visor.camera = cam;
             visor.prev = cam;
@@ -341,14 +381,7 @@ impl App for Visor {
 
     fn tick(&mut self, input: &Input) {
         self.prev = self.camera;
-        if let Some(e) = &mut self.escena {
-            if let Some(a) = &mut e.anim {
-                a.tick();
-            }
-            if let Some(s) = &mut e.sky {
-                s.tick(self.renderer.gpu());
-            }
-        }
+        self.avanzar(input.pressed(Key::KeyM));
 
         if input.clicked(MouseButton::Left) && !self.window.grabbed() {
             self.window.set_grab(true);

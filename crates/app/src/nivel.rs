@@ -121,8 +121,10 @@ pub struct Objeto {
 }
 
 impl Nivel {
-    /// Los objetos del escenario: las entidades de las clases 2 y 6 con el `ObjDef` que crean.
+    /// Los objetos del escenario y los enemigos: las entidades de las clases 2, 3 y 6 con el primer
+    /// `ObjDef` de su lista, el que crean (en los enemigos, los demás son su equipo).
     pub fn objetos(&self) -> Vec<Objeto> {
+        use assets::bsd::ClassExt;
         let Some(ents) = &self.bsd.entities else {
             return Vec::new();
         };
@@ -130,8 +132,9 @@ impl Nivel {
             .iter()
             .filter_map(|e| {
                 let d = &e.def;
-                let ext = &d.script.as_ref()?.class;
-                let assets::bsd::ClassExt::Prop { obj_defs, .. } = ext else {
+                let (ClassExt::Prop { obj_defs, .. } | ClassExt::Enemy { obj_defs, .. }) =
+                    &d.script.as_ref()?.class
+                else {
                     return None;
                 };
                 Some(Objeto {
