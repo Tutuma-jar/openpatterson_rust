@@ -455,3 +455,95 @@ impl App for Visor {
 pub fn run() {
     platform::run::<Visor>(Options::from_env("openpatterson"));
 }
+
+/// Con `OPENPATTERSON_DISC`, carga cada nivel de la misión 1 y lo dibuja sin ventana desde el punto de
+/// inicio. Sin la variable, se salta: el repositorio no contiene datos del disco.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use render::Gpu;
+
+    #[test]
+    fn mision_1_se_dibuja() {
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut gpu = match pollster::block_on(Gpu::headless()) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("prueba saltada: {e}");
+                return;
+            }
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let ids: Vec<String> = nivel::ids(&disc)
+            .into_iter()
+            .filter(|id| id.starts_with("1_"))
+            .collect();
+        assert_eq!(ids, ["1_1", "1_2", "1_3"]);
+        for id in &ids {
+            let nivel = nivel::cargar(&mut disc, id).expect("cargar el nivel");
+            gpu.upload_vram(0, 0, 1024, 512, &nivel.vram.data);
+            let mut meshes = Vec::new();
+            let mut draws = Vec::new();
+            for tsp in &nivel.tsps {
+                let id = gpu.create_mesh(&render::escena::tsp_mesh(tsp));
+                meshes.push(id);
+                draws.push(Draw {
+                    mesh: id,
+                    model: Mat4::IDENTITY,
+                });
+            }
+            let mut personajes = personajes::Personajes::default();
+            for o in nivel.objetos() {
+                let Some(def) = nivel.bsd.obj_def(o.def) else {
+                    continue;
+                };
+                let model = render::escena::obj_matrix(o.pos, o.rot, def.scale);
+                if personajes::tiene_esqueleto(def) {
+                    personajes.add(&mut gpu, &nivel.bsd, def, model);
+                } else if let Some(m) = render::escena::objdef_mesh(def) {
+                    let id = gpu.create_mesh(&m);
+                    meshes.push(id);
+                    draws.push(Draw { mesh: id, model });
+                }
+            }
+            assert!(personajes.len() > 0, "{id}: sin personajes");
+            for _ in 0..30 {
+                personajes.tick(&mut gpu, &nivel.bsd);
+            }
+            draws.extend(personajes.draws());
+            let (pos, rot) = nivel.inicio().expect("punto de inicio");
+            let camera = Camera {
+                pos: Vec3::new(
+                    f32::from(pos[0]),
+                    f32::from(pos[1]) + f32::from(nivel::EYE_HEIGHT),
+                    f32::from(pos[2]),
+                ),
+                yaw: f32::from(rot) * TAU / 4096.0,
+                ..Default::default()
+            };
+            // Magenta: 255 y 0 salen iguales con cualquier conversión.
+            let clear = [255, 0, 255];
+            let img = gpu.capture(
+                &Frame {
+                    camera: &camera,
+                    clear,
+                    sky: None,
+                    fog: None,
+                    anim_colors: None,
+                    draws: &draws,
+                },
+                320,
+                240,
+            );
+            // Lo dibujado tapa al menos la mitad del fondo.
+            let fondo = img.rgba.chunks(4).filter(|p| p[..3] == clear).count();
+            assert!(fondo * 2 < 320 * 240, "{id}: {fondo} píxeles de fondo");
+            for m in meshes.into_iter().chain(personajes.meshes()) {
+                gpu.free_mesh(m);
+            }
+        }
+    }
+}

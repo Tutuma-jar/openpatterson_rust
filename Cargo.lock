@@ -146,6 +146,7 @@ dependencies = [
  "log",
  "platform",
  "png",
+ "pollster",
  "render",
 ]
 
