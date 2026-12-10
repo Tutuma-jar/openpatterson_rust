@@ -1,0 +1,17 @@
+[package]
+name = "extract"
+description = "Lista y exporta el contenido del disco de Medal of Honor a formatos estándar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Solo escritorio: en wasm32 la herramienta compila vacía.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+disc.workspace = true
+assets.workspace = true
+png.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -6,3 +6,7 @@
 *.bin
 *.cue
 *.iso
+
+# Salida de tools/extract.
+/salida
+/.claude/worktrees
