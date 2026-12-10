@@ -1,0 +1,2463 @@
+//! Los soldados y los perros (`enemy.c`, `enemy_attach.c`, `ai_sight.c`; `Ai_Step` y compañía de
+//! `anim.c`; las órdenes de IA de `anim_cmd.c`; `docs/motor/ia.md` y `enemigos.md` del decomp).
+//!
+//! El cerebro de un soldado no está en C: está en los programas de animación de su modelo, que deciden
+//! cuándo cubrirse, avanzar, disparar o caer. Aquí está lo que esos programas piden al motor: las
+//! variables de sistema, la percepción (orden 46, [`puede_ver`]), las cinco conductas de movimiento
+//! (orden 47 y [`Enemigo::paso_ia`]), los puntos de la escena y las rutas, el control de fuego
+//! (`Enemy_Fire`), el daño (`Enemy_OnDamage`) y el movimiento del cuerpo (`Obj_Move` con el avance de la
+//! pose, `Obj_ApplyAnimMotion`).
+//!
+//! Los objetos que el programa guarda en sus variables (el blanco, el más cercano de un tipo) van como
+//! [`referencia`] de su entidad; los puntos (el destino del guion, el de la alerta), como [`META`] y
+//! [`ALERTA`].
+
+use serde::{Deserialize, Serialize};
+
+use crate::anim::{self, Animador, Entorno, sys};
+use crate::entidad::Handle;
+use crate::escenario::{ClaseActor, Escenario, Foto, ModeloActor};
+use crate::fijo::{Fx, Vec3Fx};
+use crate::gte::{Matriz, girar, rot_yxz};
+use crate::paredes::{Choque, deslizar};
+use crate::proyectil::{self, Clase, Proyectil, Tirador};
+use crate::rand::Rand;
+use crate::rayo;
+use crate::suelo::suelo;
+use crate::trig::ratan2;
+
+/// Tipos de objeto (`TYPE_*`).
+pub mod tipo {
+    pub const JUGADOR: i32 = 1;
+    pub const EXPLOSION: i32 = 0x31;
+    pub const BALA_ENEMIGA: i32 = 0x13F4;
+    pub const SOLDADO: i32 = 0x1402;
+    pub const PERRO: i32 = 0x1405;
+}
+
+/// Bits de `Obj.flags` (`OBJ_*`).
+pub mod obj {
+    pub const ACTOR: u32 = 0x4;
+    pub const CHOCA: u32 = 0x8;
+    pub const ENEMIGO: u32 = 0x10;
+    pub const GRAVEDAD: u32 = 0x20;
+    pub const PERRO: u32 = 0x40;
+    pub const MOVIMIENTO_POSE: u32 = 0x1000;
+    pub const BORRAR_FUERA: u32 = 0x8000;
+    pub const BORRADO: u32 = 0x8_0000;
+    pub const ROTO: u32 = 0x10_0000;
+    pub const NO_DIBUJAR_FUERA: u32 = 0x100_0000;
+    pub const NO_POSAR_FUERA: u32 = 0x200_0000;
+    pub const ACIERTO_CONTADO: u32 = 0x1000_0000;
+    pub const MUERTO: u32 = 0x2000_0000;
+}
+
+/// Bits de `Obj.flags2` (`OBJ2_*`).
+pub mod obj2 {
+    pub const EN_PUNTO: u32 = 0x80;
+    pub const AGACHADO: u32 = 0x800;
+    pub const CUENTA_BAJA: u32 = 0x8000;
+    pub const DESARMA: u32 = 0x2_0000;
+    pub const CEDE_HUECO: u32 = 0x4_0000;
+    pub const PARA_EN_BORDE: u32 = 0x20_0000;
+}
+
+/// Bits de `Obj.state` de los personajes (`ST_*`), además de los de [`anim::st`].
+pub mod st {
+    pub const DEJA_SUELO: u32 = 0x1;
+    pub const TOPA: u32 = 0x2;
+    pub const SIN_BLANCO: u32 = 0x10;
+    pub const GOLPE_DETRAS: u32 = 0x20;
+    pub const GOLPE_DELANTE: u32 = 0x40;
+    pub const MURIO: u32 = 0x4000;
+    pub const PARED: u32 = 0x8000;
+    pub const EN_PUNTO: u32 = 0x40_0000;
+    pub const RUTA_INICIO: u32 = 0x80_0000;
+    pub const RUTA_FIN: u32 = 0x100_0000;
+    pub const BORDE: u32 = 0x8000_0000;
+}
+
+/// Bits de `Obj.request` de los personajes (`REQ_*`).
+pub mod req {
+    pub const FIN_RAFAGA: u32 = 0x1;
+    pub const PARED: u32 = 0x2;
+    pub const ALARMA: u32 = 0x100;
+    pub const META: u32 = 0x8000;
+    pub const ALERTADO: u32 = 0x1_0000;
+}
+
+/// Conductas de la IA (`AI_*`).
+pub mod ai {
+    pub const PERSEGUIR: i32 = 0x1;
+    pub const RUTA: i32 = 0x2;
+    pub const PAREDES: i32 = 0x4;
+    pub const SIN_USO: i32 = 0x400;
+    pub const PUNTO_ESCENA: i32 = 0x800;
+    pub const PUNTO: i32 = 0x1000;
+    pub const HUIR: i32 = 0x4000;
+    /// Las que mueven (`AI_MOVES`): se excluyen entre sí.
+    pub const MUEVEN: i32 = 0x5C03;
+}
+
+/// Bits de `AiBlock.status` (`AIS_*`).
+pub mod ais {
+    pub const GIRA_MAS: i32 = 0x1;
+    pub const GIRA_MENOS: i32 = 0x2;
+    pub const PARED_DELANTE: i32 = 0x4;
+    pub const PARED_LADO1: i32 = 0x8;
+    pub const PARED_LADO2: i32 = 0x10;
+    pub const GIRO_OBJETO: i32 = 0x20;
+}
+
+/// Consultas de la orden 46 y la 31 (`QRY_*`).
+mod qry {
+    pub const VIDA: i32 = 1;
+    pub const ALTURA: i32 = 3;
+    pub const FUERA: i32 = 4;
+    pub const SIN_TOQUES: i32 = 5;
+    pub const INVULNERABLE: i32 = 6;
+    pub const OBJETO: i32 = 8;
+    pub const DIST: i32 = 9;
+    pub const DIST_ARG: i32 = 10;
+    pub const VE_CERCA: i32 = 11;
+    pub const ANGULO: i32 = 12;
+    pub const YO: i32 = 13;
+    pub const ANIM: i32 = 14;
+    pub const EN_LA_MIRA: i32 = 15;
+    pub const VE: i32 = 16;
+    pub const OYE: i32 = 17;
+    pub const VE_SIN_OBJETOS: i32 = 18;
+    pub const RADIO_LIMITES: i32 = 19;
+    pub const RADIO: i32 = 20;
+}
+
+/// Datos de un punto de la escena (órdenes 52 y 53, `POINT_*`).
+mod punto {
+    pub const VAR: i32 = 1;
+    pub const ID: i32 = 2;
+    pub const PARAM: i32 = 3;
+    pub const CLASE: i32 = 4;
+    pub const LADO: i32 = 5;
+    pub const USUARIO: i32 = 6;
+    pub const COBERTURA: i32 = 7;
+}
+
+/// Variables con uso fijo en los soldados (`VAR_*`, `EVAR_*`).
+pub mod evar {
+    pub const ALCANCE_LEJOS: i32 = 5;
+    pub const ALCANCE_MEDIO: i32 = 6;
+    pub const ALCANCE_CERCA: i32 = 7;
+    pub const PUNTERIA: i32 = 8;
+    pub const PIEZA: i32 = 0xC;
+    pub const VIDA: i32 = 0xD;
+    pub const ARMA: i32 = 0xF;
+    pub const GUINADA: i32 = 0x13;
+    pub const FUEGO: i32 = 0x16;
+    pub const HERIDO_POR: i32 = 0x18;
+    pub const ACOPLE: i32 = 0x1A;
+    pub const ACOPLE_ARG: i32 = 0x1B;
+    pub const EFECTO: i32 = 0x1C;
+}
+
+/// El rumbo del perro mientras corre su programa (`DVAR_YAW`).
+pub const DVAR_GUINADA: i32 = 0xE;
+
+/// Modos de fuego (`EFIRE_*`).
+pub mod efire {
+    pub const NADA: i32 = 0;
+    pub const RAFAGAS: i32 = 1;
+    pub const UNA: i32 = 2;
+    pub const DELANTE: i32 = 3;
+    pub const CUALQUIER_ANGULO: i32 = 4;
+}
+
+/// Modos de ruta (`PATH_*`).
+mod ruta {
+    pub const ADELANTE: i32 = 0;
+    pub const ATRAS: i32 = 1;
+    pub const IDA_Y_VUELTA: i32 = 2;
+}
+
+/// Disparadores por canal de un soldado (`Obj_Create(…, 0x28, …)`) y de un perro (0x14).
+pub const DISPARADORES: usize = 0x28;
+pub const DISPARADORES_PERRO: usize = 0x14;
+/// Articulación del ojo (`AiBlock.eyeJoint`).
+pub const ARTICULACION_OJO: u16 = 0xD;
+/// El punto de destino del propio objeto (`SYS_GOAL`, `&obj->goal`) y el de la última alerta
+/// (`SYS_ALERT_POS`, `&g_AlertQueue.pos`) como valor de variable.
+pub const META: i32 = 0x7F00_0001;
+pub const ALERTA: i32 = 0x7F00_0002;
+/// Cascos: un tiro en la cabeza los hace saltar y el soldado sobrevive (`MODEL_HELMET`).
+pub const CASCOS: [u32; 2] = [0x8A52_2920, 0xAA17_14FE];
+/// Gravedad y caída máxima (`Obj_Move`).
+const GRAVEDAD: i32 = 0x2_0000;
+const CAIDA_MAX: i32 = 0x4B_0000;
+/// Salud por debajo de la cual el soldado muere (`Enemy_OnDamage`), en %.
+const VIDA_MINIMA: i32 = 10;
+/// Vida de una bala de soldado (`Bullet_Create`: 0xF) y del cohete (`Rocket_Create` · 2).
+const VIDA_BALA: u16 = 0xF;
+const VIDA_COHETE: u16 = 0x1E * 2;
+const DANO_COHETE: i32 = 0x1E_0000;
+
+/// Un objeto como valor de variable: su entidad (negativo, para no confundirse con un número).
+pub fn referencia(h: Handle) -> i32 {
+    (0x8000_0000 | (u32::from(h.generacion & 0x7FFF) << 16) | u32::from(h.indice)) as i32
+}
+
+/// La entidad de un valor de variable hecho con [`referencia`].
+pub fn de_referencia(v: i32) -> Option<Handle> {
+    if v >= 0 || v == -1 {
+        return None;
+    }
+    let v = v as u32;
+    Some(Handle {
+        indice: (v & 0xFFFF) as u16,
+        generacion: ((v >> 16) & 0x7FFF) as u16,
+    })
+}
+
+/// La longitud aproximada de un vector de 16 bits (`Vec_ApproxLen`, `inl_Dist`): la mayor componente
+/// más un cuarto de las otras dos.
+pub fn aprox(v: [i32; 3]) -> i32 {
+    let mut c = v.map(|x| i32::from(x as i16).abs());
+    c.sort_unstable();
+    c[2] + ((c[0] + c[1]) >> 2)
+}
+
+/// Un ángulo de 16 bits a ±media vuelta (`Angle_Wrap`).
+pub fn envolver(a: i32) -> i32 {
+    let mut a = i32::from(a as i16);
+    while a < -0x800 {
+        a += 0x1000;
+    }
+    while a > 0x800 {
+        a -= 0x1000;
+    }
+    a
+}
+
+fn unidades(p: Vec3Fx) -> [i32; 3] {
+    [p.x.0 >> 16, p.y.0 >> 16, p.z.0 >> 16]
+}
+
+fn resta(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
+    std::array::from_fn(|k| a[k] - b[k])
+}
+
+/// `rot` (16.16) a `>> 16` por eje.
+fn angulos(rot: [i32; 3]) -> [i32; 3] {
+    rot.map(|r| r >> 16)
+}
+
+/// El producto vectorial en y de dos vectores en planta (`gte_op12`, MAC2 con el desplazamiento de
+/// 12): `(a.z·b.x − a.x·b.z) >> 12`.
+fn cruz_y(a: [i32; 3], b: [i32; 3]) -> i32 {
+    ((i64::from(a[2] as i16) * i64::from(b[0] as i16)
+        - i64::from(a[0] as i16) * i64::from(b[2] as i16))
+        >> 12) as i32
+}
+
+fn punto(a: [i32; 3], b: [i32; 3]) -> i32 {
+    (0..3)
+        .map(|k| i64::from(a[k] as i16) * i64::from(b[k] as i16))
+        .sum::<i64>() as i32
+}
+
+/// El bloque de IA (`AiBlock`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Ia {
+    /// Conductas en marcha (`AI_*`) y estado del paso (`AIS_*`).
+    pub modos: i32,
+    pub estado: i32,
+    /// El objeto perseguido (una [`referencia`]), el giro por paso y la distancia de frenado.
+    pub objetivo: i32,
+    pub giro: i32,
+    pub lenta: i32,
+    /// Variables donde dejar la distancia que falta (`chaseVar`, `pointDistVar`, `goalDistVar`).
+    pub var_persecucion: i32,
+    pub var_punto: i32,
+    pub var_meta: i32,
+    /// El punto de `AI_POINT` ([`META`] o [`ALERTA`]) y la distancia de llegada.
+    pub punto_meta: i32,
+    pub llegada: i32,
+    /// El punto de la escena de `AI_SCENE_POINT` y el que ocupa (−1, ninguno).
+    pub punto: i32,
+    pub ocupado: i32,
+    pub aproximacion: bool,
+    pub aprox: [i32; 2],
+    pub destino: [i32; 3],
+    /// La ruta, su modo, el sentido y el punto por el que va.
+    pub camino: i32,
+    pub modo_camino: i32,
+    pub paso_camino: i32,
+    pub waypoint: i32,
+    pub rapidez: i32,
+    pub crucero: i32,
+    /// Los radios de crucero del objeto (los que devuelve `Ai_ResetSize`).
+    pub radio: i32,
+    pub radio_limites: i32,
+    pub radio_pared: i32,
+    pub lado_pared: i32,
+    pub reves_pared: i32,
+    pub sonda: [i32; 2],
+    pub sonda_base: [i32; 2],
+    pub alcance_vista: i32,
+    pub alcance_oido: i32,
+    /// La mitad del campo de visión (`fov · 11`) y la dispersión del tiro.
+    pub fov: i32,
+    pub dispersion: i32,
+    pub pos_guardada: Vec3Fx,
+}
+
+/// El control de fuego (`EnemyCtl`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Fuego {
+    pub estado: i32,
+    pub espera: i32,
+    pub rafaga: i32,
+    pub pausa: i32,
+}
+
+/// Todo lo de un personaje salvo su programa de animación.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Cuerpo {
+    pub pos: Vec3Fx,
+    /// `Obj.rot` en 16.16 de 4096 por vuelta.
+    pub rot: [i32; 3],
+    /// Donde estaba al empezar el paso (`prevPos`) y la última posición segura (`safePos`).
+    pub previa: Vec3Fx,
+    pub segura: Vec3Fx,
+    pub vel: [i32; 3],
+    pub rapidez: i32,
+    pub acel: i32,
+    pub rapidez_max: i32,
+    pub giro: [i32; 3],
+    /// Desplazamiento forzado de este paso (`Obj.move`): el avance de la pose.
+    pub mov: [i32; 3],
+    pub en_suelo: bool,
+    pub suelo_y: i32,
+    /// `velScale` (16.16).
+    pub escala_vel: i32,
+    pub radio: i32,
+    pub radio_limites: i32,
+    pub radio_pared: i32,
+    /// `Obj.height`, 16.16.
+    pub alto: i32,
+    /// Salud, 16.16.
+    pub vida: i32,
+    pub vida_max: i32,
+    /// El destino que le da el guion (`Obj.goal`, `goalRot`).
+    pub meta: [i32; 3],
+    pub meta_rot: i32,
+    pub ia: Ia,
+    pub fuego: Fuego,
+    /// Clase y radio en curso de cada pieza de golpe (`ObjPart.kind`, `radius`).
+    pub piezas: Vec<[i32; 2]>,
+    /// Lleva algo en la cabeza que puede saltar, y si es un casco.
+    pub cabeza: bool,
+    pub casco: bool,
+    /// Ya soltó lo que lleva al morir.
+    pub soltado: bool,
+}
+
+/// Un soldado o un perro.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Enemigo {
+    /// Su entidad (posición y modelo para dibujarlo y apuntarle).
+    pub entidad: Handle,
+    /// Su índice en [`Escenario::soldados`].
+    pub def: u16,
+    pub modelo: u32,
+    pub clase: ClaseActor,
+    /// `Obj.instance` (`g_NextEnemyId`).
+    pub instancia: i32,
+    pub anim: Animador,
+    pub c: Cuerpo,
+}
+
+/// Lo que un personaje ve de otro objeto: una foto de todos al empezar el paso de los personajes.
+#[derive(Debug, Clone)]
+pub struct Otro {
+    pub h: Handle,
+    pub tipo: i32,
+    pub instancia: i32,
+    pub pos: Vec3Fx,
+    pub rot_y: i32,
+    pub alto: i32,
+    pub vida: i32,
+    pub vivo: bool,
+    /// Agachado (`OBJ2_CROUCHED`, `PL_CROUCHED`).
+    pub agachado: bool,
+    /// El jugador: su número, su cabeceo, su ranura de arma y el programa de su arma.
+    pub jugador: Option<usize>,
+    pub cabeceo: i32,
+    pub arma: i32,
+    pub anim_arma: i32,
+    /// `varBits` (el bit 9 dice si oye la voz de alerta).
+    pub bits: u32,
+}
+
+/// La foto del mundo que leen los personajes en un paso.
+#[derive(Debug, Clone, Default)]
+pub struct Vista {
+    pub otros: Vec<Otro>,
+    /// El punto de la alarma en marcha (−1, ninguna) y dónde se dio la última voz de alerta.
+    pub alarma: i32,
+    pub alerta: [i32; 3],
+    /// El alcance cercano común (`g_EnemyNearRange`): un tercio del del primer soldado.
+    pub cerca: Option<i32>,
+}
+
+impl Vista {
+    fn otro(&self, h: Handle) -> Option<&Otro> {
+        self.otros.iter().find(|o| o.h == h)
+    }
+}
+
+/// Lo que un personaje hace a los demás en su paso: se aplica después.
+#[derive(Debug, Clone, Default)]
+pub struct Salida {
+    /// Bits de `request` (`false`) o `state` (`true`) a otra entidad.
+    pub bits: Vec<(Handle, u32, bool)>,
+    pub proyectiles: Vec<Proyectil>,
+    /// Alarma pedida: el punto y quién la da.
+    pub alarma: Option<(i32, Handle)>,
+    /// El alcance cercano común, si lo fijó este.
+    pub cerca: Option<i32>,
+}
+
+/// Lo que mira un personaje de sí mismo para ver.
+struct Ojo {
+    pos: [i32; 3],
+    frente: i32,
+}
+
+/// El ojo de un personaje en el mundo (articulación 0xD y un punto delante en sus ejes).
+fn ojo(c: &Cuerpo, f: Option<&Foto>) -> Ojo {
+    let m = rot_yxz(angulos(c.rot));
+    let p = unidades(c.pos);
+    let (o, d) = f.map_or(([0, -160, 0], [0, -160, 100]), |f| {
+        (f.ojo.map(i32::from), f.delante.map(i32::from))
+    });
+    let a = girar(&m, o.map(|x| x as i16));
+    let b = girar(&m, d.map(|x| x as i16));
+    Ojo {
+        pos: std::array::from_fn(|k| p[k] + a[k]),
+        frente: ratan2(b[0] - a[0], b[2] - a[2]),
+    }
+}
+
+/// Una posición en unidades.
+pub fn aprox_pos(p: Vec3Fx) -> [i32; 3] {
+    unidades(p)
+}
+
+/// La foto del fotograma de pose en curso de un personaje.
+pub fn foto_de<'a>(actor: &'a ModeloActor, a: &Animador) -> Option<&'a Foto> {
+    foto(actor, a)
+}
+
+/// La foto del fotograma de pose en curso.
+fn foto<'a>(actor: &'a ModeloActor, a: &Animador) -> Option<&'a Foto> {
+    let p = a.pose;
+    actor
+        .fotos
+        .get(usize::try_from(p.anim).ok()?)?
+        .get(usize::try_from(p.fotograma).ok()?)
+}
+
+/// Si el personaje ve el punto de un blanco (`Ai_CanSee`): a menos de `alcance`, dentro de la mitad del
+/// campo de visión desde el ojo y sin escenario en medio (trazado desde el blanco). Los objetos que tapan
+/// la vista (`OBJ2_BLOCKS_SIGHT`) no se miran.
+pub fn puede_ver(
+    esc: &Escenario,
+    c: &Cuerpo,
+    f: Option<&Foto>,
+    blanco: Vec3Fx,
+    alto: i32,
+    agachado: bool,
+    alcance: i32,
+) -> bool {
+    let alto = if agachado { alto >> 1 } else { alto };
+    let o = ojo(c, f);
+    let b = [
+        blanco.x.0 >> 16,
+        (blanco.y.0 - alto) >> 16,
+        blanco.z.0 >> 16,
+    ];
+    let dir = resta(b, o.pos).map(|x| i32::from(x as i16));
+    let d = envolver(ratan2(dir[0], dir[2]) - o.frente).abs();
+    let dist = aprox(dir);
+    if dist >= i32::from(alcance as i16) || d >= c.ia.fov {
+        return false;
+    }
+    let hasta = Vec3Fx::new(blanco.x, Fx(blanco.y.0 - alto), blanco.z);
+    let desde = Vec3Fx::new(Fx(o.pos[0] << 16), Fx(o.pos[1] << 16), Fx(o.pos[2] << 16));
+    rayo::mundo(esc, hasta, desde).is_none()
+}
+
+/// El ángulo de `desde` (con guiñada `rot_y`, 16.16) hacia `hacia`, a ±media vuelta (`Obj_AngleTo`).
+pub fn angulo_a(desde: Vec3Fx, rot_y: i32, hacia: Vec3Fx) -> i32 {
+    let d = resta(unidades(hacia), unidades(desde));
+    envolver(ratan2(d[0], d[2]) - (rot_y >> 16))
+}
+
+/// El jugador que atiende un personaje en `pos`: el vivo más cercano de `vista` (divergencia: el
+/// original solo tiene uno).
+pub fn blanco(vista: &Vista, pos: Vec3Fx) -> Option<usize> {
+    vista
+        .otros
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.jugador.is_some() && o.vivo)
+        .min_by_key(|(_, o)| {
+            aprox([
+                (o.pos.x.0 - pos.x.0) >> 16,
+                (o.pos.y.0 - pos.y.0) >> 16,
+                (o.pos.z.0 - pos.z.0) >> 16,
+            ])
+        })
+        .map(|(i, _)| i)
+}
+
+/// El cuadrante en que queda un punto respecto a la cara del objeto y el ángulo (`Obj_QuadrantOf`): 0
+/// delante o detrás (el fallo del original: el intervalo de «detrás» casi no se alcanza), 3 de lado-
+/// detrás, 1 o 2 a un lado o al otro.
+pub fn cuadrante(c: &Cuerpo, v: [i32; 3]) -> (i32, i32) {
+    let m = rot_yxz(angulos(c.rot));
+    let b = [m[0][2], 0, m[2][2]];
+    let p = unidades(c.pos);
+    let a = [v[0] - p[0], 0, v[2] - p[2]];
+    let ang = ratan2(a[0], a[2]);
+    let mut r = c.rot[1];
+    while r < -0x800_0000 {
+        r += 0x1000_0000;
+    }
+    while r > 0x800_0000 {
+        r -= 0x1000_0000;
+    }
+    let d = (r >> 16) - ang;
+    let m = d.min(0x1000 - d);
+    let guinada = m << 16;
+    let d = m.abs();
+    let o = cruz_y(b, a);
+    let q = if (0x641..0x641 + 0x2BB).contains(&d) {
+        3
+    } else if !(0x259..0x259 + 0x383).contains(&d) {
+        0
+    } else if (o as i16) < 0 {
+        1
+    } else {
+        2
+    };
+    (q, guinada)
+}
+
+impl Enemigo {
+    /// Un soldado o un perro del nivel (`Enemy_Create`, `Dog_Create`) en su entidad.
+    pub fn new(esc: &Escenario, def: u16, entidad: Handle, instancia: i32) -> Option<Self> {
+        let d = esc.soldados.get(usize::from(def))?;
+        let actor = esc.actor(d.modelo)?;
+        let perro = d.clase == ClaseActor::Perro;
+        let mut a = Animador::new(
+            &actor.anim,
+            if perro {
+                DISPARADORES_PERRO
+            } else {
+                DISPARADORES
+            },
+        );
+        a.flags = obj::ACTOR
+            | obj::CHOCA
+            | obj::ENEMIGO
+            | obj::GRAVEDAD
+            | obj::MOVIMIENTO_POSE
+            | obj::BORRAR_FUERA
+            | obj::NO_DIBUJAR_FUERA
+            | obj::NO_POSAR_FUERA
+            | obj::ACIERTO_CONTADO;
+        a.flags2 = obj2::CUENTA_BAJA | obj2::CEDE_HUECO | obj2::DESARMA;
+        if perro {
+            a.flags = (a.flags & !obj::ENEMIGO) | obj::PERRO;
+        }
+        let vida = d.vida << 16;
+        let alcance = if d.alcance_vista < 10 {
+            0xAF0
+        } else {
+            d.alcance_vista
+        };
+        let arma = i32::from(d.arma);
+        let mut set = |n: i32, v: i32| a.poner_var(n, v);
+        if perro {
+            // `Dog_Create`.
+            set(evar::VIDA, 100);
+            set(0x1C, d.x6e);
+            set(0x1D, d.x5e);
+            set(evar::ALCANCE_LEJOS, alcance);
+            set(evar::ALCANCE_MEDIO, (alcance & 0xFFFF) >> 1);
+            set(evar::ALCANCE_CERCA, alcance / 3);
+            set(0x1F, d.var5);
+        } else {
+            set(0x100 + 1, i32::from(d.granada));
+            set(evar::ARMA, arma);
+            set(evar::VIDA, 100);
+            set(0x22, d.x6e);
+            set(0x23, 0);
+            set(0x10, d.x5e);
+            set(
+                0x24,
+                match d.x5c {
+                    0 => 0xA,
+                    1 => 0x14,
+                    2 => 0x3E8,
+                    _ => 0x64,
+                },
+            );
+            set(
+                evar::PUNTERIA,
+                match d.punteria {
+                    0 => 0x21,
+                    2 => 0x64,
+                    _ => 0x43,
+                },
+            );
+            set(evar::ALCANCE_LEJOS, alcance);
+            set(evar::ALCANCE_MEDIO, alcance >> 1);
+            set(evar::ALCANCE_CERCA, alcance / 3);
+            set(0x26, d.x65);
+            set(0xB, if d.x66 == 0x1E { 1 } else { d.x66 });
+        }
+        let pos = Vec3Fx::de_unidades(d.pos);
+        let piezas = esc
+            .golpe(d.modelo)
+            .map(|g| g.partes.iter().map(|p| [p.clase, p.radio]).collect())
+            .unwrap_or_default();
+        let (radio, radio_limites, radio_pared) = if perro {
+            (0x50, 125, 0x50)
+        } else {
+            (0x3C, 0x96, 0x3C)
+        };
+        Some(Self {
+            entidad,
+            def,
+            modelo: d.modelo,
+            clase: d.clase,
+            instancia,
+            anim: a,
+            c: Cuerpo {
+                pos,
+                rot: [0, i32::from(d.guinada) << 16, 0],
+                previa: pos,
+                segura: pos,
+                vel: [0; 3],
+                rapidez: 0,
+                acel: 0,
+                rapidez_max: 0,
+                giro: [0; 3],
+                mov: [0; 3],
+                en_suelo: true,
+                suelo_y: pos.y.0,
+                escala_vel: 0x1_0000,
+                radio,
+                radio_limites,
+                radio_pared,
+                alto: actor.alto << 16,
+                vida,
+                vida_max: vida.max(1),
+                meta: d.pos.map(i32::from),
+                meta_rot: i32::from(d.guinada),
+                ia: Ia {
+                    ocupado: -1,
+                    punto: -1,
+                    paso_camino: if perro { 0 } else { 1 },
+                    modo_camino: if perro { 0 } else { ruta::IDA_Y_VUELTA },
+                    crucero: 0x1_0000,
+                    rapidez: 0x1_0000,
+                    radio,
+                    radio_limites,
+                    radio_pared,
+                    sonda: [100; 2],
+                    sonda_base: [100; 2],
+                    alcance_vista: alcance,
+                    alcance_oido: d.alcance_oido,
+                    fov: d.fov * 0xB,
+                    dispersion: d.dispersion,
+                    giro: 0x100,
+                    ..Default::default()
+                },
+                fuego: Fuego::default(),
+                piezas,
+                cabeza: d.cabeza.is_some(),
+                casco: d.cabeza.is_some_and(|m| CASCOS.contains(&m)),
+                soltado: false,
+            },
+        })
+    }
+
+    /// Muerto (`OBJ_DEAD`).
+    pub fn muerto(&self) -> bool {
+        self.anim.flags & obj::MUERTO != 0
+    }
+
+    /// El tipo de objeto.
+    pub fn tipo(&self) -> i32 {
+        match self.clase {
+            ClaseActor::Soldado => tipo::SOLDADO,
+            ClaseActor::Perro => tipo::PERRO,
+        }
+    }
+
+    /// Un paso de `onUpdate` (`Enemy_Update`): alcances, fuego, alerta, disparadores y programa de
+    /// animación. `blanco` es el jugador al que atiende (el índice en `vista.otros`).
+    pub fn actualizar(
+        &mut self,
+        esc: &Escenario,
+        vista: &Vista,
+        blanco: Option<usize>,
+        sal: &mut Salida,
+        rand: &mut Rand,
+    ) {
+        let Some(actor) = esc.actor(self.modelo) else {
+            return;
+        };
+        if self.c.vida >> 16 <= 0 {
+            self.c.vida = 0;
+        }
+        self.c.previa = self.c.pos;
+        let Enemigo {
+            entidad,
+            def,
+            modelo,
+            clase,
+            instancia,
+            anim,
+            c,
+        } = self;
+        let mut cx = Ctx {
+            esc,
+            actor,
+            c,
+            vista,
+            sal,
+            yo: *entidad,
+            def: *def,
+            modelo: *modelo,
+            clase: *clase,
+            instancia: *instancia,
+            blanco,
+        };
+        // El perro (`Dog_Update`) ni mira los alcances ni dispara.
+        if cx.clase == ClaseActor::Soldado {
+            cx.alcances(anim);
+            cx.c.fuego.estado = anim.var(evar::FUEGO, &cx);
+            let arma = anim.var(evar::ARMA, &cx);
+            let f = foto(actor, anim).copied();
+            cx.disparar(anim, arma, f, rand);
+            let estado = cx.c.fuego.estado;
+            anim.poner_var_en(evar::FUEGO, estado, &mut cx);
+        }
+        anim.disparadores(&actor.anim, &mut cx, rand);
+        // El rumbo pasa por una variable para que el programa lo cambie (`DVAR_YAW` en el perro).
+        let var = if cx.clase == ClaseActor::Perro {
+            DVAR_GUINADA
+        } else {
+            evar::GUINADA
+        };
+        let rot = cx.c.rot[1];
+        anim.poner_var_en(var, rot, &mut cx);
+        anim.avanzar(&actor.anim, &mut cx, rand);
+        cx.c.rot[1] = anim.var(var, &cx);
+    }
+
+    /// Lo que hace `Entity_SpawnPosed` tras crearlo: su primera animación (`firstAnim`), forzada, y un
+    /// paso de animación.
+    pub fn arrancar(
+        &mut self,
+        esc: &Escenario,
+        vista: &Vista,
+        blanco: Option<usize>,
+        sal: &mut Salida,
+        rand: &mut Rand,
+    ) {
+        let Some(actor) = esc.actor(self.modelo) else {
+            return;
+        };
+        let Enemigo {
+            entidad,
+            def,
+            modelo,
+            clase,
+            instancia,
+            anim,
+            c,
+        } = self;
+        if !anim.poner(&actor.anim, i32::from(actor.anim.primera), true, 0) {
+            return;
+        }
+        let mut cx = Ctx {
+            esc,
+            actor,
+            c,
+            vista,
+            sal,
+            yo: *entidad,
+            def: *def,
+            modelo: *modelo,
+            clase: *clase,
+            instancia: *instancia,
+            blanco,
+        };
+        anim.avanzar(&actor.anim, &mut cx, rand);
+    }
+
+    /// Lo que sigue al `onUpdate` en `Obj_UpdateAll`: se borran `state`, `request` y los bits del guion,
+    /// se mueve (`Obj_Move`) y da su paso de IA (`Ai_Step`).
+    pub fn mover_y_pensar(&mut self, esc: &Escenario, vista: &Vista) {
+        self.anim.estado = 0;
+        self.anim.peticion = 0;
+        self.anim.guion = 0;
+        if let Some(actor) = esc.actor(self.modelo) {
+            self.mover(esc, actor);
+        }
+        self.paso_ia(esc, vista);
+    }
+
+    /// `Obj_Move` de un personaje: giro propio y de la pose, velocidad girada al mundo con el avance
+    /// de la pose, paredes y suelo.
+    fn mover(&mut self, esc: &Escenario, actor: &ModeloActor) {
+        let c = &mut self.c;
+        let antes_en_suelo = c.en_suelo;
+        for k in 0..3 {
+            c.rot[k] = c.rot[k].wrapping_add(c.giro[k]);
+        }
+        if let Some(f) = foto(actor, &self.anim) {
+            for k in 0..3 {
+                c.rot[k] = c.rot[k].wrapping_add(i32::from(f.giro[k]) << 16) & 0xFFF_0000;
+            }
+        }
+        if c.acel != 0 {
+            c.rapidez = (c.rapidez + c.acel).min(c.rapidez_max);
+        }
+        c.vel[2] = c.rapidez;
+        if !c.en_suelo && self.anim.flags & obj::GRAVEDAD != 0 {
+            c.vel[1] = (c.vel[1] + GRAVEDAD).min(CAIDA_MAX);
+        }
+        let v = if c.escala_vel == 0x1_0000 {
+            c.vel.map(|x| (x >> 12) as i16)
+        } else {
+            c.vel.map(|x| (((x >> 16) * c.escala_vel) >> 12) as i16)
+        };
+        let m = rot_yxz(angulos(c.rot));
+        let mv = girar(&m, v);
+        c.pos.x = Fx(c.pos.x.0.wrapping_add(mv[0] << 12).wrapping_add(c.mov[0]));
+        c.pos.y = Fx(c.pos.y.0.wrapping_add(mv[1] << 12).wrapping_add(c.mov[1]));
+        c.pos.z = Fx(c.pos.z.0.wrapping_add(mv[2] << 12).wrapping_add(c.mov[2]));
+        let mv = mv.map(|x| x >> 4);
+        // Paredes desde la posición segura (sin la parte de bordear de la IA).
+        let dv = [
+            (c.pos.x.0 >> 16) - (c.segura.x.0 >> 16),
+            (c.pos.y.0 >> 16) - (c.segura.y.0 >> 16),
+            (c.pos.z.0 >> 16) - (c.segura.z.0 >> 16),
+        ]
+        .map(|x| i32::from(x as i16));
+        let r = deslizar(esc, &mut c.pos, c.segura, dv, c.radio, c.alto >> 16);
+        if r.choque == Choque::Fuera {
+            self.anim.estado |= st::PARED;
+        }
+        if r.planos > 0 {
+            if dv[1] > 0x800 && mv[1] < 0 && c.vel[1] > 0 {
+                c.vel[1] = 0;
+                c.pos.y = c.segura.y;
+            }
+            c.vel[0] = 0;
+            c.vel[2] = 0;
+            self.anim.estado |= st::PARED;
+        }
+        // Suelo: sin suelo debajo vuelve atrás (un borde).
+        match suelo(esc, c.pos) {
+            None => {
+                c.pos = c.segura;
+                if !antes_en_suelo {
+                    c.pos.y = Fx(c.suelo_y);
+                }
+                c.en_suelo = true;
+                self.anim.estado |= st::PARED | st::BORDE;
+            }
+            Some(s) => {
+                let h = s.altura;
+                let d = (c.pos.y.0 >> 16) - h;
+                c.suelo_y = h << 16;
+                if c.en_suelo {
+                    if (-0x20..=0x100).contains(&d) || d >= 0 {
+                        c.pos.y = Fx::ent(h);
+                    } else if self.anim.flags2 & obj2::PARA_EN_BORDE != 0 && d < -0x39 {
+                        c.vel = [0; 3];
+                        c.rapidez = 0;
+                        c.pos = c.segura;
+                        c.en_suelo = antes_en_suelo;
+                        self.anim.estado |= st::BORDE;
+                    } else {
+                        c.en_suelo = false;
+                        self.anim.estado |= st::DEJA_SUELO;
+                    }
+                } else if self.anim.flags & obj::GRAVEDAD != 0
+                    && !(d < 0 && d.abs() > mv[1].min(0x30) + 0x10)
+                {
+                    c.pos.y = Fx::ent(h);
+                    c.vel[1] = 0;
+                    c.en_suelo = true;
+                    self.anim.estado &= !st::DEJA_SUELO;
+                }
+            }
+        }
+        c.mov = [0; 3];
+        c.segura = c.pos;
+    }
+
+    /// El paso de IA (`Ai_Step`): las conductas en marcha.
+    pub fn paso_ia(&mut self, esc: &Escenario, vista: &Vista) {
+        let modos = self.c.ia.modos;
+        self.c.ia.estado &= !(ais::GIRA_MAS | ais::GIRA_MENOS);
+        if modos & ai::PAREDES == 0 {
+            self.c.ia.estado &= !(ais::PARED_DELANTE | ais::PARED_LADO1 | ais::PARED_LADO2);
+        }
+        if modos & ai::PERSEGUIR != 0 {
+            self.perseguir(vista, false);
+        }
+        if modos & ai::HUIR != 0 {
+            self.perseguir(vista, true);
+        }
+        if modos & ai::PUNTO != 0 {
+            let p = match self.c.ia.punto_meta {
+                ALERTA => vista.alerta,
+                _ => self.c.meta,
+            };
+            self.ir_a_punto(p);
+        }
+        if modos & ai::PUNTO_ESCENA != 0 {
+            self.ir_a_punto_escena(esc);
+        }
+        if modos & ai::RUTA != 0 {
+            self.seguir_ruta(esc);
+        }
+        self.c.ia.estado &= !ais::GIRO_OBJETO;
+    }
+
+    /// La cara del objeto en planta (`m[0][2]`, `m[2][2]`).
+    fn frente(&self) -> [i32; 3] {
+        let m = rot_yxz(angulos(self.c.rot));
+        [m[0][2], 0, m[2][2]]
+    }
+
+    /// `Ai_Chase`: gira hacia el perseguido o, con `atras`, le da la espalda.
+    fn perseguir(&mut self, vista: &Vista, atras: bool) {
+        let Some(o) = de_referencia(self.c.ia.objetivo).and_then(|h| vista.otro(h)) else {
+            self.anim.estado |= st::SIN_BLANCO;
+            return;
+        };
+        let f = self.frente();
+        let dir = if atras { f.map(|x| -x) } else { f };
+        let p = unidades(self.c.pos);
+        let q = unidades(o.pos);
+        let to = [q[0] - p[0], 0, q[2] - p[2]];
+        let giro = self.c.ia.giro as u16 as i32;
+        self.girar_hacia(dir, to, giro, aprox(to));
+    }
+
+    /// `Ai_GoToPoint`: hacia un punto, con la llegada a menos de `llegada`.
+    fn ir_a_punto(&mut self, t: [i32; 3]) {
+        let p = unidades(self.c.pos);
+        let d = [t[0] - p[0], 0, t[2] - p[2]];
+        let k = aprox(d);
+        let var = self.c.ia.var_meta;
+        self.anim.poner_var(var, k);
+        if k < i32::from(self.c.ia.llegada as i16) {
+            self.anim.poner_var(var, 0);
+            self.anim.estado |= st::EN_PUNTO;
+        }
+        let f = self.frente();
+        self.girar_hacia(f, d, 0x100, k);
+    }
+
+    /// `Ai_GoToScenePoint`: al punto de la escena, pasando antes por su aproximación.
+    fn ir_a_punto_escena(&mut self, esc: &Escenario) {
+        let Some(pt) = usize::try_from(self.c.ia.punto)
+            .ok()
+            .and_then(|i| esc.puntos.get(i))
+        else {
+            return;
+        };
+        let ia = &self.c.ia;
+        let a = if ia.aproximacion {
+            [ia.aprox[0], i32::from(pt.pos[1]), ia.aprox[1]]
+        } else {
+            ia.destino
+        };
+        let p = unidades(self.c.pos);
+        let d = [a[0] - p[0], 0, a[2] - p[2]];
+        let dist = aprox(d);
+        let var = ia.var_punto;
+        let llegada = i32::from(ia.llegada as i16);
+        self.anim.poner_var(var, dist);
+        let pd = [i32::from(pt.dir[0]), 0, i32::from(pt.dir[2])];
+        if self.c.ia.aproximacion {
+            let n = d.map(|x| -x);
+            if dist < llegada || punto(pd, n) < 0 {
+                self.c.ia.aproximacion = false;
+            }
+        } else if dist < llegada {
+            self.anim.poner_var(var, 0);
+            self.anim.estado |= st::EN_PUNTO;
+        }
+        let f = self.frente();
+        self.girar_hacia(f, d, 0x100, dist);
+    }
+
+    /// `Ai_FollowPath`: sigue los puntos de su ruta.
+    fn seguir_ruta(&mut self, esc: &Escenario) {
+        let Some(camino) = usize::try_from(self.c.ia.camino)
+            .ok()
+            .and_then(|i| esc.caminos.get(i))
+        else {
+            return;
+        };
+        let pts = &camino.puntos;
+        let n = pts.len() as i32;
+        if n == 0 {
+            return;
+        }
+        let p = unidades(self.c.pos);
+        let q = unidades(self.c.previa);
+        let movido = aprox([p[0] - q[0], 0, p[2] - q[2]]);
+        let mut d;
+        let mut dist;
+        let mut vueltas = 0;
+        loop {
+            let w = self.c.ia.waypoint.clamp(0, n - 1);
+            self.c.ia.waypoint = w;
+            let pt = pts[w as usize].map(i32::from);
+            d = [pt[0] - p[0], 0, pt[2] - p[2]];
+            dist = aprox(d);
+            let mut prev = w - self.c.ia.paso_camino;
+            if prev < 0 {
+                prev = 1;
+            } else if prev >= n {
+                prev = n - 2;
+            }
+            let from = pts[prev.clamp(0, n - 1) as usize].map(i32::from);
+            let seg = [pt[0] - from[0], 0, pt[2] - from[2]];
+            let dot = punto(d, seg);
+            vueltas += 1;
+            if (movido < dist && dist >= 0x4C && dot > 0) || vueltas > n + 2 {
+                break;
+            }
+            let ia = &mut self.c.ia;
+            match ia.modo_camino {
+                ruta::ADELANTE => {
+                    if ia.waypoint >= n - 1 {
+                        self.anim.estado |= st::RUTA_FIN;
+                        ia.waypoint = 0;
+                    } else {
+                        self.anim.estado |= st::EN_PUNTO;
+                        ia.waypoint += 1;
+                    }
+                }
+                ruta::ATRAS => {
+                    if ia.waypoint <= 0 {
+                        self.anim.estado |= st::RUTA_INICIO;
+                        ia.waypoint = n - 1;
+                    } else {
+                        self.anim.estado |= st::EN_PUNTO;
+                        ia.waypoint -= 1;
+                    }
+                }
+                _ => {
+                    if ia.waypoint <= 0 {
+                        self.anim.estado |= st::RUTA_INICIO;
+                        ia.waypoint = 1;
+                        ia.paso_camino = 1;
+                    } else if ia.waypoint >= n - 1 {
+                        self.anim.estado |= st::RUTA_FIN;
+                        ia.waypoint = n - 2;
+                        ia.paso_camino = -1;
+                    } else {
+                        self.anim.estado |= st::EN_PUNTO;
+                        ia.waypoint += ia.paso_camino;
+                    }
+                }
+            }
+        }
+        let f = self.frente();
+        self.girar_hacia(f, d, 0xC0, dist);
+    }
+
+    /// `Ai_TurnToward`: gira hacia `to` (la cara es `dir`) como mucho `giro` por paso, y frena y encoge
+    /// sus radios dentro de la distancia de frenado.
+    fn girar_hacia(&mut self, dir: [i32; 3], to: [i32; 3], giro: i32, dist: i32) {
+        let c = &mut self.c;
+        let n = c.ia.lenta;
+        if n != 0 {
+            if dist <= n {
+                let m = (dist << 16) / n;
+                c.ia.rapidez = m;
+                c.escala_vel = m;
+                c.radio = (c.ia.radio * m) >> 16;
+                c.radio_pared = (c.ia.radio_pared * m) >> 16;
+                let l = (c.ia.lado_pared & 1) as usize;
+                c.ia.sonda[l] = (c.ia.sonda_base[l] * m) >> 16;
+            } else {
+                c.escala_vel = 0x1_0000;
+                c.ia.rapidez = c.ia.crucero;
+                c.radio = c.ia.radio;
+                c.radio_limites = c.ia.radio_limites;
+                let l = (c.ia.lado_pared & 1) as usize;
+                c.ia.sonda[l] = c.ia.sonda_base[l];
+            }
+        }
+        let mut cy = cruz_y(dir, to);
+        cy >>= if dist > 2000 { 2 } else { 1 };
+        let mut turn = i32::from(giro as i16);
+        if cy < -32 {
+            c.ia.estado |= ais::GIRA_MENOS;
+            turn = if cy + turn < 0 { -turn } else { cy };
+        } else if cy > 32 {
+            c.ia.estado |= ais::GIRA_MAS;
+            if cy - turn <= 0 {
+                turn = cy;
+            }
+        } else if punto(to, dir) < 0 {
+            if cy < 0 {
+                turn = -turn;
+                c.ia.estado |= ais::GIRA_MENOS;
+            } else {
+                c.ia.estado |= ais::GIRA_MAS;
+            }
+        } else {
+            turn = 0;
+        }
+        if c.ia.estado & (ais::GIRA_MAS | ais::GIRA_MENOS) != 0 {
+            let mut r = c.rot[1].wrapping_add(i32::from(turn as i16) << 16);
+            while r < -0x800_0000 {
+                r += 0x1000_0000;
+            }
+            while r > 0x800_0000 {
+                r -= 0x1000_0000;
+            }
+            c.rot[1] = r;
+        }
+    }
+
+    /// `Enemy_OnDamage` con `Obj_DefaultOnDamage` y `Obj_Hurt`: el golpe de frente o por la espalda, el
+    /// daño, el tiro en la cabeza (la mitad de las veces salta lo que lleva en ella: con casco sobrevive)
+    /// y la salud en % para el programa, que por debajo del 10 % mata. `tipo` es el del causante y
+    /// `desde` dónde estaba al empezar su paso. Devuelve si murió con este golpe.
+    pub fn danar(
+        &mut self,
+        pieza: usize,
+        dano: i32,
+        tipo: i32,
+        desde: Vec3Fx,
+        centro: [i32; 3],
+        rand: &mut Rand,
+    ) -> bool {
+        let estaba = self.muerto();
+        let antes = self.c.vida;
+        let clase = self.c.piezas.get(pieza).map_or(1, |p| p[0]);
+        let dano = proyectil::escalar(dano, clase);
+        let m = rot_yxz(angulos(self.c.rot));
+        let z = [m[0][2], m[1][2], m[2][2]];
+        let v = resta(unidades(desde), centro);
+        self.anim.estado |= if punto(z, v) > 0 {
+            st::GOLPE_DELANTE
+        } else {
+            st::GOLPE_DETRAS
+        };
+        self.herir(dano);
+        let set = |a: &mut Animador, n, v| a.poner_var(n, v);
+        set(&mut self.anim, evar::HERIDO_POR, tipo);
+        set(&mut self.anim, evar::PIEZA, pieza as i32);
+        if self.clase == ClaseActor::Perro {
+            // `Dog_OnDamage`: solo la salud en %.
+            if self.anim.var(evar::VIDA, &anim::Sistema::default()) != -1 {
+                let pct = (i64::from(self.c.vida) * 100 / i64::from(self.c.vida_max)) as i32;
+                set(&mut self.anim, evar::VIDA, pct);
+            }
+            return !estaba && self.muerto();
+        }
+        if self.c.vida != antes && pieza == 0 {
+            if self.c.cabeza && rand.hasta(100) < 50 {
+                self.c.cabeza = false;
+                if !self.c.casco {
+                    let v = self.c.vida;
+                    self.herir(v);
+                }
+            } else {
+                let v = self.c.vida;
+                self.herir(v);
+            }
+        }
+        if self.anim.var(evar::VIDA, &anim::Sistema::default()) != -1 {
+            if self.muerto() || self.c.vida <= 0 {
+                set(&mut self.anim, evar::VIDA, 0);
+                self.c.vida = 0;
+                self.anim.flags |= obj::MUERTO;
+            } else {
+                let pct = (i64::from(self.c.vida) * 100 / i64::from(self.c.vida_max)) as i32;
+                set(&mut self.anim, evar::VIDA, pct);
+                if pct < VIDA_MINIMA {
+                    let v = self.c.vida;
+                    self.herir(v);
+                }
+            }
+        }
+        !estaba && self.muerto()
+    }
+
+    /// `Obj_Hurt`: resta salud; a cero, muerto.
+    fn herir(&mut self, dano: i32) {
+        if self.anim.invulnerable > 0 {
+            return;
+        }
+        self.c.vida = self.c.vida.wrapping_sub(dano);
+        if self.c.vida <= 0 {
+            if self.anim.flags & obj::MUERTO == 0 {
+                self.anim.estado |= st::MURIO;
+                self.anim.flags |= obj::MUERTO;
+            }
+            self.c.vida = 0;
+        }
+    }
+}
+
+/// El entorno del programa de un personaje en su paso.
+struct Ctx<'a> {
+    esc: &'a Escenario,
+    actor: &'a ModeloActor,
+    c: &'a mut Cuerpo,
+    vista: &'a Vista,
+    sal: &'a mut Salida,
+    yo: Handle,
+    def: u16,
+    modelo: u32,
+    clase: ClaseActor,
+    instancia: i32,
+    blanco: Option<usize>,
+}
+
+/// El objeto del que habla una orden.
+#[derive(Clone, Copy)]
+enum Sujeto {
+    Nada,
+    Yo,
+    Otro(usize),
+}
+
+impl Ctx<'_> {
+    fn jugador(&self) -> Option<&Otro> {
+        self.blanco.and_then(|i| self.vista.otros.get(i))
+    }
+
+    fn tipo(&self) -> i32 {
+        match self.clase {
+            ClaseActor::Soldado => tipo::SOLDADO,
+            ClaseActor::Perro => tipo::PERRO,
+        }
+    }
+
+    /// `Enemy_SetRangeVars`: los alcances lejos, medio y cerca; con el jugador agachado, menores.
+    fn alcances(&mut self, a: &mut Animador) {
+        let cerca = match self.vista.cerca.or(self.sal.cerca) {
+            Some(c) => c,
+            None => {
+                let c = self.c.ia.alcance_vista / 3;
+                self.sal.cerca = Some(c);
+                c
+            }
+        };
+        let s = i32::from(self.c.ia.alcance_vista as i16);
+        let (x, y, z) = if self.jugador().is_some_and(|j| j.agachado) {
+            (s - (s >> 2), (s >> 1) - (s >> 3), s >> 2)
+        } else {
+            (s, s >> 1, cerca)
+        };
+        a.poner_var(evar::ALCANCE_LEJOS, i32::from(x as i16));
+        a.poner_var(evar::ALCANCE_MEDIO, i32::from(y as i16));
+        a.poner_var(evar::ALCANCE_CERCA, i32::from(z as i16));
+    }
+
+    /// El objeto de un valor de variable.
+    fn objeto(&self, v: i32) -> Sujeto {
+        let Some(h) = de_referencia(v) else {
+            return Sujeto::Nada;
+        };
+        if h == self.yo {
+            return Sujeto::Yo;
+        }
+        let i = self.vista.otros.iter().position(|o| o.h == h && o.vivo);
+        // Divergencia: con varios jugadores, «el jugador» que guarda el programa (la variable 0x1F
+        // de su primera animación) es el que atiende ahora.
+        if i.is_some_and(|i| self.vista.otros[i].jugador.is_some())
+            && let Some(b) = self.blanco
+        {
+            return Sujeto::Otro(b);
+        }
+        i.map_or(Sujeto::Nada, Sujeto::Otro)
+    }
+
+    /// `Obj_FindByType`: el de ese tipo e instancia (de los jugadores, el que atiende).
+    fn por_tipo(&self, t: i32, n: i32) -> Sujeto {
+        if t == tipo::JUGADOR {
+            return self.blanco.map_or(Sujeto::Nada, Sujeto::Otro);
+        }
+        if t == self.tipo() && n == self.instancia {
+            return Sujeto::Yo;
+        }
+        self.vista
+            .otros
+            .iter()
+            .position(|o| o.tipo == t && o.instancia == n && o.vivo && o.h != self.yo)
+            .map_or(Sujeto::Nada, Sujeto::Otro)
+    }
+
+    /// `Obj_FindNearestOfType`: el vivo más cercano de un tipo, sin los que están a 1000 o más en
+    /// altura (de los jugadores, el que atiende).
+    fn mas_cercano(&self, t: i32) -> Sujeto {
+        if t == tipo::JUGADOR {
+            return self.blanco.map_or(Sujeto::Nada, Sujeto::Otro);
+        }
+        let p = self.c.pos;
+        let mut mejor = Sujeto::Nada;
+        let mut bd = 0x7FFFu16;
+        for (i, o) in self.vista.otros.iter().enumerate() {
+            if o.tipo != t || o.h == self.yo || !o.vivo {
+                continue;
+            }
+            let d = [
+                (p.x.0 - o.pos.x.0) >> 16,
+                (p.y.0 - o.pos.y.0) >> 16,
+                (p.z.0 - o.pos.z.0) >> 16,
+            ];
+            let dist = aprox(d) as u16;
+            if dist < bd && i32::from(d[1] as i16).abs() < 1000 {
+                mejor = Sujeto::Otro(i);
+                bd = dist;
+            }
+        }
+        mejor
+    }
+
+    /// Posición, altura y si está agachado de un sujeto.
+    fn datos(&self, s: Sujeto) -> Option<(Vec3Fx, i32, bool)> {
+        match s {
+            Sujeto::Nada => None,
+            Sujeto::Yo => Some((self.c.pos, self.c.alto, false)),
+            Sujeto::Otro(i) => {
+                let o = &self.vista.otros[i];
+                Some((o.pos, o.alto, o.agachado))
+            }
+        }
+    }
+
+    fn ref_de(&self, s: Sujeto) -> i32 {
+        match s {
+            Sujeto::Nada => 0,
+            Sujeto::Yo => referencia(self.yo),
+            Sujeto::Otro(i) => referencia(self.vista.otros[i].h),
+        }
+    }
+
+    fn ve(&self, a: &Animador, s: Sujeto, alcance: i32) -> bool {
+        let Some((pos, alto, agachado)) = self.datos(s) else {
+            return false;
+        };
+        puede_ver(
+            self.esc,
+            self.c,
+            foto(self.actor, a),
+            pos,
+            alto,
+            agachado,
+            alcance,
+        )
+    }
+
+    /// `Ai_InSightsOf` con el jugador: la recta de su arma (desde su vista) pasa a menos del radio de
+    /// límites del centro del objeto.
+    fn en_la_mira(&self) -> bool {
+        let Some(j) = self.jugador() else {
+            return false;
+        };
+        let dir = proyectil::direccion(j.rot_y >> 16, j.cabeceo >> 16);
+        let a = [
+            j.pos.x.0 >> 16,
+            (j.pos.y.0 - (j.alto >> 1)) >> 16,
+            j.pos.z.0 >> 16,
+        ];
+        let b = [
+            self.c.pos.x.0 >> 16,
+            (self.c.pos.y.0 >> 16) - 0x78,
+            self.c.pos.z.0 >> 16,
+        ];
+        let t = resta(b, a).map(|x| i64::from(x as i16));
+        let d = dir.map(i64::from);
+        let cr = [
+            (t[1] * d[2] - t[2] * d[1]) >> 12,
+            (t[2] * d[0] - t[0] * d[2]) >> 12,
+            (t[0] * d[1] - t[1] * d[0]) >> 12,
+        ];
+        let r = i64::from(self.c.radio_limites);
+        r * r >= cr.iter().map(|x| x * x).sum::<i64>()
+    }
+
+    /// `Ai_SetScenePoint`: destino y aproximación de un punto de la escena según el lado por el que se
+    /// entra. Devuelve si hay aproximación y no toca la IA del objeto con `probar`.
+    fn fijar_punto(&mut self, idx: i32, probar: bool) -> Option<(bool, [i32; 2], [i32; 3])> {
+        let pt = *self.esc.puntos.get(usize::try_from(idx).ok()?)?;
+        let (dx, dz) = (i32::from(pt.dir[0]), i32::from(pt.dir[2]));
+        let pos = pt.pos.map(i32::from);
+        let p = unidades(self.c.pos);
+        let d2 = resta(pos, p);
+        let (mut ax, mut az, mut ox, mut oz) = (0, 0, 0, 0);
+        let mut aproximacion = true;
+        let lado = pt.lado;
+        if lado == 4 {
+            aproximacion = false;
+        } else if dx.abs() > dz.abs() {
+            let s = dx.signum();
+            match (s, lado) {
+                (-1, 1) | (1, 2) => {
+                    az = 100;
+                    oz = -40;
+                }
+                (-1, 2) | (1, 1) => {
+                    az = -100;
+                    oz = 40;
+                }
+                _ => aproximacion = false,
+            }
+        } else {
+            let s = dz.signum();
+            match (s, lado) {
+                (-1, 1) | (1, 2) => {
+                    ax = -100;
+                    ox = 40;
+                }
+                (-1, 2) | (1, 1) => {
+                    ax = 100;
+                    ox = -40;
+                }
+                _ => aproximacion = false,
+            }
+        }
+        if aprox(d2) < 0xFA {
+            aproximacion = false;
+        }
+        let destino = if pt.clase != 8 {
+            ax += pos[0] + ox - ((dx * 25) >> 12);
+            az += pos[2] + oz - ((dz * 25) >> 12);
+            [
+                pos[0] + ox - ((dx * 5) >> 10),
+                pos[1],
+                pos[2] + oz - ((dz * 5) >> 10),
+            ]
+        } else {
+            pos
+        };
+        if !probar {
+            let ia = &mut self.c.ia;
+            ia.aproximacion = aproximacion;
+            ia.aprox = [ax, az];
+            ia.destino = destino;
+            ia.ocupado = idx;
+        }
+        Some((aproximacion, [ax, az], destino))
+    }
+
+    /// `Ai_ReleaseScenePoint`.
+    fn soltar_punto(&mut self, a: &mut Animador) {
+        self.c.ia.ocupado = -1;
+        a.flags2 &= !obj2::EN_PUNTO;
+    }
+
+    /// `Ai_ResetSize`.
+    fn tamano(&mut self) {
+        let c = &mut *self.c;
+        c.radio = c.ia.radio;
+        c.radio_limites = c.ia.radio_limites;
+        c.radio_pared = c.ia.radio_pared;
+        c.ia.lado_pared = 0;
+        c.ia.lenta = 0;
+        c.escala_vel = 0x1_0000;
+        c.ia.reves_pared = 0;
+        c.ia.sonda[0] = c.ia.sonda_base[0];
+    }
+
+    /// `Ai_FindScenePoint`: el punto más cercano a menos de `maxd` de las clases de `mascara`, más cerca
+    /// del objeto que del jugador y de cara a él (con la clase 8, sin esas dos).
+    fn buscar_punto(&self, maxd: i32, salta: i32, mascara: i32) -> i32 {
+        let Some(j) = self.jugador() else {
+            return -1;
+        };
+        let p = unidades(self.c.pos);
+        let q = unidades(j.pos);
+        let mut mejor = -1;
+        let mut max = maxd.abs();
+        for (i, pt) in self.esc.puntos.iter().enumerate() {
+            let i = i as i32;
+            if i == salta {
+                continue;
+            }
+            let pos = pt.pos.map(i32::from);
+            let dist = aprox(resta(p, pos));
+            if max >= dist && (pt.clase & mascara != 0 || mascara == -1) {
+                let mut d = resta(q, pos);
+                let pj = aprox(d);
+                if (dist < pj || mascara == 8) && pj < 10000 {
+                    d[1] = 0;
+                    let dir = [i32::from(pt.dir[0]), 0, i32::from(pt.dir[2])];
+                    if punto(d, dir) > 100 || mascara == 8 {
+                        mejor = i;
+                        max = dist;
+                    }
+                }
+            }
+        }
+        mejor
+    }
+
+    /// `Obj_ProbeMove`: paso libre a `dist` en una de cuatro direcciones de sus ejes.
+    fn probar(&self, a: &Animador, dirs: i32, dist: i32) -> i32 {
+        let sv = match dirs & 0xF {
+            1 => [-dist, 0, 0],
+            2 => [dist, 0, 0],
+            4 => [0, 0, dist],
+            8 => [0, 0, -dist],
+            _ => return 0,
+        };
+        let m: Matriz = rot_yxz(angulos(self.c.rot));
+        let w = girar(&m, sv.map(|x| x as i16));
+        let p = unidades(self.c.pos);
+        let h = if dirs & 0x10 != 0 {
+            self.c.alto
+        } else {
+            self.c.alto >> 1
+        };
+        let ay = self.c.pos.y.0 - h;
+        let desde = Vec3Fx::new(self.c.pos.x, Fx(ay), self.c.pos.z);
+        let hasta = Vec3Fx::new(Fx((p[0] + w[0]) << 16), Fx(ay), Fx((p[2] + w[2]) << 16));
+        if rayo::mundo(self.esc, desde, hasta).is_some() {
+            return 0;
+        }
+        if a.flags2 & obj2::PARA_EN_BORDE != 0 {
+            let y = suelo(self.esc, hasta).map_or(-0x7FFF, |s| s.altura);
+            if (self.c.pos.y.0 >> 16) - y < -400 {
+                return 0;
+            }
+        }
+        dist + 1
+    }
+
+    /// `Enemy_Fire`: ráfagas con pausas o un tiro apuntado al jugador.
+    fn disparar(&mut self, a: &mut Animador, arma: i32, f: Option<Foto>, rand: &mut Rand) {
+        let w = usize::try_from(arma)
+            .ok()
+            .and_then(|i| self.esc.armas_enemigo.get(i))
+            .copied()
+            .unwrap_or_default();
+        let j = self.jugador().cloned();
+        let estado = self.c.fuego.estado;
+        let Some(j) = j.filter(|_| estado != efire::NADA) else {
+            let fu = &mut self.c.fuego;
+            fu.espera = (fu.espera - 1).max(0);
+            if fu.rafaga == 0 && fu.pausa != 0 {
+                fu.pausa -= 1;
+            }
+            return;
+        };
+        let spread = self.c.ia.dispersion as u16 as i16 as i32;
+        let blanco = [
+            j.pos.x.0 >> 16,
+            (j.pos.y.0 - (j.alto >> 1)) >> 16,
+            j.pos.z.0 >> 16,
+        ];
+        let dano = self
+            .esc
+            .soldados
+            .get(usize::from(self.def))
+            .map_or(0, |d| d.dano)
+            << 16;
+        if estado == efire::UNA {
+            if w.cohete {
+                let mut t = self.tiro(f, Some(blanco), Clase::Cohete, 0x82, DANO_COHETE);
+                let c = rand.con_signo(spread);
+                let g = rand.con_signo(spread);
+                t.desviar(c, g);
+                self.sal.proyectiles.push(t.p);
+            } else {
+                let rap = (rand.rand() % 70) as i32 + 0x258;
+                let mut t = self.tiro(f, Some(blanco), Clase::Bala, rap, dano);
+                self.retroceder(&mut t);
+                let c = if j.agachado {
+                    media(rand, spread)
+                } else {
+                    rand.con_signo(spread)
+                };
+                let g = rand.con_signo(spread);
+                t.desviar(c, g);
+                self.sal.proyectiles.push(t.p);
+            }
+            self.c.fuego.estado = efire::NADA;
+            return;
+        }
+        if !matches!(
+            estado,
+            efire::RAFAGAS | efire::DELANTE | efire::CUALQUIER_ANGULO
+        ) {
+            return;
+        }
+        let fu = self.c.fuego;
+        if fu.pausa == 0 {
+            let fu = &mut self.c.fuego;
+            fu.pausa = w.pausa + rand_o0(rand, w.pausa_azar);
+            fu.rafaga = w.rafaga + rand_o0(rand, w.rafaga_azar);
+            fu.espera = 0;
+            return;
+        }
+        if fu.espera != 0 {
+            self.c.fuego.espera -= 1;
+            return;
+        }
+        if fu.rafaga == 0 {
+            self.c.fuego.pausa -= 1;
+            return;
+        }
+        self.c.fuego.espera = w.espera + rand_o0(rand, w.espera_azar);
+        let ang = angulo_a(self.c.pos, self.c.rot[1], j.pos).abs();
+        if ang >= 0x15E && estado != efire::CUALQUIER_ANGULO && estado != efire::DELANTE {
+            return;
+        }
+        let hacia = (estado != efire::DELANTE).then_some(blanco);
+        if w.cohete {
+            let mut t = self.tiro(f, hacia, Clase::Cohete, 0x96, DANO_COHETE);
+            if hacia.is_some() {
+                let c = rand.con_signo(spread);
+                let g = rand.con_signo(spread);
+                t.desviar(c, g);
+            }
+            self.sal.proyectiles.push(t.p);
+        } else {
+            let rap = (rand.rand() % 70) as i32 + 0x258;
+            let mut t = self.tiro(f, hacia, Clase::Bala, rap, dano);
+            self.retroceder(&mut t);
+            if hacia.is_some() {
+                let (c, g) = if j.agachado {
+                    let c = rand_o0(rand, 40) - 20;
+                    (c, rand_o0(rand, 180) - 90)
+                } else {
+                    let c = rand.con_signo(spread);
+                    (c, rand.con_signo(spread))
+                };
+                t.desviar(c, g);
+            }
+            self.sal.proyectiles.push(t.p);
+        }
+        let fu = &mut self.c.fuego;
+        fu.rafaga -= 1;
+        if fu.rafaga == 0 {
+            a.peticion |= req::FIN_RAFAGA;
+        }
+    }
+
+    /// Un proyectil desde la boca del arma (la mano, en la foto) hacia `hacia` o, sin él, hacia donde
+    /// mira el personaje (`Projectile_Aim`).
+    fn tiro(
+        &self,
+        f: Option<Foto>,
+        hacia: Option<[i32; 3]>,
+        clase: Clase,
+        rapidez: i32,
+        dano: i32,
+    ) -> Tiro {
+        let m = rot_yxz(angulos(self.c.rot));
+        let mano = f.map_or([0, -0xA0, 0x30], |f| f.mano.map(i32::from));
+        let w = girar(&m, mano.map(|x| x as i16));
+        let p = unidades(self.c.pos);
+        let boca: [i32; 3] = std::array::from_fn(|k| p[k] + w[k]);
+        let (g, c) = match hacia {
+            Some(t) => {
+                let d = resta(t, boca);
+                let h = aprox([d[0], 0, d[2]]);
+                (ratan2(d[0], d[2]), ratan2(-d[1], h))
+            }
+            None => (self.c.rot[1] >> 16, self.c.rot[0] >> 16),
+        };
+        let pos = Vec3Fx::new(Fx(boca[0] << 16), Fx(boca[1] << 16), Fx(boca[2] << 16));
+        Tiro {
+            p: Proyectil {
+                clase,
+                tirador: Tirador::Enemigo(self.yo),
+                arma: 0,
+                pos,
+                previo: pos,
+                vel: proyectil::velocidad(proyectil::direccion(g, c), rapidez),
+                vida: if clase == Clase::Cohete {
+                    VIDA_COHETE
+                } else {
+                    VIDA_BALA
+                },
+                dano,
+                sin_choque: 0,
+                espoleta: 0,
+                gravedad: 0,
+                rodando: false,
+            },
+            guinada: g,
+            cabeceo: c,
+            rapidez,
+        }
+    }
+
+    /// `Bullet_PullBack`: la bala retrocede tres cuartos de su distancia en planta al tirador.
+    fn retroceder(&self, t: &mut Tiro) {
+        let dir = proyectil::direccion(t.guinada, t.cabeceo);
+        let p = &mut t.p;
+        let b = unidades(p.pos);
+        let s = unidades(self.c.pos);
+        let mut dist = aprox([b[0] - s[0], 0, b[2] - s[2]]);
+        dist -= dist >> 2;
+        p.pos.x = Fx(p.pos.x.0 + (((-dir[0] * dist) >> 12) << 16));
+        p.pos.y = Fx(p.pos.y.0 + (((-dir[1] * dist) >> 12) << 16));
+        p.pos.z = Fx(p.pos.z.0 + (((-dir[2] * dist) >> 12) << 16));
+        p.previo = p.pos;
+    }
+}
+
+/// Un tiro recién creado con sus ángulos, que la dispersión cambia.
+struct Tiro {
+    p: Proyectil,
+    guinada: i32,
+    cabeceo: i32,
+    rapidez: i32,
+}
+
+impl Tiro {
+    /// Suma la dispersión a los ángulos y rehace la velocidad.
+    fn desviar(&mut self, cabeceo: i32, guinada: i32) {
+        self.cabeceo += cabeceo;
+        self.guinada += guinada;
+        self.p.vel = proyectil::velocidad(
+            proyectil::direccion(self.guinada, self.cabeceo),
+            self.rapidez,
+        );
+    }
+}
+
+/// `RAND_OR0(n)`.
+fn rand_o0(r: &mut Rand, n: i32) -> i32 {
+    if n != 0 { r.hasta(n) } else { 0 }
+}
+
+/// `inl_JitterHalf`: [−s/2, s/2).
+fn media(r: &mut Rand, s: i32) -> i32 {
+    if s == 0 { 0 } else { (-s >> 1) + r.hasta(s) }
+}
+
+impl Entorno for Ctx<'_> {
+    fn sistema(&self, n: i32) -> i32 {
+        let j = self.jugador();
+        match n {
+            sys::OBJETIVO => META,
+            sys::JUGADOR_DETRAS => j.map_or(0, |j| {
+                let d = [
+                    (j.pos.x.0 >> 16) - (self.c.pos.x.0 >> 16),
+                    0,
+                    (j.pos.z.0 >> 16) - (self.c.pos.z.0 >> 16),
+                ];
+                let m = rot_yxz(angulos(self.c.rot));
+                (punto(d, [m[0][2], 0, m[2][2]]) as u32 >> 31) as i32
+            }),
+            // Sin vista de cámara en la simulación: se da por dibujado.
+            sys::DIBUJADO => 1,
+            sys::ARMA_JUGADOR => j.map_or(0, |j| j.arma),
+            sys::ANIM_JUGADOR => j.map_or(-1, |j| j.anim_arma),
+            sys::PUNTO_ALARMA => self.vista.alarma,
+            sys::JUGADOR_BAJO => {
+                j.map_or(0, |j| if j.agachado { obj2::AGACHADO as i32 } else { 0 })
+            }
+            sys::JUGADOR_AGACHADO => j.map_or(0, |j| i32::from(j.agachado)),
+            sys::SOLDADOS_CERCA => {
+                let p = self.c.pos;
+                self.vista
+                    .otros
+                    .iter()
+                    .filter(|o| o.tipo == tipo::SOLDADO && o.h != self.yo && o.vivo)
+                    .filter(|o| {
+                        let d = [
+                            (p.x.0 - o.pos.x.0) >> 16,
+                            (p.y.0 - o.pos.y.0) >> 16,
+                            (p.z.0 - o.pos.z.0) >> 16,
+                        ];
+                        (aprox(d) as u16) < 0xBB8 && i32::from(d[1] as i16).abs() < 0x3E8
+                    })
+                    .count() as i32
+            }
+            sys::POS_ALERTA => ALERTA,
+            sys::DY_JUGADOR => j.map_or(0, |j| (self.c.pos.y.0 >> 16) - (j.pos.y.0 >> 16)),
+            sys::ID_MODELO => self.modelo as i32,
+            sys::JUGADOR_VE => j.map_or(0, |j| {
+                if angulo_a(j.pos, j.rot_y, self.c.pos).abs() >= 0x258 {
+                    return 0;
+                }
+                let a = Vec3Fx::new(j.pos.x, Fx(j.pos.y.0 - j.alto), j.pos.z);
+                let b = Vec3Fx::new(self.c.pos.x, Fx(self.c.pos.y.0 - self.c.alto), self.c.pos.z);
+                i32::from(rayo::mundo(self.esc, b, a).is_none())
+            }),
+            sys::MISION => self.esc.mision,
+            sys::NIVEL => self.esc.nivel,
+            sys::DIST_OBJETIVO => j.map_or(0, |j| aprox(resta(unidades(j.pos), self.c.meta))),
+            _ => 0,
+        }
+    }
+
+    fn poner_sistema(&mut self, n: i32, v: i32) {
+        if n == sys::POS_GUARDADA {
+            if v == 0 {
+                self.c.ia.pos_guardada = self.c.pos;
+            } else {
+                self.c.pos = self.c.ia.pos_guardada;
+            }
+        }
+    }
+
+    fn fotograma(&mut self, a: &Animador) {
+        if a.flags & obj::MOVIMIENTO_POSE == 0 || a.pose.fotograma < 0 {
+            return;
+        }
+        let Some(f) = foto(self.actor, a) else {
+            return;
+        };
+        let mut v = f.avance.map(i32::from);
+        if v[1] < 0 {
+            self.c.en_suelo = false;
+        }
+        let s = self.c.escala_vel;
+        if s != 0x1_0000 {
+            v = v.map(|x| (x * s) >> 16);
+        }
+        let m = rot_yxz(angulos(self.c.rot));
+        let w = girar(&m, v.map(|x| x as i16));
+        for k in 0..3 {
+            self.c.mov[k] = self.c.mov[k].wrapping_add(w[k] << 16);
+        }
+    }
+
+    fn orden(&mut self, a: &mut Animador, o: &[u32], _rand: &mut Rand) -> Option<u32> {
+        let w = |i: usize| o.get(i).copied().unwrap_or(0);
+        let h = w(0);
+        let op = (h >> 24) as usize;
+        let mk = (h >> 16) & 0xFF;
+        let ha = (h & 0xFF) as i32;
+        let hb = ((h >> 8) & 0xFF) as i32;
+        let hw = (h & 0xFFFF) as i32;
+        let arg = |i: usize| w(i + 1) as i32;
+        let ev = |a: &Animador, s: &Self, bit: u32, v: i32| a.arg(bit, mk, v, s);
+        match op {
+            // PlaySound: los sonidos llegan con el paso de sonido.
+            2 => Some(5),
+            3 => {
+                self.c.acel = ev(a, self, 1, arg(0));
+                Some(1)
+            }
+            4 => {
+                if h & 0x4 == 0 {
+                    self.c.rapidez = ev(a, self, 1, arg(0));
+                }
+                if h & 0x8 == 0 {
+                    self.c.vel[1] = ev(a, self, 2, arg(1));
+                }
+                if h & 0x2 != 0 {
+                    Some(2)
+                } else {
+                    if h & 0x10 == 0 {
+                        self.c.vel[0] = ev(a, self, 3, arg(2));
+                    }
+                    Some(3)
+                }
+            }
+            5 => {
+                if h & 0x2 != 0 {
+                    self.c.vel[1] = self.c.vel[1].wrapping_add(ev(a, self, 2, arg(1)));
+                    let mut v = self.c.rapidez.wrapping_add(ev(a, self, 1, arg(0)));
+                    if self.c.rapidez_max != 0 {
+                        v = v.min(self.c.rapidez_max);
+                    }
+                    self.c.rapidez = v;
+                    Some(2)
+                } else {
+                    Some(3)
+                }
+            }
+            6 => {
+                if h & 0x2 != 0 {
+                    // Sin lado (`Obj.side`) en los personajes: siempre hacia +X.
+                    self.c.pos.x = Fx(self.c.pos.x.0.wrapping_add(ev(a, self, 1, arg(0))));
+                    self.c.pos.y = Fx(self.c.pos.y.0.wrapping_add(ev(a, self, 2, arg(1))));
+                    Some(2)
+                } else {
+                    Some(3)
+                }
+            }
+            0xA => {
+                self.c.rot[1] = self.c.rot[1].wrapping_add(0x0800_0000);
+                Some(0)
+            }
+            0xC => {
+                let kind = if h & 0x2 != 0 {
+                    -1
+                } else if h & 0x1 != 0 {
+                    ev(a, self, 2, arg(1))
+                } else {
+                    0
+                };
+                let radio = if h & 0x8 != 0 {
+                    -1
+                } else if h & 0x4 != 0 {
+                    ev(a, self, 3, arg(2))
+                } else {
+                    0
+                };
+                let zonas = ev(a, self, 1, arg(0));
+                if let Some(g) = self.esc.golpe(self.modelo) {
+                    for (p, base) in self.c.piezas.iter_mut().zip(&g.partes) {
+                        if base.zonas & zonas == 0 {
+                            continue;
+                        }
+                        if kind > 0 {
+                            p[0] = kind;
+                        } else if kind < 0 {
+                            p[0] = base.clase;
+                        }
+                        if radio > 0 {
+                            p[1] = radio;
+                        } else if radio < 0 {
+                            p[1] = base.radio;
+                        }
+                    }
+                }
+                Some(4)
+            }
+            0x12 => {
+                self.c.en_suelo = false;
+                Some(0)
+            }
+            0x1F => {
+                let val = ev(a, self, 1, arg(0));
+                let t = ev(a, self, 2, arg(1));
+                let idx = ev(a, self, 3, hb) as i8 as i32;
+                let mut s = self.objeto(ev(a, self, 4, arg(2)));
+                if matches!(s, Sujeto::Nada) {
+                    s = if t != -1 && idx != -1 {
+                        self.por_tipo(t, idx)
+                    } else {
+                        Sujeto::Yo
+                    };
+                }
+                if matches!(s, Sujeto::Yo) {
+                    match ha {
+                        qry::VIDA => self.c.vida = val,
+                        qry::ALTURA => self.c.alto = val,
+                        qry::SIN_TOQUES => a.sin_toques = val >> 16,
+                        qry::INVULNERABLE => a.invulnerable = val >> 16,
+                        qry::RADIO_LIMITES => self.c.radio_limites = val >> 16,
+                        qry::RADIO => self.c.radio = val >> 16,
+                        _ => {}
+                    }
+                }
+                Some(3)
+            }
+            0x22..=0x25 => {
+                let v = [
+                    ev(a, self, 1, arg(0)),
+                    ev(a, self, 2, arg(1)),
+                    ev(a, self, 3, arg(2)),
+                ];
+                let dst = if op <= 0x23 {
+                    &mut self.c.giro
+                } else {
+                    &mut self.c.rot
+                };
+                for k in 0..3 {
+                    dst[k] = if op & 1 == 0 {
+                        v[k]
+                    } else {
+                        dst[k].wrapping_add(v[k])
+                    };
+                }
+                Some(3)
+            }
+            0x2E => {
+                self.consulta(a, o, mk, ha, hb);
+                Some(3)
+            }
+            0x2F => {
+                self.conducta(a, o, mk, hw);
+                Some(3)
+            }
+            0x32 => {
+                let var = ev(a, self, 1, arg(0));
+                let t = ev(a, self, 2, arg(1));
+                let s = self.mas_cercano(t);
+                let r = self.ref_de(s);
+                a.poner_var_en(var, r, self);
+                Some(2)
+            }
+            0x33 => {
+                let maxd = ev(a, self, 2, arg(1));
+                let salta = ev(a, self, 3, arg(2));
+                let mascara = ev(a, self, 4, arg(3));
+                let r = self.buscar_punto(maxd, salta, mascara);
+                let var = ev(a, self, 1, arg(0));
+                a.poner_var_en(var, r, self);
+                Some(5)
+            }
+            0x34 => {
+                self.dato_punto(a, mk, ha, arg(0), arg(1));
+                Some(2)
+            }
+            // SetScenePoint: la variable del guion de un punto no la lee nadie más.
+            0x35 => Some(2),
+            0x36 => {
+                let idx = ev(a, self, 1, arg(0));
+                let var = ev(a, self, 2, arg(1));
+                let modo = ev(a, self, 3, arg(2));
+                if let Some(pt) = usize::try_from(idx)
+                    .ok()
+                    .and_then(|i| self.esc.puntos.get(i))
+                {
+                    let pt = *pt;
+                    if pt.id != 0 {
+                        self.c.radio_limites = (self.c.ia.radio_limites & 0xFFFF) >> 1;
+                        self.c.radio_pared = (self.c.ia.radio_pared & 0xFFFF) >> 1;
+                    }
+                    if modo == 0 || modo & 1 != 0 {
+                        self.c.pos.x = Fx(self.c.ia.destino[0] << 16);
+                        self.c.pos.z = Fx(self.c.ia.destino[2] << 16);
+                    }
+                    let g = if modo == 0 || modo & 2 != 0 {
+                        Some(i32::from(pt.rot[1]) << 16)
+                    } else if modo & 4 != 0 {
+                        Some(ratan2(i32::from(pt.dir[0]), i32::from(pt.dir[2])) << 16)
+                    } else {
+                        None
+                    };
+                    if let Some(g) = g {
+                        self.c.rot[1] = g;
+                        a.poner_var_en(var, g, self);
+                    }
+                    a.flags2 |= obj2::EN_PUNTO;
+                }
+                Some(3)
+            }
+            0x37 => {
+                let t = ev(a, self, 1, arg(0));
+                let n = ev(a, self, 2, arg(1));
+                let c = ev(a, self, 4, arg(3));
+                let d = ev(a, self, 5, arg(4));
+                let s = if t != -1 {
+                    self.por_tipo(t, if n as i8 != -1 { n } else { 0 })
+                } else {
+                    self.objeto(ev(a, self, 3, arg(2)))
+                };
+                let (q, g) = match self.datos(s) {
+                    Some((p, _, _)) => cuadrante(self.c, unidades(p)),
+                    None => (0, 0),
+                };
+                a.poner_var_en(c, q, self);
+                a.poner_var_en(d, g, self);
+                Some(5)
+            }
+            0x3A => {
+                let i = ev(a, self, 1, arg(0));
+                let b = ev(a, self, 2, arg(1));
+                let c = ev(a, self, 3, arg(2));
+                let (q, g) = match self.fijar_punto(i, true) {
+                    Some((true, ap, _)) => cuadrante(self.c, [ap[0], 0, ap[1]]),
+                    Some((false, _, t)) => cuadrante(self.c, t),
+                    None => (0, 0),
+                };
+                a.poner_var_en(b, q, self);
+                a.poner_var_en(c, g, self);
+                Some(3)
+            }
+            0x3E => {
+                let va = ev(a, self, 1, ha);
+                let dirs = ev(a, self, 2, hb) as i16 as i32;
+                let dist = ev(a, self, 3, arg(0));
+                let r = self.probar(a, dirs, dist);
+                a.poner_var_en(va, r, self);
+                Some(1)
+            }
+            0x3F | 0x40 => {
+                let s = self.objeto(ev(a, self, 1, arg(0)));
+                let bits = ev(a, self, 2, arg(1)) as u32;
+                match s {
+                    Sujeto::Yo => {
+                        if op == 0x3F {
+                            a.peticion |= bits;
+                        } else {
+                            a.estado |= bits;
+                        }
+                    }
+                    Sujeto::Otro(i) => {
+                        let h = self.vista.otros[i].h;
+                        self.sal.bits.push((h, bits, op == 0x40));
+                    }
+                    Sujeto::Nada => {}
+                }
+                Some(2)
+            }
+            // Mensajes a los guiones: llegan con la máquina de guiones.
+            0x43 => Some(0),
+            0x44 => {
+                let modo = hb;
+                if modo == 0 || modo == 1 {
+                    self.c.pos.x = Fx(self.c.meta[0] << 16);
+                    self.c.pos.z = Fx(self.c.meta[2] << 16);
+                }
+                if modo == 0 || modo == 2 {
+                    self.c.rot[1] = self.c.meta_rot << 16;
+                    let var = ev(a, self, 1, ha);
+                    let r = self.c.rot[1];
+                    a.poner_var_en(var, r, self);
+                }
+                Some(0)
+            }
+            0x46 => {
+                let dist = ev(a, self, 2, hw);
+                let t = self.objeto(ev(a, self, 1, arg(0)));
+                let x = arg(1) as u32;
+                let lado = ev(a, self, 3, (x & 0xFFFF) as i32);
+                let var = ev(a, self, 4, ((x >> 16) & 0xFFF) as i32);
+                let modo = ev(a, self, 5, (x >> 28) as i32);
+                let Some((tp, _, _)) = self.datos(t) else {
+                    return Some(2);
+                };
+                let trot = match t {
+                    Sujeto::Otro(i) => self.vista.otros[i].rot_y,
+                    _ => self.c.rot[1],
+                };
+                let v;
+                if modo == 0 {
+                    let d = [
+                        (tp.x.0 >> 16) - (self.c.pos.x.0 >> 16),
+                        0,
+                        (tp.z.0 >> 16) - (self.c.pos.z.0 >> 16),
+                    ];
+                    let l = proyectil::unitario(d).map(i32::from);
+                    v = l;
+                    let r = ratan2(l[0], l[2]) << 16;
+                    a.poner_var_en(var, r, self);
+                    self.c.rot[1] = r;
+                } else if modo & 1 != 0 {
+                    let m = rot_yxz([0, trot >> 16, 0]);
+                    v = [m[0][2], 0, m[2][2]];
+                    a.poner_var_en(var, trot, self);
+                    self.c.rot[1] = trot;
+                } else {
+                    return Some(2);
+                }
+                let dist = dist as u32 as i64;
+                let off = |c: i32| ((i64::from(-c) * dist) >> 12) as i32;
+                if lado as i16 != 0 {
+                    let m = rot_yxz([0, trot >> 16, 0]);
+                    let w = girar(&m, [lado as i16, 0, 0]);
+                    let q = unidades(tp);
+                    self.c.pos.x = Fx((off(v[0]) + w[0] + q[0]) << 16);
+                    self.c.pos.z = Fx((off(v[2]) + w[2] + q[2]) << 16);
+                } else {
+                    self.c.pos.x = Fx(tp.x.0.wrapping_add(off(v[0]) << 16));
+                    self.c.pos.z = Fx(tp.z.0.wrapping_add(off(v[2]) << 16));
+                }
+                Some(2)
+            }
+            0x48 => Some(1),
+            0x49 => {
+                let p = ev(a, self, 1, arg(0));
+                if self.vista.alarma < 0 && self.sal.alarma.is_none() {
+                    self.sal.alarma = Some((p, self.yo));
+                }
+                Some(7)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Ctx<'_> {
+    /// Orden 46 (`AnimCmd_Query`).
+    fn consulta(&mut self, a: &mut Animador, o: &[u32], mk: u32, ha: i32, hb: i32) {
+        let w = |i: usize| o.get(i).copied().unwrap_or(0) as i32;
+        let dst = a.arg(1, mk, w(1), self);
+        let t = a.arg(2, mk, w(2), self);
+        let sub = a.arg(3, mk, hb, self);
+        let mut s = self.objeto(a.arg(4, mk, w(3), self));
+        if matches!(s, Sujeto::Nada) {
+            if t != -1 {
+                s = if sub as i8 != -1 {
+                    self.por_tipo(t, sub)
+                } else {
+                    self.mas_cercano(t)
+                };
+            } else if sub as i8 as i32 == t {
+                s = Sujeto::Yo;
+            }
+        }
+        let agachado = self.jugador().is_some_and(|j| j.agachado);
+        let v = match ha {
+            qry::VIDA => match s {
+                Sujeto::Yo => Some(self.c.vida),
+                Sujeto::Otro(i) => Some(self.vista.otros[i].vida),
+                Sujeto::Nada => None,
+            },
+            qry::ALTURA => self.datos(s).map(|d| d.1),
+            qry::FUERA => Some(0),
+            qry::SIN_TOQUES => Some(if matches!(s, Sujeto::Yo) {
+                a.sin_toques
+            } else {
+                0
+            }),
+            qry::INVULNERABLE => Some(if matches!(s, Sujeto::Yo) {
+                a.invulnerable
+            } else {
+                0
+            }),
+            qry::OBJETO => Some(self.ref_de(s)),
+            qry::DIST => self
+                .datos(s)
+                .map(|(p, _, _)| aprox(resta(unidades(self.c.pos), unidades(p)))),
+            qry::DIST_ARG => self
+                .datos(self.objeto(t))
+                .map(|(p, _, _)| aprox(resta(unidades(self.c.pos), unidades(p)))),
+            qry::VE_CERCA | qry::VE | qry::VE_SIN_OBJETOS => {
+                let base = if ha == qry::VE_CERCA {
+                    self.c.ia.alcance_oido
+                } else {
+                    self.c.ia.alcance_vista
+                };
+                let r = if agachado && ha != qry::VE_SIN_OBJETOS {
+                    base - (base >> 2)
+                } else {
+                    base
+                };
+                Some(i32::from(self.ve(a, s, r)))
+            }
+            qry::ANGULO => self
+                .datos(s)
+                .map(|(p, _, _)| angulo_a(self.c.pos, self.c.rot[1], p).abs()),
+            qry::YO => Some(referencia(self.yo)),
+            qry::ANIM => Some(i32::from(a.pose.anim)),
+            qry::EN_LA_MIRA => Some(i32::from(self.en_la_mira())),
+            // Los sonidos que oye llegan con el paso de sonido.
+            qry::OYE => Some(0),
+            _ => None,
+        };
+        if let Some(v) = v {
+            a.poner_var_en(dst, v, self);
+        }
+    }
+
+    /// Orden 47 (`AnimCmd_SetBehaviour`).
+    fn conducta(&mut self, a: &mut Animador, o: &[u32], mk: u32, hw: i32) {
+        let w = |i: usize| o.get(i).copied().unwrap_or(0);
+        let arg = i32::from(w(3) as u16 as i16);
+        let p4 = i32::from((w(3) >> 16) as u16 as i16);
+        let r = a.arg(1, mk, w(1) as i32, self);
+        let a2 = a.arg(2, mk, w(2) as i32, self);
+        let a3 = a.arg(3, mk, arg, self);
+        let a4 = a.arg(4, mk, p4, self);
+        let a5 = a.arg(5, mk, hw, self);
+        let mueve = |cx: &mut Self, a: &mut Animador| {
+            cx.c.ia.modos &= !ai::MUEVEN;
+            cx.soltar_punto(a);
+            cx.tamano();
+        };
+        match r {
+            ai::PERSEGUIR => {
+                mueve(self, a);
+                let ia = &mut self.c.ia;
+                ia.modos |= ai::PERSEGUIR;
+                ia.objetivo = a2;
+                ia.lenta = a3;
+                ia.giro = if a4 <= 0 { 0x100 } else { a4 };
+            }
+            ai::HUIR => {
+                mueve(self, a);
+                let ia = &mut self.c.ia;
+                ia.modos |= ai::HUIR;
+                ia.objetivo = a2;
+                ia.var_persecucion = a3;
+            }
+            ai::PAREDES => {
+                self.c.ia.modos |= ai::PAREDES;
+                if self.c.ia.modos == r {
+                    self.tamano();
+                }
+                let ia = &mut self.c.ia;
+                ia.crucero = a2;
+                ia.rapidez = a2;
+                ia.lado_pared = a3;
+                ia.reves_pared = i32::from(a4 as i16);
+            }
+            ai::RUTA => {
+                mueve(self, a);
+                self.c.ia.modos |= ai::RUTA;
+                let camino = self
+                    .esc
+                    .caminos
+                    .iter()
+                    .position(|c| c.clave as i16 == a2 as i16)
+                    .map_or(-1, |i| i as i32);
+                let ia = &mut self.c.ia;
+                ia.camino = camino;
+                ia.modo_camino = a3;
+                let p = unidades(self.c.pos);
+                ia.waypoint = usize::try_from(camino)
+                    .ok()
+                    .and_then(|i| self.esc.caminos.get(i))
+                    .and_then(|c| {
+                        let mut bd = 0x7FFFu16;
+                        let mut mejor = None;
+                        for (k, q) in c.puntos.iter().enumerate() {
+                            let d = aprox(resta(p, q.map(i32::from))) as u16;
+                            if d < bd {
+                                bd = d;
+                                mejor = Some(k as i32);
+                            }
+                        }
+                        mejor
+                    })
+                    .unwrap_or(-1);
+                match ia.modo_camino {
+                    ruta::ADELANTE | ruta::IDA_Y_VUELTA => ia.paso_camino = 1,
+                    ruta::ATRAS => ia.paso_camino = -1,
+                    -1 => ia.modo_camino = ruta::IDA_Y_VUELTA,
+                    _ => {}
+                }
+            }
+            ai::PUNTO_ESCENA => {
+                mueve(self, a);
+                let ia = &mut self.c.ia;
+                ia.modos |= ai::PUNTO_ESCENA;
+                ia.punto = a2;
+                ia.var_punto = a3;
+                ia.llegada = a4;
+                self.fijar_punto(a2, false);
+                self.c.ia.lenta = a5;
+            }
+            ai::PUNTO => {
+                mueve(self, a);
+                let ia = &mut self.c.ia;
+                ia.modos |= ai::PUNTO;
+                ia.punto_meta = a2;
+                ia.var_meta = a3;
+                ia.llegada = a4;
+                ia.lenta = a5;
+            }
+            0x2000 => self.c.ia.modos &= !ai::RUTA,
+            -0x2000 => self.c.ia.modos |= ai::RUTA,
+            0x8000 => {
+                self.c.ia.modos = 0;
+                self.soltar_punto(a);
+                self.tamano();
+            }
+            x if x == -ai::PUNTO => {
+                self.tamano();
+                self.c.ia.modos &= !ai::PUNTO;
+            }
+            x if x == -ai::PERSEGUIR => {
+                self.tamano();
+                self.c.ia.modos &= !ai::PERSEGUIR;
+            }
+            x if x == -ai::HUIR => {
+                self.tamano();
+                self.c.ia.modos &= !ai::HUIR;
+            }
+            x if x == -ai::RUTA => {
+                self.tamano();
+                self.c.ia.modos &= !ai::RUTA;
+            }
+            x if x == -ai::PAREDES => self.c.ia.modos &= !ai::PAREDES,
+            x if x == -ai::SIN_USO => self.c.ia.modos &= !ai::SIN_USO,
+            x if x == -ai::PUNTO_ESCENA => {
+                self.tamano();
+                self.soltar_punto(a);
+                self.c.ia.modos &= !ai::PUNTO_ESCENA;
+            }
+            _ => {}
+        }
+    }
+
+    /// Orden 52 (`AnimCmd_GetScenePoint`).
+    fn dato_punto(&mut self, a: &mut Animador, mk: u32, ha: i32, i: i32, d: i32) {
+        let idx = a.arg(1, mk, i, self);
+        let dst = a.arg(2, mk, d, self);
+        let Some(pt) = usize::try_from(idx)
+            .ok()
+            .and_then(|i| self.esc.puntos.get(i))
+            .copied()
+        else {
+            a.poner_var_en(dst, -1, self);
+            return;
+        };
+        let v = match ha {
+            punto::VAR => pt.var,
+            punto::ID => pt.id,
+            punto::PARAM => pt.param,
+            punto::CLASE => pt.clase,
+            punto::LADO => pt.lado,
+            // Quién lo ocupa: solo se sabe del propio.
+            punto::USUARIO => {
+                if self.c.ia.ocupado == idx {
+                    referencia(self.yo)
+                } else {
+                    0
+                }
+            }
+            punto::COBERTURA => self.cobertura(idx, &pt),
+            _ => return,
+        };
+        a.poner_var_en(dst, v, self);
+    }
+
+    /// Si un punto sirve de cobertura contra el jugador (`POINT_COVER`).
+    fn cobertura(&self, idx: i32, pt: &crate::escenario::PuntoEscena) -> i32 {
+        let pos = if self.c.ia.ocupado == idx {
+            self.c.ia.destino
+        } else {
+            pt.pos.map(i32::from)
+        };
+        let p = unidades(self.c.pos);
+        let d = resta(p, pos);
+        let dir = pt.dir.map(i32::from);
+        if pt.id >= 0x1F4 && (i32::from(d[1] as i16).abs() >= 0xC9 || punto(d, dir) >= 0x65) {
+            return 0x7FFE;
+        }
+        let dist = aprox(d);
+        let Some(j) = self.jugador() else {
+            return 0x7FFD;
+        };
+        let dj = resta(unidades(j.pos), pos);
+        let d2 = aprox(dj);
+        if d2 < 0x258 {
+            return 0x7FFE;
+        }
+        let a = ratan2(dir[0], dir[2]);
+        let r = envolver(ratan2(dj[0], dj[2]) - a).abs();
+        let lim = if pt.clase == 0x10 { 0x1B58 } else { 0xDAC };
+        if d2 < lim && dist < d2 && (r as i16) < 0x400 {
+            r
+        } else {
+            0x7FFD
+        }
+    }
+}

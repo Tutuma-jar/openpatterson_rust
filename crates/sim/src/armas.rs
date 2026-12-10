@@ -279,8 +279,8 @@ impl Armas {
         a.guion = 0;
         a.estado |= st::REINICIADO;
         let m = self.modelo(defs);
-        self.anim.disparadores(m, s, rand);
-        self.anim.avanzar(m, s, rand);
+        self.anim.disparadores(m, &mut s.clone(), rand);
+        self.anim.avanzar(m, &mut s.clone(), rand);
         self.seleccionar(defs, s, rand);
     }
 
@@ -299,7 +299,7 @@ impl Armas {
         let m = &d.anim;
         self.anim.cambiar_modelo(m);
         self.anim.poner(m, ANIM_SACAR, true, 0);
-        self.anim.avanzar(m, s, rand);
+        self.anim.avanzar(m, &mut s.clone(), rand);
         let r = usize::from(self.ranura);
         let vacio = self.cargador[r] == 0 && !d.sin_cargador();
         self.anim
@@ -513,8 +513,8 @@ impl Armas {
     /// Disparadores y un paso de la animación; después se borran el estado y las peticiones del paso.
     pub fn animar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand) {
         let m = self.modelo(defs);
-        self.anim.disparadores(m, s, rand);
-        self.anim.avanzar(m, s, rand);
+        self.anim.disparadores(m, &mut s.clone(), rand);
+        self.anim.avanzar(m, &mut s.clone(), rand);
         self.anim.estado = 0;
         self.anim.peticion = 0;
         self.anim.guion = 0;

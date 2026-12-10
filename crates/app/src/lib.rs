@@ -234,8 +234,17 @@ fn personajes_de(
 ) -> personajes::Personajes {
     let mut p = personajes::Personajes::default();
     for (h, e) in mundo.entidades.iter() {
-        let (Some(id), Some(anim)) = (e.modelo, &e.anim) else {
+        let Some(id) = e.modelo else {
             continue;
+        };
+        let enemigo = mundo.enemigo(h).is_some();
+        let pose = match (&e.anim, mundo.enemigo(h)) {
+            (_, Some(en)) => {
+                let p = en.anim.pose;
+                (p.anim.max(0) as u16, p.fotograma.max(0) as u16)
+            }
+            (Some(anim), None) => (anim.numero(), anim.fotograma),
+            (None, None) => continue,
         };
         let Some(def) = nivel.bsd.obj_def(id) else {
             continue;
@@ -243,14 +252,7 @@ fn personajes_de(
         let pos = [e.pos.x, e.pos.y, e.pos.z].map(|c| c.entero() as i16);
         let rot = e.rot.map(|r| r.unidades() as i16);
         let model = render::escena::obj_matrix(pos, rot, def.scale);
-        if !p.add(
-            gpu,
-            &nivel.bsd,
-            def,
-            h,
-            model,
-            (anim.numero(), anim.fotograma),
-        ) {
+        if !p.add(gpu, &nivel.bsd, def, h, (!enemigo).then_some(model), pose) {
             *sin_malla += 1;
         }
     }
@@ -707,7 +709,7 @@ impl Visor {
             model: Mat4::IDENTITY,
         }))
         .chain(e.objetos.iter().copied())
-        .chain(e.personajes.draws())
+        .chain(e.personajes.draws(alpha))
         .chain(e.cuerpos.draws(alpha))
         .chain(recogibles)
         .chain(e.arma.draw(camera))
@@ -1042,7 +1044,7 @@ mod tests {
                 mundo.paso(&escenario, &[]);
                 personajes.sync(&mut gpu, &nivel.bsd, &mundo);
             }
-            draws.extend(personajes.draws());
+            draws.extend(personajes.draws(1.0));
             let camera = camara(&mundo, 0, (0, 0)).expect("jugador 0");
             let (inicio, _) = nivel.inicio(0).expect("punto de inicio");
             assert_eq!(camera.pos.x, f32::from(inicio[0]));

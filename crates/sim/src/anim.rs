@@ -7,8 +7,9 @@
 //! cambio de arma (`PVAR_NEXT_WEAPON`).
 //!
 //! Aquí está el intérprete con su estado ([`Animador`], serializable) y los datos fijos del modelo
-//! ([`Modelo`]). Las órdenes que tocan cosas que la simulación aún no tiene (movimiento, IA, luces,
-//! sonido, mensajes, piezas) se saltan con su longitud: sin efecto hasta la fase 7.
+//! ([`Modelo`]). Lo que el programa consulta o cambia fuera de sí mismo (las variables de sistema, el
+//! movimiento, la IA, el sonido, los mensajes, las piezas) lo atiende el objeto que se anima por su
+//! [`Entorno`]; lo que nadie atiende se salta con su longitud.
 
 use serde::{Deserialize, Serialize};
 
@@ -154,7 +155,22 @@ pub struct Pose {
     pub mezcla: i8,
 }
 
-/// Lo que el programa consulta del mundo (`Obj_GetVar` de `VAR_SYSTEM`).
+/// Lo que el programa necesita del objeto que se anima y del mundo.
+pub trait Entorno {
+    /// La variable de sistema `n` (`Obj_GetVar` de `VAR_SYSTEM + n`).
+    fn sistema(&self, n: i32) -> i32;
+    /// Escribe la variable de sistema `n` (`Obj_SetVar`: solo `SYS_SAVED_POS` hace algo).
+    fn poner_sistema(&mut self, _n: i32, _v: i32) {}
+    /// Una orden que toca el mundo (`o` empieza en su cabecera). Devuelve cuántos argumentos salta
+    /// (`ANIM_NEXT`) si la atiende; `None`, se salta con su largo sin efecto.
+    fn orden(&mut self, _a: &mut Animador, _o: &[u32], _rand: &mut Rand) -> Option<u32> {
+        None
+    }
+    /// Se pone o avanza un fotograma de pose: su movimiento (`Obj_ApplyAnimMotion`).
+    fn fotograma(&mut self, _a: &Animador) {}
+}
+
+/// Las variables de sistema que lee el arma del jugador (`Obj_GetVar` de `VAR_SYSTEM`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sistema {
     pub arma_jugador: i32,
@@ -164,6 +180,45 @@ pub struct Sistema {
     pub mision: i32,
     pub nivel: i32,
     pub id_modelo: u32,
+}
+
+impl Entorno for Sistema {
+    fn sistema(&self, n: i32) -> i32 {
+        match n {
+            sys::ARMA_JUGADOR => self.arma_jugador,
+            sys::ANIM_JUGADOR => self.anim_jugador,
+            sys::FUEGO_MANTENIDO => i32::from(self.fuego_mantenido),
+            sys::JUGADOR_AGACHADO => i32::from(self.jugador_agachado),
+            sys::ID_MODELO => self.id_modelo as i32,
+            sys::MISION => self.mision,
+            sys::NIVEL => self.nivel,
+            _ => 0,
+        }
+    }
+}
+
+/// Variables de sistema (`SYS_*`): `VAR_SYSTEM + n`.
+pub mod sys {
+    pub const BANCO_JUGADOR: i32 = 0;
+    pub const OBJETIVO: i32 = 2;
+    pub const JUGADOR_DETRAS: i32 = 3;
+    pub const DIBUJADO: i32 = 4;
+    pub const ARMA_JUGADOR: i32 = 5;
+    pub const ANIM_JUGADOR: i32 = 6;
+    pub const FUEGO_MANTENIDO: i32 = 7;
+    pub const HABLANDO: i32 = 8;
+    pub const PUNTO_ALARMA: i32 = 9;
+    pub const POS_GUARDADA: i32 = 10;
+    pub const JUGADOR_BAJO: i32 = 11;
+    pub const JUGADOR_AGACHADO: i32 = 12;
+    pub const SOLDADOS_CERCA: i32 = 13;
+    pub const POS_ALERTA: i32 = 14;
+    pub const DY_JUGADOR: i32 = 15;
+    pub const ID_MODELO: i32 = 16;
+    pub const JUGADOR_VE: i32 = 17;
+    pub const MISION: i32 = 18;
+    pub const NIVEL: i32 = 19;
+    pub const DIST_OBJETIVO: i32 = 20;
 }
 
 /// El estado de animación de un objeto.
@@ -285,19 +340,9 @@ impl Animador {
     }
 
     /// Lee una variable (`Obj_GetVar`).
-    pub fn var(&self, idx: i32, s: &Sistema) -> i32 {
+    pub fn var<E: Entorno + ?Sized>(&self, idx: i32, s: &E) -> i32 {
         if (idx.wrapping_sub(VAR_SISTEMA) as u32) < 0x20 {
-            return match idx - VAR_SISTEMA {
-                5 => s.arma_jugador,
-                6 => s.anim_jugador,
-                7 => i32::from(s.fuego_mantenido),
-                12 => i32::from(s.jugador_agachado),
-                16 => s.id_modelo as i32,
-                18 => s.mision,
-                19 => s.nivel,
-                // Las demás miran cosas que aún no hay (sonido, IA, el escenario): 0.
-                _ => 0,
-            };
+            return s.sistema(idx - VAR_SISTEMA);
         }
         if idx & (VAR_FLAGS | VAR_FLAGS2 | VAR_BITS) != 0 {
             let (v, n) = if idx & VAR_BITS != 0 {
@@ -316,7 +361,7 @@ impl Animador {
     /// Escribe una variable (`Obj_SetVar`).
     pub fn poner_var(&mut self, idx: i32, val: i32) {
         if (idx.wrapping_sub(VAR_SISTEMA) as u32) < 0x20 {
-            // Solo SYS_SAVED_POS hace algo, en la IA.
+            // Las de sistema las escribe el entorno ([`Animador::poner_var_en`]).
             return;
         }
         let bit = |f: &mut u32, n: i32| {
@@ -339,7 +384,17 @@ impl Animador {
         }
     }
 
-    fn arg(&self, bit: u32, mascara: u32, v: i32, s: &Sistema) -> i32 {
+    /// Escribe una variable, también las de sistema (`Obj_SetVar`).
+    pub fn poner_var_en<E: Entorno + ?Sized>(&mut self, idx: i32, val: i32, s: &mut E) {
+        if (idx.wrapping_sub(VAR_SISTEMA) as u32) < 0x20 {
+            s.poner_sistema(idx - VAR_SISTEMA, val);
+        } else {
+            self.poner_var(idx, val);
+        }
+    }
+
+    /// Un argumento de una orden (`Anim_EvalArg`): con su bit en la máscara, el número de una variable.
+    pub fn arg<E: Entorno + ?Sized>(&self, bit: u32, mascara: u32, v: i32, s: &E) -> i32 {
         if mascara & (1 << (bit - 1)) != 0 {
             self.var(v, s)
         } else {
@@ -404,7 +459,12 @@ impl Animador {
 
     /// Los disparadores de los dos canales, antes de avanzar (`Obj_CheckAnimTriggers`): en cada canal, el
     /// primero que cumple sus condiciones ejecuta su orden.
-    pub fn disparadores(&mut self, m: &Modelo, s: &Sistema, rand: &mut Rand) -> bool {
+    pub fn disparadores<E: Entorno + ?Sized>(
+        &mut self,
+        m: &Modelo,
+        s: &mut E,
+        rand: &mut Rand,
+    ) -> bool {
         if self.sin_toques > 0 {
             self.estado &= !(st::TOCADO_DETRAS | st::TOCADO_DELANTE);
             self.sin_toques -= 1;
@@ -477,7 +537,7 @@ impl Animador {
     }
 
     /// Avanza los dos canales un paso (`Obj_UpdateAnim`).
-    pub fn avanzar(&mut self, m: &Modelo, s: &Sistema, rand: &mut Rand) {
+    pub fn avanzar<E: Entorno + ?Sized>(&mut self, m: &Modelo, s: &mut E, rand: &mut Rand) {
         for j in 0..2 {
             if self.canales[j].programa.is_none() {
                 if j == 0 {
@@ -496,6 +556,7 @@ impl Animador {
                     self.pose.mezcla -= 1;
                 }
                 c.espera = 0;
+                s.fotograma(self);
                 continue;
             }
             c.hasta = -1;
@@ -534,12 +595,12 @@ impl Animador {
 
     /// Ejecuta la orden en curso del programa del canal `j` y lo deja en la siguiente. Devuelve si pide
     /// acabar las órdenes de este paso (`g_AnimYield`).
-    fn ejecutar(
+    fn ejecutar<E: Entorno + ?Sized>(
         &mut self,
         m: &Modelo,
         j: usize,
         palabras: &[u32],
-        s: &Sistema,
+        s: &mut E,
         rand: &mut Rand,
     ) -> bool {
         let (sig, parar) = self.orden(m, j, palabras, s, rand);
@@ -555,12 +616,12 @@ impl Animador {
     /// Una orden en el canal `j` (`Anim_Exec`): lo que hace y cómo sigue el programa. Las que mueven el
     /// canal fuera de su sitio (saltos, vuelta, otra animación) lo hacen aquí, como el original, para que
     /// valgan también desde un disparador.
-    fn orden(
+    fn orden<E: Entorno + ?Sized>(
         &mut self,
         m: &Modelo,
         j: usize,
         palabras: &[u32],
-        s: &Sistema,
+        s: &mut E,
         rand: &mut Rand,
     ) -> (Sig, bool) {
         let o = Orden(palabras);
@@ -591,6 +652,7 @@ impl Animador {
                     _ => {}
                 }
                 self.canales[j].espera = 0;
+                s.fotograma(self);
                 parar = true;
                 Sig::Avanza(1)
             }
@@ -608,10 +670,6 @@ impl Animador {
                 }
                 Sig::Avanza(1)
             }
-            // Sonido: sin audio en la simulación.
-            2 => Sig::Avanza(5),
-            4 | 5 => Sig::Avanza(if o.w(0) & 0x2 != 0 { 2 } else { 3 }),
-            6 => Sig::Avanza(if o.w(0) & 0x2 != 0 { 2 } else { 3 }),
             7 | 0x26 => {
                 let p = o.hw() as u32;
                 self.canales[j].pos = p;
@@ -644,7 +702,7 @@ impl Animador {
             0x13 => {
                 let var = self.arg(1, mk, o.hw(), s);
                 let v = self.arg(2, mk, o.arg(0), s);
-                self.poner_var(var, v);
+                self.poner_var_en(var, v, s);
                 Sig::Avanza(1)
             }
             0x14 => {
@@ -807,18 +865,19 @@ impl Animador {
                 }
                 Sig::Avanza(0)
             }
-            // El resto, sin efecto todavía: solo su largo (`ANIM_NEXT` de cada orden).
-            op => Sig::Avanza(match op {
-                3 | 0x15 | 0x3E | 0x48 => 1,
-                0xC => 4,
-                0x18..=0x1A | 0x1F | 0x22..=0x25 | 0x2E | 0x2F | 0x36 | 0x3A => 3,
-                0x49 => 7,
-                0x2B | 0x32 | 0x34 | 0x35 | 0x3F | 0x40 | 0x46 => 2,
-                0x33 | 0x37 => 5,
-                _ => 0,
-            }),
+            // El resto toca el mundo: lo atiende el entorno o se salta con su largo (`ANIM_NEXT` de
+            // cada orden).
+            op => match s.orden(self, palabras, rand) {
+                Some(n) => Sig::Avanza(n),
+                None => Sig::Avanza(largo(op, o.w(0))),
+            },
         };
         (sig, parar)
+    }
+
+    /// La animación de pose en curso y su fotograma (`RenderObj.sel[0]`).
+    pub fn pose(&self) -> Pose {
+        self.pose
     }
 
     /// Rellena un disparador con las condiciones de la orden (`Anim_SetTrigger`): el que tenga las mismas
@@ -887,5 +946,26 @@ impl Animador {
             tabla[i] = d;
         }
         (n + largo) as u32
+    }
+}
+
+/// Argumentos que salta una orden que no atiende nadie (`ANIM_NEXT` de cada orden; `w0`, su cabecera).
+pub fn largo(op: usize, w0: u32) -> u32 {
+    match op {
+        2 => 5,
+        4..=6 => {
+            if w0 & 0x2 != 0 {
+                2
+            } else {
+                3
+            }
+        }
+        3 | 0x15 | 0x3E | 0x48 => 1,
+        0xC => 4,
+        0x18..=0x1A | 0x1F | 0x22..=0x25 | 0x2E | 0x2F | 0x36 | 0x3A => 3,
+        0x49 => 7,
+        0x2B | 0x32 | 0x34 | 0x35 | 0x3F | 0x40 | 0x46 => 2,
+        0x33 | 0x37 => 5,
+        _ => 0,
     }
 }

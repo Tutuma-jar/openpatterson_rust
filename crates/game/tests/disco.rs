@@ -28,7 +28,10 @@ fn partidas_de_la_mision_1() {
         let (pos, _) = nivel.inicio(0).expect("punto de inicio");
         assert_eq!(m.entidad_jugador(0).unwrap().pos, Vec3Fx::de_unidades(pos));
         let animadas = m.entidades.iter().filter(|(_, e)| e.anim.is_some()).count();
-        assert!(animadas > 0, "{id}: sin entidades animadas");
+        assert!(
+            animadas + m.enemigos.len() > 0,
+            "{id}: sin entidades animadas"
+        );
         assert!(m.colores.is_some(), "{id}: sin colores animados");
 
         // Bajo el punto de inicio hay suelo de la zona: el jugador cae a él en los primeros pasos si no
@@ -214,8 +217,8 @@ fn armas_de_la_mision_1() {
     assert_eq!(disparos[8] - disparos[7], 57, "{disparos:?}");
 }
 
-/// Combate en 1_1: los soldados son blancos con sus piezas de golpe del disco; delante de uno y
-/// apuntando a su pecho, unos tiros del Garand lo matan.
+/// Combate en 1_1: los soldados tienen sus piezas de golpe del disco; con uno solo delante a 400 y
+/// apuntándole al pecho en cada paso (se mueve), unos tiros del Garand lo matan y suelta lo suyo.
 #[test]
 fn disparar_a_un_soldado_de_1_1() {
     use sim::fijo::{Angulo, Fx};
@@ -248,57 +251,55 @@ fn disparar_a_un_soldado_de_1_1() {
     };
     let mut m = partida::crear(&nivel, &a);
     m.paso(&esc, &[Comando::default()]);
-    let (h, objetivo) = m
-        .entidades
-        .iter()
-        .find(|(_, e)| e.blanco.is_some() && e.modelo.is_some_and(|id| esc.golpe(id).is_some()))
-        .map(|(h, e)| (h, e.pos))
-        .expect("un soldado");
-    // El jugador, a 400 delante del soldado (en +z) y mirándolo; cae al suelo y recarga.
+    // Solo el primero; los demás no estorban.
+    m.enemigos.truncate(1);
+    let h = m.enemigos[0].entidad;
+    let objetivo = m.enemigos[0].c.pos;
     let j = m.jugadores[0].entidad;
     let e = m.entidades.get_mut(j).unwrap();
-    e.pos = Vec3Fx::new(objetivo.x, objetivo.y, Fx(objetivo.z.0 + (400 << 16)));
-    e.rot[1] = Angulo::de_unidades(2048);
+    e.pos = Vec3Fx::new(objetivo.x, objetivo.y, Fx(objetivo.z.0 - (400 << 16)));
     m.jugadores[0].pos_segura = e.pos;
     let r = usize::from(m.jugadores[0].armas.ranura);
     m.jugadores[0].armas.municion[r] = 30;
     for _ in 0..60 {
         m.paso(&esc, &[Comando::default()]);
     }
-    // Al pecho (la pieza 7) desde el ojo.
-    let pecho = m
-        .objetivos(&esc)
-        .into_iter()
-        .find(|o| o.quien == Quien::Enemigo(h))
-        .unwrap()
-        .piezas[7]
-        .pos;
-    let p = m.entidades.get(j).unwrap().pos;
-    let ojo = (p.y.0 >> 16) + m.jugadores[0].ojo;
-    let dz = (p.z.0 >> 16) - pecho[2];
-    m.jugadores[0].cabeceo = Angulo::de_unidades(sim::trig::ratan2(ojo - pecho[1], dz));
+    // Al pecho (la pieza 7) desde el ojo, en cada paso.
     let c = Comando {
         acciones: accion::DISPARAR,
         ..Comando::default()
     };
-    for _ in 0..100 {
+    for _ in 0..200 {
+        if m.enemigos[0].muerto() {
+            break;
+        }
+        let pecho = m
+            .objetivos(&esc)
+            .into_iter()
+            .find(|o| o.quien == Quien::Enemigo(h))
+            .unwrap()
+            .piezas[7]
+            .pos;
+        let p = m.entidades.get(j).unwrap().pos;
+        let ojo = (p.y.0 >> 16) + m.jugadores[0].ojo;
+        let (dx, dz) = (pecho[0] - (p.x.0 >> 16), pecho[2] - (p.z.0 >> 16));
+        let d = isqrt((dx * dx + dz * dz) as u64) as i32;
+        m.entidades.get_mut(j).unwrap().rot[1] = Angulo::de_unidades(sim::trig::ratan2(dx, dz));
+        m.jugadores[0].cabeceo = Angulo::de_unidades(sim::trig::ratan2(ojo - pecho[1], d));
         m.paso(&esc, &[c]);
     }
-    let b = m.entidades.get(h).unwrap().blanco.unwrap();
-    assert!(b.muerto, "{b:?}");
-    // Suelta lo suyo a sus pies.
+    assert!(m.enemigos[0].muerto(), "{:?}", m.enemigos[0].c.vida);
+    // Suelta lo suyo a sus pies al morir.
+    let pos = m.enemigos[0].c.pos;
+    for _ in 0..30 {
+        m.paso(&esc, &[Comando::default()]);
+    }
     let suelto = m.recogibles.last().expect("lo que suelta").clone();
-    assert_eq!((suelto.pos.x, suelto.pos.z), (objetivo.x, objetivo.z));
+    assert_eq!((suelto.pos.x, suelto.pos.z), (pos.x, pos.z));
     assert_eq!(
         esc.recogibles[usize::from(suelto.clase)].efecto,
         sim::recogible::Efecto::Municion(sim::armas::tipo::GARAND)
     );
-    // Muerto se queda en su pose.
-    let pose = m.entidades.get(h).unwrap().anim.clone();
-    for _ in 0..10 {
-        m.paso(&esc, &[Comando::default()]);
-    }
-    assert_eq!(m.entidades.get(h).unwrap().anim, pose);
     // Encima de lo que ha soltado, lo coge: su munición y el aviso.
     let antes = m.jugadores[0].armas.municion[r] + m.jugadores[0].armas.cargador[r];
     let n = m.recogibles.len();

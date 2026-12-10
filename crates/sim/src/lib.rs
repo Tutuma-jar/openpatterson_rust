@@ -7,6 +7,7 @@ pub mod armas;
 pub mod bot;
 pub mod colores;
 pub mod comando;
+pub mod enemigo;
 pub mod entidad;
 pub mod escenario;
 pub mod fijo;

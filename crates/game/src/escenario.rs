@@ -5,7 +5,10 @@ use assets::bsd::{Bsd, ClassExt, ObjDef};
 use assets::tsp::{Axis, FloorNode, Zone};
 use sim::anim::{Modelo, Programa};
 use sim::armas::{DefArma, ParteJugador};
-use sim::escenario::{Caja, Eje, Escalera, Escenario, ModeloGolpe, Nodo, Parte, Tri, Zona};
+use sim::escenario::{
+    ArmaEnemigo, Caja, Camino, ClaseActor, DefSoldado, Eje, Escalera, Escenario, Foto, ModeloActor,
+    ModeloGolpe, Nodo, Parte, PuntoEscena, Suelta, Tri, Zona,
+};
 use sim::fijo::Vec3Fx;
 use sim::recogible::{ClaseRecogible, Efecto};
 
@@ -33,8 +36,25 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
         armas: armas(nivel),
         golpes: golpes(nivel),
         recogibles: recogibles(nivel),
+        actores: actores(nivel),
+        soldados: soldados(nivel),
+        armas_enemigo: armas_enemigo(nivel),
+        sueltas: sueltas(nivel),
+        puntos: puntos(nivel),
+        caminos: nivel
+            .bsd
+            .paths
+            .iter()
+            .map(|p| Camino {
+                clave: p.key,
+                puntos: p.points.iter().map(|q| q.pos).collect(),
+            })
+            .collect(),
         ..Default::default()
     };
+    let (mision, n) = mision_nivel(&nivel.id);
+    esc.mision = mision;
+    esc.nivel = n;
     esc.cajas = cajas(nivel, &esc);
     esc
 }
@@ -116,12 +136,265 @@ pub fn golpes(nivel: &Nivel) -> Vec<ModeloGolpe> {
                 .map(|p| Parte {
                     clase: p.kind,
                     radio: p.radius,
+                    zonas: p.zone_mask,
                 })
                 .collect(),
             centros,
         });
     }
     out
+}
+
+/// Misión y nivel de un id «m_n».
+pub fn mision_nivel(id: &str) -> (i32, i32) {
+    let mut it = id.split('_').map(|t| t.parse().unwrap_or(0));
+    (it.next().unwrap_or(0), it.next().unwrap_or(0))
+}
+
+/// `ObjDef.type` del perro (`TYPE_DOG`).
+const TYPE_DOG: i32 = 0x1405;
+/// Las articulaciones que mira la simulación: el ojo (`AiBlock.eyeJoint`), la mano del arma y la de la
+/// granada (`Enemy_Create`).
+const OJO: u16 = 0xD;
+const MANO: u16 = 0x15;
+const MANO_GRANADA: u16 = 0x11;
+/// El arma en la mano de las ranuras 1 y 3 (`Enemy_Create`): la boca aproximada de los fusiles.
+const ARMA_EN_MANO: [i16; 3] = [5, 0, 0x19];
+/// El punto que da la cara del ojo (`Ai_CanSee`).
+const DELANTE_DEL_OJO: [i16; 3] = [-100, 0, 15];
+/// La clave que en la lista de equipo de un soldado no es una cabeza (`Enemy_Create`).
+const SIN_CABEZA: u32 = 0x4CBF_0BA5;
+
+/// Los personajes con programa del nivel (soldados y perros): sus programas, su altura y, por cada
+/// fotograma de cada animación, el avance y giro de la pose y dónde quedan el ojo y las manos.
+pub fn actores(nivel: &Nivel) -> Vec<ModeloActor> {
+    let bsd = &nivel.bsd;
+    let Some(ents) = &bsd.entities else {
+        return Vec::new();
+    };
+    let mut out: Vec<ModeloActor> = Vec::new();
+    for e in &ents.list {
+        let Some(ClassExt::Enemy { obj_defs, .. }) = e.def.script.as_ref().map(|s| &s.class) else {
+            continue;
+        };
+        let Some(&id) = obj_defs.first() else {
+            continue;
+        };
+        if out.iter().any(|a| a.id == id) {
+            continue;
+        }
+        let Some(def) = bsd.obj_def(id) else {
+            continue;
+        };
+        if def.anim_file.is_none() || !crate::nivel::tiene_esqueleto(def) {
+            continue;
+        }
+        let n = def.anim.as_ref().map_or(0, Vec::len);
+        out.push(ModeloActor {
+            id,
+            anim: modelo(bsd, def),
+            banco: i32::from(def.sound_bank),
+            alto: def.height >> 16,
+            fotos: (0..n)
+                .map(|a| {
+                    (0..crate::nivel::fotogramas(bsd, def, a))
+                        .map(|f| foto(bsd, def, a, f))
+                        .collect()
+                })
+                .collect(),
+        });
+    }
+    out
+}
+
+/// El fotograma `frame` de la animación `anim` de un personaje.
+fn foto(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Foto {
+    use assets::bsd::pose::{frame_pose, quat_matrix, skin};
+    let mut f = Foto::default();
+    let Some(pa) = def
+        .anim
+        .as_ref()
+        .and_then(|a| a.get(anim).copied().flatten())
+        .and_then(|i| bsd.anims.get(i))
+    else {
+        return f;
+    };
+    let frames = pa.frames(&bsd.anim_keys);
+    let Some(k) = frames.get(frame) else {
+        return f;
+    };
+    f.avance = [k.motion.x, k.motion.y, k.motion.z];
+    f.giro = k.rot;
+    let Some(pose) = frame_pose(frames, frame) else {
+        return f;
+    };
+    let Some(set) = def.skin_verts.and_then(|i| bsd.skin_vert_sets.get(i)) else {
+        return f;
+    };
+    let Some(huesos) = def.bones else {
+        return f;
+    };
+    let s = skin(
+        &bsd.bones,
+        huesos,
+        &pose,
+        [k.root.x, k.root.y, k.root.z],
+        set,
+    );
+    let punto = |j: u16, o: [i16; 3]| -> [i16; 3] {
+        let Some(p) = s.joints.get(usize::from(j)).copied().flatten() else {
+            return [0; 3];
+        };
+        let w = match pose.get(usize::from(j)) {
+            Some(&q) if o != [0; 3] => {
+                let m = quat_matrix(q);
+                m.map(|r| ((0..3).map(|k| r[k] * i32::from(o[k])).sum::<i32>() >> 12) as i16)
+            }
+            _ => [0; 3],
+        };
+        std::array::from_fn(|k| p[k].wrapping_add(w[k]))
+    };
+    f.ojo = punto(OJO, [0; 3]);
+    f.delante = punto(OJO, DELANTE_DEL_OJO);
+    f.mano = punto(MANO, ARMA_EN_MANO);
+    f.granada = punto(MANO_GRANADA, [0; 3]);
+    f
+}
+
+/// Los soldados y perros que coloca el nivel, en el orden de las entidades.
+pub fn soldados(nivel: &Nivel) -> Vec<DefSoldado> {
+    let bsd = &nivel.bsd;
+    let Some(ents) = &bsd.entities else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (i, e) in ents.list.iter().enumerate() {
+        let d = &e.def;
+        let Some(ClassExt::Enemy {
+            aim_skill,
+            health,
+            drop_amount,
+            spread,
+            damage,
+            fov,
+            detect_range,
+            sight_range,
+            obj_defs,
+            drop_kind,
+            ..
+        }) = d.script.as_ref().map(|s| &s.class)
+        else {
+            continue;
+        };
+        let Some(&modelo) = obj_defs.first() else {
+            continue;
+        };
+        let Some(def) = bsd.obj_def(modelo) else {
+            continue;
+        };
+        let r = &d.raw;
+        let b = |o: usize| r.get(o).copied().unwrap_or(0);
+        let h = |o: usize| i16::from_le_bytes([b(o), b(o + 1)]);
+        let arma = obj_defs
+            .get(1)
+            .and_then(|&m| nivel.tablas.enemy_weapon_by_model(m))
+            .unwrap_or(4);
+        let cabeza = obj_defs.get(2).copied().filter(|&k| k != SIN_CABEZA);
+        out.push(DefSoldado {
+            clase: if def.kind == TYPE_DOG {
+                ClaseActor::Perro
+            } else {
+                ClaseActor::Soldado
+            },
+            entidad: i as u16,
+            modelo,
+            pos: [d.pos[0], d.pos[1], d.pos[2]],
+            guinada: d.rot[1],
+            vida: i32::from(*health),
+            punteria: *aim_skill,
+            x5c: b(0x5C),
+            x5e: i32::from(b(0x5E)),
+            x65: i32::from(b(0x65)),
+            x66: i32::from(b(0x66)),
+            x6e: i32::from(h(0x6E)),
+            var5: i32::from(h(0x34)),
+            dispersion: i32::from(*spread),
+            dano: i32::from(*damage),
+            fov: i32::from(*fov),
+            alcance_oido: i32::from(*detect_range),
+            alcance_vista: i32::from(*sight_range),
+            arma: arma as u8,
+            cabeza,
+            granada: obj_defs.len() >= 4,
+            suelta: *drop_kind,
+            cantidad: *drop_amount,
+        });
+    }
+    out
+}
+
+/// Las armas de los soldados (`g_EnemyWeapons`).
+pub fn armas_enemigo(nivel: &Nivel) -> Vec<ArmaEnemigo> {
+    nivel
+        .tablas
+        .enemy_weapons
+        .iter()
+        .map(|w| ArmaEnemigo {
+            modelo: w.model,
+            cohete: w.kind == assets::armas::ENEMY_ROCKET,
+            espera: i32::from(w.shot_wait),
+            espera_azar: w.shot_wait_rnd,
+            rafaga: i32::from(w.burst),
+            rafaga_azar: w.burst_rnd,
+            pausa: i32::from(w.pause),
+            pausa_azar: w.pause_rnd,
+            sonido: w.snd,
+            banco: w.snd_bank,
+        })
+        .collect()
+}
+
+/// Arma, casco y granada de un soldado al soltarse (`g_AttachmentDefs`).
+pub fn sueltas(nivel: &Nivel) -> Vec<Suelta> {
+    nivel
+        .tablas
+        .attachments
+        .iter()
+        .map(|a| Suelta {
+            vida: a.life,
+            botes: a.max_bounces,
+            gravedad: a.gravity,
+            rapidez: a.speed,
+            vel_y: a.vel_y,
+            giro: a.spin,
+            modelo: a.model,
+            sonido: a.sound,
+            sonido_azar: a.sound_rnd,
+            banco: a.sound_bank,
+        })
+        .collect()
+}
+
+/// Los puntos de la escena.
+pub fn puntos(nivel: &Nivel) -> Vec<PuntoEscena> {
+    let Some(p) = &nivel.bsd.points else {
+        return Vec::new();
+    };
+    let v = |s: &assets::bsd::SVector| [s[0], s[1], s[2]];
+    p.points
+        .iter()
+        .map(|q| PuntoEscena {
+            var: q.script_var,
+            id: q.id,
+            param: q.script_param,
+            clase: q.kind,
+            lado: q.side,
+            pos: v(&q.pos),
+            rot: v(&q.rot),
+            dir: v(&q.dir),
+            entidad: q.entity,
+        })
+        .collect()
 }
 
 /// Los centros de las piezas de `def` en el fotograma `frame` de su animación número `anim`.

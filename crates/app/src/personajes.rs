@@ -1,6 +1,6 @@
-//! Modelos con esqueleto (enemigos y objetos animados): la simulación lleva su animación y su
-//! fotograma, y aquí su malla se rehace en CPU cuando cambian. Sin los programas de animación
-//! (`AnimDef.cmds`): solo las poses.
+//! Modelos con esqueleto (soldados, perros y objetos animados): la simulación lleva su animación y
+//! su fotograma (los soldados y perros, con su programa de animación), y aquí su malla se rehace en
+//! CPU cuando cambian.
 
 use std::f32::consts::{PI, TAU};
 
@@ -21,6 +21,16 @@ struct Animado {
     model: Mat4,
     /// La animación (número) y el fotograma de la malla que tiene.
     pose: (u16, u16),
+    /// Un soldado o perro: se mueve, y dónde estaba en el paso anterior y dónde está (pies y guiñada
+    /// en radianes), con la escala de su modelo. `None` si ya no está (borrado).
+    cuerpo: Option<Cuerpo>,
+}
+
+#[derive(Clone, Copy)]
+struct Cuerpo {
+    escala: Vec3,
+    antes: Option<(Vec3, f32)>,
+    ahora: Option<(Vec3, f32)>,
 }
 
 #[derive(Default)]
@@ -46,16 +56,26 @@ fn malla(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<MeshData>
     Some(render::escena::skin_mesh(mesh, &s))
 }
 
+/// La pose de la entidad `h`: la del programa de un soldado o perro, o la de su animación.
+fn pose_de(mundo: &Mundo, h: Handle) -> Option<(u16, u16)> {
+    if let Some(en) = mundo.enemigo(h) {
+        let p = en.anim.pose;
+        return (p.anim >= 0 && p.fotograma >= 0).then_some((p.anim as u16, p.fotograma as u16));
+    }
+    let anim = mundo.entidades.get(h)?.anim.as_ref()?;
+    Some((anim.numero(), anim.fotograma))
+}
+
 impl Personajes {
-    /// Añade el modelo de la entidad `entidad` en `model`, con la pose `(animación, fotograma)`.
-    /// `false` si no se puede dibujar.
+    /// Añade el modelo de la entidad `entidad` en `model`, con la pose `(animación, fotograma)`; sin
+    /// `model` (un soldado o perro), se mueve con su entidad. `false` si no se puede dibujar.
     pub fn add(
         &mut self,
         gpu: &mut Gpu,
         bsd: &Bsd,
         def: &ObjDef,
         entidad: Handle,
-        model: Mat4,
+        model: Option<Mat4>,
         pose: (u16, u16),
     ) -> bool {
         let Some(data) = malla(bsd, def, usize::from(pose.0), usize::from(pose.1)) else {
@@ -64,14 +84,19 @@ impl Personajes {
         log::debug!(
             "con esqueleto: {:08X} en {:?}",
             def.id,
-            model.w_axis.truncate()
+            model.map(|m| m.w_axis.truncate())
         );
         self.list.push(Animado {
             entidad,
             def: def.id,
             mesh: gpu.create_mesh(&data),
-            model,
+            model: model.unwrap_or(Mat4::IDENTITY),
             pose,
+            cuerpo: model.is_none().then(|| Cuerpo {
+                escala: Vec3::from(def.scale.map(|v| v as f32 / 65536.0)),
+                antes: None,
+                ahora: None,
+            }),
         });
         true
     }
@@ -80,13 +105,21 @@ impl Personajes {
         self.list.len()
     }
 
-    /// Rehace la malla de los que la simulación ha cambiado de animación o de fotograma.
+    /// Tras un paso de lógica: dónde están los que se mueven, y la malla de los que la simulación ha
+    /// cambiado de animación o de fotograma.
     pub fn sync(&mut self, gpu: &mut Gpu, bsd: &Bsd, mundo: &Mundo) {
         for a in &mut self.list {
-            let Some(anim) = mundo.entidades.get(a.entidad).and_then(|e| e.anim.as_ref()) else {
+            if let Some(c) = &mut a.cuerpo {
+                let ahora = mundo
+                    .entidades
+                    .get(a.entidad)
+                    .map(|e| (Vec3::from(e.pos.to_f32()), e.rot[1].radianes()));
+                c.antes = c.ahora.or(ahora);
+                c.ahora = ahora;
+            }
+            let Some(pose) = pose_de(mundo, a.entidad) else {
                 continue;
             };
-            let pose = (anim.numero(), anim.fotograma);
             if pose == a.pose {
                 continue;
             }
@@ -104,10 +137,23 @@ impl Personajes {
         self.list.iter().map(|a| a.mesh)
     }
 
-    pub fn draws(&self) -> impl Iterator<Item = Draw> + '_ {
-        self.list.iter().map(|a| Draw {
-            mesh: a.mesh,
-            model: a.model,
+    /// Un dibujo por modelo; los que se mueven, a `alpha` del paso anterior al actual.
+    pub fn draws(&self, alpha: f32) -> impl Iterator<Item = Draw> + '_ {
+        self.list.iter().filter_map(move |a| {
+            let model = match &a.cuerpo {
+                None => a.model,
+                Some(c) => {
+                    let ((pb, gb), (pa, ga)) = (c.ahora?, c.antes?);
+                    let d = (gb - ga + PI).rem_euclid(TAU) - PI;
+                    Mat4::from_translation(pa.lerp(pb, alpha))
+                        * Mat4::from_rotation_y(ga + d * alpha)
+                        * Mat4::from_scale(c.escala)
+                }
+            };
+            Some(Draw {
+                mesh: a.mesh,
+                model,
+            })
         })
     }
 }

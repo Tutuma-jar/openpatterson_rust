@@ -40,7 +40,15 @@ pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
             m.jugadores[i].vuelo = true;
         }
     }
+    // Los soldados y perros con programa de animación (`Enemy_Create`, `Dog_Create`). Divergencia: el
+    // original los crea cuando los pide el guion, con un máximo vivos a la vez; aquí, todos al empezar.
+    for k in 0..esc.soldados.len() {
+        m.add_enemigo(esc, k as u16);
+    }
     for o in nivel.objetos() {
+        if o.blanco.is_some() && esc.actor(o.def).is_some() {
+            continue;
+        }
         let Some(def) = nivel.bsd.obj_def(o.def) else {
             continue;
         };

@@ -128,6 +128,139 @@ pub struct Escenario {
     pub golpes: Vec<ModeloGolpe>,
     /// Las clases de recogible (`g_PickupKinds`).
     pub recogibles: Vec<crate::recogible::ClaseRecogible>,
+    /// Los modelos de los personajes con programa (soldados y perros), por id de `ObjDef`.
+    pub actores: Vec<ModeloActor>,
+    /// Los soldados y perros que coloca el nivel, en el orden de las entidades.
+    pub soldados: Vec<DefSoldado>,
+    /// Las armas de los soldados (`g_EnemyWeapons`).
+    pub armas_enemigo: Vec<ArmaEnemigo>,
+    /// Arma, casco y granada de un soldado al soltarse (`g_AttachmentDefs`).
+    pub sueltas: Vec<Suelta>,
+    /// Los puntos de la escena (`SceneCtl.points`).
+    pub puntos: Vec<PuntoEscena>,
+    /// Las rutas de la IA (`g_Paths`).
+    pub caminos: Vec<Camino>,
+    /// Misión y nivel (`g_LevelParams`).
+    pub mision: i32,
+    pub nivel: i32,
+}
+
+/// Un fotograma de un personaje, en el espacio del objeto: lo que avanza (`PoseFrame.motion`) y gira
+/// (`PoseFrame.rot`), y dónde quedan las articulaciones que usa la simulación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Foto {
+    pub avance: [i16; 3],
+    pub giro: [i16; 3],
+    /// La articulación del ojo (0xD) y el punto (−100, 0, 15) en sus ejes (`Ai_CanSee`).
+    pub ojo: [i16; 3],
+    pub delante: [i16; 3],
+    /// La mano del arma (0x15), con el arma en ella, y la de la granada (0x11).
+    pub mano: [i16; 3],
+    pub granada: [i16; 3],
+}
+
+/// Un personaje con programa de animación (soldado o perro).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ModeloActor {
+    pub id: u32,
+    pub anim: crate::anim::Modelo,
+    /// Su banco de sonidos (`ObjDef.soundBank`).
+    pub banco: i32,
+    /// Altura (`Obj.height`): la de su caja.
+    pub alto: i32,
+    /// `fotos[animación][fotograma]`.
+    pub fotos: Vec<Vec<Foto>>,
+}
+
+/// Clase de personaje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum ClaseActor {
+    Soldado,
+    Perro,
+}
+
+/// Un soldado o un perro que coloca el nivel (`EntityDefEnemy`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DefSoldado {
+    pub clase: ClaseActor,
+    /// Su número de entidad en la escena.
+    pub entidad: u16,
+    pub modelo: u32,
+    pub pos: [i16; 3],
+    pub guinada: i16,
+    pub vida: i32,
+    pub punteria: u8,
+    pub x5c: u8,
+    pub x5e: i32,
+    pub x65: i32,
+    pub x66: i32,
+    pub x6e: i32,
+    /// La variable 5 de la entidad (`EntityDef.var5`): la 0x1F de un perro.
+    pub var5: i32,
+    pub dispersion: i32,
+    pub dano: i32,
+    pub fov: i32,
+    pub alcance_oido: i32,
+    pub alcance_vista: i32,
+    /// El arma (`g_EnemyWeapons`), el modelo de la cabeza (casco o gorra) y si lleva granada.
+    pub arma: u8,
+    pub cabeza: Option<u32>,
+    pub granada: bool,
+    /// Lo que suelta al morir: tipo de recogible (0, nada) y cantidad.
+    pub suelta: u32,
+    pub cantidad: u8,
+}
+
+/// Un arma de soldado (`EnemyWeapon`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ArmaEnemigo {
+    pub modelo: u32,
+    pub cohete: bool,
+    pub espera: i32,
+    pub espera_azar: i32,
+    pub rafaga: i32,
+    pub rafaga_azar: i32,
+    pub pausa: i32,
+    pub pausa_azar: i32,
+    /// Sonido del disparo (muestra; negativa, ninguno) y banco (negativo, el del modelo).
+    pub sonido: i32,
+    pub banco: i32,
+}
+
+/// Una pieza que se suelta (`AttachmentDef`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Suelta {
+    pub vida: i32,
+    pub botes: i32,
+    pub gravedad: i32,
+    pub rapidez: i32,
+    pub vel_y: i32,
+    pub giro: i32,
+    pub modelo: u32,
+    pub sonido: i32,
+    pub sonido_azar: i32,
+    pub banco: i32,
+}
+
+/// Un punto de la escena (`ScenePoint`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PuntoEscena {
+    pub var: i32,
+    pub id: i32,
+    pub param: i32,
+    pub clase: i32,
+    pub lado: i32,
+    pub pos: [i16; 3],
+    pub rot: [i16; 3],
+    pub dir: [i16; 3],
+    pub entidad: i32,
+}
+
+/// Una ruta de la IA (`Path`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Camino {
+    pub clave: u16,
+    pub puntos: Vec<[i16; 3]>,
 }
 
 /// Una pieza de golpe de un modelo (`ObjPart`): su clase y su radio.
@@ -136,6 +269,8 @@ pub struct Parte {
     /// `PART_*`.
     pub clase: i32,
     pub radio: i32,
+    /// Las zonas del cuerpo a las que pertenece (`zoneMask`): las que cambia la orden 12.
+    pub zonas: i32,
 }
 
 /// Las piezas de golpe de un modelo con esqueleto y dónde quedan en cada fotograma: el centro de cada
@@ -150,6 +285,11 @@ pub struct ModeloGolpe {
 }
 
 impl Escenario {
+    /// El personaje de modelo `id`.
+    pub fn actor(&self, id: u32) -> Option<&ModeloActor> {
+        self.actores.iter().find(|a| a.id == id)
+    }
+
     /// Las piezas de golpe del modelo `id`.
     pub fn golpe(&self, id: u32) -> Option<&ModeloGolpe> {
         self.golpes.iter().find(|g| g.id == id)
@@ -176,6 +316,14 @@ impl Default for Escenario {
             armas: Vec::new(),
             golpes: Vec::new(),
             recogibles: Vec::new(),
+            actores: Vec::new(),
+            soldados: Vec::new(),
+            armas_enemigo: Vec::new(),
+            sueltas: Vec::new(),
+            puntos: Vec::new(),
+            caminos: Vec::new(),
+            mision: 0,
+            nivel: 0,
         }
     }
 }

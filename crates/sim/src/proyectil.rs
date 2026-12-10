@@ -77,12 +77,21 @@ pub enum Clase {
     Granada,
 }
 
+/// Quién disparó un proyectil (`ProjectileCtl.hShooter`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Tirador {
+    /// Un jugador: nunca le hace daño (sus explosiones, sí).
+    Jugador(u8),
+    /// Un soldado: sus balas no dan a los personajes (`collideMask` sin `OBJ_ENEMY`); su cohete, a
+    /// todos salvo a él.
+    Enemigo(Handle),
+}
+
 /// Un proyectil (`Obj` con `ProjectileCtl`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Proyectil {
     pub clase: Clase,
-    /// El jugador que lo disparó: nunca le hace daño (sus explosiones, sí).
-    pub tirador: u8,
+    pub tirador: Tirador,
     /// El arma ([`tipo`]).
     pub arma: u8,
     pub pos: Vec3Fx,
@@ -181,7 +190,7 @@ pub fn direccion(guinada: i32, cabeceo: i32) -> [i32; 3] {
     ]
 }
 
-fn unidades(p: Vec3Fx) -> [i32; 3] {
+pub(crate) fn unidades(p: Vec3Fx) -> [i32; 3] {
     [p.x.0 >> 16, p.y.0 >> 16, p.z.0 >> 16]
 }
 
@@ -194,7 +203,7 @@ fn mas(p: Vec3Fx, d: [i32; 3]) -> Vec3Fx {
 }
 
 /// Velocidad por paso (16.16) en la dirección `d` (4.12) con `rapidez` unidades por paso.
-fn velocidad(d: [i32; 3], rapidez: i32) -> Vec3Fx {
+pub(crate) fn velocidad(d: [i32; 3], rapidez: i32) -> Vec3Fx {
     let v = d.map(|c| ((i64::from(c) * i64::from(rapidez)) << 4) as i32);
     Vec3Fx::new(Fx(v[0]), Fx(v[1]), Fx(v[2]))
 }
@@ -208,7 +217,7 @@ fn largo(v: [i32; 3]) -> i32 {
 }
 
 /// Un vector en unidades hecho unitario en 4.12 (0 si es nulo).
-fn unitario(v: [i32; 3]) -> [i16; 3] {
+pub(crate) fn unitario(v: [i32; 3]) -> [i16; 3] {
     let l = largo(v);
     if l == 0 {
         return [0; 3];
@@ -244,6 +253,8 @@ struct Golpe {
     /// `PART_*` de la pieza golpeada.
     clase: i32,
     dano: i32,
+    /// El tipo del causante (`Obj.type`): el que el soldado guarda en `VAR_HURT_BY`.
+    tipo: i32,
     /// La pieza que golpea es la de una explosión: su posición y si le queda fuego.
     explosion: Option<(Vec3Fx, bool)>,
     /// El movimiento del causante en este paso (`prevPos`, `pos`) y su dirección (4.12), para el empujón
@@ -293,6 +304,41 @@ impl Mundo {
             }
             out.push(Objetivo {
                 quien: Quien::Jugador(i),
+                piezas,
+                radios,
+            });
+        }
+        for en in &self.enemigos {
+            if en.muerto() {
+                continue;
+            }
+            let (Some(g), Some(e)) = (esc.golpe(en.modelo), self.entidades.get(en.entidad)) else {
+                continue;
+            };
+            let pose = en.anim.pose;
+            let Some(centros) = usize::try_from(pose.anim)
+                .ok()
+                .and_then(|a| g.centros.get(a))
+                .and_then(|f| f.get(usize::try_from(pose.fotograma).ok()?))
+            else {
+                continue;
+            };
+            let m = rot_yxz(e.rot.map(|r| r.unidades()));
+            let pos = unidades(e.pos);
+            let mut piezas = Vec::new();
+            let mut radios = Vec::new();
+            for (k, &c) in centros.iter().enumerate() {
+                let [clase, radio] = en.c.piezas.get(k).copied().unwrap_or([PIEZA_APAGADA, 0]);
+                let w = girar(&m, c);
+                piezas.push(Pieza {
+                    pos: std::array::from_fn(|k| pos[k] + w[k]),
+                    radio_sq: radio * radio,
+                    clase,
+                });
+                radios.push(radio);
+            }
+            out.push(Objetivo {
+                quien: Quien::Enemigo(en.entidad),
                 piezas,
                 radios,
             });
@@ -355,7 +401,7 @@ impl Mundo {
         let alto = (j.armas.retroceso >> 16) * 64 / 25;
         let cabeceo_mira = cabeceo + ratan2(alto, j.armas.zoom.max(1));
         let zoom = j.armas.zoom;
-        let tirador = i as u8;
+        let tirador = Tirador::Jugador(i as u8);
         let r = &mut self.rand;
         let mut nuevos = Vec::new();
         let bala = |clase, rapidez: i32, dano, g: i32, c: i32| {
@@ -484,7 +530,7 @@ impl Mundo {
         if let Some(c) = pared {
             hasta = Vec3Fx::de_unidades(c.punto);
         }
-        if let Some((k, pieza)) = trazar(objetivos, previo, hasta, p.tirador) {
+        if let Some((k, pieza)) = trazar(objetivos, previo, hasta, p.tirador, clase) {
             let p = self.proyectiles[i].clone();
             let punto = objetivos[k].piezas[pieza].pos;
             if clase == Clase::Cohete {
@@ -498,6 +544,10 @@ impl Mundo {
                     pieza,
                     clase: objetivos[k].piezas[pieza].clase,
                     dano: p.dano,
+                    tipo: match p.tirador {
+                        Tirador::Jugador(_) => i32::from(p.arma),
+                        Tirador::Enemigo(_) => crate::enemigo::tipo::BALA_ENEMIGA,
+                    },
                     explosion: None,
                     previo: p.previo,
                     pos: Vec3Fx::de_unidades(punto.map(|c| c as i16)),
@@ -527,7 +577,7 @@ impl Mundo {
         p.previo = p.pos;
         p.pos += p.vel;
         let (previo, pos, tirador) = (p.previo, p.pos, p.tirador);
-        if trazar(objetivos, previo, pos, tirador).is_some() {
+        if trazar(objetivos, previo, pos, tirador, Clase::Granada).is_some() {
             self.estallar(pos, DISPERSION_OBJETO);
             return false;
         }
@@ -632,6 +682,7 @@ impl Mundo {
                                 pieza: k,
                                 clase: o.piezas[k].clase,
                                 dano: ex.dano,
+                                tipo: crate::enemigo::tipo::EXPLOSION,
                                 explosion: Some((ex.pos, true)),
                                 previo: ex.pos,
                                 pos: ex.pos,
@@ -659,6 +710,12 @@ impl Mundo {
     /// `Enemy_OnDamage`: un tiro en la cabeza (pieza 0) que quite salud mata, salvo que la mitad de las
     /// veces salte el casco.
     fn danar_enemigo(&mut self, h: Handle, g: Golpe) {
+        if let Some(k) = self.enemigos.iter().position(|e| e.entidad == h) {
+            let centro = unidades(g.pos);
+            let en = &mut self.enemigos[k];
+            en.danar(g.pieza, g.dano, g.tipo, g.previo, centro, &mut self.rand);
+            return;
+        }
         let Some(b) = self.entidades.get_mut(h).and_then(|e| e.blanco.as_mut()) else {
             return;
         };
@@ -735,7 +792,8 @@ fn trazar(
     objetivos: &[Objetivo],
     desde: Vec3Fx,
     hasta: Vec3Fx,
-    tirador: u8,
+    tirador: Tirador,
+    clase: Clase,
 ) -> Option<(usize, usize)> {
     let a = unidades(desde);
     let v: [i32; 3] = std::array::from_fn(|k| unidades(hasta)[k] - a[k]);
@@ -746,7 +804,12 @@ fn trazar(
         .fold(0i32, i32::wrapping_add);
     let mut mejor: Option<(usize, usize, i64)> = None;
     for (k, o) in objetivos.iter().enumerate() {
-        if o.quien == Quien::Jugador(usize::from(tirador)) {
+        let salta = match (tirador, o.quien) {
+            (Tirador::Jugador(i), Quien::Jugador(j)) => usize::from(i) == j,
+            (Tirador::Enemigo(h), Quien::Enemigo(k)) => clase != Clase::Cohete || h == k,
+            _ => false,
+        };
+        if salta {
             continue;
         }
         let Some(p) = rayo::piezas(desde, dir, max, &o.piezas) else {
@@ -786,10 +849,12 @@ mod tests {
                     Parte {
                         clase: parte::NORMAL,
                         radio: 20,
+                        zonas: 1,
                     },
                     Parte {
                         clase: parte::NORMAL,
                         radio: 50,
+                        zonas: 2,
                     },
                 ],
                 centros: vec![vec![vec![[0, -240, 0], [0, -120, 0]]]],
