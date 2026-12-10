@@ -65,6 +65,39 @@ pub fn musica<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Vec<i16>, 
     Ok(assets::adpcm::decode(&leer(disc, &path)?, false))
 }
 
+/// Una imagen del disco (`.TIM` de una sola imagen, como las de fin de nivel), en RGBA: ancho, alto y
+/// píxeles.
+pub fn imagen<R: Read + Seek>(
+    disc: &mut Disc<R>,
+    ruta: &str,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    let ruta = ruta.trim_start_matches(['\\', '/']);
+    let (tim, _) =
+        assets::tim::Tim::parse(&leer(disc, ruta)?).map_err(|e| format!("{ruta}: {e}"))?;
+    let mut rgba = tim.to_rgba(0);
+    // Pantalla fija: sin transparencia.
+    for p in rgba.chunks_exact_mut(4) {
+        p[3] = 255;
+    }
+    Ok((tim.width() as u32, tim.height() as u32, rgba))
+}
+
+/// La imagen de fin del nivel `id` (`Level_ShowEndScreen`): victoria al acabar 9_4, éxito con los
+/// objetivos principales cumplidos y fracaso sin ellos. Su ruta, de [`assets::armas::Tables::end_tims`].
+/// También el color de su barra de carga (`g_ScreenColor`).
+pub fn imagen_de_fin<'a>(
+    tablas: &'a assets::armas::Tables,
+    id: &str,
+    completo: bool,
+) -> Option<(&'a str, [u8; 3])> {
+    let (k, color) = match (completo, id) {
+        (true, "9_4") => (0, [0x9B, 0x60, 0x27]),
+        (true, _) => (1, [0xC5, 0x58, 0x0A]),
+        (false, _) => (2, [0xA3, 0x3F, 0x30]),
+    };
+    tablas.end_tims.get(k).map(|s| (s.as_str(), color))
+}
+
 /// Carga el nivel `id` (`1_1`).
 pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, String> {
     let (m, l) = id

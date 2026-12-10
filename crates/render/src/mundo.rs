@@ -184,6 +184,20 @@ pub struct Frame<'a> {
     pub draws: &'a [Draw],
 }
 
+impl<'a> Frame<'a> {
+    /// Un fotograma sin nada del mundo: solo el fondo `clear`.
+    pub fn vacio(camera: &'a Camera, clear: [u8; 3]) -> Self {
+        Self {
+            camera,
+            clear,
+            sky: None,
+            fog: None,
+            anim_colors: None,
+            draws: &[],
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct FrameUniforms {

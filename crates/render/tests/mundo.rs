@@ -465,3 +465,33 @@ fn hud_en_el_4_3_central() {
     assert_eq!(img.pixel(559, 359), [255, 255, 0, 255]);
     assert_eq!(img.pixel(560, 180), [0, 0, 255, 255]);
 }
+
+/// La imagen a pantalla completa cubre el área 4:3 entre el fondo y el HUD, y se quita con `None`.
+#[test]
+fn imagen_a_pantalla_completa() {
+    let Some((_t, mut gpu)) = gpu() else {
+        return;
+    };
+    // 2 × 1: izquierda roja, derecha azul.
+    let img = Image {
+        width: 2,
+        height: 1,
+        rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
+    };
+    gpu.set_image(Some(&img));
+    let camera = Camera::default();
+    // 320 × 192: el área 4:3 es de 256 × 192, con 32 de margen a cada lado.
+    let hud = [Prim2d::F4 {
+        xy: [[0, 0], [16, 0], [0, 16], [16, 16]],
+        color: [0, 255, 0],
+        blend: None,
+    }];
+    let out = gpu.capture_with_hud(&Frame::vacio(&camera, [10, 10, 10]), &hud, 320, 192);
+    assert_eq!(out.pixel(5, 100)[..3], [10, 10, 10], "margen");
+    assert_eq!(out.pixel(40, 100)[..3], [255, 0, 0], "izquierda");
+    assert_eq!(out.pixel(280, 100)[..3], [0, 0, 255], "derecha");
+    assert_eq!(out.pixel(33, 1)[..3], [0, 255, 0], "el HUD encima");
+    gpu.set_image(None);
+    let out = gpu.capture_with_hud(&Frame::vacio(&camera, [10, 10, 10]), &[], 320, 192);
+    assert_eq!(out.pixel(40, 100)[..3], [10, 10, 10]);
+}

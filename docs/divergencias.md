@@ -162,6 +162,14 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   varios jugadores. Un acierto se cuenta por golpe que quita salud a un soldado, no por proyectil; los de
   las explosiones no cuentan como aciertos y sus bajas no tienen arma.
 
+## Pantallas
+
+- **La pantalla de fin de nivel** (`Level_ShowEndScreen`) se ve 90 pasos (o hasta pulsar Intro, espacio
+  o Esc) y su barra de carga crece en ese tiempo; en el original dura lo que tarda en cargarse el nivel
+  siguiente. En red no sale: el nivel cambia en el mismo paso en todos los equipos.
+- **Las imágenes a pantalla completa** (pantallas fijas y vídeos) se dibujan como una textura RGBA
+  ajustada al área 4:3, con filtro bilineal, en vez de copiarse al búfer de pantalla.
+
 ## Sonido
 
 - **Siempre hay voz.** El original tiene 23 voces para los efectos y, sin ninguna libre, el sonido no
@@ -213,8 +221,6 @@ Lo que falta mientras no lleguen las fases que lo hacen:
 
 - Al morir, el jugador se queda quieto hasta la vida nueva, sin la animación de la cámara de la muerte.
 - Salir desde la pausa vuelve a empezar el nivel de la sesión: falta la shell (menús).
-- Sin la pantalla de fin de nivel (`VICTORY.TIM`, `SUCCESS.TIM`, `FAILURE.TIM`): falta el dibujo de
-  imágenes a pantalla completa.
 - Sin la máscara de la mira telescópica (`Player_DrawScope`): con el francotirador apuntado solo cambia
   el zum.
 - Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación corre, pero no mueve su caja.

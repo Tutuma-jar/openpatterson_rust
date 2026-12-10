@@ -100,6 +100,18 @@ struct Sesion {
     traza: Option<Traza>,
 }
 
+/// Lo que ocupa la pantalla.
+enum Pantalla {
+    /// El nivel en curso.
+    Nivel,
+    /// La imagen de fin de nivel, los pasos que le quedan y el color de la barra de carga; al acabar,
+    /// el nivel siguiente.
+    Fin { pasos: u16, color: [u8; 3] },
+}
+
+/// Pasos que se ve la imagen de fin de nivel (en el original, lo que tarda en cargarse el siguiente).
+const PASOS_FIN: u16 = 90;
+
 pub struct Visor {
     window: Window,
     renderer: Renderer,
@@ -118,6 +130,8 @@ pub struct Visor {
     raton: (f64, f64),
     fog: bool,
     sonidos: sonido::Sonidos,
+    /// Lo que ocupa la pantalla: el nivel o una pantalla sin mundo.
+    pantalla: Pantalla,
     /// El menú de pausa abierto (Esc o P). Con un jugador fuera de red la partida se para; en red el
     /// panel solo se superpone.
     pausa: Option<pausa::Pausa>,
@@ -577,9 +591,48 @@ impl Visor {
     /// reproducir.
     fn pasar_si_ganado(&mut self) {
         let Some(e) = &self.escena else { return };
-        if !e.mundo.guiones.ganado {
+        if !e.mundo.guiones.ganado || !matches!(self.pantalla, Pantalla::Nivel) {
             return;
         }
+        // Fuera de red, antes la pantalla de fin (`Level_ShowEndScreen`); en red se pasa en el mismo
+        // paso en todos los equipos.
+        if self.red.is_none() {
+            let r = game::partida::resultado(&e.mundo, &e.escenario);
+            let fin = nivel::imagen_de_fin(&e.nivel.tablas, &e.nivel.id, r.completo)
+                .map(|(ruta, color)| (ruta.to_owned(), color));
+            let color = fin.as_ref().map_or([0; 3], |f| f.1);
+            let img = fin.and_then(|(ruta, _)| match nivel::imagen(&mut self.disc, &ruta) {
+                Ok((width, height, rgba)) => Some(render::Image {
+                    width,
+                    height,
+                    rgba,
+                }),
+                Err(err) => {
+                    log::warn!("sin pantalla de fin: {err}");
+                    None
+                }
+            });
+            log::info!(
+                "nivel {} ganado: {}/{} objetivos, {} bajas",
+                e.nivel.id,
+                r.cumplidos,
+                r.objetivos,
+                r.estadisticas.bajas
+            );
+            self.renderer.gpu().set_image(img.as_ref());
+            self.sonidos.callar();
+            self.pantalla = Pantalla::Fin {
+                pasos: PASOS_FIN,
+                color,
+            };
+            return;
+        }
+        self.pasar_nivel();
+    }
+
+    /// Pasa al nivel siguiente de la campaña, si lo hay.
+    fn pasar_nivel(&mut self) {
+        let Some(e) = &self.escena else { return };
         let Some(id) = game::campana::siguiente(&e.nivel.id) else {
             return;
         };
@@ -987,6 +1040,7 @@ impl App for Visor {
             raton: (0.0, 0.0),
             fog: true,
             sonidos: sonido::Sonidos::new(),
+            pantalla: Pantalla::Nivel,
             pausa: None,
             #[cfg(not(target_arch = "wasm32"))]
             captura: platform::arg("captura").filter(|p| !p.is_empty()),
@@ -1007,6 +1061,24 @@ impl App for Visor {
 
     fn tick(&mut self, input: &Input) {
         self.prev = self.camera;
+        if let Pantalla::Fin { pasos, .. } = &mut self.pantalla {
+            let saltar = [Key::Enter, Key::Space, Key::Escape]
+                .iter()
+                .any(|&k| input.pressed(k));
+            *pasos = if saltar { 0 } else { pasos.saturating_sub(1) };
+            let hay_siguiente = self
+                .escena
+                .as_ref()
+                .is_some_and(|e| game::campana::siguiente(&e.nivel.id).is_some());
+            // Tras el último nivel, la imagen de victoria se queda.
+            if *pasos == 0 && hay_siguiente {
+                self.pantalla = Pantalla::Nivel;
+                self.renderer.gpu().set_image(None);
+                self.pasar_nivel();
+            }
+            self.sonidos.bombear();
+            return;
+        }
 
         if input.clicked(MouseButton::Left) && !self.window.grabbed() {
             self.window.set_grab(true);
@@ -1114,6 +1186,24 @@ impl App for Visor {
             e.efectos
                 .actualizar(self.renderer.gpu(), &e.mundo, fogonazos, &camera, alpha);
         }
+        if let Pantalla::Fin { pasos, color } = self.pantalla {
+            // La barra de carga (`ClearImage` en 0x8E, 0xCF, de 6 de alto) crece de 0x1E a 0xF1.
+            let hecho = u32::from(PASOS_FIN - pasos.min(PASOS_FIN));
+            let ancho = 0x1E + ((0xF1 - 0x1E) * hecho / u32::from(PASOS_FIN)) as i16;
+            let barra = render::Prim2d::F4 {
+                xy: [
+                    [0x8E, 0xCF],
+                    [0x8E + ancho, 0xCF],
+                    [0x8E, 0xCF + 6],
+                    [0x8E + ancho, 0xCF + 6],
+                ],
+                color,
+                blend: None,
+            };
+            self.window.pre_present_notify();
+            self.renderer.render_2d([0; 3], &[barra]);
+            return;
+        }
         let draws = self.draws(&camera, alpha);
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);
@@ -1156,6 +1246,56 @@ mod tests {
     /// Con `OPENPATTERSON_DISC`, carga cada nivel de la misión 1, avanza su partida y lo dibuja sin
     /// ventana desde el punto de inicio. Sin la variable, se salta: el repositorio no contiene datos
     /// del disco.
+    /// Las imágenes de fin de nivel se leen del disco y se dibujan a pantalla completa. Con
+    /// `OPENPATTERSON_CAPTURAS=<carpeta>` se guardan en PNG para verlas.
+    #[test]
+    fn pantallas_de_fin() {
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut gpu = match pollster::block_on(Gpu::headless()) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("prueba saltada: {e}");
+                return;
+            }
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let nivel = nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+        for (id, completo) in [("9_4", true), ("1_1", true), ("1_1", false)] {
+            let (ruta, _) = nivel::imagen_de_fin(&nivel.tablas, id, completo).expect("ruta");
+            let (width, height, rgba) = nivel::imagen(&mut disc, ruta).expect("imagen");
+            assert_eq!((width, height), (512, 240), "{ruta}");
+            gpu.set_image(Some(&render::Image {
+                width,
+                height,
+                rgba,
+            }));
+            let camera = Camera::default();
+            let img = gpu.capture_with_hud(&Frame::vacio(&camera, [0; 3]), &[], 640, 480);
+            let claros = img.rgba.chunks_exact(4).filter(|p| p[0] > 40).count();
+            assert!(claros > 640 * 480 / 20, "{ruta}: casi negra");
+            if let Some(dir) = std::env::var_os("OPENPATTERSON_CAPTURAS") {
+                let f = std::path::Path::new(&dir).join(format!(
+                    "{}.png",
+                    ruta.trim_start_matches('\\').replace('.', "_")
+                ));
+                let mut enc = png::Encoder::new(
+                    std::io::BufWriter::new(std::fs::File::create(f).unwrap()),
+                    img.width,
+                    img.height,
+                );
+                enc.set_color(png::ColorType::Rgba);
+                enc.set_depth(png::BitDepth::Eight);
+                enc.write_header()
+                    .unwrap()
+                    .write_image_data(&img.rgba)
+                    .unwrap();
+            }
+        }
+    }
+
     #[test]
     fn mision_1_se_dibuja() {
         let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {

@@ -12,6 +12,7 @@ mod camara;
 pub mod cielo;
 pub mod escena;
 pub mod hud;
+mod imagen;
 mod mundo;
 
 use std::fmt;
@@ -128,6 +129,7 @@ pub struct Gpu {
     queue: wgpu::Queue,
     format: wgpu::TextureFormat,
     world: World,
+    imagen: imagen::Imagen,
     hud: Hud,
 }
 
@@ -135,11 +137,13 @@ impl Gpu {
     fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let world = World::new(&device, format);
         let hud = Hud::new(&device, format, world.vram());
+        let imagen = imagen::Imagen::new(&device, format);
         Self {
             device,
             queue,
             format,
             world,
+            imagen,
             hud,
         }
     }
@@ -168,7 +172,13 @@ impl Gpu {
         }
     }
 
-    /// El mundo y luego el HUD.
+    /// La imagen a pantalla completa que se dibuja entre el mundo y el HUD (`None`, ninguna): un
+    /// fotograma de vídeo o una pantalla fija, ajustada al área 4:3.
+    pub fn set_image(&mut self, img: Option<&Image>) {
+        self.imagen.poner(&self.device, &self.queue, img);
+    }
+
+    /// El mundo, la imagen y luego el HUD.
     fn draw(
         &mut self,
         target: &wgpu::TextureView,
@@ -179,6 +189,7 @@ impl Gpu {
     ) {
         self.world
             .draw(&self.device, &self.queue, target, depth, size, frame);
+        self.imagen.draw(&self.device, &self.queue, target, size);
         self.hud.draw(&self.device, &self.queue, target, size, hud);
     }
 
@@ -409,6 +420,19 @@ impl Renderer {
         self.gpu.draw(&view, &self.depth, size, frame, hud);
         self.gpu.queue.present(surface_frame);
         true
+    }
+
+    /// Un fotograma sin mundo: el fondo `clear`, la imagen si la hay ([`Gpu::set_image`]) y las
+    /// primitivas 2D (menús, pantallas fijas, vídeos).
+    pub fn render_2d(&mut self, clear: [u8; 3], prims: &[Prim2d]) -> bool {
+        let camera = Camera::default();
+        self.render_with_hud(&Frame::vacio(&camera, clear), prims)
+    }
+
+    /// Como [`Renderer::render_2d`], sin presentarlo: devuelve la imagen.
+    pub fn capture_2d(&mut self, clear: [u8; 3], prims: &[Prim2d]) -> Image {
+        let camera = Camera::default();
+        self.capture_with_hud(&Frame::vacio(&camera, clear), prims)
     }
 
     /// Dibuja `frame` sin presentarlo y devuelve la imagen, al tamaño de la ventana.
