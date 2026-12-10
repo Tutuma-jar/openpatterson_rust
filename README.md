@@ -185,7 +185,13 @@ Requisitos: Rust estable (el `rust-toolchain.toml` instala el target `wasm32-unk
 
 La aplicación dibuja el nivel con sus objetos y sus personajes animados, y se recorre con el jugador:
 anda, gira, mira, salta, se agacha y sube escaleras de mano, y choca con el suelo, las paredes y los
-objetos fijos como en el original. La cámara va en su ojo. El jugador es el 0 de la simulación
+objetos fijos como en el original. La cámara va en su ojo, con el arma en primera persona y el HUD del
+original (anillo de salud con las flechas de golpe y la brújula, icono del arma, cargador y reserva,
+avisos de lo recogido y la mira al apuntar). Se dispara, se recarga, se cambia de arma y se lanzan
+granadas con la cadencia de los programas de animación de cada arma; las balas son proyectiles que
+chocan con el escenario y con los soldados, que mueren (un tiro en la cabeza mata, salvo si salta el
+casco) y sueltan su munición. Se recoge munición y salud, y se muere (también al caer del mapa) y se
+reaparece. Los soldados aún no se mueven ni disparan: su IA es de la fase 7. El jugador es el 0 de la simulación
 determinista (`crates/sim`), que avanza con los comandos que salen del teclado y el ratón, así que cada
 sesión se puede grabar y reproducir con el mismo resultado. Un modo vuelo de desarrollo, sin gravedad ni
 choques, deja recorrer el mapa como una cámara libre. Necesita la imagen propia del disco.
@@ -230,9 +236,10 @@ local (con CORS) en vez de pedirlo.
 | `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados); el jugador arranca ahí en modo vuelo |
 | `animacion` | número de la animación de pose con la que arrancan los personajes que la tienen |
 | `semilla` | semilla del generador de la simulación (1 por defecto) |
+| `municion` | sin valor: empieza con todas las armas del nivel cargadas al máximo (el truco de munición del original; sin él, una partida nueva empieza sin balas y hay que recogerlas) |
 | `reproducir` | una grabación (`.opgrab`) que se reproduce en vez de leer la entrada, con su nivel, semilla, animación y vista; escritorio: su archivo; navegador: una dirección. Al acabar, el registro muestra la última línea de la traza y vuelve el control |
 | `grabar` | solo escritorio: guarda la sesión en esa grabación al salir o al cambiar de nivel (la grabación es de un nivel) |
-| `traza` | solo escritorio: escribe la traza de la sesión o de la reproducción (una línea por paso con la huella del estado y la posición y los ángulos de cada jugador) |
+| `traza` | solo escritorio: escribe la traza de la sesión o de la reproducción (una línea por paso con la huella del estado y, de cada jugador, la posición, los ángulos, la salud, la ranura, el cargador y la munición) |
 | `captura` | solo escritorio: dibuja un fotograma en ese PNG y sale |
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
@@ -248,7 +255,11 @@ local (con CORS) en vez de pedirlo.
 | Espacio | saltar |
 | C o Ctrl | agacharse o levantarse |
 | V | modo vuelo, sin gravedad ni choques: ahí E y Q suben y bajan y Mayús va 4 veces más rápido |
-| R | volver al punto de inicio |
+| clic izquierdo (con el ratón capturado) | disparar; mantenido, sigue disparando con las armas que lo permiten |
+| clic derecho o X | apuntar (pies quietos; con el fusil de francotirador, la mira telescópica) |
+| R | recargar |
+| Tab | cambiar de arma |
+| Retroceso | volver al punto de inicio |
 | N, B | nivel siguiente y anterior |
 | F | quitar o poner la niebla |
 | M | pasar los personajes a su siguiente animación |
@@ -277,16 +288,18 @@ visor)
 ```sh
 cargo run -p replay --release -- "<imagen>.cue" sesion.opgrab --traza traza.txt --comparar esperada.txt
 cargo run -p replay --release -- todas "<imagen>.cue" grabaciones/   # cada X.opgrab con su X.traza
-cargo run -p replay --release -- generar sesion.opgrab --nivel 1_1 --pasos 900 --semilla 1
+cargo run -p replay --release -- generar sesion.opgrab --nivel 1_1 --pasos 900 --semilla 1 --municion 1
 ```
 
 `todas` es la comprobación de regresión: reproduce cada grabación de la carpeta y la compara con su
 traza (si falta, la escribe); dice el primer paso distinto y sale con código 1 si alguna cambia.
-`generar` hace una grabación de comandos al azar para probar sin jugar a mano. Las grabaciones y
+`generar` hace una grabación de comandos al azar para probar sin jugar a mano (dispara, apunta,
+recarga y cambia de arma a veces; con `--municion 1`, con las armas cargadas). Las grabaciones y
 trazas no contienen datos del disco.
 
 Las grabaciones de regresión están en [`grabaciones/`](grabaciones): un paseo al azar por cada nivel de
-la misión 1, uno con dos jugadores y una subida por cada escalera de mano. Si un cambio altera alguna a
+la misión 1, uno con dos jugadores, una subida por cada escalera de mano y tres de combate con las
+armas cargadas: en 1_1, en 1_3 y con dos jugadores que se disparan (y se matan con una granada). Si un cambio altera alguna a
 propósito, se borra su `.traza` y `todas` la vuelve a escribir.
 
 **Extraer el disco** (hace falta la imagen propia del juego: `.cue`/`.bin` o `.iso`)

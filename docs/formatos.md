@@ -29,7 +29,7 @@ Crate `disc`: `open_path` (`.cue`, `.bin` o `.iso`), `Disc::files`, `read_file`,
 | GFX | Modelos de los menús (en `GLOBAL2.RSC`) | `gfx` | `shell.h` `ModelHdr`, `Model_Load` |
 | STR | Vídeos (MDEC versión 2 y audio XA) | `movie` | `shell.h` `StHEADER`, `Movie_Play` |
 | EXE | `SLUS_009.74` (PS-X EXE) y los overlays `SHELL`, `LEVEL`, `LEVEL2P` | `exe` | `LoadOverlayFile`, `g_Overlays` |
-| Tablas de LEVEL | Armas, clases de recogible y sus textos, en el `.data` de `LEVEL.BIN` | `armas` | `g_Weapons`, `g_PickupKinds`, `Weapons_SetAmmoText` |
+| Tablas de LEVEL | Armas, clases de recogible y sus textos, la fuente y la aguja del HUD, en el `.data` de `LEVEL.BIN` | `armas` | `g_Weapons`, `g_PickupKinds`, `Weapons_SetAmmoText`, `g_FontU`/`g_FontV`, `g_HitQuadV0` |
 
 No hay compresión general. Lo único empaquetado son los cuaterniones de las poses (12 bits por
 componente, `Pose_Unpack`), los índices de vértice de las mallas (10 bits) y el vídeo (VLC del MDEC).
@@ -89,6 +89,12 @@ Hallazgos al leer el disco completo. Cada uno está comentado también junto a s
     el nivel) y `ammoText` es 0 (lo rellena `Weapons_SetAmmoText` desde `g_AmmoText0`…`12`).
   - `g_PickupKinds` (0x8009E8E8) tiene 20 clases: 0–2 de salud, 3–14 de munición (el arma en +0xA) y
     15–19 de mensaje. Las dos últimas no tienen modelo (0xFFFFFFFF).
+  - `g_FontU` y `g_FontV` (0x80099ED4 y 0x80099F10) dan u y v de 58 letras en dos columnas (u 0xE0 y
+    0xEA de la página de x 0x3C0, en 4 bits); las dos últimas entradas valen 0.
+  - Los vértices de la aguja (`g_HitQuadV0`…`2`, 0x8009A5A0) son (0, 0, 320), (23, −23, 320) y
+    (23, 23, 320).
+  - Las imágenes del HUD (fuente, iconos de las armas, aguja) y sus CLUT llegan a la VRAM con las
+    texturas del `.TAF` de cada nivel: ocupan x 0x3E0–0x3FF en las filas 0–0xFF.
 
 ## Pendiente para fases posteriores
 

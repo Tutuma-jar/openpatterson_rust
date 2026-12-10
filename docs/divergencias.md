@@ -28,6 +28,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   tele 4:3, con la mira en el centro y sin estirar nada. Llevarlas a los bordes sería cambiar el
   origen de las primitivas de cada esquina, no el pase 2D.
 
+- **El arma en primera persona** se dibuja con el mundo, con x e y escaladas en el espacio de la vista a
+  la proyección de las manos (0x85 en vez de 0x190, lo mismo que proyectarla aparte), pero sin borrar la
+  profundidad: una pared más cerca que el cañón lo tapa. Sin fogonazo ni semitransparencia al apuntar.
+- **La aguja del HUD** se coloca suponiendo el centro de la pantalla en (256, 120), el desplazamiento
+  del GTE que no se ve en `HitIndicator_SetQuad`.
+
 ## Mundo
 
 - **Se dibuja el nivel entero.** El original carga y dibuja los compartimentos (TSP) según dónde está
@@ -150,6 +156,8 @@ Lo que falta mientras no lleguen las fases que lo hacen:
 
 - Al morir, el jugador se queda quieto 300 pasos y reaparece en su inicio (también con un jugador): sin
   la animación de muerte, el fundido ni el menú de volver a empezar.
+- Sin la máscara de la mira telescópica (`Player_DrawScope`): con el francotirador apuntado solo cambia
+  el zum.
 - Los enemigos son solo blancos: no se mueven ni disparan (su IA es de la fase 7). Al morir se quedan
   quietos en su última pose y dejan de chocar con las balas, sin animación de muerte ni casco que
   salta.
