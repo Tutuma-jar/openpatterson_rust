@@ -826,6 +826,21 @@ impl Mundo {
                 None => return,
             },
         };
+        // Suenan la 0, la 4 y la 7 (sin objeto, sin posición), y la 1 la mitad de las veces con un
+        // rebote.
+        let plano = obj.is_none();
+        if matches!(clase, 0 | 4 | 7) {
+            self.sonar_explosion(esc, pos, None, plano);
+        }
+        if clase == 1 && self.rand.hasta(100) < 0x32 {
+            let n = crate::sonido::snd0::REBOTE + (self.rand.rand() & 3) as i16;
+            let mut s = crate::sonido::Sonido::new(0, n, obj, pos, 0xCCCC).tono(0x8000, 0x2000);
+            if plano {
+                s = s.banderas(crate::sonido::voz::PLANO);
+            }
+            self.sonar(esc, s);
+            return;
+        }
         let dispersion = match clase {
             0 | 5 => 0x3C,
             4 => 0x320,

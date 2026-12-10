@@ -718,21 +718,44 @@ impl Mundo {
         true
     }
 
+    /// `Explosion_PlaySound`: una de las dos muestras de explosión al azar; la granada y el cohete
+    /// (`proyectil`, con `true` el cohete) suenan una más antes, y la última se repite (la segunda del
+    /// cohete, más grave). Sin objeto (`plano`), suena sin posición.
+    pub(crate) fn sonar_explosion(
+        &mut self,
+        esc: &Escenario,
+        pos: Vec3Fx,
+        proyectil: Option<bool>,
+        plano: bool,
+    ) {
+        use crate::sonido::{Sonido, snd0, voz};
+        let banderas = if plano { voz::PLANO } else { 0 };
+        let sonar = |m: &mut Self, n: i16, tono: i32| {
+            let s = Sonido::new(0, n, None, pos, 0x4_0000)
+                .tono(tono, 0x40AC)
+                .alcance(3)
+                .banderas(banderas);
+            m.sonar(esc, s);
+        };
+        if proyectil.is_some() {
+            let n = snd0::EXPLOSION_A + self.rand.hasta(2) as i16;
+            sonar(self, n, 0x1_0000);
+        }
+        let n = snd0::EXPLOSION_A + self.rand.hasta(2) as i16;
+        let tono = if proyectil == Some(true) {
+            0x7FFF
+        } else {
+            0x1_0000
+        };
+        sonar(self, n, tono);
+        sonar(self, n, 0x1_0000);
+    }
+
     /// Una explosión en `pos` con la dispersión `dispersion` (`Explosion_Create`), de un cohete o de
     /// una granada, y su sonido (`Explosion_PlaySound`: una de las dos muestras tres veces; la segunda
     /// del cohete, más grave).
     pub(crate) fn estallar(&mut self, esc: &Escenario, pos: Vec3Fx, dispersion: i32, cohete: bool) {
-        use crate::sonido::{Sonido, snd0};
-        for k in 0..3 {
-            let n = snd0::EXPLOSION_A + self.rand.hasta(2) as i16;
-            let tono = if cohete && k == 1 { 0x7FFF } else { 0x1_0000 };
-            self.sonar(
-                esc,
-                Sonido::new(0, n, None, pos, 0x4_0000)
-                    .tono(tono, 0x40AC)
-                    .alcance(3),
-            );
-        }
+        self.sonar_explosion(esc, pos, Some(cohete), false);
         self.explosiones.push(Explosion {
             pos,
             radio: dispersion * RADIO_EXPLOSION,
