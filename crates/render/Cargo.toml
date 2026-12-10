@@ -10,9 +10,11 @@ publish.workspace = true
 log.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
+glam.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true
+assets.workspace = true
 
 [lints]
 workspace = true

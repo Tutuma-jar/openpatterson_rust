@@ -1,0 +1,140 @@
+//! Cámara del dibujo: posición y orientación en coordenadas del mundo de la PlayStation (enteros, +Y
+//! hacia abajo) y su proyección.
+
+use glam::{Mat4, Vec3, Vec4};
+
+/// Tangente de la mitad del campo de visión vertical del original: la pantalla mide 240 líneas, la
+/// distancia de proyección es 0x190 y la fila «arriba» de la matriz de la cámara va × 5/8
+/// (decomp: InitDisplay, Camera_BuildMatrix): 120 / (400 · 5/8) = 0,48. En horizontal sale
+/// 256 / 400 = 0,64, una relación 4:3; en pantallas más anchas se ve más a los lados.
+pub const TAN_HALF_FOV_Y: f32 = 0.48;
+
+/// Plano cercano, en unidades del mundo.
+const NEAR: f32 = 8.0;
+
+/// Paso de las coordenadas del mundo de la PS1 (+Y abajo) a un espacio con +Y arriba (de mano izquierda:
+/// X a la derecha, Z adelante).
+const FLIP: Mat4 = Mat4::from_cols(Vec4::X, Vec4::NEG_Y, Vec4::Z, Vec4::W);
+
+/// Cámara libre.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Camera {
+    /// Posición del ojo, en unidades del mundo de la PS1.
+    pub pos: Vec3,
+    /// Giro a la derecha alrededor del eje vertical, en radianes (0: mirando hacia +Z).
+    pub yaw: f32,
+    /// Cabeceo hacia arriba, en radianes.
+    pub pitch: f32,
+    /// Tangente de la mitad del campo de visión vertical.
+    pub tan_half_fov_y: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            pos: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            tan_half_fov_y: TAN_HALF_FOV_Y,
+        }
+    }
+}
+
+impl Camera {
+    /// Hacia dónde mira, en coordenadas de la PS1.
+    pub fn forward(&self) -> Vec3 {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        Vec3::new(sy * cp, -sp, cy * cp)
+    }
+
+    /// Derecha en el plano horizontal, en coordenadas de la PS1.
+    pub fn right(&self) -> Vec3 {
+        let (sy, cy) = self.yaw.sin_cos();
+        Vec3::new(cy, 0.0, -sy)
+    }
+
+    /// Matriz de vista: del mundo de la PS1 al espacio de la cámara (X derecha, Y arriba, Z adelante).
+    pub fn view(&self) -> Mat4 {
+        let eye = FLIP.transform_point3(self.pos);
+        let dir = FLIP.transform_vector3(self.forward());
+        glam::camera::lh::view::look_to_mat4(eye, dir, Vec3::Y) * FLIP
+    }
+
+    /// Proyección con Z invertida (1 cerca, 0 en el infinito) para una relación de aspecto ancho / alto.
+    pub fn projection(&self, aspect: f32) -> Mat4 {
+        let fov_y = 2.0 * self.tan_half_fov_y.atan();
+        glam::camera::lh::proj::directx::perspective_infinite_reverse(fov_y, aspect, NEAR)
+    }
+
+    pub fn view_proj(&self, aspect: f32) -> Mat4 {
+        self.projection(aspect) * self.view()
+    }
+
+    /// Fila que da la profundidad SZ del GTE desde un punto del mundo: la distancia a lo largo de la
+    /// mirada × 2, porque las filas de la matriz de la cámara original van × 2 (decomp:
+    /// Camera_BuildMatrix). La usa la niebla.
+    pub fn sz_row(&self) -> Vec4 {
+        self.view().row(2) * 2.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: Vec3, b: Vec3) -> bool {
+        (a - b).length() < 1e-4
+    }
+
+    #[test]
+    fn mira_hacia_z_con_y_hacia_abajo() {
+        let cam = Camera {
+            pos: Vec3::new(10.0, -20.0, 30.0),
+            ..Default::default()
+        };
+        let v = cam.view();
+        // Un punto delante queda en +Z de la vista; uno por encima (Y menor en la PS1), en +Y.
+        assert!(close(
+            v.transform_point3(Vec3::new(10.0, -20.0, 130.0)),
+            Vec3::new(0.0, 0.0, 100.0)
+        ));
+        assert!(close(
+            v.transform_point3(Vec3::new(10.0, -70.0, 30.0)),
+            Vec3::new(0.0, 50.0, 0.0)
+        ));
+        // Y la derecha de la PS1 (+X), a la derecha.
+        assert!(close(
+            v.transform_point3(Vec3::new(15.0, -20.0, 30.0)),
+            Vec3::new(5.0, 0.0, 0.0)
+        ));
+        assert_eq!(cam.sz_row().dot(Vec4::new(10.0, -20.0, 130.0, 1.0)), 200.0);
+    }
+
+    #[test]
+    fn guinada_y_cabeceo() {
+        let cam = Camera {
+            yaw: std::f32::consts::FRAC_PI_2,
+            ..Default::default()
+        };
+        assert!(close(cam.forward(), Vec3::X));
+        assert!(close(cam.right(), Vec3::NEG_Z));
+        let cam = Camera {
+            pitch: std::f32::consts::FRAC_PI_2,
+            ..Default::default()
+        };
+        assert!(close(cam.forward(), Vec3::NEG_Y), "mirar arriba es −Y");
+    }
+
+    #[test]
+    fn campo_de_vision_del_original() {
+        let cam = Camera::default();
+        let vp = cam.view_proj(4.0 / 3.0);
+        // Un punto a z = 400 y 192 unidades arriba (0,48 · 400) cae en el borde superior; a 256 a la
+        // derecha (0,64 · 400), en el derecho.
+        let p = vp.project_point3(Vec3::new(0.0, -192.0, 400.0));
+        assert!((p.y - 1.0).abs() < 1e-4, "{p}");
+        let p = vp.project_point3(Vec3::new(256.0, 0.0, 400.0));
+        assert!((p.x - 1.0).abs() < 1e-4, "{p}");
+    }
+}

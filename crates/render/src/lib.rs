@@ -1,21 +1,22 @@
 //! Renderer wgpu.
 //!
-//! Fase 0: dispositivo, superficie y un triángulo de prueba que gira. El mismo pipeline se puede dibujar
-//! sobre una textura sin ventana ([`render_offscreen`]) para las pruebas automáticas.
+//! [`Gpu`] tiene el dispositivo, la VRAM y las mallas, y dibuja un [`Frame`] sobre cualquier textura:
+//! [`Renderer`] lo hace sobre la ventana y [`Gpu::capture`] sobre una textura sin ventana (pruebas y
+//! capturas). Se dibuja en un formato sin sRGB y se escriben los colores de la PS1 tal cual: la mezcla
+//! semitransparente queda en el mismo espacio de color que en la consola.
 
-mod triangle;
+mod camara;
+mod mundo;
 
 use std::fmt;
 
-use triangle::Triangle;
-
-/// Color de fondo (lineal; en sRGB, casi negro).
-const CLEAR: wgpu::Color = wgpu::Color {
-    r: 0.004,
-    g: 0.004,
-    b: 0.005,
-    a: 1.0,
+pub use camara::{Camera, TAN_HALF_FOV_Y};
+pub use glam;
+pub use mundo::{
+    Draw, FACE_SEMI, FACE_UNTEXTURED, Fog, Frame, MeshData, MeshId, Tri, TriTex, Vertex,
 };
+
+use mundo::{DEPTH_FORMAT, World};
 
 /// Error al iniciar el renderer.
 #[derive(Debug)]
@@ -72,15 +73,197 @@ async fn device(
     Ok((adapter, device, queue))
 }
 
+fn depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("profundidad"),
+            size: wgpu::Extent3d {
+                width: width.max(1),
+                height: height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// Una imagen leída de la GPU: RGBA8, fila a fila, sin relleno.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Image {
+    pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * self.width + x) * 4) as usize;
+        [
+            self.rgba[i],
+            self.rgba[i + 1],
+            self.rgba[i + 2],
+            self.rgba[i + 3],
+        ]
+    }
+}
+
+/// El dispositivo gráfico con la VRAM, las mallas y los pipelines.
+pub struct Gpu {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    format: wgpu::TextureFormat,
+    world: World,
+}
+
+impl Gpu {
+    fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let world = World::new(&device, format);
+        Self {
+            device,
+            queue,
+            format,
+            world,
+        }
+    }
+
+    /// Un dispositivo sin ventana, para dibujar con [`Gpu::capture`].
+    pub async fn headless() -> Result<Self, RenderError> {
+        let instance = instance();
+        let (_adapter, device, queue) = device(&instance, None).await?;
+        Ok(Self::new(device, queue, wgpu::TextureFormat::Rgba8Unorm))
+    }
+
+    /// Sube un rectángulo de la VRAM (`w` × `h` unidades de 16 bits, fila a fila). Lo que se sale de
+    /// los 1024 × 512 se recorta.
+    pub fn upload_vram(&self, x: u32, y: u32, w: u32, h: u32, data: &[u16]) {
+        let cw = w.min(1024u32.saturating_sub(x));
+        let ch = h.min(512u32.saturating_sub(y));
+        if cw == w && ch == h {
+            self.world.upload_vram(&self.queue, x, y, w, h, data);
+        } else {
+            let mut cut = Vec::with_capacity((cw * ch) as usize);
+            for row in 0..ch as usize {
+                let at = row * w as usize;
+                cut.extend_from_slice(&data[at..at + cw as usize]);
+            }
+            self.world.upload_vram(&self.queue, x, y, cw, ch, &cut);
+        }
+    }
+
+    pub fn create_mesh(&mut self, data: &MeshData) -> MeshId {
+        self.world.create_mesh(&self.device, data)
+    }
+
+    pub fn update_mesh(&mut self, id: MeshId, data: &MeshData) {
+        self.world
+            .update_mesh(&self.device, Some(&self.queue), id, data);
+    }
+
+    /// Dibuja `frame` sobre una textura de `width` × `height` sin ventana y devuelve la imagen.
+    pub fn capture(&mut self, frame: &Frame, width: u32, height: u32) -> Image {
+        let (width, height) = (width.max(1), height.max(1));
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("captura"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let depth = depth_view(&self.device, width, height);
+        self.world.draw(
+            &self.device,
+            &self.queue,
+            &view,
+            &depth,
+            (width, height),
+            frame,
+        );
+
+        let row = width * 4;
+        let padded =
+            row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("captura: lectura"),
+            size: u64::from(padded * height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(height),
+                },
+            },
+            texture.size(),
+        );
+        self.queue.submit([encoder.finish()]);
+
+        let slice = buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| {
+            if let Err(e) = r {
+                log::error!("no se pudo leer la textura: {e}");
+            }
+        });
+        if let Err(e) = self.device.poll(wgpu::PollType::wait_indefinitely()) {
+            log::error!("no se pudo esperar a la GPU: {e}");
+        }
+        let mut rgba = Vec::with_capacity((row * height) as usize);
+        match slice.get_mapped_range() {
+            Ok(data) => {
+                for y in 0..height {
+                    let at = (y * padded) as usize;
+                    rgba.extend_from_slice(&data[at..at + row as usize]);
+                }
+            }
+            Err(e) => {
+                log::error!("no se pudo leer la textura: {e}");
+                rgba.resize((row * height) as usize, 0);
+            }
+        }
+        buffer.unmap();
+        if matches!(self.format, wgpu::TextureFormat::Bgra8Unorm) {
+            for p in rgba.chunks_exact_mut(4) {
+                p.swap(0, 2);
+            }
+        }
+        Image {
+            width,
+            height,
+            rgba,
+        }
+    }
+}
+
 /// Renderer sobre una ventana.
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
-    /// Formato con el que se dibuja en la superficie: siempre sRGB (ver [`Renderer::new`]).
+    /// Formato con el que se dibuja en la superficie: siempre sin sRGB (ver [`Renderer::new`]).
     view_format: wgpu::TextureFormat,
-    triangle: Triangle,
+    depth: wgpu::TextureView,
+    gpu: Gpu,
 }
 
 impl Renderer {
@@ -101,16 +284,21 @@ impl Renderer {
             .formats
             .iter()
             .copied()
-            .find(|f| f.remove_srgb_suffix() != *f)
+            .find(|f| {
+                matches!(
+                    f.remove_srgb_suffix(),
+                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+                )
+            })
             .unwrap_or(caps.formats[0]);
         let mut config = surface
             .get_default_config(&adapter, width.max(1), height.max(1))
             .ok_or_else(|| RenderError::Surface("el adaptador no admite esta superficie".into()))?;
         config.format = format;
         config.present_mode = wgpu::PresentMode::AutoVsync;
-        // WebGPU no ofrece superficies sRGB: se dibuja con una vista sRGB de la superficie lineal para que
-        // los colores salgan iguales en escritorio y en el navegador.
-        let view_format = format.add_srgb_suffix();
+        // Los colores de la PS1 se escriben tal cual, sin conversión sRGB: en una superficie sRGB se
+        // dibuja con una vista sin el sufijo.
+        let view_format = format.remove_srgb_suffix();
         if view_format != format {
             config.view_formats = vec![view_format];
         }
@@ -123,15 +311,24 @@ impl Renderer {
             view_format
         );
 
-        let triangle = Triangle::new(&device, view_format);
+        let depth = depth_view(&device, config.width, config.height);
+        let gpu = Gpu::new(device, queue, view_format);
         Ok(Self {
             surface,
-            device,
-            queue,
             config,
             view_format,
-            triangle,
+            depth,
+            gpu,
         })
+    }
+
+    pub fn gpu(&mut self) -> &mut Gpu {
+        &mut self.gpu
+    }
+
+    /// Tamaño de la superficie en píxeles.
+    pub fn size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
     }
 
     /// La ventana cambió de tamaño. Con tamaño 0 (minimizada) no se toca la superficie.
@@ -141,100 +338,48 @@ impl Renderer {
         }
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
+        self.surface.configure(&self.gpu.device, &self.config);
+        self.depth = depth_view(&self.gpu.device, width, height);
     }
 
-    /// Dibuja un fotograma con el triángulo girado `angle` radianes. Devuelve `false` si este fotograma
-    /// se ha saltado (ventana tapada, superficie reconfigurada…).
-    pub fn render(&mut self, angle: f32) -> bool {
-        let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
-                self.surface.configure(&self.device, &self.config);
-                frame
+    /// Dibuja un fotograma. Devuelve `false` si se ha saltado (ventana tapada, superficie
+    /// reconfigurada…).
+    pub fn render(&mut self, frame: &Frame) -> bool {
+        let surface_frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f) => f,
+            wgpu::CurrentSurfaceTexture::Suboptimal(f) => {
+                self.surface.configure(&self.gpu.device, &self.config);
+                f
             }
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.device, &self.config);
+                self.surface.configure(&self.gpu.device, &self.config);
                 return false;
             }
             wgpu::CurrentSurfaceTexture::Timeout
             | wgpu::CurrentSurfaceTexture::Occluded
             | wgpu::CurrentSurfaceTexture::Validation => return false,
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(self.view_format),
-            ..Default::default()
-        });
-        let aspect = self.config.width as f32 / self.config.height as f32;
-        self.triangle
-            .draw(&self.device, &self.queue, &view, angle, aspect);
-        self.queue.present(frame);
+        let view = surface_frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor {
+                format: Some(self.view_format),
+                ..Default::default()
+            });
+        self.gpu.world.draw(
+            &self.gpu.device,
+            &self.gpu.queue,
+            &view,
+            &self.depth,
+            (self.config.width, self.config.height),
+            frame,
+        );
+        self.gpu.queue.present(surface_frame);
         true
     }
-}
 
-/// Dibuja el triángulo sobre una textura sin ventana de `width` × `height` y devuelve los píxeles en
-/// RGBA8 sRGB, fila a fila. `width` tiene que ser múltiplo de 64.
-pub async fn render_offscreen(width: u32, height: u32, angle: f32) -> Result<Vec<u8>, RenderError> {
-    assert!(width % 64 == 0, "el ancho tiene que ser múltiplo de 64");
-    let instance = instance();
-    let (_adapter, device, queue) = device(&instance, None).await?;
-
-    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("offscreen"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let triangle = Triangle::new(&device, format);
-    triangle.draw(&device, &queue, &view, angle, width as f32 / height as f32);
-
-    let bytes_per_row = width * 4;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("offscreen readback"),
-        size: u64::from(bytes_per_row * height),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    encoder.copy_texture_to_buffer(
-        texture.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(height),
-            },
-        },
-        texture.size(),
-    );
-    queue.submit([encoder.finish()]);
-
-    let slice = buffer.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| {
-        if let Err(e) = r {
-            log::error!("no se pudo leer la textura: {e}");
-        }
-    });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| RenderError::Device(e.to_string()))?;
-    let pixels = slice
-        .get_mapped_range()
-        .map_err(|e| RenderError::Device(e.to_string()))?
-        .to_vec();
-    buffer.unmap();
-    Ok(pixels)
+    /// Dibuja `frame` sin presentarlo y devuelve la imagen, al tamaño de la ventana.
+    pub fn capture(&mut self, frame: &Frame) -> Image {
+        let (w, h) = self.size();
+        self.gpu.capture(frame, w, h)
+    }
 }

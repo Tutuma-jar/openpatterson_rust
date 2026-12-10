@@ -1,0 +1,322 @@
+//! Dibuja triángulos sin ventana y comprueba los píxeles contra la VRAM de `assets`.
+
+use assets::tim::{Block, Vram, rgba5551};
+use render::{Camera, Draw, Fog, Frame, Gpu, Image, MeshData, Tri, TriTex};
+
+const W: u32 = 256;
+const H: u32 = 192;
+
+fn gpu() -> Option<Gpu> {
+    match pollster::block_on(Gpu::headless()) {
+        Ok(g) => Some(g),
+        Err(e) => {
+            eprintln!("prueba saltada: {e}");
+            None
+        }
+    }
+}
+
+fn upload(gpu: &Gpu, vram: &Vram) {
+    gpu.upload_vram(0, 0, 1024, 512, &vram.data);
+}
+
+/// Un cuadro que llena la imagen (4:3) con la cámara por defecto: z = 400, esquinas en ±256 × ±192, uv
+/// de 0 a 255. Los dos triángulos van en el sentido de las agujas del reloj en pantalla (de frente).
+fn quad(tex: Option<(u16, u16)>, color: [u8; 3], blend: Option<u8>, z: i16) -> MeshData {
+    let (l, r, t, b) = (-256, 256, -192, 192);
+    let tl = ([l, t, z], [0, 0]);
+    let tr = ([r, t, z], [255, 0]);
+    let bl = ([l, b, z], [0, 255]);
+    let br = ([r, b, z], [255, 255]);
+    let mut m = MeshData::new();
+    for tri in [[tl, tr, bl], [tr, br, bl]] {
+        m.push(&Tri {
+            pos: tri.map(|v| v.0),
+            color: [color; 3],
+            tex: tex.map(|(clut, tpage)| TriTex {
+                uv: tri.map(|v| v.1),
+                clut,
+                tpage,
+            }),
+            blend,
+        });
+    }
+    m
+}
+
+fn draw(gpu: &mut Gpu, mesh: &MeshData, clear: [u8; 3], fog: Option<Fog>) -> Image {
+    let id = gpu.create_mesh(mesh);
+    let camera = Camera::default();
+    let draws = [Draw {
+        mesh: id,
+        model: render::glam::Mat4::IDENTITY,
+    }];
+    gpu.capture(
+        &Frame {
+            camera: &camera,
+            clear,
+            fog,
+            anim_colors: None,
+            draws: &draws,
+        },
+        W,
+        H,
+    )
+}
+
+/// Píxel de la imagen donde cae el téxel (u, v) del cuadro.
+fn at(u: u32, v: u32) -> (u32, u32) {
+    ((u * W + W / 2) / 255, (v * H + H / 2) / 255)
+}
+
+fn near(a: [u8; 4], b: [u8; 4], tol: i32) -> bool {
+    (0..3).all(|i| (i32::from(a[i]) - i32::from(b[i])).abs() <= tol)
+}
+
+/// Página, CLUT y una VRAM sintética con bloques de 16 × 16 téxeles del mismo color en una página de
+/// cada profundidad.
+fn vram_de_prueba() -> (Vram, [(u16, u16); 3]) {
+    let mut vram = Vram::new();
+    let color = |i: u32| -> u16 {
+        // Colores distintos y nunca 0x0000.
+        let r = (i * 7 + 3) % 32;
+        let g = (i * 13 + 5) % 32;
+        let b = (i * 3 + 1) % 32;
+        (r | (g << 5) | (b << 10)) as u16
+    };
+    // 16 bpp: página 0 (x 0).
+    let mut d = vec![0u16; 256 * 256];
+    for v in 0..256u32 {
+        for u in 0..256u32 {
+            d[(v * 256 + u) as usize] = color((v / 16) * 16 + u / 16);
+        }
+    }
+    vram.upload(&Block {
+        x: 0,
+        y: 0,
+        w: 256,
+        h: 256,
+        data: d,
+    });
+    // 4 bpp: página 4 (x 256), CLUT de 16 en (0, 480). Índice = (u/16 + v/16) % 16.
+    let mut d = vec![0u16; 64 * 256];
+    for v in 0..256u32 {
+        for unit in 0..64u32 {
+            let mut w = 0u16;
+            for k in 0..4 {
+                let u = unit * 4 + k;
+                w |= (((u / 16 + v / 16) % 16) as u16) << (k * 4);
+            }
+            d[(v * 64 + unit) as usize] = w;
+        }
+    }
+    vram.upload(&Block {
+        x: 256,
+        y: 0,
+        w: 64,
+        h: 256,
+        data: d,
+    });
+    vram.upload(&Block {
+        x: 0,
+        y: 480,
+        w: 16,
+        h: 1,
+        data: (0..16).map(|i| color(100 + i)).collect(),
+    });
+    // 8 bpp: página 6 (x 384), CLUT de 256 en (0, 481). Índice = v/16 * 16 + u/16.
+    let mut d = vec![0u16; 128 * 256];
+    for v in 0..256u32 {
+        for unit in 0..128u32 {
+            let mut w = 0u16;
+            for k in 0..2 {
+                let u = unit * 2 + k;
+                w |= (((v / 16) * 16 + u / 16) as u16) << (k * 8);
+            }
+            d[(v * 128 + unit) as usize] = w;
+        }
+    }
+    vram.upload(&Block {
+        x: 384,
+        y: 0,
+        w: 128,
+        h: 256,
+        data: d,
+    });
+    vram.upload(&Block {
+        x: 0,
+        y: 481,
+        w: 256,
+        h: 1,
+        data: (0..256).map(|i| color(300 + i)).collect(),
+    });
+    let clut = |x: u16, y: u16| (y << 6) | (x / 16);
+    let pages = [
+        (0, 2 << 7),                  // 16 bpp, página 0
+        (clut(0, 480), 4),            // 4 bpp, página 4
+        (clut(0, 481), 6 | (1 << 7)), // 8 bpp, página 6
+    ];
+    (vram, pages)
+}
+
+#[test]
+fn texeles_como_la_vram_de_assets() {
+    let Some(mut gpu) = gpu() else { return };
+    let (vram, pages) = vram_de_prueba();
+    upload(&gpu, &vram);
+    for (clut, tpage) in pages {
+        let img = draw(
+            &mut gpu,
+            &quad(Some((clut, tpage)), [128; 3], None, 400),
+            [0; 3],
+            None,
+        );
+        for bv in 0..16u32 {
+            for bu in 0..16u32 {
+                let (u, v) = (bu * 16 + 8, bv * 16 + 8);
+                let (x, y) = at(u, v);
+                let want = rgba5551(vram.texel(tpage, clut, u as u8, v as u8));
+                let got = img.pixel(x, y);
+                assert!(
+                    near(got, want, 2),
+                    "tpage {tpage:#x}, téxel ({u}, {v}) en ({x}, {y}): {got:?}, se esperaba {want:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn color_de_vertice_modula_x2() {
+    let Some(mut gpu) = gpu() else { return };
+    let (vram, pages) = vram_de_prueba();
+    upload(&gpu, &vram);
+    let (clut, tpage) = pages[0];
+    // Color 64: la mitad del téxel; 255: casi el doble (tope 31).
+    let img = draw(
+        &mut gpu,
+        &quad(Some((clut, tpage)), [64, 255, 128], None, 400),
+        [0; 3],
+        None,
+    );
+    let (u, v) = (8, 8);
+    let t = vram.texel(tpage, clut, u, v);
+    let ch = |s: u16| u32::from((t >> s) & 31);
+    let exp = |c: u32| ((c * 255) / 31) as u8;
+    let want = [
+        exp(ch(0) * 64 / 128),
+        exp((ch(5) * 255 / 128).min(31)),
+        exp(ch(10)),
+        255,
+    ];
+    let (x, y) = at(u.into(), v.into());
+    let got = img.pixel(x, y);
+    assert!(near(got, want, 2), "{got:?} ≠ {want:?}");
+}
+
+#[test]
+fn caras_de_espaldas_no_se_ven() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut m = MeshData::new();
+    // El mismo cuadro, en sentido contrario a las agujas del reloj.
+    m.push(&Tri {
+        pos: [[-256, -192, 400], [-256, 192, 400], [256, -192, 400]],
+        color: [[255; 3]; 3],
+        tex: None,
+        blend: None,
+    });
+    let img = draw(&mut gpu, &m, [10, 20, 30], None);
+    assert_eq!(img.pixel(20, 20), [10, 20, 30, 255]);
+    // De frente sí.
+    let img = draw(
+        &mut gpu,
+        &quad(None, [200, 100, 50], None, 400),
+        [10, 20, 30],
+        None,
+    );
+    assert!(near(img.pixel(W / 2, H / 2), [200, 100, 50, 255], 1));
+}
+
+#[test]
+fn mezclas_semitransparentes() {
+    let Some(mut gpu) = gpu() else { return };
+    let clear = [100, 100, 100];
+    // Sin textura, color 60: media, suma, resta y suma de un cuarto.
+    let cases = [(0, 80), (1, 160), (2, 40), (3, 115)];
+    for (mode, want) in cases {
+        let img = draw(&mut gpu, &quad(None, [60; 3], Some(mode), 400), clear, None);
+        let got = img.pixel(W / 2, H / 2);
+        assert!(
+            near(got, [want, want, want, 255], 1),
+            "modo {mode}: {got:?}, se esperaba {want}"
+        );
+    }
+}
+
+#[test]
+fn texeles_stp_solo_se_mezclan_en_caras_semitransparentes() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut vram = Vram::new();
+    // Página 16 bpp con un téxel blanco con STP en la mitad izquierda y sin STP en la derecha.
+    let mut d = vec![0u16; 256 * 256];
+    for v in 0..256usize {
+        for u in 0..256usize {
+            d[v * 256 + u] = if u < 128 { 0x8000 | 0x2108 } else { 0x2108 };
+        }
+    }
+    vram.upload(&Block {
+        x: 0,
+        y: 0,
+        w: 256,
+        h: 256,
+        data: d,
+    });
+    upload(&gpu, &vram);
+    let tex = Some((0, 2 << 7));
+    // 0x2108: 8 en cada canal (66 en 8 bits). Suma sobre fondo 100 a la izquierda; opaco a la derecha.
+    let img = draw(&mut gpu, &quad(tex, [128; 3], Some(1), 400), [100; 3], None);
+    let (lx, ly) = at(64, 128);
+    let (rx, ry) = at(192, 128);
+    assert!(
+        near(img.pixel(lx, ly), [166, 166, 166, 255], 2),
+        "{:?}",
+        img.pixel(lx, ly)
+    );
+    assert!(
+        near(img.pixel(rx, ry), [65, 65, 65, 255], 2),
+        "{:?}",
+        img.pixel(rx, ry)
+    );
+    // La misma cara opaca: el STP no cuenta.
+    let img = draw(&mut gpu, &quad(tex, [128; 3], None, 400), [100; 3], None);
+    assert!(
+        near(img.pixel(lx, ly), [65, 65, 65, 255], 2),
+        "{:?}",
+        img.pixel(lx, ly)
+    );
+}
+
+#[test]
+fn niebla_hacia_el_color_lejano() {
+    let Some(mut gpu) = gpu() else { return };
+    let white = [255; 3];
+    // A z = 400 la SZ es 800. Con fogDist 100: p = 1,25 · (1 − 100/800) > 1, todo color lejano.
+    let fog = Some(Fog {
+        dist: 100,
+        far_color: [40, 80, 120],
+    });
+    let img = draw(&mut gpu, &quad(None, white, None, 400), [0; 3], fog);
+    assert!(near(img.pixel(W / 2, H / 2), [40, 80, 120, 255], 1));
+    // Con fogDist 640: p = 1,25 · (1 − 640/800) = 0,25.
+    let fog = Some(Fog {
+        dist: 640,
+        far_color: [55, 55, 55],
+    });
+    let img = draw(&mut gpu, &quad(None, white, None, 400), [0; 3], fog);
+    let want = (255.0 + 0.25 * (55.0 - 255.0)) as u8;
+    assert!(
+        near(img.pixel(W / 2, H / 2), [want, want, want, 255], 2),
+        "{:?}",
+        img.pixel(W / 2, H / 2)
+    );
+}

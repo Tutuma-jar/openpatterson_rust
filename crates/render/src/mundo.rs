@@ -1,0 +1,619 @@
+//! El dibujo del mundo: la VRAM en la GPU, las mallas y las pasadas opaca y semitransparentes.
+
+use std::ops::Range;
+
+use glam::Mat4;
+use wgpu::util::DeviceExt;
+
+use crate::camara::Camera;
+
+/// Formato de la profundidad (Z invertida: 1 cerca, 0 lejos).
+pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+/// La cara se dibuja semitransparente (`TexPage.semi`).
+pub const FACE_SEMI: i16 = 1;
+/// La cara no tiene textura: solo el color de los vértices.
+pub const FACE_UNTEXTURED: i16 = 2;
+
+/// Un vértice de una cara. Los datos de la textura se repiten en los tres vértices de la cara.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Vertex {
+    /// x, y, z en unidades del mundo de la PS1 (o del modelo); el cuarto, las banderas `FACE_*`.
+    pub pos: [i16; 4],
+    /// r, g, b (0x80, neutro: textura × color / 128) y un relleno.
+    pub color: [u8; 4],
+    /// u, v dentro de la página y un relleno.
+    pub uv: [u8; 4],
+    /// u mínima, v mínima, u máxima y v máxima de la cara: el muestreo no se sale de ellas.
+    pub bounds: [u8; 4],
+    /// CLUT y página de textura en el formato de la GPU (`assets::tim::Vram::texel`).
+    pub tex: [u16; 2],
+}
+
+const VERTEX_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+    0 => Sint16x4,
+    1 => Uint8x4,
+    2 => Uint8x4,
+    3 => Uint8x4,
+    4 => Uint16x2,
+];
+
+/// Una cara lista para la malla.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tri {
+    pub pos: [[i16; 3]; 3],
+    pub color: [[u8; 3]; 3],
+    /// `None`, sin textura.
+    pub tex: Option<TriTex>,
+    /// Modo de mezcla (0–3) si la cara es semitransparente.
+    pub blend: Option<u8>,
+}
+
+/// Textura de una cara.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TriTex {
+    pub uv: [[u8; 2]; 3],
+    /// CLUT y página en el formato de la GPU.
+    pub clut: u16,
+    pub tpage: u16,
+}
+
+/// Malla en la CPU: los triángulos opacos primero y luego los semitransparentes de cada modo de mezcla.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MeshData {
+    groups: [Vec<Vertex>; 5],
+}
+
+impl MeshData {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, tri: &Tri) {
+        let mut flags = 0;
+        if tri.blend.is_some() {
+            flags |= FACE_SEMI;
+        }
+        let (uvs, bounds, tex) = match tri.tex {
+            Some(t) => {
+                let u = t.uv.map(|p| p[0]);
+                let v = t.uv.map(|p| p[1]);
+                let bounds = [
+                    *u.iter().min().unwrap_or(&0),
+                    *v.iter().min().unwrap_or(&0),
+                    *u.iter().max().unwrap_or(&0),
+                    *v.iter().max().unwrap_or(&0),
+                ];
+                (t.uv, bounds, [t.clut, t.tpage])
+            }
+            None => {
+                flags |= FACE_UNTEXTURED;
+                ([[0; 2]; 3], [0; 4], [0; 2])
+            }
+        };
+        let group = match tri.blend {
+            None => 0,
+            Some(m) => 1 + (m & 3) as usize,
+        };
+        for i in 0..3 {
+            let [x, y, z] = tri.pos[i];
+            let [r, g, b] = tri.color[i];
+            self.groups[group].push(Vertex {
+                pos: [x, y, z, flags],
+                color: [r, g, b, 0],
+                uv: [uvs[i][0], uvs[i][1], 0, 0],
+                bounds,
+                tex,
+            });
+        }
+    }
+
+    pub fn triangles(&self) -> usize {
+        self.groups.iter().map(Vec::len).sum::<usize>() / 3
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.groups.iter().all(Vec::is_empty)
+    }
+
+    /// Los vértices en orden y el tramo de cada grupo (opaco, mezcla 0–3).
+    fn flatten(&self) -> (Vec<Vertex>, [Range<u32>; 5]) {
+        let mut out = Vec::with_capacity(self.triangles() * 3);
+        let mut ranges: [Range<u32>; 5] = Default::default();
+        for (g, verts) in self.groups.iter().enumerate() {
+            let start = out.len() as u32;
+            out.extend_from_slice(verts);
+            ranges[g] = start..out.len() as u32;
+        }
+        (out, ranges)
+    }
+}
+
+/// Una malla en la GPU.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MeshId(usize);
+
+struct GpuMesh {
+    buffer: Option<wgpu::Buffer>,
+    capacity: u64,
+    ranges: [Range<u32>; 5],
+}
+
+/// Niebla de la escena.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fog {
+    /// `SceneDef.fogDist`.
+    pub dist: i16,
+    /// Color lejano: el de fondo, o gris 0x80 con `SceneDef.fogGray`.
+    pub far_color: [u8; 3],
+}
+
+/// Un modelo que dibujar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Draw {
+    pub mesh: MeshId,
+    /// De las coordenadas de la malla a las del mundo.
+    pub model: Mat4,
+}
+
+/// Lo que se dibuja en un fotograma.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame<'a> {
+    pub camera: &'a Camera,
+    /// Color de fondo (r, g, b).
+    pub clear: [u8; 3],
+    pub fog: Option<Fog>,
+    /// Los colores animados en curso (`SceneDef.animColorTab`), si la escena los tiene.
+    pub anim_colors: Option<&'a [[u8; 3]]>,
+    pub draws: &'a [Draw],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct FrameUniforms {
+    view_proj: [[f32; 4]; 4],
+    view_z: [f32; 4],
+    far_color: [f32; 4],
+    fog: [f32; 4],
+    anim: [u32; 4],
+    anim_colors: [[f32; 4]; 40],
+}
+
+/// Pipelines, VRAM y mallas.
+pub(crate) struct World {
+    opaque: wgpu::RenderPipeline,
+    blend: [wgpu::RenderPipeline; 4],
+    frame_buf: wgpu::Buffer,
+    frame_group: wgpu::BindGroup,
+    vram: wgpu::Texture,
+    object_layout: wgpu::BindGroupLayout,
+    object_buf: wgpu::Buffer,
+    object_group: wgpu::BindGroup,
+    object_stride: u64,
+    meshes: Vec<GpuMesh>,
+}
+
+/// Plazas iniciales del búfer de matrices de objeto (crece si hace falta).
+const OBJECTS_INITIAL: u64 = 256;
+
+impl World {
+    pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::include_wgsl!("mundo.wgsl"));
+
+        let vram = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("vram"),
+            size: wgpu::Extent3d {
+                width: 1024,
+                height: 512,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R16Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let frame_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("mundo: fotograma"),
+            size: std::mem::size_of::<FrameUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mundo: fotograma"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let vram_view = vram.create_view(&wgpu::TextureViewDescriptor::default());
+        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mundo: fotograma"),
+            layout: &frame_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: frame_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&vram_view),
+                },
+            ],
+        });
+
+        let object_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mundo: objeto"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(64),
+                },
+                count: None,
+            }],
+        });
+        let object_stride = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(64);
+        let (object_buf, object_group) =
+            Self::object_buffer(device, &object_layout, object_stride, OBJECTS_INITIAL);
+
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("mundo"),
+            bind_group_layouts: &[Some(&frame_layout), Some(&object_layout)],
+            immediate_size: 0,
+        });
+
+        let pipeline = |label: &str, pasada: u32, modo: u32, blend: Option<wgpu::BlendState>| {
+            let constants = [("PASADA", f64::from(pasada)), ("MODO", f64::from(modo))];
+            let options = wgpu::PipelineCompilationOptions {
+                constants: &constants,
+                ..Default::default()
+            };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: options.clone(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<Vertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &VERTEX_ATTRS,
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    // Como NCLIP en el original: se descartan las caras de espaldas.
+                    front_face: wgpu::FrontFace::Cw,
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(pasada == 0),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: options,
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::COLOR,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+
+        let mix = |src, dst, op| {
+            Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: src,
+                    dst_factor: dst,
+                    operation: op,
+                },
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::Zero,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+            })
+        };
+        use wgpu::BlendFactor as F;
+        use wgpu::BlendOperation as O;
+        let opaque = pipeline("mundo: opaco", 0, 0, None);
+        let blend = [
+            // fondo/2 + cara/2 (el shader da alfa 0,5)
+            pipeline(
+                "mundo: mezcla media",
+                1,
+                0,
+                mix(F::SrcAlpha, F::OneMinusSrcAlpha, O::Add),
+            ),
+            // fondo + cara
+            pipeline("mundo: suma", 1, 1, mix(F::One, F::One, O::Add)),
+            // fondo − cara
+            pipeline(
+                "mundo: resta",
+                1,
+                2,
+                mix(F::One, F::One, O::ReverseSubtract),
+            ),
+            // fondo + cara/4 (el shader da alfa 0,25)
+            pipeline(
+                "mundo: suma de un cuarto",
+                1,
+                3,
+                mix(F::SrcAlpha, F::One, O::Add),
+            ),
+        ];
+
+        Self {
+            opaque,
+            blend,
+            frame_buf,
+            frame_group,
+            vram,
+            object_layout,
+            object_buf,
+            object_group,
+            object_stride,
+            meshes: Vec::new(),
+        }
+    }
+
+    fn object_buffer(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        stride: u64,
+        count: u64,
+    ) -> (wgpu::Buffer, wgpu::BindGroup) {
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("mundo: objetos"),
+            size: stride * count,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mundo: objetos"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(64),
+                }),
+            }],
+        });
+        (buf, group)
+    }
+
+    /// Sube un rectángulo de la VRAM (unidades de 16 bits, fila a fila).
+    pub(crate) fn upload_vram(
+        &self,
+        queue: &wgpu::Queue,
+        x: u32,
+        y: u32,
+        w: u32,
+        h: u32,
+        data: &[u16],
+    ) {
+        assert_eq!(data.len(), (w * h) as usize);
+        if w == 0 || h == 0 {
+            return;
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.vram,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(data),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 2),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    pub(crate) fn create_mesh(&mut self, device: &wgpu::Device, data: &MeshData) -> MeshId {
+        let id = MeshId(self.meshes.len());
+        self.meshes.push(GpuMesh {
+            buffer: None,
+            capacity: 0,
+            ranges: Default::default(),
+        });
+        self.update_mesh(device, None, id, data);
+        id
+    }
+
+    /// Cambia los triángulos de una malla. Si caben en su búfer se escriben con la cola; si no, se crea
+    /// otro.
+    pub(crate) fn update_mesh(
+        &mut self,
+        device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
+        id: MeshId,
+        data: &MeshData,
+    ) {
+        let (verts, ranges) = data.flatten();
+        let bytes: &[u8] = bytemuck::cast_slice(&verts);
+        let mesh = &mut self.meshes[id.0];
+        mesh.ranges = ranges;
+        if bytes.is_empty() {
+            return;
+        }
+        match (queue, &mesh.buffer) {
+            (Some(queue), Some(buf)) if bytes.len() as u64 <= mesh.capacity => {
+                queue.write_buffer(buf, 0, bytes);
+            }
+            _ => {
+                mesh.buffer = Some(
+                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("malla"),
+                        contents: bytes,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    }),
+                );
+                mesh.capacity = bytes.len() as u64;
+            }
+        }
+    }
+
+    /// Dibuja un fotograma sobre `target` (con su profundidad).
+    pub(crate) fn draw(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        size: (u32, u32),
+        frame: &Frame,
+    ) {
+        let aspect = size.0 as f32 / size.1.max(1) as f32;
+        let mut u = FrameUniforms {
+            view_proj: frame.camera.view_proj(aspect).to_cols_array_2d(),
+            view_z: frame.camera.sz_row().to_array(),
+            far_color: [0.0; 4],
+            fog: [0.0; 4],
+            anim: [0; 4],
+            anim_colors: [[0.0; 4]; 40],
+        };
+        if let Some(fog) = frame.fog.filter(|f| f.dist > 0) {
+            let [r, g, b] = fog.far_color.map(f32::from);
+            u.far_color = [r, g, b, 0.0];
+            u.fog[0] = f32::from(fog.dist);
+        }
+        if let Some(colors) = frame.anim_colors {
+            u.anim[0] = 1;
+            for (dst, src) in u.anim_colors.iter_mut().zip(colors) {
+                let [r, g, b] = src.map(f32::from);
+                *dst = [r, g, b, 0.0];
+            }
+        }
+        queue.write_buffer(&self.frame_buf, 0, bytemuck::bytes_of(&u));
+
+        // Matrices de los objetos, una por plaza alineada.
+        let count = frame.draws.len().max(1) as u64;
+        if count * self.object_stride > self.object_buf.size() {
+            let (buf, group) = Self::object_buffer(
+                device,
+                &self.object_layout,
+                self.object_stride,
+                count.next_power_of_two(),
+            );
+            self.object_buf = buf;
+            self.object_group = group;
+        }
+        let mut objects = vec![0u8; (count * self.object_stride) as usize];
+        for (i, d) in frame.draws.iter().enumerate() {
+            let at = i * self.object_stride as usize;
+            objects[at..at + 64].copy_from_slice(bytemuck::bytes_of(&d.model.to_cols_array()));
+        }
+        queue.write_buffer(&self.object_buf, 0, &objects);
+
+        let [r, g, b] = frame.clear.map(|c| f64::from(c) / 255.0);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("mundo"),
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("mundo"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &self.frame_group, &[]);
+
+            // Opaco: todas las caras (las semitransparentes dejan aquí sus téxeles sin STP).
+            pass.set_pipeline(&self.opaque);
+            for (i, d) in frame.draws.iter().enumerate() {
+                let mesh = &self.meshes[d.mesh.0];
+                let Some(buf) = &mesh.buffer else { continue };
+                let all = 0..mesh.ranges[4].end;
+                if all.is_empty() {
+                    continue;
+                }
+                pass.set_bind_group(
+                    1,
+                    &self.object_group,
+                    &[(i as u64 * self.object_stride) as u32],
+                );
+                pass.set_vertex_buffer(0, buf.slice(..));
+                pass.draw(all, 0..1);
+            }
+            // Semitransparente, un modo cada vez.
+            for (modo, pipeline) in self.blend.iter().enumerate() {
+                pass.set_pipeline(pipeline);
+                for (i, d) in frame.draws.iter().enumerate() {
+                    let mesh = &self.meshes[d.mesh.0];
+                    let Some(buf) = &mesh.buffer else { continue };
+                    let range = mesh.ranges[modo + 1].clone();
+                    if range.is_empty() {
+                        continue;
+                    }
+                    pass.set_bind_group(
+                        1,
+                        &self.object_group,
+                        &[(i as u64 * self.object_stride) as u32],
+                    );
+                    pass.set_vertex_buffer(0, buf.slice(..));
+                    pass.draw(range, 0..1);
+                }
+            }
+        }
+        queue.submit([encoder.finish()]);
+    }
+}
