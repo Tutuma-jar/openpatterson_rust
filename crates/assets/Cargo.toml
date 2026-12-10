@@ -1,0 +1,15 @@
+[package]
+name = "assets"
+description = "Formatos de datos de Medal of Honor: texturas, sonido, escenas, compartimentos, menús, vídeo y ejecutables"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+disc.workspace = true
+
+[lints]
+workspace = true

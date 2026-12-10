@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 platform = { path = "crates/platform" }
 render = { path = "crates/render" }
+disc = { path = "crates/disc" }
 
 log = "0.4"
 winit = "0.30"
