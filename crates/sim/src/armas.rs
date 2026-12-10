@@ -1,0 +1,836 @@
+//! Las armas del jugador: ranuras, munición, cargador, cadencia, recarga, cambio de arma, retroceso,
+//! apuntar y granadas, como el original (`player.c`: Player_Update, Player_UseWeapon, Player_Fire,
+//! Player_SelectWeapon, Player_HolsterWeapon, Player_NextSlot, Player_ThrowGrenade; `main_loop.c`:
+//! Player_Restart; `projectile.c`: Player_Reload, Player_AddAmmo).
+//!
+//! Buena parte del arma va en los programas de animación de su modelo (ver [`crate::anim`]): la
+//! petición de disparo arranca la animación de disparar, y es ella la que pone `PVAR_FIRE` en el
+//! fotograma en que sale la bala; la de guardar el arma pone `PVAR_NEXT_WEAPON` al acabar. Aquí va lo
+//! que hace el C alrededor.
+
+use serde::{Deserialize, Serialize};
+
+use crate::anim::{Animador, Modelo, Sistema, pvar, req, st};
+use crate::rand::Rand;
+
+/// Las armas de la tabla `g_Weapons` (`WPN_*`).
+pub mod tipo {
+    pub const PISTOLA: u8 = 0;
+    pub const SUBFUSIL: u8 = 1;
+    pub const BAZOOKA: u8 = 2;
+    pub const GRANADA: u8 = 3;
+    pub const ESCOPETA: u8 = 4;
+    pub const FRANCOTIRADOR: u8 = 5;
+    pub const THOMPSON: u8 = 6;
+    pub const SALUDO: u8 = 7;
+    pub const COLT: u8 = 8;
+    pub const SILENCIADA: u8 = 9;
+    pub const GRANADA_ALEMANA: u8 = 10;
+    pub const BAR: u8 = 11;
+    pub const GARAND: u8 = 12;
+}
+
+/// `WeaponDef.flags` (`WEAPON_*`).
+pub mod banderas {
+    /// No usa cargador ni munición (el saludo).
+    pub const SIN_CARGADOR: u16 = 0x1;
+    /// El arma a la que se vuelve sin munición en ninguna otra.
+    pub const ULTIMO_RECURSO: u16 = 0x8;
+    /// No hace ruido de casquillos.
+    pub const SILENCIOSA: u16 = 0x10;
+}
+
+/// Salud llena del jugador, 128 en 16.16 (`Player_NewLife`).
+pub const VIDA_MAX: i32 = 0x80_0000;
+/// Disparadores por canal del objeto del jugador (`Player_Create`).
+pub const DISPARADORES: usize = 0x14;
+/// Zum sin apuntar, con la mira telescópica y apuntando con un arma que acerca (`Player_Update`).
+pub const ZOOM_NORMAL: i32 = 0x190;
+pub const ZOOM_MIRA: i32 = 0x98F;
+pub const ZOOM_APUNTAR: i32 = 0x1DB;
+
+/// Animaciones del arma con número fijo (`PANIM_*`).
+const ANIM_SACAR: i32 = 0x2;
+const ANIM_RECARGAR: i32 = 0x9;
+const ANIM_GUARDAR: i32 = 0xA;
+const ANIM_LANZAR_CORTO: i32 = 0xC;
+const ANIM_LANZAR_LARGO: i32 = 0xE;
+/// Retroceso máximo y lo que se recupera por paso.
+const RETROCESO_MAX: i32 = 0xF_0000;
+/// Carga máxima de una granada (pasos con el botón mantenido).
+const CARGA_MAX: u8 = 0x1E;
+/// Carga desde la que se lanza largo.
+const CARGA_LARGA: u8 = 0xC;
+
+/// Un arma de las ranuras del nivel: su fila de `g_Weapons` y los programas de su modelo en primera
+/// persona.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DefArma {
+    /// Su número en `g_Weapons` ([`tipo`]).
+    pub tipo: u8,
+    /// Su modelo en primera persona (`defId`).
+    pub modelo: u32,
+    /// Espera entre disparos (`fireDelay`): positiva, dispara mientras se mantiene; negativa, una vez
+    /// por pulsación.
+    pub espera: i16,
+    /// Munición con la que se empieza (−1, sin el arma; partida nueva).
+    pub municion: i16,
+    pub municion_max: i16,
+    pub cargador: i16,
+    /// Articulaciones de atrás y de la boca del cañón.
+    pub trasera: i16,
+    pub punta: i16,
+    /// Si acerca al apuntar (`aimZoom`).
+    pub zoom: i16,
+    /// [`banderas`].
+    pub banderas: u16,
+    /// Daño por proyectil, 16.16.
+    pub dano: i32,
+    /// Fogonazo: articulación y posición respecto a ella.
+    pub fogonazo_hueso: u16,
+    pub fogonazo_pos: [i16; 3],
+    pub anim: Modelo,
+}
+
+impl DefArma {
+    pub fn es_granada(&self) -> bool {
+        self.tipo == tipo::GRANADA || self.tipo == tipo::GRANADA_ALEMANA
+    }
+
+    fn sin_cargador(&self) -> bool {
+        self.banderas & banderas::SIN_CARGADOR != 0
+    }
+}
+
+/// Lo que sale del arma en un paso: una bala (o seis perdigones, o un cohete) o una granada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Disparo {
+    /// El arma ([`tipo`]).
+    pub tipo: u8,
+    /// Daño por proyectil, 16.16.
+    pub dano: i32,
+    /// Carga de la granada (0–30).
+    pub carga: u8,
+}
+
+/// Lo que el jugador manda este paso al arma.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mandos {
+    pub disparar: bool,
+    pub disparar_pulsado: bool,
+    pub enfundar: bool,
+    pub usar: bool,
+    pub apuntar: bool,
+}
+
+/// El estado de las armas de un jugador (`PlayerCtl`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Armas {
+    /// La ranura en la mano (`slot`); el arma es la de esa ranura.
+    pub ranura: u8,
+    /// Munición de reserva por ranura: −1, no tiene el arma.
+    pub municion: Vec<i16>,
+    pub municion_max: Vec<i16>,
+    pub cargador: Vec<i16>,
+    /// Pasos hasta poder pedir otro disparo (`fireWait`).
+    pub espera: i16,
+    /// La espera del último disparo (`autoFire`): positiva, se dispara manteniendo el botón.
+    pub auto: i16,
+    /// Retroceso en curso y lo que se le suma por paso (16.16; subfusiles y BAR).
+    pub retroceso: i32,
+    pub retroceso_add: i32,
+    /// Carga de la granada y si el botón estaba mantenido (`throwCharge`, `fireHeld`).
+    pub carga: u8,
+    pub mantenido: bool,
+    /// Pasos desde que empezó a lanzar y cuántos tarda en salir la granada (`throwTimer`,
+    /// `throwDelay`).
+    pub lanzamiento: u8,
+    pub lanzamiento_espera: u8,
+    /// Guardando el arma para cambiar (`switching`).
+    pub cambiando: bool,
+    /// `PL_AIMING`, `PL_SCOPE` y `PL_SMOOTH_ZOOM`.
+    pub apuntando: bool,
+    pub mira: bool,
+    pub zoom_suave: bool,
+    /// Zum en curso, al que va y su paso (400 sin zum).
+    pub zoom: i32,
+    pub zoom_meta: i32,
+    pub zoom_paso: i32,
+    /// Ha disparado en este paso (el fogonazo, `Flash_Trigger`).
+    pub fogonazo: bool,
+    /// El objeto del arma: su animación, sus variables y sus disparadores.
+    pub anim: Animador,
+}
+
+impl Default for Armas {
+    fn default() -> Self {
+        Self {
+            ranura: 0,
+            municion: Vec::new(),
+            municion_max: Vec::new(),
+            cargador: Vec::new(),
+            espera: 0,
+            auto: 0,
+            retroceso: 0,
+            retroceso_add: 0,
+            carga: 0,
+            mantenido: false,
+            lanzamiento: 0,
+            lanzamiento_espera: 0,
+            cambiando: false,
+            apuntando: false,
+            mira: false,
+            zoom_suave: false,
+            zoom: ZOOM_NORMAL,
+            zoom_meta: 0,
+            zoom_paso: 1,
+            fogonazo: false,
+            anim: Animador::new(&Modelo::default(), DISPARADORES),
+        }
+    }
+}
+
+impl Armas {
+    /// Si ya tiene las ranuras de `defs` (las del escenario).
+    pub fn armado(&self, defs: &[DefArma]) -> bool {
+        self.municion.len() == defs.len()
+    }
+
+    /// El arma en la mano.
+    pub fn arma<'d>(&self, defs: &'d [DefArma]) -> Option<&'d DefArma> {
+        defs.get(usize::from(self.ranura))
+    }
+
+    fn modelo<'d>(&self, defs: &'d [DefArma]) -> &'d Modelo {
+        static VACIO: Modelo = Modelo {
+            programas: Vec::new(),
+            primera: 0,
+            fotogramas: Vec::new(),
+            num_disparadores: 0,
+        };
+        self.arma(defs).map_or(&VACIO, |d| &d.anim)
+    }
+
+    /// Lo que consultan los programas del arma.
+    pub fn sistema(&self, defs: &[DefArma], disparar: bool, agachado: bool) -> Sistema {
+        Sistema {
+            arma_jugador: self.arma(defs).map_or(0, |d| i32::from(d.tipo)),
+            anim_jugador: self.anim.programa(0).map_or(-1, i32::from),
+            fuego_mantenido: disparar,
+            jugador_agachado: agachado,
+            ..Sistema::default()
+        }
+    }
+
+    /// Munición y arma de partida nueva (`Player_Restart` con `Player_Reset`): cada ranura con su
+    /// munición inicial y el cargador vacío; si no hay arma de último recurso con munición, la primera
+    /// de último recurso con 0; en la mano, la primera con munición, o la ranura 0 con 0.
+    pub fn reiniciar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand) {
+        let n = defs.len();
+        self.municion = defs
+            .iter()
+            .map(|d| if d.sin_cargador() { 0 } else { d.municion })
+            .collect();
+        self.municion_max = defs
+            .iter()
+            .map(|d| if d.sin_cargador() { 0 } else { d.municion_max })
+            .collect();
+        self.cargador = vec![0; n];
+        let primera = (0..n).find(|&i| self.municion[i] != -1);
+        let recurso = |i: usize| defs[i].banderas & banderas::ULTIMO_RECURSO != 0;
+        if !(0..n).any(|i| self.municion[i] != -1 && recurso(i)) {
+            if let Some(j) = (0..n).find(|&j| recurso(j)) {
+                self.municion[j] = 0;
+            }
+        }
+        self.ranura = match primera {
+            Some(i) => i as u8,
+            None => {
+                if let Some(m) = self.municion.first_mut() {
+                    *m = 0;
+                }
+                0
+            }
+        };
+        self.cambiando = false;
+        self.retroceso = 0;
+        self.retroceso_add = 0;
+        self.apuntando = false;
+        self.mira = false;
+        self.zoom_suave = false;
+        let a = &mut self.anim;
+        a.estado = 0;
+        a.peticion = 0;
+        a.guion = 0;
+        a.estado |= st::REINICIADO;
+        let m = self.modelo(defs);
+        self.anim.disparadores(m, s, rand);
+        self.anim.avanzar(m, s, rand);
+        self.seleccionar(defs, s, rand);
+    }
+
+    /// Pone en la mano el arma de la ranura (`Player_SelectWeapon`): sale de la mira, cambia de modelo
+    /// y arranca la animación de sacarla.
+    pub fn seleccionar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand) {
+        if self.mira || self.zoom_suave {
+            self.zoom = (self.zoom >> 2).max(ZOOM_NORMAL);
+            self.mira = false;
+            self.zoom_suave = false;
+        }
+        self.apuntando = false;
+        let Some(d) = self.arma(defs) else {
+            return;
+        };
+        let m = &d.anim;
+        self.anim.cambiar_modelo(m);
+        self.anim.poner(m, ANIM_SACAR, true, 0);
+        self.anim.avanzar(m, s, rand);
+        let r = usize::from(self.ranura);
+        let vacio = self.cargador[r] == 0 && !d.sin_cargador();
+        self.anim
+            .poner_var(i32::from(pvar::VACIO), i32::from(vacio));
+        self.anim.poner_var(i32::from(pvar::SIGUIENTE_ARMA), 0);
+        self.cambiando = false;
+    }
+
+    /// La siguiente ranura con el arma después de la actual, dando la vuelta (`Player_NextSlot`).
+    pub fn siguiente(&self) -> Option<u8> {
+        let n = self.municion.len();
+        let actual = usize::from(self.ranura);
+        (1..n)
+            .map(|k| (actual + k) % n)
+            .find(|&i| self.municion[i] != -1)
+            .map(|i| i as u8)
+    }
+
+    /// Empieza a guardar el arma para cambiar a la siguiente (`Player_HolsterWeapon`).
+    fn guardar(&mut self, defs: &[DefArma]) {
+        if self.siguiente().is_none() {
+            return;
+        }
+        let m = self.modelo(defs);
+        self.anim.poner(m, ANIM_GUARDAR, false, 0);
+        self.cambiando = true;
+    }
+
+    /// Pasa munición de la reserva al cargador (`Player_Reload`). Devuelve si queda algo en él.
+    pub fn recargar(&mut self, defs: &[DefArma]) -> bool {
+        let Some(d) = self.arma(defs) else {
+            return false;
+        };
+        let r = usize::from(self.ranura);
+        let max = d.cargador;
+        let falta = max.wrapping_sub(self.cargador[r]);
+        if falta > 0 {
+            if falta < self.municion[r] {
+                self.cargador[r] = max;
+                self.municion[r] -= falta;
+            } else if self.municion[r] > 0 {
+                self.cargador[r] += self.municion[r];
+                self.municion[r] = 0;
+            } else {
+                return self.cargador[r] > 0;
+            }
+            if d.es_granada() {
+                if self.cargador[r] != 0 {
+                    self.anim.poner_var(i32::from(pvar::VACIO), 0);
+                }
+            } else if !self.cambiando {
+                self.anim.poner(&d.anim, ANIM_RECARGAR, true, 0);
+            }
+        }
+        true
+    }
+
+    /// Suma munición de reserva a una ranura, hasta su máximo; sin el arma, la consigue
+    /// (`Player_AddAmmo`).
+    pub fn sumar_municion(&mut self, ranura: usize, cuenta: i16) {
+        let Some(m) = self.municion.get_mut(ranura) else {
+            return;
+        };
+        *m = if *m < 0 {
+            cuenta
+        } else {
+            m.saturating_add(cuenta).min(self.municion_max[ranura])
+        };
+    }
+
+    /// Lo del arma antes de moverse (`Player_Update`, de apuntar a la petición de disparo).
+    pub fn antes(
+        &mut self,
+        defs: &[DefArma],
+        c: &Mandos,
+        en_suelo: bool,
+        s: &Sistema,
+        rand: &mut Rand,
+    ) {
+        let Some(d) = self.arma(defs) else {
+            return;
+        };
+        if en_suelo && c.apuntar {
+            self.apuntando = true;
+            if d.tipo == tipo::FRANCOTIRADOR {
+                self.zoom_suave = false;
+                self.mira = true;
+                self.zoom_meta = ZOOM_MIRA;
+            } else if d.zoom != 0 {
+                // PL_ZOOM_AIM está puesto de serie.
+                self.mira = false;
+                self.zoom_suave = true;
+                self.zoom_meta = ZOOM_APUNTAR;
+            }
+        } else {
+            self.apuntando = false;
+            self.mira = false;
+            self.zoom_suave = false;
+        }
+        if !self.cambiando && self.lanzamiento == 0 && c.enfundar {
+            self.guardar(defs);
+        }
+        // Cambio de arma pedido por la animación de guardar; una granada sin ninguna se salta.
+        let granada_vacia = |a: &Self, r: u8| {
+            let r = usize::from(r);
+            defs[r].es_granada() && a.cargador[r] == 0 && a.municion[r] == 0
+        };
+        if self.anim.var(i32::from(pvar::SIGUIENTE_ARMA), s) != 0 {
+            self.anim.poner_var(i32::from(pvar::SIGUIENTE_ARMA), 0);
+            if let Some(n) = self.siguiente() {
+                self.ranura = n;
+                if granada_vacia(self, n) {
+                    if let Some(n) = self.siguiente() {
+                        self.ranura = n;
+                    }
+                }
+                self.seleccionar(defs, s, rand);
+            }
+        } else if granada_vacia(self, self.ranura) {
+            if let Some(n) = self.siguiente() {
+                self.ranura = n;
+                self.seleccionar(defs, s, rand);
+            }
+        }
+        let Some(d) = self.arma(defs) else {
+            return;
+        };
+        if c.usar && !self.cambiando && !d.sin_cargador() && !self.recargar(defs) {
+            self.anim.poner_var(i32::from(pvar::VACIO), 1);
+        }
+        self.retroceso = (self.retroceso + self.retroceso_add).min(RETROCESO_MAX);
+        if self.retroceso > 0 {
+            self.retroceso -= 0x7FFF;
+        } else if self.retroceso < -0x2000 {
+            self.retroceso += 0x1FFF;
+        } else {
+            self.retroceso = 0;
+        }
+        self.retroceso_add = if self.retroceso_add > 0x2000 {
+            self.retroceso_add - 0x2000
+        } else {
+            0
+        };
+        self.fogonazo = false;
+        // Granadas: mantener carga y soltar lanza. Las demás: con `auto` positivo, mientras se
+        // mantiene; si no, una vez por pulsación.
+        let d = self.arma(defs).map(DefArma::es_granada);
+        if d == Some(true) {
+            if self.espera > 0 {
+                self.espera -= 1;
+                self.mantenido = false;
+            } else if self.lanzamiento == 0 {
+                if c.disparar {
+                    if self.mantenido {
+                        if self.carga < CARGA_MAX {
+                            self.carga += 1;
+                        }
+                    } else {
+                        self.carga = 0;
+                    }
+                }
+                if !c.disparar && self.mantenido {
+                    self.anim.peticion |= req::DISPARAR;
+                }
+                self.mantenido = c.disparar;
+            }
+        } else if self.espera > 0 {
+            self.espera -= 1;
+        } else if if self.auto > 0 {
+            c.disparar
+        } else {
+            c.disparar_pulsado
+        } {
+            self.anim.peticion |= req::DISPARAR;
+        }
+    }
+
+    /// Lo del arma después de los mandos y antes de moverse (`Player_Update`, de `PVAR_MOVING` al
+    /// final): la recarga sola, el zum y la animación.
+    pub fn despues(&mut self, defs: &[DefArma], en_marcha: bool, s: &Sistema, rand: &mut Rand) {
+        let Some(d) = self.arma(defs) else {
+            return;
+        };
+        if self.apuntando || !en_marcha {
+            self.anim.poner_var(i32::from(pvar::EN_MARCHA), 0);
+            self.anim.peticion |= req::QUIETO;
+        } else {
+            self.anim.poner_var(i32::from(pvar::EN_MARCHA), 1);
+            self.anim.peticion |= req::EN_MARCHA;
+        }
+        let r = usize::from(self.ranura);
+        if !d.sin_cargador() && self.cargador[r] == 0 && self.espera <= 0 && self.municion[r] != 0 {
+            self.recargar(defs);
+        }
+        if self.mira || self.zoom_suave {
+            if self.zoom < self.zoom_meta {
+                if self.zoom_paso < 0x40 {
+                    self.zoom_paso += 2;
+                }
+                self.zoom += self.zoom_paso;
+            }
+        } else {
+            self.zoom = ZOOM_NORMAL;
+        }
+        if self.zoom == ZOOM_NORMAL {
+            self.zoom_paso = 1;
+        }
+        self.animar(defs, s, rand);
+    }
+
+    /// Disparadores y un paso de la animación; después se borran el estado y las peticiones del paso.
+    pub fn animar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand) {
+        let m = self.modelo(defs);
+        self.anim.disparadores(m, s, rand);
+        self.anim.avanzar(m, s, rand);
+        self.anim.estado = 0;
+        self.anim.peticion = 0;
+        self.anim.guion = 0;
+    }
+
+    /// Lo que pide la animación del arma (`Player_UseWeapon`), después de moverse: un disparo, un
+    /// saludo o una granada.
+    pub fn usar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand) -> Option<Disparo> {
+        let fuego = self.anim.var(i32::from(pvar::DISPARO), s);
+        let d = self.arma(defs)?;
+        let r = if d.es_granada() {
+            self.lanzar(d, (fuego & 0xFF) as u8)
+        } else if d.tipo == tipo::SALUDO {
+            if fuego != 0 {
+                self.auto = d.espera;
+                self.espera = d.espera.wrapping_abs();
+            }
+            None
+        } else if !d.sin_cargador() {
+            self.disparar(d, (fuego & 0xFF) as u8, rand)
+        } else {
+            None
+        };
+        self.anim.poner_var(i32::from(pvar::DISPARO), 0);
+        r
+    }
+
+    /// `Player_Fire`: una bala menos y la espera al siguiente.
+    fn disparar(&mut self, d: &DefArma, fuego: u8, rand: &mut Rand) -> Option<Disparo> {
+        let r = usize::from(self.ranura);
+        if fuego == 0 || self.cargador[r] <= 0 {
+            return None;
+        }
+        if matches!(d.tipo, tipo::SUBFUSIL | tipo::THOMPSON | tipo::BAR) {
+            self.retroceso_add = (self.retroceso_add + 0x1_0000).min(0x1_0000);
+        }
+        if !(self.mira || self.zoom_suave) {
+            self.fogonazo = true;
+        }
+        // La mitad de las veces suenan los casquillos al caer: gasta un número al azar.
+        if d.banderas & banderas::SILENCIOSA == 0 {
+            let _ = rand.rand();
+        }
+        self.cargador[r] -= 1;
+        if self.cargador[r] == 0 {
+            self.anim.poner_var(i32::from(pvar::VACIO), 1);
+        }
+        self.auto = d.espera;
+        self.espera = d.espera.wrapping_abs();
+        Some(Disparo {
+            tipo: d.tipo,
+            dano: d.dano,
+            carga: 0,
+        })
+    }
+
+    /// `Player_ThrowGrenade`: al soltar arranca la animación de lanzar; la granada sale unos pasos
+    /// después.
+    fn lanzar(&mut self, d: &DefArma, soltado: u8) -> Option<Disparo> {
+        let r = usize::from(self.ranura);
+        if soltado != 0 && self.cargador[r] != 0 && self.lanzamiento == 0 {
+            self.anim.poner_var(i32::from(pvar::VACIO), 1);
+            let largo = self.carga >= CARGA_LARGA;
+            self.anim.poner(
+                &d.anim,
+                if largo {
+                    ANIM_LANZAR_LARGO
+                } else {
+                    ANIM_LANZAR_CORTO
+                },
+                true,
+                0,
+            );
+            self.lanzamiento_espera = match (d.tipo == tipo::GRANADA_ALEMANA, largo) {
+                (true, false) => 0x12,
+                (true, true) => 0xF,
+                _ => 8,
+            };
+            self.lanzamiento = 1;
+            self.auto = d.espera;
+            self.espera = d.espera.wrapping_abs();
+        }
+        if self.lanzamiento == 0 {
+            return None;
+        }
+        let t = self.lanzamiento;
+        self.lanzamiento = self.lanzamiento.saturating_add(1);
+        if t < self.lanzamiento_espera {
+            return None;
+        }
+        self.cargador[r] -= 1;
+        self.lanzamiento = 0;
+        Some(Disparo {
+            tipo: d.tipo,
+            dano: d.dano,
+            carga: self.carga,
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod pruebas {
+    use super::*;
+    use crate::anim::{Programa, trig};
+
+    fn frame(anim: u32, desde: u32, hasta: u32) -> [u32; 2] {
+        [anim, desde | (hasta << 16)]
+    }
+
+    /// Un modelo de arma: el 0 en reposo; el 2 (sacar) pone el disparador de disparo y pasa al 0;
+    /// el 8 dispara en su primer fotograma y tarda 4; el 10 (guardar) pide la siguiente arma.
+    pub fn modelo() -> Modelo {
+        let p = |ordenes: Vec<u32>| Programa {
+            clases: 1,
+            prob: 100,
+            ordenes,
+        };
+        let reposo = [frame(0, 0, 0).as_slice(), &[(7 << 24)]].concat();
+        let sacar = [
+            &[
+                (0xD << 24) | u32::from(trig::PETICION_TODOS),
+                req::DISPARAR,
+                (0x1D << 24) | 8,
+            ][..],
+            &frame(1, 0, 2),
+            &[(0x1D << 24)],
+        ]
+        .concat();
+        let fuego = [
+            &[(0x13 << 24) | u32::from(pvar::DISPARO), 1][..],
+            &frame(2, 0, 3),
+            &[(0x1D << 24)],
+        ]
+        .concat();
+        let guardar = [
+            &frame(3, 0, 2)[..],
+            &[(0x13 << 24) | u32::from(pvar::SIGUIENTE_ARMA), 1],
+            &frame(3, 2, 2),
+            &[(9 << 24)],
+        ]
+        .concat();
+        let mut programas = vec![p(vec![(0x31 << 24)]); 11];
+        programas[0] = p(reposo);
+        programas[2] = p(sacar);
+        programas[8] = p(fuego);
+        programas[10] = p(guardar);
+        Modelo {
+            programas,
+            primera: 2,
+            fotogramas: vec![1, 3, 4, 3],
+            num_disparadores: 30,
+        }
+    }
+
+    pub fn arma(t: u8, espera: i16, cargador: i16, banderas: u16) -> DefArma {
+        DefArma {
+            tipo: t,
+            modelo: 0x100 + u32::from(t),
+            espera,
+            municion: -1,
+            municion_max: 99,
+            cargador,
+            trasera: 0,
+            punta: 1,
+            zoom: 0,
+            banderas,
+            dano: 0x2_0000,
+            fogonazo_hueso: 0,
+            fogonazo_pos: [0; 3],
+            anim: modelo(),
+        }
+    }
+
+    /// El Garand y la granada de 1_1.
+    pub fn ranuras() -> Vec<DefArma> {
+        vec![
+            arma(tipo::GARAND, 20, 8, banderas::ULTIMO_RECURSO),
+            arma(tipo::GRANADA, -60, 1, 0),
+        ]
+    }
+
+    fn paso(a: &mut Armas, defs: &[DefArma], c: Mandos, rand: &mut Rand) -> Option<Disparo> {
+        let s = a.sistema(defs, c.disparar, false);
+        a.antes(defs, &c, true, &s, rand);
+        a.despues(defs, false, &s, rand);
+        a.usar(defs, &s, rand)
+    }
+
+    fn nuevo(defs: &[DefArma]) -> (Armas, Rand) {
+        let mut a = Armas::default();
+        let mut rand = Rand::new(1);
+        a.reiniciar(defs, &Sistema::default(), &mut rand);
+        (a, rand)
+    }
+
+    #[test]
+    fn partida_nueva_con_el_garand_vacio() {
+        let defs = ranuras();
+        let (a, _) = nuevo(&defs);
+        assert_eq!(a.ranura, 0);
+        assert_eq!(a.municion, [0, -1]);
+        assert_eq!(a.cargador, [0, 0]);
+        assert_eq!(a.anim.programa(0), Some(2));
+        assert_eq!(a.anim.var(i32::from(pvar::VACIO), &Sistema::default()), 1);
+        assert_eq!(a.siguiente(), None);
+    }
+
+    #[test]
+    fn sin_ultimo_recurso_empieza_en_la_primera_con_municion() {
+        let mut defs = ranuras();
+        defs[0].banderas = 0;
+        defs[1].municion = 3;
+        let (a, _) = nuevo(&defs);
+        assert_eq!(a.ranura, 1);
+        assert_eq!(a.municion, [-1, 3]);
+    }
+
+    #[test]
+    fn recarga_lo_que_falta_o_lo_que_queda() {
+        let defs = ranuras();
+        let (mut a, _) = nuevo(&defs);
+        a.municion[0] = 11;
+        a.cargador[0] = 5;
+        assert!(a.recargar(&defs));
+        assert_eq!((a.cargador[0], a.municion[0]), (8, 8));
+        a.cargador[0] = 0;
+        a.municion[0] = 3;
+        assert!(a.recargar(&defs));
+        assert_eq!((a.cargador[0], a.municion[0]), (3, 0));
+        a.cargador[0] = 0;
+        assert!(!a.recargar(&defs));
+    }
+
+    #[test]
+    fn suma_municion_hasta_el_maximo() {
+        let defs = ranuras();
+        let (mut a, _) = nuevo(&defs);
+        a.sumar_municion(1, 2);
+        assert_eq!(a.municion[1], 2);
+        a.sumar_municion(0, 98);
+        a.sumar_municion(0, 5);
+        assert_eq!(a.municion[0], 99);
+    }
+
+    #[test]
+    fn mantener_dispara_cada_espera() {
+        let defs = ranuras();
+        let (mut a, mut rand) = nuevo(&defs);
+        a.municion[0] = 20;
+        let mantener = Mandos {
+            disparar: true,
+            ..Mandos::default()
+        };
+        let mut pasos = Vec::new();
+        for t in 0..80 {
+            let c = Mandos {
+                disparar_pulsado: t == 0,
+                ..mantener
+            };
+            if paso(&mut a, &defs, c, &mut rand).is_some() {
+                pasos.push(t);
+            }
+        }
+        // El primero al pulsar (tras sacar el arma: la recarga sola la corta); después, cada 21 pasos
+        // (20 de espera y uno para arrancar la animación de disparo).
+        assert_eq!(pasos.len(), 4, "{pasos:?}");
+        assert!(pasos.windows(2).all(|w| w[1] - w[0] == 21), "{pasos:?}");
+        assert_eq!(a.cargador[0] + a.municion[0], 20 - 4);
+    }
+
+    #[test]
+    fn sin_balas_no_dispara() {
+        let defs = ranuras();
+        let (mut a, mut rand) = nuevo(&defs);
+        for t in 0..40 {
+            let c = Mandos {
+                disparar: true,
+                disparar_pulsado: t % 2 == 0,
+                ..Mandos::default()
+            };
+            assert_eq!(paso(&mut a, &defs, c, &mut rand), None);
+        }
+    }
+
+    #[test]
+    fn enfundar_cambia_a_la_siguiente_ranura() {
+        let defs = ranuras();
+        let (mut a, mut rand) = nuevo(&defs);
+        a.municion[1] = 2;
+        paso(
+            &mut a,
+            &defs,
+            Mandos {
+                enfundar: true,
+                ..Mandos::default()
+            },
+            &mut rand,
+        );
+        assert!(a.cambiando);
+        for _ in 0..5 {
+            paso(&mut a, &defs, Mandos::default(), &mut rand);
+        }
+        assert_eq!(a.ranura, 1);
+        assert!(!a.cambiando);
+        assert_eq!(a.anim.programa(0), Some(2));
+    }
+
+    #[test]
+    fn la_granada_sale_al_soltar_con_su_carga() {
+        let defs = ranuras();
+        let (mut a, mut rand) = nuevo(&defs);
+        a.municion[1] = 2;
+        a.ranura = 1;
+        a.seleccionar(&defs, &Sistema::default(), &mut rand);
+        let mut salida = None;
+        for t in 0..60 {
+            let c = Mandos {
+                disparar: t < 20,
+                disparar_pulsado: t == 0,
+                ..Mandos::default()
+            };
+            if let Some(d) = paso(&mut a, &defs, c, &mut rand) {
+                salida = Some((t, d));
+                break;
+            }
+        }
+        let (t, d) = salida.expect("sale la granada");
+        assert_eq!(d.tipo, tipo::GRANADA);
+        assert_eq!(d.carga, 19);
+        assert!(t > 20, "{t}");
+        assert_eq!(a.cargador[1], 0);
+        assert_eq!(a.municion[1], 1);
+    }
+}

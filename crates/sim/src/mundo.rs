@@ -75,7 +75,8 @@ impl Mundo {
                 continue;
             };
             antes.push(e.pos);
-            j.paso(esc, e, &c, pulsadas);
+            // Los proyectiles de lo que sale del arma llegan con el commit siguiente.
+            let _disparo = j.paso(esc, e, &c, pulsadas, &mut self.rand);
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
             j.sobre = false;
         }
@@ -279,7 +280,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x40FD_7ABB_8FDD_8237);
+        assert_eq!(m.huella(), 0xB5E4_AFC2_22A8_3743);
     }
 
     #[test]

@@ -145,3 +145,69 @@ fn grabaciones_de_regresion() {
         );
     }
 }
+
+/// Las ranuras de arma de la misión 1 y el Garand de 1_1 con su programa de animación del disco:
+/// partida nueva con el cargador vacío; con munición, recarga sola y dispara cada 21 pasos manteniendo
+/// el botón (20 de `fireDelay` y uno para arrancar la animación).
+#[test]
+fn armas_de_la_mision_1() {
+    use sim::armas::tipo;
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    for (id, tipos) in [
+        ("1_1", vec![tipo::GARAND, tipo::GRANADA]),
+        ("1_2", vec![tipo::GARAND, tipo::SUBFUSIL, tipo::GRANADA]),
+        (
+            "1_3",
+            vec![tipo::GARAND, tipo::SUBFUSIL, tipo::ESCOPETA, tipo::GRANADA],
+        ),
+    ] {
+        let nivel = game::nivel::cargar(&mut disc, id).expect("cargar el nivel");
+        let esc = escenario::escenario(&nivel);
+        let t: Vec<u8> = esc.armas.iter().map(|d| d.tipo).collect();
+        assert_eq!(t, tipos, "{id}");
+    }
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+    };
+    let mut m = partida::crear(&nivel, &a);
+    m.paso(&esc, &[Comando::default()]);
+    let j = &m.jugadores[0];
+    assert_eq!(esc.armas[usize::from(j.armas.ranura)].tipo, tipo::GARAND);
+    assert_eq!(j.armas.cargador[usize::from(j.armas.ranura)], 0);
+    let r = usize::from(m.jugadores[0].armas.ranura);
+    m.jugadores[0].armas.municion[r] = 30;
+    let mut disparos = Vec::new();
+    for t in 0..400 {
+        let c = Comando {
+            acciones: if t >= 40 { accion::DISPARAR } else { 0 },
+            ..Comando::default()
+        };
+        let antes = m.jugadores[0].armas.cargador[r];
+        m.paso(&esc, &[c]);
+        if m.jugadores[0].armas.cargador[r] < antes {
+            disparos.push(t);
+        }
+    }
+    let j = &m.jugadores[0];
+    assert_eq!(
+        j.armas.cargador[r] + j.armas.municion[r],
+        30 - disparos.len() as i16
+    );
+    // Un cargador de 8, la recarga sola (57 pasos de animación) y otro.
+    assert_eq!(disparos.len(), 16, "{disparos:?}");
+    assert!(
+        disparos[..8].windows(2).all(|w| w[1] - w[0] == 21),
+        "{disparos:?}"
+    );
+    assert_eq!(disparos[8] - disparos[7], 57, "{disparos:?}");
+}

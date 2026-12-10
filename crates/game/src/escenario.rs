@@ -1,8 +1,10 @@
 //! El escenario de la simulación desde un nivel: las zonas de colisión de sus compartimentos y lo
 //! que depende del nivel.
 
-use assets::bsd::ClassExt;
+use assets::bsd::{Bsd, ClassExt, ObjDef};
 use assets::tsp::{Axis, FloorNode, Zone};
+use sim::anim::{Modelo, Programa};
+use sim::armas::DefArma;
 use sim::escenario::{Caja, Eje, Escalera, Escenario, Nodo, Tri, Zona};
 use sim::fijo::Vec3Fx;
 
@@ -27,10 +29,68 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
         inicios: (0..crate::partida::JUGADORES_MAX)
             .map(|j| crate::partida::inicio(nivel, j))
             .collect(),
+        armas: armas(nivel),
         ..Default::default()
     };
     esc.cajas = cajas(nivel, &esc);
     esc
+}
+
+/// `ObjDef.type` de los modelos del jugador (`TYPE_PLAYER`).
+const TYPE_PLAYER: i32 = 1;
+
+/// Las ranuras de arma del nivel (`LoadScene`, `g_SlotWeapons`): cada modelo del jugador de la escena,
+/// en su orden, que sea el de un arma de la tabla; con la munición de partida nueva (−1, sin ella).
+pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
+    let bsd = &nivel.bsd;
+    bsd.obj_defs
+        .iter()
+        .filter(|d| d.kind == TYPE_PLAYER)
+        .filter_map(|d| {
+            let k = nivel.tablas.weapon_by_def(d.id)?;
+            let w = &nivel.tablas.weapons[k];
+            Some(DefArma {
+                tipo: k as u8,
+                modelo: d.id,
+                espera: w.fire_delay,
+                municion: -1,
+                municion_max: w.ammo_max,
+                cargador: w.clip_size,
+                trasera: w.rear_joint,
+                punta: w.tip_joint,
+                zoom: w.aim_zoom,
+                banderas: w.flags,
+                dano: w.damage,
+                fogonazo_hueso: w.flash_joint,
+                fogonazo_pos: w.flash_pos,
+                anim: modelo(bsd, d),
+            })
+        })
+        .collect()
+}
+
+/// Los programas de animación de un modelo y lo que duran sus animaciones de pose, para la simulación.
+pub fn modelo(bsd: &Bsd, def: &ObjDef) -> Modelo {
+    let Some(f) = &def.anim_file else {
+        return Modelo::default();
+    };
+    let n = def.anim.as_ref().map_or(0, Vec::len);
+    Modelo {
+        programas: f
+            .anims
+            .iter()
+            .map(|a| Programa {
+                clases: a.classes,
+                prob: a.chance,
+                ordenes: a.cmds.clone(),
+            })
+            .collect(),
+        primera: f.first_anim as i16,
+        fotogramas: (0..n)
+            .map(|i| u16::try_from(crate::nivel::fotogramas(bsd, def, i)).unwrap_or(u16::MAX))
+            .collect(),
+        num_disparadores: def.triggers.len(),
+    }
 }
 
 /// Tipos de objeto (`ObjDef.type`) con caja de choque (decomp: TYPE_PROP, TYPE_SOLID_PROP, TYPE_BOX,

@@ -7,11 +7,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::armas::{self, Armas, Disparo, Mandos};
 use crate::comando::{Comando, accion};
 use crate::entidad::{Entidad, Handle};
 use crate::escenario::{Escalera, Escenario};
 use crate::fijo::{Angulo, Fx, Vec3Fx};
 use crate::paredes::{Choque, deslizar};
+use crate::rand::Rand;
 use crate::suelo::suelo;
 use crate::trig::{isqrt, rcos, rsin};
 
@@ -168,6 +170,11 @@ pub struct Jugador {
     /// Apoyado encima de un objeto desde la última pasada de choques (`RIDE_ON` y `hParent`): no
     /// busca el suelo del escenario ni cambia de altura al agacharse.
     pub sobre: bool,
+    /// Salud y salud llena, 16.16 (`Obj.health`, `maxHealth`).
+    pub vida: i32,
+    pub vida_max: i32,
+    /// Sus armas; vacías hasta el primer paso, que le da las del escenario.
+    pub armas: Armas,
 }
 
 impl Jugador {
@@ -196,6 +203,9 @@ impl Jugador {
             en_escalera: false,
             vuelo: false,
             sobre: false,
+            vida: armas::VIDA_MAX,
+            vida_max: armas::VIDA_MAX,
+            armas: Armas::default(),
         }
     }
 
@@ -211,11 +221,23 @@ impl Jugador {
         e.rot[1] = self.inicio.guinada;
     }
 
-    /// Un paso del jugador con su comando `c` y las acciones `pulsadas` en este paso.
-    pub fn paso(&mut self, esc: &Escenario, e: &mut Entidad, c: &Comando, pulsadas: u16) {
+    /// Un paso del jugador con su comando `c` y las acciones `pulsadas` en este paso. Devuelve lo que
+    /// sale de su arma.
+    pub fn paso(
+        &mut self,
+        esc: &Escenario,
+        e: &mut Entidad,
+        c: &Comando,
+        pulsadas: u16,
+        rand: &mut Rand,
+    ) -> Option<Disparo> {
         if pulsadas & accion::REINICIAR != 0 {
             self.reaparecer(e);
-            return;
+            return None;
+        }
+        if !self.armas.armado(&esc.armas) {
+            let s = self.armas.sistema(&esc.armas, false, self.agachado);
+            self.armas.reiniciar(&esc.armas, &s, rand);
         }
         if pulsadas & accion::VOLAR != 0 {
             self.vuelo = !self.vuelo;
@@ -233,13 +255,25 @@ impl Jugador {
             self.girar(e, c, g, p);
             volar(e, self.cabeceo, c);
             self.pos_segura = e.pos;
-            return;
+            return None;
         }
         // Caída fuera del mundo: el original mata al jugador; sin vida todavía, vuelve al inicio.
         if e.pos.y.0 > FUERA_DEL_MUNDO {
             self.reaparecer(e);
-            return;
+            return None;
         }
+        let mandos = Mandos {
+            disparar: c.tiene(accion::DISPARAR),
+            disparar_pulsado: pulsadas & accion::DISPARAR != 0,
+            enfundar: pulsadas & accion::ENFUNDAR != 0,
+            usar: pulsadas & accion::USAR != 0,
+            apuntar: c.tiene(accion::APUNTAR),
+        };
+        let s = self
+            .armas
+            .sistema(&esc.armas, mandos.disparar, self.agachado);
+        self.armas
+            .antes(&esc.armas, &mandos, self.en_suelo, &s, rand);
         // La escalera actualiza antes que el jugador: le deja su tope si está a su alcance.
         let escalera = self
             .escalera
@@ -253,6 +287,11 @@ impl Jugador {
         if !escalera {
             self.gravedad = true;
         }
+        let en_marcha = self.avance != Fx::CERO || self.vel.x != Fx::CERO;
+        let s = self
+            .armas
+            .sistema(&esc.armas, mandos.disparar, self.agachado);
+        self.armas.despues(&esc.armas, en_marcha, &s, rand);
         if escalera {
             self.en_escalera = true;
         } else if self.en_escalera {
@@ -271,11 +310,16 @@ impl Jugador {
             self.escalera = dentro;
         }
         self.dentro = dentro;
+        self.armas.usar(&esc.armas, &s, rand)
     }
 
     /// Salto, agacharse y la altura del ojo (`Player_Update`, 0x8007A6B0).
     fn actualizar(&mut self, esc: &Escenario, pulsadas: u16) {
-        if self.en_suelo && pulsadas & accion::SALTAR != 0 && !self.agachado {
+        if !self.armas.apuntando
+            && self.en_suelo
+            && pulsadas & accion::SALTAR != 0
+            && !self.agachado
+        {
             self.en_suelo = false;
             self.vel.y = Fx(SALTO);
         }
@@ -349,11 +393,17 @@ impl Jugador {
     /// Los ejes del mando (`Player_Control`, 0x8007F300, modo CMODE_SINGLE con el cabeceo del modo 1).
     /// En la escalera, andar sube o baja; si no se mueve por ella, se vuelve a leer el eje (y avanza
     /// otra vez su aceleración, como en el original) para andar.
+    /// Apuntando, los pies se quedan quietos (el original deja asomarse de lado, que aún no está).
     fn controlar(&mut self, e: &mut Entidad, c: &Comando, escalera: bool) {
-        if !(escalera && self.trepar(e, c)) {
-            self.avance = Fx(self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR));
+        if self.armas.apuntando {
+            self.avance = Fx::CERO;
+            self.vel.x = Fx::CERO;
+        } else {
+            if !(escalera && self.trepar(e, c)) {
+                self.avance = Fx(self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR));
+            }
+            self.vel.x = Fx(self.ejes[LATERAL].leer(c.lateral, ACEL_ANDAR));
         }
-        self.vel.x = Fx(self.ejes[LATERAL].leer(c.lateral, ACEL_ANDAR));
         let g = self.ejes[GUINADA].leer(c.girar, ACEL_GIRO);
         let p = self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
         self.girar(e, c, g, p);

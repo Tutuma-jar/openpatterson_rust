@@ -124,5 +124,10 @@ Lo que falta mientras no lleguen las fases que lo hacen:
 - Los personajes reproducen en bucle una animación de pose, la 0 al empezar, sin los programas de
   animación (`AnimDef.cmds`), sin mezcla entre animaciones, sin el movimiento de la raíz
   (`PoseFrame.motion`/`rot`) y sin su equipo (casco, arma).
+- Apuntar deja los pies quietos sin asomarse de lado (`aimStrafe`), y sin la mira móvil de los modos de
+  apuntar (`PlayerScaleAim`, `Player_UpdateAim`).
+- Los programas de animación interpretan lo que usa el arma del jugador; las órdenes de movimiento, IA,
+  luces, sonido, mensajes y piezas se saltan por su longitud, sin efecto. Los disparadores de botones
+  del mando no saltan (la simulación recibe acciones, no botones).
 - Las animaciones de textura de los compartimentos (`TexAnim_Step`) las arrancan los guiones de nivel;
   hasta que se interpreten, las texturas no se animan.

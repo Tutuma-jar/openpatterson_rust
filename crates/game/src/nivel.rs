@@ -3,6 +3,7 @@
 
 use std::io::{Read, Seek};
 
+use assets::armas::Tables;
 use assets::bsd::{Bsd, ObjDef};
 use assets::tim::Vram;
 use assets::tsp::Tsp;
@@ -23,6 +24,8 @@ pub struct Nivel {
     pub vram: Vram,
     /// Los compartimentos, del 1 a `SceneDef.num_files`.
     pub tsps: Vec<Tsp>,
+    /// Las tablas de armas y recogibles de `LEVEL.BIN`.
+    pub tablas: Tables,
 }
 
 /// Los niveles del disco (`1_1`, `1_2`…), en orden de misión y nivel.
@@ -75,11 +78,17 @@ pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, Str
         let path = format!("{}{n}.tsp", scene.name);
         tsps.push(Tsp::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?);
     }
+    let path = "LEVEL.BIN";
+    let exe = leer(disc, path)?;
+    let tablas = assets::exe::Overlay::parse(&exe)
+        .and_then(|ov| Tables::read(&ov.image()))
+        .map_err(|e| format!("{path}: {e}"))?;
     Ok(Nivel {
         id: id.to_string(),
         bsd,
         vram,
         tsps,
+        tablas,
     })
 }
 

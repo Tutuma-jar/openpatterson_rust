@@ -2,6 +2,7 @@
 //! nivel (las zonas de colisión de los compartimentos, las escaleras y las cajas de los objetos fijos). No forma parte del estado: ni se guarda ni
 //! entra en la huella; cada equipo lo construye igual desde el disco.
 
+use crate::armas::DefArma;
 use crate::jugador::Inicio;
 pub use crate::objetos::Caja;
 
@@ -121,6 +122,8 @@ pub struct Escenario {
     pub ojo_agachado: i32,
     /// Dónde aparece cada jugador que entra en la partida ya empezada, por su número.
     pub inicios: Vec<Inicio>,
+    /// Las ranuras de arma del nivel (`g_SlotWeapons`): los modelos de arma de la escena, en su orden.
+    pub armas: Vec<DefArma>,
 }
 
 impl Escenario {
@@ -142,6 +145,7 @@ impl Default for Escenario {
             cajas: Vec::new(),
             ojo_agachado: crate::jugador::OJO_AGACHADO,
             inicios: Vec::new(),
+            armas: Vec::new(),
         }
     }
 }
