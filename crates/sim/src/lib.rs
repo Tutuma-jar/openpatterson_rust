@@ -16,6 +16,7 @@ pub mod mundo;
 pub mod objetos;
 pub mod paredes;
 pub mod rand;
+pub mod rayo;
 pub mod suelo;
 pub mod trig;
 

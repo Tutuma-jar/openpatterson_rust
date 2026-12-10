@@ -52,7 +52,7 @@ pub struct Caja {
     pub radio: i32,
     pub planos: [Plano; 6],
     /// Del objeto al mundo (`Obj.m`, sin la escala) y del mundo al objeto (los ángulos negados).
-    al_mundo: Matriz,
+    pub(crate) al_mundo: Matriz,
     al_objeto: Matriz,
 }
 
@@ -96,7 +96,7 @@ impl Caja {
     }
 
     /// Un punto del mundo en el espacio del objeto (`Obj_PointsToLocal`).
-    fn a_local(&self, p: [i16; 3]) -> [i16; 3] {
+    pub(crate) fn a_local(&self, p: [i16; 3]) -> [i16; 3] {
         let r: [i16; 3] =
             std::array::from_fn(|k| (i32::from(p[k]) - i32::from(self.pos[k])) as i16);
         girar(&self.al_objeto, r).map(|c| c as i16)
