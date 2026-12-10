@@ -11,6 +11,7 @@ pub mod grabacion;
 mod gte;
 pub mod hash;
 pub mod mundo;
+pub mod paredes;
 pub mod rand;
 pub mod suelo;
 pub mod trig;
