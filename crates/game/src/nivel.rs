@@ -3,7 +3,7 @@
 
 use std::io::{Read, Seek};
 
-use assets::bsd::Bsd;
+use assets::bsd::{Bsd, ObjDef};
 use assets::tim::Vram;
 use assets::tsp::Tsp;
 use disc::Disc;
@@ -84,13 +84,14 @@ pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, Str
 }
 
 impl Nivel {
-    /// Dónde empieza el jugador 0: posición de su entidad de inicio y el ángulo Y (4096 por vuelta).
-    pub fn inicio(&self) -> Option<([i16; 3], i16)> {
+    /// Dónde empieza el jugador `jugador`: posición de su entidad de inicio (la de `ETYPE_START` con
+    /// `var5` igual a su número, `FindPlayerStart`) y el ángulo Y (4096 por vuelta).
+    pub fn inicio(&self, jugador: usize) -> Option<([i16; 3], i16)> {
         let ents = self.bsd.entities.as_ref()?;
         ents.list.iter().find_map(|e| {
             let d = &e.def;
             let var5 = d.script.as_ref().map(|s| s.var5);
-            (d.kind == ETYPE_START && var5 == Some(0))
+            (d.kind == ETYPE_START && var5.and_then(|v| usize::try_from(v).ok()) == Some(jugador))
                 .then_some(([d.pos[0], d.pos[1], d.pos[2]], d.rot[1]))
         })
     }
@@ -110,6 +111,20 @@ impl Nivel {
         }
         [0, 1, 2].map(|i| ((min[i] + max[i]) / 2) as i16)
     }
+}
+
+/// Si el modelo tiene esqueleto: animaciones, huesos y malla con piel.
+pub fn tiene_esqueleto(def: &ObjDef) -> bool {
+    def.anim.is_some() && def.bones.is_some() && def.skin_mesh.is_some()
+}
+
+/// Cuántos fotogramas tiene la animación número `anim` del modelo.
+pub fn fotogramas(bsd: &Bsd, def: &ObjDef, anim: usize) -> usize {
+    def.anim
+        .as_ref()
+        .and_then(|a| *a.get(anim)?)
+        .and_then(|i| bsd.anims.get(i))
+        .map_or(0, |pa| pa.frames(&bsd.anim_keys).len())
 }
 
 /// Un objeto del escenario que se dibuja.

@@ -1,0 +1,18 @@
+[package]
+name = "game"
+description = "Jugabilidad: niveles, partida, jugador, armas, IA, misiones y menús"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+disc.workspace = true
+assets.workspace = true
+sim.workspace = true
+
+[dev-dependencies]
+disc.workspace = true
+
+[lints]
+workspace = true

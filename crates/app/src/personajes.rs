@@ -25,10 +25,8 @@ pub struct Personajes {
     list: Vec<Animado>,
 }
 
-/// Si el modelo tiene esqueleto: animaciones, huesos y malla con piel.
-pub fn tiene_esqueleto(def: &ObjDef) -> bool {
-    def.anim.is_some() && def.bones.is_some() && def.skin_mesh.is_some()
-}
+use game::nivel::fotogramas;
+pub use game::nivel::tiene_esqueleto;
 
 /// La malla del modelo `def` en el fotograma `frame` de su animación número `anim`. La animación
 /// puede pedir la malla de otro modelo (`PoseAnim.alt_model`, como `AnimCmd_Frame`); los huesos son
@@ -46,15 +44,6 @@ fn malla(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<MeshData>
     let set = bsd.skin_vert_sets.get(src.skin_verts?)?;
     let s = skin(&bsd.bones, def.bones?, &pose, [r.x, r.y, r.z], set);
     Some(render::escena::skin_mesh(mesh, &s))
-}
-
-/// Cuántos fotogramas tiene la animación número `anim` del modelo.
-fn fotogramas(bsd: &Bsd, def: &ObjDef, anim: usize) -> usize {
-    def.anim
-        .as_ref()
-        .and_then(|a| *a.get(anim)?)
-        .and_then(|i| bsd.anims.get(i))
-        .map_or(0, |pa| pa.frames(&bsd.anim_keys).len())
 }
 
 impl Personajes {

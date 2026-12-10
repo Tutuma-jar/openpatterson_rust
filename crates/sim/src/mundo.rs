@@ -65,6 +65,7 @@ impl Mundo {
         let entidad = self.entidades.crear(Entidad {
             pos: inicio.pos,
             rot: [Angulo(0), inicio.guinada, Angulo(0)],
+            modelo: None,
             anim: None,
         });
         self.jugadores.push(Jugador {
@@ -184,6 +185,7 @@ mod tests {
             m.entidades.crear(Entidad {
                 pos: Vec3Fx::de_unidades([k as i16, 0, 0]),
                 rot: [Angulo(0); 3],
+                modelo: Some(k as u32),
                 anim: Some(Anim {
                     animaciones: largos
                         .iter()
@@ -267,7 +269,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x01A5_518B_C0D4_706C);
+        assert_eq!(m.huella(), 0x267F_A631_4D50_D203);
     }
 
     #[test]

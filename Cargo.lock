@@ -143,11 +143,13 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "disc",
+ "game",
  "log",
  "platform",
  "png",
  "pollster",
  "render",
+ "sim",
 ]
 
 [[package]]
@@ -647,6 +649,15 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "game"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "disc",
+ "sim",
 ]
 
 [[package]]

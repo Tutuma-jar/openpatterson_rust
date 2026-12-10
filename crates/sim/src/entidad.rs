@@ -71,6 +71,8 @@ pub struct Entidad {
     pub pos: Vec3Fx,
     /// Giro en x, y, z (`Obj.rot`).
     pub rot: [Angulo; 3],
+    /// Id de su `ObjDef`, si tiene modelo.
+    pub modelo: Option<u32>,
     pub anim: Option<Anim>,
 }
 
@@ -161,6 +163,7 @@ mod tests {
         Entidad {
             pos: Vec3Fx::de_unidades([x, 0, 0]),
             rot: [Angulo(0); 3],
+            modelo: None,
             anim: None,
         }
     }

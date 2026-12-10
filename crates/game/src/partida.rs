@@ -1,0 +1,107 @@
+//! La partida: el mundo de la simulación creado desde un nivel y un [`Arranque`].
+
+use assets::bsd::SceneDef;
+use sim::colores::{ColorAnimado, ColoresAnimados, PLAZAS};
+use sim::entidad::{Anim, Animacion, Entidad};
+use sim::fijo::{Angulo, Fx, Vec3Fx};
+use sim::{Arranque, Inicio, Mundo};
+
+use crate::nivel::{self, EYE_HEIGHT, Nivel};
+
+/// Crea el mundo del nivel `nivel` con el arranque `a`:
+///
+/// - un jugador por cada uno de `a.jugadores`, en su punto de inicio (el del jugador 0 si el suyo no
+///   existe, y el centro del nivel si tampoco); el 0, en `a.vista` si la hay;
+/// - una entidad por cada objeto con esqueleto y alguna animación con fotogramas, con la primera (o
+///   `a.animacion` si la tiene);
+/// - los colores animados de la escena.
+pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
+    let mut m = Mundo::new(a.semilla);
+    for j in 0..usize::from(a.jugadores.max(1)) {
+        let (pos, rot) = nivel
+            .inicio(j)
+            .or_else(|| nivel.inicio(0))
+            .unwrap_or((nivel.centro(), 0));
+        let mut inicio = Inicio {
+            pos: Vec3Fx::de_unidades(pos),
+            guinada: Angulo::de_unidades(i32::from(rot)),
+            cabeceo: Angulo(0),
+        };
+        if let (0, Some([x, y, z, g, c])) = (j, a.vista) {
+            inicio = Inicio {
+                pos: Vec3Fx::new(Fx::ent(x), Fx::ent(y - i32::from(EYE_HEIGHT)), Fx::ent(z)),
+                guinada: Angulo::de_unidades(g).envuelto(0),
+                cabeceo: Angulo::de_unidades(c),
+            };
+        }
+        m.add_jugador(inicio);
+    }
+    for o in nivel.objetos() {
+        let Some(def) = nivel.bsd.obj_def(o.def) else {
+            continue;
+        };
+        if !nivel::tiene_esqueleto(def) {
+            continue;
+        }
+        let n = def.anim.as_ref().map_or(0, Vec::len);
+        let animaciones: Vec<Animacion> = (0..n)
+            .filter_map(|i| {
+                let f = nivel::fotogramas(&nivel.bsd, def, i);
+                (f > 0).then(|| Animacion {
+                    numero: i as u16,
+                    fotogramas: u16::try_from(f).unwrap_or(u16::MAX),
+                })
+            })
+            .collect();
+        if animaciones.is_empty() {
+            continue;
+        }
+        let mut anim = Anim {
+            animaciones,
+            actual: 0,
+            fotograma: 0,
+        };
+        if let Some(n) = a.animacion {
+            anim.poner(n);
+        }
+        m.entidades.crear(Entidad {
+            pos: Vec3Fx::de_unidades(o.pos),
+            rot: o.rot.map(|r| Angulo::de_unidades(i32::from(r))),
+            modelo: Some(o.def),
+            anim: Some(anim),
+        });
+    }
+    m.colores = colores(&nivel.bsd.scene);
+    m
+}
+
+/// Los colores animados de `SceneDef`: las listas y el estado inicial que trae el archivo (índice,
+/// color y contador de cada `AnimColor`, en +0xDC + 0x14 · i).
+fn colores(scene: &SceneDef) -> Option<ColoresAnimados> {
+    if scene.anim_colors == 0 {
+        return None;
+    }
+    let word = |at: usize| {
+        scene
+            .raw
+            .get(at..at + 4)
+            .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let n = (scene.anim_colors.max(0) as usize).min(PLAZAS);
+    let lista = (0..PLAZAS)
+        .map(|i| {
+            let at = 0xDC + 0x14 * i;
+            ColorAnimado {
+                colores: if i < n {
+                    scene.anim_color_tab.get(i).cloned().unwrap_or_default()
+                } else {
+                    Vec::new()
+                },
+                indice: word(at + 8),
+                color: word(at + 0xC),
+                contador: word(at + 0x10) as i32,
+            }
+        })
+        .collect();
+    Some(ColoresAnimados { lista })
+}

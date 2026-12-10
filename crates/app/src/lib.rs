@@ -11,7 +11,6 @@
 //! (dibuja un fotograma en ese PNG y sale) y `pasos` (pasos de lógica antes de la captura).
 
 mod cielo;
-mod nivel;
 mod personajes;
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -21,7 +20,7 @@ use platform::{App, Input, Key, MouseButton, Options, Window};
 use render::glam::{Mat4, Vec3};
 use render::{Camera, Draw, Fog, Frame, MeshId, Renderer};
 
-use nivel::Nivel;
+use game::nivel::{self, Nivel};
 
 #[cfg(not(target_arch = "wasm32"))]
 type Fuente = std::io::BufReader<std::fs::File>;
@@ -195,7 +194,7 @@ impl Visor {
 
     fn al_inicio(&mut self) {
         let Some(e) = &self.escena else { return };
-        let (pos, yaw) = match e.nivel.inicio() {
+        let (pos, yaw) = match e.nivel.inicio(0) {
             Some((p, rot)) => (p, f32::from(rot) * TAU / 4096.0),
             None => {
                 log::warn!("el nivel no tiene punto de inicio: al centro");
@@ -514,7 +513,7 @@ mod tests {
                 personajes.tick(&mut gpu, &nivel.bsd);
             }
             draws.extend(personajes.draws());
-            let (pos, rot) = nivel.inicio().expect("punto de inicio");
+            let (pos, rot) = nivel.inicio(0).expect("punto de inicio");
             let camera = Camera {
                 pos: Vec3::new(
                     f32::from(pos[0]),
