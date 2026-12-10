@@ -23,6 +23,7 @@
 //! `SceneDef`. Nada se reubica en memoria.
 
 mod entity;
+pub mod guion;
 mod level;
 mod objdef;
 pub mod pose;

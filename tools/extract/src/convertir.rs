@@ -150,6 +150,27 @@ fn tsp(data: &[u8], dir: &Path) -> Res<usize> {
     Ok(n + 1)
 }
 
+/// Los guiones desensamblados (`assets::bsd::guion`).
+fn guiones(t: &assets::bsd::MsgTable) -> String {
+    let mut s = format!(
+        "{} mensajes
+",
+        t.count
+    );
+    for (i, g) in t.scripts.iter().enumerate() {
+        if let Some(g) = g {
+            s += &format!(
+                "
+guion {i} (0x{:X})
+",
+                g.offset
+            );
+            s += &assets::bsd::guion::listado(g);
+        }
+    }
+    s
+}
+
 fn bsd(data: &[u8], dir: &Path) -> Res<usize> {
     let bsd = assets::bsd::Bsd::parse(data).map_err(|e| e.to_string())?;
     let mut n = 0;
@@ -159,7 +180,10 @@ fn bsd(data: &[u8], dir: &Path) -> Res<usize> {
         ("entidades.txt", format!("{:#?}", bsd.entities)),
         ("puntos.txt", format!("{:#?}", bsd.points)),
         ("propiedades.txt", format!("{:#?}", bsd.property_sets)),
-        ("guiones.txt", format!("{:#?}", bsd.msg_table)),
+        (
+            "guiones.txt",
+            bsd.msg_table.as_ref().map(guiones).unwrap_or_default(),
+        ),
         ("caminos.txt", format!("{:#?}", bsd.paths)),
     ];
     for (nombre, texto) in &secciones {
