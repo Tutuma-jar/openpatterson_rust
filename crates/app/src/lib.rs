@@ -14,7 +14,12 @@
 //! `semilla` (del generador de la simulación, 1 por defecto) y `reproducir` (una grabación:
 //! escritorio, su archivo; web, una dirección). En escritorio además `grabar` (guarda la sesión en ese archivo al salir o al cambiar de
 //! nivel), `traza` (escribe la traza de la sesión o de la reproducción), `captura` (dibuja un
-//! fotograma en ese PNG y sale) y `pasos` (pasos de lógica antes de la captura).
+//! fotograma en ese PNG y sale) y `pasos` (pasos de lógica antes de la captura). `bot` (con una
+//! semilla) hace que el jugador propio juegue solo con comandos al azar, para probar la red sin manos.
+//!
+//! En red (`servidor`: `ws://equipo:7777`), el nivel y la semilla los pone el servidor y los comandos
+//! de cada paso, de todos los jugadores, llegan de él (`net`); la cámara va en el jugador propio y los
+//! demás se dibujan con el modelo de un enemigo del nivel.
 
 mod cielo;
 mod personajes;
@@ -28,6 +33,8 @@ use render::glam::{Mat4, Vec3};
 use render::{Camera, Draw, Fog, Frame, MeshId, Renderer};
 use sim::fijo::Angulo;
 use sim::{Arranque, Comando, Escenario, Grabacion, Mundo, Traza, accion};
+
+use platform::red::{Conexion, Estado};
 
 #[cfg(not(target_arch = "wasm32"))]
 type Fuente = std::io::BufReader<std::fs::File>;
@@ -50,6 +57,8 @@ struct Escena {
     model_meshes: Vec<MeshId>,
     objetos: Vec<Draw>,
     personajes: personajes::Personajes,
+    /// Los demás jugadores.
+    cuerpos: personajes::Cuerpos,
     sky: Option<cielo::SkyMeshes>,
 }
 
@@ -61,6 +70,16 @@ enum Modo {
     Grabando,
     /// Salen de la grabación, desde el paso `siguiente`.
     Reproduciendo { siguiente: usize },
+    /// La entrada va al servidor y los comandos de cada paso, de todos, llegan de él; con `grabar`, se
+    /// guardan en la grabación (que empieza con la partida que trae la bienvenida).
+    Red { grabar: bool },
+}
+
+/// La partida en red.
+struct Red {
+    conexion: Conexion,
+    cliente: net::Cliente,
+    abierta: bool,
 }
 
 /// La sesión en curso: su grabación y, si se pide, su traza.
@@ -77,6 +96,11 @@ pub struct Visor {
     ids: Vec<String>,
     escena: Option<Escena>,
     sesion: Sesion,
+    red: Option<Red>,
+    /// El jugador propio: el 0, o la plaza que da el servidor.
+    yo: usize,
+    /// `bot`: el jugador propio juega solo, con comandos al azar (pruebas).
+    bot: Option<sim::bot::Bot>,
     prev: Camera,
     camera: Camera,
     /// Lo que queda del movimiento del ratón por debajo de una unidad de ángulo.
@@ -162,21 +186,26 @@ fn arranque_de_parametros() -> Arranque {
     }
 }
 
-/// La cámara en el ojo del jugador 0. Mira a un punto 200 por delante y 2 por debajo del ojo, subido o
-/// bajado según el cabeceo (`Camera_ResetOffsets`: lookHeight −238 con el ojo a −240;
-/// `Player_AimCamera`): con el cabeceo a 0, la vista baja 0,57°.
-fn camara(m: &Mundo) -> Camera {
-    let (Some(e), Some(j)) = (m.entidad_jugador(0), m.jugadores.first()) else {
-        return Camera::default();
-    };
+/// La cámara en el ojo del jugador `yo`, con los giros `giro` (guiñada, cabeceo; los del ratón que aún
+/// no han entrado en el mundo, en red) sumados. Mira a un punto 200 por delante y 2 por debajo del ojo,
+/// subido o bajado según el cabeceo (`Camera_ResetOffsets`: lookHeight −238 con el ojo a −240;
+/// `Player_AimCamera`): con el cabeceo a 0, la vista baja 0,57°. `None` si el jugador no existe.
+fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
+    let (e, j) = (m.entidad_jugador(yo)?, m.jugadores.get(yo)?);
     let [x, y, z] = e.pos.to_f32();
-    let subida = 200.0 * j.cabeceo.radianes().tan() - 2.0;
-    Camera {
+    let cabeceo = Angulo(
+        j.cabeceo
+            .0
+            .saturating_add(giro.1)
+            .clamp(-sim::jugador::CABECEO_MAX, sim::jugador::CABECEO_MAX),
+    );
+    let subida = 200.0 * cabeceo.radianes().tan() - 2.0;
+    Some(Camera {
         pos: Vec3::new(x, y + j.ojo as f32, z),
-        yaw: e.rot[1].radianes(),
+        yaw: e.rot[1].envuelto(giro.0).radianes(),
         pitch: subida.atan2(200.0),
         ..Default::default()
-    }
+    })
 }
 
 /// Escribe un archivo (escritorio) y lo anota en el registro.
@@ -243,6 +272,7 @@ impl Visor {
                 .chain(&old.model_meshes)
                 .copied()
                 .chain(old.personajes.meshes())
+                .chain(old.cuerpos.meshes())
                 .chain(old.sky.iter().flat_map(|s| s.meshes()))
             {
                 gpu.free_mesh(id);
@@ -285,6 +315,8 @@ impl Visor {
             objetos.push(Draw { mesh, model });
         }
         let personajes = personajes_de(gpu, &nivel, &mundo, &mut sin_malla);
+        let mut cuerpos = personajes::Cuerpos::new(gpu, &nivel);
+        cuerpos.sync(&mundo, self.yo);
         log::info!(
             "objetos: {} rígidos, {} con esqueleto, {sin_malla} sin malla, {sin_def} sin ObjDef",
             objetos.len(),
@@ -308,7 +340,7 @@ impl Visor {
                 e.rot[1].unidades()
             );
         }
-        self.camera = camara(&mundo);
+        self.camera = camara(&mundo, self.yo, (0, 0)).unwrap_or_default();
         self.prev = self.camera;
         self.escena = Some(Escena {
             nivel,
@@ -318,12 +350,17 @@ impl Visor {
             model_meshes,
             objetos,
             personajes,
+            cuerpos,
             sky,
         });
     }
 
     fn cambiar_nivel(&mut self, delta: isize) {
         if self.ids.is_empty() {
+            return;
+        }
+        if self.red.is_some() {
+            log::info!("en red el nivel lo pone el servidor");
             return;
         }
         let cur = self
@@ -350,7 +387,9 @@ impl Visor {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let grabar = platform::arg("grabar").filter(|p| !p.is_empty());
-            if let (Modo::Grabando, Some(path)) = (&self.sesion.modo, grabar) {
+            if let (Modo::Grabando | Modo::Red { grabar: true }, Some(path)) =
+                (&self.sesion.modo, grabar)
+            {
                 escribir(
                     &path,
                     &format!(
@@ -415,17 +454,25 @@ impl Visor {
         c
     }
 
-    /// Un paso de la simulación con el comando `c`, y lo que cambia en la GPU.
-    fn avanzar(&mut self, c: Comando) {
+    /// Un paso de la simulación con los comandos `c` (uno por jugador), y lo que cambia en la GPU.
+    fn avanzar(&mut self, c: &[Comando]) {
         let Some(e) = &mut self.escena else { return };
         let antes = e
             .mundo
             .entidades
             .iter()
             .find_map(|(_, e)| e.anim.as_ref().map(|a| a.actual));
-        e.mundo.paso(&e.escenario, &[c]);
+        e.mundo.paso(&e.escenario, c);
         if let Some(t) = &mut self.sesion.traza {
             t.anotar(&e.mundo);
+        }
+        if let Some(r) = &mut self.red {
+            if e.mundo.paso % net::protocolo::PASOS_POR_HUELLA == 0 {
+                r.cliente.huella(e.mundo.paso, e.mundo.huella());
+            }
+            if let Modo::Red { grabar: true } = self.sesion.modo {
+                self.sesion.grabacion.comandos.push(c.to_vec());
+            }
         }
         let ahora = e.mundo.entidades.iter().find_map(|(_, e)| e.anim.as_ref());
         if let Some(a) = ahora.filter(|a| Some(a.actual) != antes) {
@@ -441,7 +488,103 @@ impl Visor {
         if let Some(s) = &mut e.sky {
             s.tick(gpu);
         }
-        self.camera = camara(&e.mundo);
+        let giro = self.red.as_ref().map_or((0, 0), |r| r.cliente.prediccion());
+        if let Some(c) = camara(&e.mundo, self.yo, giro) {
+            self.camera = c;
+        }
+    }
+
+    /// Un paso de lógica en red: lo que llega del servidor, el comando local hacia él y los pasos que
+    /// tocan. Si la conexión se cierra, se sigue en local con el mundo como está.
+    fn tick_red(&mut self, entrada: Comando) {
+        let Some(r) = &mut self.red else { return };
+        let mut fin = None;
+        match r.conexion.estado() {
+            Estado::Abierta if !r.abierta => {
+                r.abierta = true;
+                log::info!("conectado con el servidor");
+            }
+            Estado::Cerrada(m) => fin = Some(m),
+            _ => {}
+        }
+        for b in r.conexion.recibir() {
+            if let Err(e) = r.cliente.recibir(&b) {
+                fin = Some(e);
+                break;
+            }
+        }
+        for a in r.cliente.avisos() {
+            match a {
+                net::cliente::Aviso::Desincronia(paso) => log::error!(
+                    "desincronía en el paso {paso}: este mundo y el de otro jugador se han separado"
+                ),
+            }
+        }
+        if let Some(m) = fin {
+            log::error!("fin de la partida en red: {m}");
+            self.red = None;
+            self.terminar_sesion();
+            return;
+        }
+        if let Some((yo, g)) = r.cliente.bienvenida() {
+            log::info!(
+                "jugador {yo} en el nivel {} (semilla {}), con la partida en el paso {}",
+                g.arranque.nivel,
+                g.arranque.semilla,
+                g.comandos.len()
+            );
+            self.yo = yo;
+            self.ponerse_al_dia(g);
+        }
+        let Some(r) = &mut self.red else { return };
+        r.cliente.comando(entrada);
+        let pasos = r.cliente.pasos();
+        for p in &pasos {
+            self.avanzar(p);
+        }
+        let Some(r) = &mut self.red else { return };
+        for b in r.cliente.salida() {
+            r.conexion.enviar(b);
+        }
+        // La predicción ha cambiado aunque no haya habido paso.
+        let giro = r.cliente.prediccion();
+        if let Some(c) = self
+            .escena
+            .as_ref()
+            .and_then(|e| camara(&e.mundo, self.yo, giro))
+        {
+            self.camera = c;
+        }
+    }
+
+    /// Carga el nivel de la partida en red `g` y da de golpe sus pasos hasta ahora.
+    fn ponerse_al_dia(&mut self, g: Grabacion) {
+        let t0 = platform::time::Instant::now();
+        self.cargar(&g.arranque);
+        let Some(e) = &mut self.escena else { return };
+        if let Some(t) = &mut self.sesion.traza {
+            t.anotar(&e.mundo);
+        }
+        for c in &g.comandos {
+            e.mundo.paso(&e.escenario, c);
+            if let Some(t) = &mut self.sesion.traza {
+                t.anotar(&e.mundo);
+            }
+        }
+        let gpu = self.renderer.gpu();
+        e.personajes.sync(gpu, &e.nivel.bsd, &e.mundo);
+        e.cuerpos.sync(&e.mundo, self.yo);
+        e.cuerpos.sync(&e.mundo, self.yo);
+        if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
+            self.camera = c;
+            self.prev = c;
+        }
+        log::info!(
+            "al día: {} pasos en {:.0} ms",
+            g.comandos.len(),
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
+        self.sesion.grabacion = g;
     }
 
     /// Lo que se dibuja con la cámara `camera`; `anim` guarda los colores animados para el fotograma.
@@ -488,7 +631,7 @@ impl Visor {
     }
 
     /// Los compartimentos, los objetos y, centrados en el ojo, las estrellas y la luna.
-    fn draws(&self, eye: Vec3) -> Vec<Draw> {
+    fn draws(&self, eye: Vec3, alpha: f32) -> Vec<Draw> {
         let Some(e) = &self.escena else {
             return Vec::new();
         };
@@ -502,6 +645,7 @@ impl Visor {
         }))
         .chain(e.objetos.iter().copied())
         .chain(e.personajes.draws())
+        .chain(e.cuerpos.draws(alpha))
         .collect()
     }
 
@@ -512,20 +656,22 @@ impl Visor {
         let pasos: u32 = platform::arg("pasos")
             .and_then(|p| p.parse().ok())
             .unwrap_or(0);
-        for _ in 0..pasos {
+        // En red los pasos llegan del servidor: se espera a tenerlos (ver `frame`).
+        for _ in 0..if self.red.is_some() { 0 } else { pasos } {
             let s = &mut self.sesion;
             let c = match &mut s.modo {
                 Modo::Reproduciendo { siguiente } => {
-                    let c = s.grabacion.comandos.get(*siguiente);
+                    let c = s.grabacion.comandos.get(*siguiente).cloned();
                     *siguiente += 1;
-                    c.and_then(|c| c.first().copied()).unwrap_or_default()
+                    c.unwrap_or_default()
                 }
-                _ => Comando::default(),
+                _ => Vec::new(),
             };
-            self.avanzar(c);
+            self.avanzar(&c);
+            self.fin_de_tick();
         }
         let camera = self.camera;
-        let draws = self.draws(camera.pos);
+        let draws = self.draws(camera.pos, 1.0);
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);
         let img = self.renderer.capture(&frame);
@@ -547,6 +693,19 @@ impl Visor {
     }
 }
 
+impl Visor {
+    /// Lo que se hace al final de cada paso de lógica: los cuerpos de los demás pasan al estado nuevo y
+    /// la guiñada no se interpola a través de la vuelta completa.
+    fn fin_de_tick(&mut self) {
+        if let Some(e) = &mut self.escena {
+            e.cuerpos.sync(&e.mundo, self.yo);
+        }
+        if (self.camera.yaw - self.prev.yaw).abs() > PI {
+            self.prev.yaw = self.camera.yaw;
+        }
+    }
+}
+
 impl App for Visor {
     async fn create(window: Window) -> Self {
         let (w, h) = window.size();
@@ -561,7 +720,21 @@ impl App for Visor {
         let ids = nivel::ids(&disc);
         log::info!("niveles: {}", ids.join(" "));
 
-        let sesion = match platform::arg("reproducir").filter(|p| !p.is_empty()) {
+        let servidor = platform::arg("servidor").filter(|p| !p.is_empty());
+        let red = servidor.as_ref().map(|url| {
+            log::info!("conectando con {url}…");
+            Red {
+                conexion: Conexion::abrir(url),
+                cliente: net::Cliente::new(),
+                abierta: false,
+            }
+        });
+        let pedido = |nombre: &str| {
+            cfg!(not(target_arch = "wasm32"))
+                && platform::arg(nombre).is_some_and(|p| !p.is_empty())
+        };
+        let reproducir = platform::arg("reproducir").filter(|p| !p.is_empty());
+        let sesion = match reproducir.filter(|_| red.is_none()) {
             Some(donde) => match leer_grabacion(&donde).await {
                 Ok(g) => {
                     log::info!(
@@ -578,21 +751,22 @@ impl App for Visor {
                 }
                 Err(e) => panic!("{donde}: {e}"),
             },
-            None => {
-                let pedido = |nombre: &str| {
-                    cfg!(not(target_arch = "wasm32"))
-                        && platform::arg(nombre).is_some_and(|p| !p.is_empty())
-                };
-                Sesion {
-                    modo: if pedido("grabar") {
-                        Modo::Grabando
-                    } else {
-                        Modo::Libre
-                    },
-                    grabacion: Grabacion::new(arranque_de_parametros()),
-                    traza: pedido("traza").then(Traza::default),
-                }
-            }
+            None if red.is_some() => Sesion {
+                modo: Modo::Red {
+                    grabar: pedido("grabar"),
+                },
+                grabacion: Grabacion::default(),
+                traza: pedido("traza").then(Traza::default),
+            },
+            None => Sesion {
+                modo: if pedido("grabar") {
+                    Modo::Grabando
+                } else {
+                    Modo::Libre
+                },
+                grabacion: Grabacion::new(arranque_de_parametros()),
+                traza: pedido("traza").then(Traza::default),
+            },
         };
         let arranque = sesion.grabacion.arranque.clone();
         let mut visor = Self {
@@ -602,6 +776,9 @@ impl App for Visor {
             ids,
             escena: None,
             sesion,
+            red,
+            yo: 0,
+            bot: platform::arg("bot").map(|s| sim::bot::Bot::new(s.parse().unwrap_or(1))),
             prev: Camera::default(),
             camera: Camera::default(),
             raton: (0.0, 0.0),
@@ -609,9 +786,12 @@ impl App for Visor {
             #[cfg(not(target_arch = "wasm32"))]
             captura: platform::arg("captura").filter(|p| !p.is_empty()),
         };
-        visor.cargar(&arranque);
-        if let (Some(t), Some(e)) = (&mut visor.sesion.traza, &visor.escena) {
-            t.anotar(&e.mundo);
+        // En red, el nivel llega con la bienvenida del servidor.
+        if visor.red.is_none() {
+            visor.cargar(&arranque);
+            if let (Some(t), Some(e)) = (&mut visor.sesion.traza, &visor.escena) {
+                t.anotar(&e.mundo);
+            }
         }
         visor
     }
@@ -637,13 +817,24 @@ impl App for Visor {
         }
 
         let mut entrada = self.comando(input);
+        if let Some(b) = &mut self.bot {
+            entrada = b.comando();
+        }
+        // Tras una partida en red el propio puede no ser el 0: los demás se quedan quietos.
+        let mut comandos = vec![Comando::default(); self.yo + 1];
+        if self.red.is_some() {
+            self.tick_red(entrada);
+            self.fin_de_tick();
+            return;
+        }
         match &mut self.sesion.modo {
-            Modo::Libre => {}
+            Modo::Libre | Modo::Red { .. } => {}
             Modo::Grabando => self.sesion.grabacion.comandos.push(vec![entrada]),
             Modo::Reproduciendo { siguiente } => {
                 match self.sesion.grabacion.comandos.get(*siguiente) {
                     Some(c) => {
-                        entrada = c.first().copied().unwrap_or_default();
+                        // Los de todos los jugadores de la grabación.
+                        comandos.clone_from(c);
                         *siguiente += 1;
                     }
                     None => {
@@ -653,18 +844,27 @@ impl App for Visor {
                 }
             }
         }
-        self.avanzar(entrada);
-
-        // Al girar no se interpola la guiñada a través de la vuelta completa.
-        if (self.camera.yaw - self.prev.yaw).abs() > PI {
-            self.prev.yaw = self.camera.yaw;
+        if !matches!(self.sesion.modo, Modo::Reproduciendo { .. }) {
+            comandos[self.yo] = entrada;
         }
+        self.avanzar(&comandos);
+        self.fin_de_tick();
     }
 
     fn frame(&mut self, alpha: f32) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = self.captura.take() {
-            self.capturar(&path);
+            // En red, cuando el mundo ha llegado a `pasos`.
+            let pasos: u32 = platform::arg("pasos")
+                .and_then(|p| p.parse().ok())
+                .unwrap_or(0);
+            let listo =
+                self.red.is_none() || self.escena.as_ref().is_some_and(|e| e.mundo.paso >= pasos);
+            if listo {
+                self.capturar(&path);
+            } else {
+                self.captura = Some(path);
+            }
         }
         let camera = Camera {
             pos: self.prev.pos.lerp(self.camera.pos, alpha),
@@ -672,7 +872,7 @@ impl App for Visor {
             pitch: self.prev.pitch + (self.camera.pitch - self.prev.pitch) * alpha,
             ..self.camera
         };
-        let draws = self.draws(camera.pos);
+        let draws = self.draws(camera.pos, alpha);
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);
         self.window.pre_present_notify();
@@ -776,7 +976,7 @@ mod tests {
                 personajes.sync(&mut gpu, &nivel.bsd, &mundo);
             }
             draws.extend(personajes.draws());
-            let camera = camara(&mundo);
+            let camera = camara(&mundo, 0, (0, 0)).expect("jugador 0");
             let (inicio, _) = nivel.inicio(0).expect("punto de inicio");
             assert_eq!(camera.pos.x, f32::from(inicio[0]));
             // Magenta: 255 y 0 salen iguales con cualquier conversión.

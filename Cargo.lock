@@ -145,6 +145,7 @@ dependencies = [
  "disc",
  "game",
  "log",
+ "net",
  "platform",
  "png",
  "pollster",
