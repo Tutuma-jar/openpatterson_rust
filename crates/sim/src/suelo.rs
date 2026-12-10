@@ -232,6 +232,7 @@ pub(crate) mod pruebas {
                 [0, 0, 1000, 1000],
                 &suelo_plano(0, 0, 1000, 1000, 100),
             )],
+            ..Default::default()
         };
         let s = suelo(&esc, pos(500, 0, 300)).expect("suelo");
         assert_eq!((s.altura, s.celda), (100, 7));
@@ -258,6 +259,7 @@ pub(crate) mod pruebas {
         ];
         let esc = Escenario {
             zonas: vec![zona([0, 0, 1000, 1000], &tris)],
+            ..Default::default()
         };
         for x in [0, 200, 400, 600] {
             let h = suelo(&esc, pos(x, -1000, 500)).expect("suelo").altura;
@@ -272,6 +274,7 @@ pub(crate) mod pruebas {
         tris.extend(suelo_plano(0, 0, 1000, 1000, -300));
         let esc = Escenario {
             zonas: vec![zona([0, 0, 1000, 1000], &tris)],
+            ..Default::default()
         };
         // Por encima de los dos: el más alto.
         assert_eq!(
@@ -322,7 +325,10 @@ pub(crate) mod pruebas {
                 celda: 2,
             },
         ];
-        let esc = Escenario { zonas: vec![z] };
+        let esc = Escenario {
+            zonas: vec![z],
+            ..Default::default()
+        };
         assert_eq!(
             suelo(&esc, pos(100, -10, 100)).map(|s| (s.altura, s.celda)),
             Some((0, 1))

@@ -383,6 +383,7 @@ pub(crate) mod pruebas {
         tris.extend(pared_z(500));
         Escenario {
             zonas: vec![zona([0, 0, 1000, 1000], &tris)],
+            ..Default::default()
         }
     }
 

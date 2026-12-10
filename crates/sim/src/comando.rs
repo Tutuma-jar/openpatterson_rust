@@ -3,7 +3,7 @@
 //!
 //! Va a nivel de acción, no de botón: el original traduce el mando a 9 acciones (`CTL_*`, `level.h`) y
 //! 4 ejes (`AXIS_*`) con un esquema configurable (`CtlLoadScheme`, `control.c`), y esa traducción es
-//! de cada equipo. El ratón tampoco cabe en un stick: los giros llegan ya como ángulos.
+//! de cada equipo. El ratón no cabe en un stick: sus giros llegan aparte, ya como ángulos.
 
 use serde::{Deserialize, Serialize};
 
@@ -26,17 +26,19 @@ pub mod accion {
     /// `CTL_AIM`.
     pub const APUNTAR: u16 = 1 << 8;
 
-    // De desarrollo, mientras el jugador vuela como la cámara libre del visor.
+    // De desarrollo.
 
+    /// Entrar o salir del modo vuelo: sin gravedad ni choques, como la cámara libre del visor.
+    pub const VOLAR: u16 = 1 << 10;
     /// Pasar las entidades animadas a su siguiente animación.
     pub const SIGUIENTE_ANIMACION: u16 = 1 << 11;
     /// Volver al punto de inicio.
     pub const REINICIAR: u16 = 1 << 12;
-    /// Subir (−Y).
+    /// En vuelo, subir (−Y).
     pub const SUBIR: u16 = 1 << 13;
-    /// Bajar (+Y).
+    /// En vuelo, bajar (+Y).
     pub const BAJAR: u16 = 1 << 14;
-    /// Ir 4 veces más rápido.
+    /// En vuelo, ir 4 veces más rápido.
     pub const RAPIDO: u16 = 1 << 15;
 }
 
@@ -46,13 +48,18 @@ pub struct Comando {
     /// Acciones mantenidas ([`accion`]); las pulsadas en este paso las deduce la simulación comparando
     /// con el comando anterior, como `CtlActionPressed` con `g_PadPrevButtons`.
     pub acciones: u16,
-    /// Adelante (+) o atrás (−), como un stick: −127…127 (`AXIS_WALK`).
+    /// Adelante (+) o atrás (−), −127…127 (`AXIS_WALK`). ±127 es un botón, con la aceleración del
+    /// control digital; lo de en medio, un stick.
     pub andar: i8,
     /// Derecha (+) o izquierda (−), −127…127 (`AXIS_STRAFE`).
     pub lateral: i8,
-    /// Giro a la derecha en este paso, en ángulo 16.16 (`AXIS_YAW`).
+    /// Girar a la derecha (+) o a la izquierda (−), −127…127 (`AXIS_YAW`).
+    pub girar: i8,
+    /// Mirar hacia arriba (+) o hacia abajo (−), −127…127 (`AXIS_PITCH`).
+    pub mirar: i8,
+    /// Giro a la derecha en este paso, en ángulo 16.16, que se suma al de `girar`: el del ratón.
     pub guinada: i32,
-    /// Giro hacia arriba en este paso, en ángulo 16.16 (`AXIS_PITCH`).
+    /// Giro hacia arriba en este paso, en ángulo 16.16, que se suma al de `mirar`: el del ratón.
     pub cabeceo: i32,
 }
 

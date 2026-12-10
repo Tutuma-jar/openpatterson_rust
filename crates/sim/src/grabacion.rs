@@ -7,11 +7,12 @@ use std::fmt::Write;
 use serde::{Deserialize, Serialize};
 
 use crate::comando::Comando;
+use crate::escenario::Escenario;
 use crate::mundo::Mundo;
 
 /// Versión del formato de [`Grabacion`]. Sube cuando cambia el formato o la simulación de forma que
 /// las grabaciones viejas ya no dan lo mismo.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Firma del principio de un archivo de grabación (`.opgrab`).
 const FIRMA: &[u8; 8] = b"OPGRAB\r\n";
@@ -122,13 +123,13 @@ impl Traza {
     }
 }
 
-/// Reproduce los comandos de `g` sobre `m` (ya preparado con su arranque) y devuelve la traza: la
-/// línea del estado inicial y una por paso.
-pub fn reproducir(m: &mut Mundo, g: &Grabacion) -> Traza {
+/// Reproduce los comandos de `g` sobre `m` (ya preparado con su arranque) en el escenario `esc` y
+/// devuelve la traza: la línea del estado inicial y una por paso.
+pub fn reproducir(m: &mut Mundo, esc: &Escenario, g: &Grabacion) -> Traza {
     let mut t = Traza::default();
     t.anotar(m);
     for c in &g.comandos {
-        m.paso(c);
+        m.paso(esc, c);
         t.anotar(m);
     }
     t
@@ -138,7 +139,18 @@ pub fn reproducir(m: &mut Mundo, g: &Grabacion) -> Traza {
 mod tests {
     use super::*;
     use crate::fijo::{Angulo, Vec3Fx};
-    use crate::mundo::Inicio;
+    use crate::jugador::Inicio;
+    use crate::suelo::pruebas::{suelo_plano, zona};
+
+    fn escenario() -> Escenario {
+        Escenario {
+            zonas: vec![zona(
+                [-3000, -3000, 3000, 3000],
+                &suelo_plano(-3000, -3000, 3000, 3000, 0),
+            )],
+            ..Default::default()
+        }
+    }
 
     fn grabacion() -> Grabacion {
         let mut g = Grabacion::new(Arranque {
@@ -190,15 +202,15 @@ mod tests {
     #[test]
     fn la_misma_traza_cada_vez() {
         let g = grabacion();
-        let a = reproducir(&mut mundo(), &g);
-        let b = reproducir(&mut mundo(), &g);
+        let a = reproducir(&mut mundo(), &escenario(), &g);
+        let b = reproducir(&mut mundo(), &escenario(), &g);
         assert_eq!(a.lineas.len(), 51);
         assert_eq!(a.primera_diferencia(&b), None);
         assert_eq!(Traza::from_texto(&a.texto()), a);
         // Un comando distinto se nota desde su paso.
         let mut g2 = g.clone();
         g2.comandos[20][1].lateral = 10;
-        let c = reproducir(&mut mundo(), &g2);
+        let c = reproducir(&mut mundo(), &escenario(), &g2);
         assert_eq!(a.primera_diferencia(&c), Some(21));
     }
 }

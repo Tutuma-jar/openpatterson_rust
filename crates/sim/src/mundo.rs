@@ -5,37 +5,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::colores::ColoresAnimados;
 use crate::comando::{Comando, accion};
-use crate::entidad::{Entidad, Handle, Tabla};
-use crate::fijo::{Angulo, Fx, Vec3Fx};
+use crate::entidad::{Entidad, Tabla};
+use crate::escenario::Escenario;
+use crate::fijo::Angulo;
+use crate::jugador::{Inicio, Jugador};
 use crate::rand::Rand;
-use crate::trig::{isqrt, rcos, rsin};
-
-/// Velocidad del vuelo, en unidades del mundo por paso (×4 con [`accion::RAPIDO`]); la de la cámara
-/// libre del visor.
-pub const VELOCIDAD_VUELO: Fx = Fx::ent(24);
-
-/// Límite del cabeceo: algo menos de 90° (1024 unidades), para que la mirada no llegue a la vertical.
-pub const CABECEO_MAX: i32 = Angulo::de_unidades(1017).0;
-
-/// Dónde empieza (y reaparece) un jugador.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Inicio {
-    pub pos: Vec3Fx,
-    pub guinada: Angulo,
-    pub cabeceo: Angulo,
-}
-
-/// Un jugador: su entidad y lo que es solo suyo.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Jugador {
-    pub entidad: Handle,
-    /// Hacia arriba (+) o abajo (−), limitado a ±[`CABECEO_MAX`]. La guiñada es la `rot[1]` de la
-    /// entidad.
-    pub cabeceo: Angulo,
-    pub inicio: Inicio,
-    /// El comando del paso anterior, para saber qué se ha pulsado en este.
-    pub previo: Comando,
-}
 
 /// Todo el estado de la simulación.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -68,12 +42,7 @@ impl Mundo {
             modelo: None,
             anim: None,
         });
-        self.jugadores.push(Jugador {
-            entidad,
-            cabeceo: inicio.cabeceo,
-            inicio,
-            previo: Comando::default(),
-        });
+        self.jugadores.push(Jugador::new(entidad, inicio));
         self.jugadores.len() - 1
     }
 
@@ -82,9 +51,9 @@ impl Mundo {
         self.entidades.get(self.jugadores.get(i)?.entidad)
     }
 
-    /// Un paso de lógica con el comando de cada jugador, en el orden de los jugadores; a los que no
-    /// tienen les toca el comando vacío.
-    pub fn paso(&mut self, comandos: &[Comando]) {
+    /// Un paso de lógica en el escenario `esc` con el comando de cada jugador, en el orden de los
+    /// jugadores; a los que no tienen les toca el comando vacío.
+    pub fn paso(&mut self, esc: &Escenario, comandos: &[Comando]) {
         self.paso = self.paso.wrapping_add(1);
         let mut siguiente = false;
         for (i, j) in self.jugadores.iter_mut().enumerate() {
@@ -95,13 +64,7 @@ impl Mundo {
             let Some(e) = self.entidades.get_mut(j.entidad) else {
                 continue;
             };
-            if pulsadas & accion::REINICIAR != 0 {
-                e.pos = j.inicio.pos;
-                e.rot[1] = j.inicio.guinada;
-                j.cabeceo = j.inicio.cabeceo;
-                continue;
-            }
-            volar(e, &mut j.cabeceo, &c);
+            j.paso(esc, e, &c, pulsadas);
         }
         for e in self.entidades.iter_mut() {
             if let Some(a) = &mut e.anim {
@@ -133,43 +96,30 @@ impl Mundo {
     }
 }
 
-/// El vuelo de la cámara libre del visor, en punto fijo: gira con el comando y se desplaza a
-/// [`VELOCIDAD_VUELO`] hacia donde manda la suma de adelante (con el cabeceo), lado y vertical.
-fn volar(e: &mut Entidad, cabeceo: &mut Angulo, c: &Comando) {
-    e.rot[1] = e.rot[1].envuelto(c.guinada);
-    *cabeceo = Angulo(
-        cabeceo
-            .0
-            .saturating_add(c.cabeceo)
-            .clamp(-CABECEO_MAX, CABECEO_MAX),
-    );
-
-    let (sy, cy) = (rsin(e.rot[1].unidades()), rcos(e.rot[1].unidades()));
-    let (sp, cp) = (rsin(cabeceo.unidades()), rcos(cabeceo.unidades()));
-    // Adelante, derecha y arriba en 4.12 (+Y abajo).
-    let adelante = [(sy * cp) >> 12, -sp, (cy * cp) >> 12];
-    let derecha = [cy, 0, -sy];
-    let arriba = [0, -4096, 0];
-    let vertical = i32::from(c.tiene(accion::SUBIR)) - i32::from(c.tiene(accion::BAJAR));
-    let dir: [i64; 3] = std::array::from_fn(|k| {
-        i64::from(adelante[k]) * i64::from(c.andar)
-            + i64::from(derecha[k]) * i64::from(c.lateral)
-            + i64::from(arriba[k]) * i64::from(vertical * 127)
-    });
-    let largo = isqrt(dir.iter().map(|d| (d * d) as u64).sum()) as i64;
-    if largo == 0 {
-        return;
-    }
-    let v = i64::from(VELOCIDAD_VUELO.0) * if c.tiene(accion::RAPIDO) { 4 } else { 1 };
-    let d = dir.map(|k| Fx((v * k / largo) as i32));
-    e.pos += Vec3Fx::new(d[0], d[1], d[2]);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::colores::ColorAnimado;
     use crate::entidad::{Anim, Animacion};
+    use crate::fijo::{Fx, Vec3Fx};
+    use crate::jugador::CABECEO_MAX;
+    use crate::suelo::pruebas::{suelo_plano, zona};
+
+    /// Un suelo a 0 de −3000 a 3000 en x y z.
+    pub fn escenario() -> Escenario {
+        Escenario {
+            zonas: vec![zona(
+                [-3000, -3000, 3000, 3000],
+                &suelo_plano(-3000, -3000, 3000, 3000, 0),
+            )],
+            ..Default::default()
+        }
+    }
+
+    /// Un paso en [`escenario`].
+    fn paso(m: &mut Mundo, c: &[Comando]) {
+        m.paso(&escenario(), c);
+    }
 
     /// Un mundo de prueba: `n` jugadores, dos entidades animadas y colores animados.
     fn mundo(n: usize) -> Mundo {
@@ -218,9 +168,14 @@ mod tests {
             .map(|_| {
                 (0..n)
                     .map(|_| Comando {
-                        acciones: (r.rand() as u16) & (r.rand() as u16),
-                        andar: r.con_signo(128) as i8,
-                        lateral: r.con_signo(128) as i8,
+                        // Sin VOLAR ni REINICIAR, casi nunca.
+                        acciones: (r.rand() as u16)
+                            & (r.rand() as u16)
+                            & !(accion::VOLAR | accion::REINICIAR),
+                        andar: [127, -127, 0, r.con_signo(128) as i8][r.hasta(4) as usize],
+                        lateral: [127, -127, 0, r.con_signo(128) as i8][r.hasta(4) as usize],
+                        girar: [127, -127, 0, 0][r.hasta(4) as usize],
+                        mirar: [127, -127, 0, 0][r.hasta(4) as usize],
                         guinada: r.con_signo(0x40_0000),
                         cabeceo: r.con_signo(0x20_0000),
                     })
@@ -231,7 +186,7 @@ mod tests {
 
     fn jugar(m: &mut Mundo, cmds: &[Vec<Comando>]) {
         for c in cmds {
-            m.paso(c);
+            paso(m, c);
         }
     }
 
@@ -269,56 +224,91 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x267F_A631_4D50_D203);
+        assert_eq!(m.huella(), 0xF232_3B2E_840C_CEBF);
     }
 
     #[test]
     fn vuelo_como_la_camara_libre() {
         let mut m = mundo(1);
         let p0 = m.entidad_jugador(0).unwrap().pos;
+        paso(
+            &mut m,
+            &[Comando {
+                acciones: accion::VOLAR,
+                ..Default::default()
+            }],
+        );
+        assert!(m.jugadores[0].vuelo);
+        assert_eq!(m.entidad_jugador(0).unwrap().pos, p0);
         // Mirando a +Z, adelante 10 pasos: 240 unidades en Z.
         let adelante = Comando {
             andar: 127,
             ..Default::default()
         };
         for _ in 0..10 {
-            m.paso(&[adelante]);
+            paso(&mut m, &[adelante]);
         }
         let p = m.entidad_jugador(0).unwrap().pos;
         assert_eq!((p.x, p.y, p.z), (p0.x, p0.y, p0.z + Fx::ent(240)));
         // Subir y rápido: 96 hacia −Y.
-        m.paso(&[Comando {
-            acciones: accion::SUBIR | accion::RAPIDO,
-            ..Default::default()
-        }]);
+        paso(
+            &mut m,
+            &[Comando {
+                acciones: accion::SUBIR | accion::RAPIDO,
+                ..Default::default()
+            }],
+        );
         assert_eq!(m.entidad_jugador(0).unwrap().pos.y, p.y - Fx::ent(96));
         // Girar 90° a la derecha y avanzar: hacia +X.
-        m.paso(&[Comando {
-            guinada: Angulo::de_unidades(1024).0,
-            ..Default::default()
-        }]);
+        paso(
+            &mut m,
+            &[Comando {
+                guinada: Angulo::de_unidades(1024).0,
+                ..Default::default()
+            }],
+        );
         let q = m.entidad_jugador(0).unwrap().pos;
-        m.paso(&[adelante]);
+        paso(&mut m, &[adelante]);
         let r = m.entidad_jugador(0).unwrap().pos;
         assert_eq!(r.x - q.x, Fx::ent(24));
         assert_eq!(r.z, q.z);
         // El cabeceo no pasa del límite.
-        m.paso(&[Comando {
-            cabeceo: Angulo::VUELTA,
-            ..Default::default()
-        }]);
+        paso(
+            &mut m,
+            &[Comando {
+                cabeceo: Angulo::VUELTA,
+                ..Default::default()
+            }],
+        );
         assert_eq!(m.jugadores[0].cabeceo.0, CABECEO_MAX);
         // Reiniciar solo al pulsar: mantenido no vuelve a actuar.
         let reiniciar = Comando {
-            acciones: accion::REINICIAR,
+            acciones: accion::REINICIAR | accion::VOLAR,
             andar: 127,
             ..Default::default()
         };
-        m.paso(&[reiniciar]);
+        paso(&mut m, &[reiniciar]);
         assert_eq!(m.entidad_jugador(0).unwrap().pos, p0);
         assert_eq!(m.jugadores[0].cabeceo, Angulo(0));
-        m.paso(&[reiniciar]);
+        paso(&mut m, &[reiniciar]);
         assert_ne!(m.entidad_jugador(0).unwrap().pos, p0);
+        // Al salir del vuelo, cae al suelo.
+        for _ in 0..40 {
+            paso(&mut m, &[Comando::default()]);
+        }
+        assert!(m.jugadores[0].vuelo);
+        paso(
+            &mut m,
+            &[Comando {
+                acciones: accion::VOLAR,
+                ..Default::default()
+            }],
+        );
+        for _ in 0..40 {
+            paso(&mut m, &[Comando::default()]);
+        }
+        assert!(m.jugadores[0].en_suelo);
+        assert_eq!(m.entidad_jugador(0).unwrap().pos.y, Fx::CERO);
     }
 
     #[test]
@@ -330,16 +320,16 @@ mod tests {
                 .filter_map(|(_, e)| e.anim.as_ref().map(|a| (a.numero(), a.fotograma)))
                 .collect()
         };
-        m.paso(&[]);
+        paso(&mut m, &[]);
         assert_eq!(anim(&m), [(0, 1), (0, 1)]);
         // La pulsa el segundo jugador: cambian todas.
         let sig = Comando {
             acciones: accion::SIGUIENTE_ANIMACION,
             ..Default::default()
         };
-        m.paso(&[Comando::default(), sig]);
+        paso(&mut m, &[Comando::default(), sig]);
         assert_eq!(anim(&m), [(1, 0), (1, 0)]);
-        m.paso(&[Comando::default(), sig]);
+        paso(&mut m, &[Comando::default(), sig]);
         assert_eq!(anim(&m), [(1, 1), (1, 1)]);
     }
 }

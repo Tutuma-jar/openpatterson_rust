@@ -1,4 +1,5 @@
-//! El escenario de la simulación desde un nivel: las zonas de colisión de sus compartimentos.
+//! El escenario de la simulación desde un nivel: las zonas de colisión de sus compartimentos y lo
+//! que depende del nivel.
 
 use assets::tsp::{Axis, FloorNode, Zone};
 use sim::escenario::{Eje, Escenario, Nodo, Tri, Zona};
@@ -6,7 +7,8 @@ use sim::escenario::{Eje, Escenario, Nodo, Tri, Zona};
 use crate::nivel::Nivel;
 
 /// El escenario del nivel: una zona por compartimento, en su orden (`g_Zones`; los que no tienen, con
-/// una vacía para no mover los índices).
+/// una vacía para no mover los índices), y el ojo agachado más alto de la misión 5, nivel 4
+/// (`Player_Update`).
 pub fn escenario(nivel: &Nivel) -> Escenario {
     Escenario {
         zonas: nivel
@@ -14,6 +16,11 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
             .iter()
             .map(|t| t.zone.as_ref().map(zona).unwrap_or_default())
             .collect(),
+        ojo_agachado: if nivel.id == "5_4" {
+            -0x96
+        } else {
+            sim::jugador::OJO_AGACHADO
+        },
     }
 }
 

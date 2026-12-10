@@ -25,7 +25,7 @@ use platform::{App, Input, Key, MouseButton, Options, Window};
 use render::glam::{Mat4, Vec3};
 use render::{Camera, Draw, Fog, Frame, MeshId, Renderer};
 use sim::fijo::Angulo;
-use sim::{Arranque, Comando, Grabacion, Mundo, Traza, accion};
+use sim::{Arranque, Comando, Escenario, Grabacion, Mundo, Traza, accion};
 
 #[cfg(not(target_arch = "wasm32"))]
 type Fuente = std::io::BufReader<std::fs::File>;
@@ -41,6 +41,8 @@ const MOUSE_ANGULO: f64 = MOUSE * Angulo::VUELTA as f64 / std::f64::consts::TAU;
 struct Escena {
     nivel: Nivel,
     mundo: Mundo,
+    /// Lo fijo del nivel que usa la simulación.
+    escenario: Escenario,
     meshes: Vec<MeshId>,
     /// Mallas de los modelos y los objetos que las usan.
     model_meshes: Vec<MeshId>,
@@ -158,16 +160,19 @@ fn arranque_de_parametros() -> Arranque {
     }
 }
 
-/// La cámara en el ojo del jugador 0.
+/// La cámara en el ojo del jugador 0. Mira a un punto 200 por delante y 2 por debajo del ojo, subido o
+/// bajado según el cabeceo (`Camera_ResetOffsets`: lookHeight −238 con el ojo a −240;
+/// `Player_AimCamera`): con el cabeceo a 0, la vista baja 0,57°.
 fn camara(m: &Mundo) -> Camera {
     let (Some(e), Some(j)) = (m.entidad_jugador(0), m.jugadores.first()) else {
         return Camera::default();
     };
     let [x, y, z] = e.pos.to_f32();
+    let subida = 200.0 * j.cabeceo.radianes().tan() - 2.0;
     Camera {
-        pos: Vec3::new(x, y + f32::from(nivel::EYE_HEIGHT), z),
+        pos: Vec3::new(x, y + j.ojo as f32, z),
         yaw: e.rot[1].radianes(),
-        pitch: j.cabeceo.radianes(),
+        pitch: subida.atan2(200.0),
         ..Default::default()
     }
 }
@@ -227,6 +232,7 @@ impl Visor {
             }
         };
         let mundo = game::partida::crear(&nivel, arranque);
+        let escenario = game::escenario::escenario(&nivel);
         let gpu = self.renderer.gpu();
         if let Some(old) = self.escena.take() {
             for id in old
@@ -305,6 +311,7 @@ impl Visor {
         self.escena = Some(Escena {
             nivel,
             mundo,
+            escenario,
             meshes,
             model_meshes,
             objetos,
@@ -365,15 +372,20 @@ impl Visor {
         self.sesion.traza = None;
     }
 
-    /// El comando del jugador 0 desde el teclado y el ratón. R y M cuentan aunque se suelten antes
-    /// del paso.
+    /// El comando del jugador 0 desde el teclado y el ratón. Las acciones cuentan aunque se suelten
+    /// antes del paso.
     fn comando(&mut self, input: &Input) -> Comando {
         let mut c = Comando::default();
         let eje =
             |pos: Key, neg: Key| 127 * (i8::from(input.held(pos)) - i8::from(input.held(neg)));
         c.andar = eje(Key::KeyW, Key::KeyS);
         c.lateral = eje(Key::KeyD, Key::KeyA);
+        c.girar = eje(Key::ArrowRight, Key::ArrowLeft);
+        c.mirar = eje(Key::ArrowUp, Key::ArrowDown);
         for (k, a) in [
+            (Key::Space, accion::SALTAR),
+            (Key::KeyC, accion::AGACHARSE),
+            (Key::KeyV, accion::VOLAR),
             (Key::KeyE, accion::SUBIR),
             (Key::KeyQ, accion::BAJAR),
             (Key::ShiftLeft, accion::RAPIDO),
@@ -407,7 +419,7 @@ impl Visor {
             .entidades
             .iter()
             .find_map(|(_, e)| e.anim.as_ref().map(|a| a.actual));
-        e.mundo.paso(&[c]);
+        e.mundo.paso(&e.escenario, &[c]);
         if let Some(t) = &mut self.sesion.traza {
             t.anotar(&e.mundo);
         }
@@ -489,14 +501,24 @@ impl Visor {
         .collect()
     }
 
-    /// `--captura`: dibuja un fotograma en un PNG y sale.
+    /// `--captura`: dibuja un fotograma en un PNG y sale, tras avanzar `--pasos` pasos con los comandos
+    /// de la grabación que se reproduce (o sin hacer nada).
     #[cfg(not(target_arch = "wasm32"))]
     fn capturar(&mut self, path: &str) {
         let pasos: u32 = platform::arg("pasos")
             .and_then(|p| p.parse().ok())
             .unwrap_or(0);
         for _ in 0..pasos {
-            self.avanzar(Comando::default());
+            let s = &mut self.sesion;
+            let c = match &mut s.modo {
+                Modo::Reproduciendo { siguiente } => {
+                    let c = s.grabacion.comandos.get(*siguiente);
+                    *siguiente += 1;
+                    c.and_then(|c| c.first().copied()).unwrap_or_default()
+                }
+                _ => Comando::default(),
+            };
+            self.avanzar(c);
         }
         let camera = self.camera;
         let draws = self.draws(camera.pos);
@@ -744,8 +766,9 @@ mod tests {
             let mut sin_malla = 0;
             let mut personajes = personajes_de(&mut gpu, &nivel, &mundo, &mut sin_malla);
             assert!(personajes.len() > 0, "{id}: sin personajes");
+            let escenario = game::escenario::escenario(&nivel);
             for _ in 0..30 {
-                mundo.paso(&[]);
+                mundo.paso(&escenario, &[]);
                 personajes.sync(&mut gpu, &nivel.bsd, &mundo);
             }
             draws.extend(personajes.draws());

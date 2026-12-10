@@ -91,8 +91,19 @@ impl Zona {
 }
 
 /// Todo lo fijo del nivel que usa la simulación.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Escenario {
     /// Una zona por compartimento, en el orden de los compartimentos (`g_Zones`).
     pub zonas: Vec<Zona>,
+    /// La altura del ojo agachado: −80, o −150 en la misión 5, nivel 4 (`Player_Update`).
+    pub ojo_agachado: i32,
+}
+
+impl Default for Escenario {
+    fn default() -> Self {
+        Self {
+            zonas: Vec::new(),
+            ojo_agachado: crate::jugador::OJO_AGACHADO,
+        }
+    }
 }

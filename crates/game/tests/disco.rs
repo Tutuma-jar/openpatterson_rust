@@ -3,6 +3,7 @@
 
 use game::{escenario, partida};
 use sim::fijo::Vec3Fx;
+use sim::trig::isqrt;
 use sim::{Arranque, Comando, accion};
 
 #[test]
@@ -54,9 +55,45 @@ fn partidas_de_la_mision_1() {
             },
         ];
         for _ in 0..200 {
-            m.paso(&c);
-            otra.paso(&c);
+            m.paso(&esc, &c);
+            otra.paso(&esc, &c);
         }
         assert_eq!(m.huella(), otra.huella(), "{id}");
+
+        // Un paseo: andar girando de vez en cuando y saltando, sin caer fuera del mundo ni quedarse
+        // en el aire.
+        let mut m = partida::crear(&nivel, &a);
+        let inicio = m.entidad_jugador(0).unwrap().pos;
+        let mut lejos = 0i64;
+        for i in 0..900u32 {
+            let c = Comando {
+                andar: 127,
+                girar: if (i / 40) % 3 == 0 { 127 } else { 0 },
+                acciones: if i % 97 == 0 { accion::SALTAR } else { 0 },
+                ..Default::default()
+            };
+            m.paso(&esc, &[c]);
+            let p = m.entidad_jugador(0).unwrap().pos;
+            assert!(
+                p.y.0 < sim::jugador::FUERA_DEL_MUNDO,
+                "{id}: fuera del mundo en el paso {i}"
+            );
+            let (dx, dz) = (
+                i64::from((p.x - inicio.x).entero()),
+                i64::from((p.z - inicio.z).entero()),
+            );
+            lejos = lejos.max(dx * dx + dz * dz);
+        }
+        assert!(lejos > 500 * 500, "{id}: no se ha movido");
+        for _ in 0..60 {
+            m.paso(&esc, &[Comando::default()]);
+        }
+        assert!(m.jugadores[0].en_suelo, "{id}: en el aire");
+        let p = m.entidad_jugador(0).unwrap().pos;
+        eprintln!(
+            "{id}: paseo hasta {} unidades, acaba en {:?}",
+            isqrt(lejos as u64),
+            [p.x.entero(), p.y.entero(), p.z.entero()]
+        );
     }
 }

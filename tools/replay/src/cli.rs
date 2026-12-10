@@ -74,7 +74,8 @@ fn leer(path: &Path) -> Result<Grabacion, String> {
 fn reproducir(disco: &mut Disco, g: &Grabacion) -> Result<Traza, String> {
     let nivel = game::nivel::cargar(disco, &g.arranque.nivel)?;
     let mut mundo = game::partida::crear(&nivel, &g.arranque);
-    Ok(sim::grabacion::reproducir(&mut mundo, g))
+    let escenario = game::escenario::escenario(&nivel);
+    Ok(sim::grabacion::reproducir(&mut mundo, &escenario, g))
 }
 
 /// Compara `traza` con `esperada` y lo cuenta.
@@ -200,14 +201,14 @@ fn generar(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Un comando que se mantiene unos pasos: casi siempre avanzar, a veces de lado, girando poco y con
-/// alguna acción de vez en cuando.
+/// Un comando que se mantiene unos pasos: casi siempre avanzar, a veces de lado (con botón o con
+/// stick), girando con los ejes o el ratón, y con alguna acción de vez en cuando (las que se pulsan
+/// actúan una vez al empezar).
 fn comando_al_azar(r: &mut Rand) -> Comando {
     let mut acciones = 0;
     for (a, probabilidad) in [
-        (accion::RAPIDO, 8),
-        (accion::SUBIR, 12),
-        (accion::BAJAR, 12),
+        (accion::SALTAR, 6),
+        (accion::AGACHARSE, 15),
         (accion::SIGUIENTE_ANIMACION, 20),
         (accion::REINICIAR, 60),
     ] {
@@ -215,10 +216,17 @@ fn comando_al_azar(r: &mut Rand) -> Comando {
             acciones |= a;
         }
     }
+    let boton = |r: &mut Rand| [0, 127, -127][r.hasta(3) as usize];
     Comando {
         acciones,
         andar: if r.hasta(4) == 0 { 0 } else { 127 },
-        lateral: r.con_signo(128) as i8 / 2,
+        lateral: if r.hasta(2) == 0 {
+            boton(r)
+        } else {
+            r.con_signo(128) as i8 / 2
+        },
+        girar: if r.hasta(3) == 0 { boton(r) } else { 0 },
+        mirar: if r.hasta(6) == 0 { boton(r) } else { 0 },
         guinada: r.con_signo(0x10_0000 * 24),
         cabeceo: r.con_signo(0x10_0000 * 4),
     }

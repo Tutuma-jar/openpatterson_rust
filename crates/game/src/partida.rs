@@ -11,7 +11,8 @@ use crate::nivel::{self, EYE_HEIGHT, Nivel};
 /// Crea el mundo del nivel `nivel` con el arranque `a`:
 ///
 /// - un jugador por cada uno de `a.jugadores`, en su punto de inicio (el del jugador 0 si el suyo no
-///   existe, y el centro del nivel si tampoco); el 0, en `a.vista` si la hay;
+///   existe, y el centro del nivel si tampoco); el 0, en `a.vista` si la hay, y entonces en modo
+///   vuelo, para que la cámara se quede donde se ha puesto;
 /// - una entidad por cada objeto con esqueleto y alguna animación con fotogramas, con la primera (o
 ///   `a.animacion` si la tiene);
 /// - los colores animados de la escena.
@@ -34,7 +35,10 @@ pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
                 cabeceo: Angulo::de_unidades(c),
             };
         }
-        m.add_jugador(inicio);
+        let i = m.add_jugador(inicio);
+        if j == 0 && a.vista.is_some() {
+            m.jugadores[i].vuelo = true;
+        }
     }
     for o in nivel.objetos() {
         let Some(def) = nivel.bsd.obj_def(o.def) else {
