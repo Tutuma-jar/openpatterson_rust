@@ -55,6 +55,16 @@ fn leer<R: Read + Seek>(disc: &mut Disc<R>, path: &str) -> Result<Vec<u8>, Strin
     disc.read_file(path).map_err(|e| format!("{path}: {e}"))
 }
 
+/// La música del nivel `id` (`\data\msn<m>\lvl<l>\m<m>_<l>.vb`, `s_MusicVbPath`): ADPCM de la SPU
+/// en crudo, sin cabecera, que suena en bucle a tono 0x800 (22 050 Hz).
+pub fn musica<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Vec<i16>, String> {
+    let (m, l) = id
+        .split_once('_')
+        .ok_or_else(|| format!("nivel no válido: {id}"))?;
+    let path = format!(r"DATA\MSN{m}\LVL{l}\M{m}_{l}.VB");
+    Ok(assets::adpcm::decode(&leer(disc, &path)?, false))
+}
+
 /// Carga el nivel `id` (`1_1`).
 pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, String> {
     let (m, l) = id

@@ -541,6 +541,23 @@ impl Visor {
             self.camera = c;
         }
         self.sonidos.paso(&e.nivel, &e.mundo, self.yo, &self.camera);
+        // El guion pide la música (`Level_SetState(1)`): una vez por nivel.
+        if e.mundo.guiones.musica && !self.sonidos.con_musica {
+            match nivel::musica(&mut self.disc, &e.nivel.id) {
+                Ok(pcm) => {
+                    log::info!(
+                        "música de {}: {:.0} s",
+                        e.nivel.id,
+                        pcm.len() as f64 / 22_050.0
+                    );
+                    self.sonidos.musica(pcm);
+                }
+                Err(err) => {
+                    log::warn!("sin música: {err}");
+                    self.sonidos.con_musica = true;
+                }
+            }
+        }
         self.pasar_si_ganado();
     }
 

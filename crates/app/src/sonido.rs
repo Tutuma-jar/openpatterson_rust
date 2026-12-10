@@ -19,8 +19,13 @@ use sim::sonido::{Sonido, voz};
 const VOCES: usize = 23;
 /// Pasos que suena como mucho una voz que no está en bucle.
 const PASOS_MAX: u32 = 351;
-/// Volumen de efectos de las opciones (`g_LevelParams.sound = sfxVolume · 0x2A`, al máximo, 3).
-const VOLUMEN_EFECTOS: i32 = 3 * 0x2A;
+/// Volumen de efectos de las opciones (`g_LevelParams.sound = sfxVolume · 0x2A`; por defecto, 4:
+/// `Opts_SetDefaults`).
+const VOLUMEN_EFECTOS: i32 = 4 * 0x2A;
+/// Volumen de la música con el de las opciones por defecto, 4 (`Music_KeyOn`).
+const VOLUMEN_MUSICA: f32 = 0x3000 as f32 / VOL_SPU;
+/// Frecuencia de la música (tono 0x800).
+const HZ_MUSICA: f64 = 22_050.0;
 /// Volumen máximo de una voz de la SPU.
 const VOL_SPU: f32 = 0x3FFF as f32;
 /// Frecuencia de una muestra a tono 0x1000.
@@ -45,13 +50,15 @@ struct VozAudio {
 #[derive(Default)]
 struct Mezcla {
     voces: Vec<Option<VozAudio>>,
+    /// La música (la voz 0), en bucle.
+    musica: Option<VozAudio>,
 }
 
 impl Mezcla {
     fn rellenar(&mut self, salida: &mut [f32]) {
         salida.fill(0.0);
         let n = salida.len() / 2;
-        for v in self.voces.iter_mut().flatten() {
+        for v in self.voces.iter_mut().chain([&mut self.musica]).flatten() {
             if v.acabada || v.pcm.is_empty() {
                 continue;
             }
@@ -110,6 +117,8 @@ pub struct Sonidos {
     voces: Vec<Option<Voz>>,
     bancos: Vec<Banco>,
     rand: Rand,
+    /// La música ya se ha pedido (`g_MusicActivated`).
+    pub con_musica: bool,
 }
 
 impl Sonidos {
@@ -117,6 +126,7 @@ impl Sonidos {
     pub fn new() -> Self {
         let mezcla = Arc::new(Mutex::new(Mezcla {
             voces: vec![None; VOCES],
+            musica: None,
         }));
         let m = Arc::clone(&mezcla);
         let audio = platform::audio::Audio::abrir(Box::new(move |s| match m.lock() {
@@ -132,14 +142,17 @@ impl Sonidos {
             voces: vec![None; VOCES],
             bancos: Vec::new(),
             rand: Rand::new(0x50_4E44),
+            con_musica: false,
         }
     }
 
-    /// Calla todo y toma los bancos de `nivel`.
+    /// Calla todo, música incluida, y toma los bancos de `nivel`.
     pub fn nivel(&mut self, nivel: &Nivel) {
         self.voces.fill(None);
+        self.con_musica = false;
         if let Ok(mut m) = self.mezcla.lock() {
             m.voces.fill(None);
+            m.musica = None;
         }
         self.bancos = nivel
             .bancos
@@ -151,6 +164,24 @@ impl Sonidos {
                     .collect(),
             })
             .collect();
+    }
+
+    /// Empieza la música `pcm`, en bucle (`Music_Start`).
+    pub fn musica(&mut self, pcm: Vec<i16>) {
+        self.con_musica = true;
+        let Some(audio) = &self.audio else { return };
+        let avance = HZ_MUSICA / f64::from(audio.frecuencia());
+        if let Ok(mut m) = self.mezcla.lock() {
+            m.musica = Some(VozAudio {
+                pcm: Arc::from(pcm),
+                cursor: 0.0,
+                avance,
+                bucle: true,
+                meta: [VOLUMEN_MUSICA; 2],
+                actual: [VOLUMEN_MUSICA; 2],
+                acabada: false,
+            });
+        }
     }
 
     /// En el navegador, encola lo que va a sonar.
@@ -386,6 +417,7 @@ mod tests {
     #[test]
     fn mezcla() {
         let mut m = Mezcla {
+            musica: None,
             voces: vec![Some(VozAudio {
                 pcm: Arc::from(vec![16384i16; 4]),
                 cursor: 0.0,
