@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::comando::{Comando, accion};
 use crate::entidad::{Entidad, Handle};
-use crate::escenario::Escenario;
+use crate::escenario::{Escalera, Escenario};
 use crate::fijo::{Angulo, Fx, Vec3Fx};
 use crate::paredes::{Choque, deslizar};
 use crate::suelo::suelo;
@@ -156,6 +156,13 @@ pub struct Jugador {
     pub ejes: [EjeDigital; 4],
     /// Si giró en el paso anterior (el `spin.y` que mira la altura del ojo).
     pub girando: bool,
+    /// La escalera cuyo objeto existe: la última en cuyo cilindro ha entrado (índice en
+    /// `Escenario::escaleras`).
+    pub escalera: Option<u16>,
+    /// La escalera en cuyo cilindro estaba en el paso anterior.
+    pub dentro: Option<u16>,
+    /// Si estaba en la escalera en el paso anterior (`PlayerCtl.ladderTopPrev`).
+    pub en_escalera: bool,
     /// Modo vuelo de desarrollo: sin gravedad ni choques, como la cámara libre del visor.
     pub vuelo: bool,
 }
@@ -181,6 +188,9 @@ impl Jugador {
             ojo_meta: OJO,
             ejes: BASE.map(EjeDigital::new),
             girando: false,
+            escalera: None,
+            dentro: None,
+            en_escalera: false,
             vuelo: false,
         }
     }
@@ -226,10 +236,37 @@ impl Jugador {
             self.reaparecer(e);
             return;
         }
+        // La escalera actualiza antes que el jugador: le deja su tope si está a su alcance.
+        let escalera = self
+            .escalera
+            .and_then(|k| esc.escaleras.get(usize::from(k)))
+            .is_some_and(|l| alcanza(l, e.pos));
         self.actualizar(esc, pulsadas);
-        self.controlar(e, c);
-        self.gravedad = true;
+        if escalera && self.agachado {
+            self.levantarse();
+        }
+        self.controlar(e, c, escalera);
+        if !escalera {
+            self.gravedad = true;
+        }
+        if escalera {
+            self.en_escalera = true;
+        } else if self.en_escalera {
+            self.vel.y = Fx::CERO;
+            self.en_escalera = false;
+        }
         self.mover(esc, e);
+        // Los volúmenes: al entrar en el cilindro de una escalera se crea su objeto (y se borra el de
+        // la anterior).
+        let dentro = esc
+            .escaleras
+            .iter()
+            .position(|l| en_cilindro(l, e.pos))
+            .map(|k| k as u16);
+        if dentro.is_some() && dentro != self.dentro {
+            self.escalera = dentro;
+        }
+        self.dentro = dentro;
     }
 
     /// Salto, agacharse y la altura del ojo (`Player_Update`, 0x8007A6B0).
@@ -303,12 +340,36 @@ impl Jugador {
     }
 
     /// Los ejes del mando (`Player_Control`, 0x8007F300, modo CMODE_SINGLE con el cabeceo del modo 1).
-    fn controlar(&mut self, e: &mut Entidad, c: &Comando) {
-        self.avance = Fx(self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR));
+    /// En la escalera, andar sube o baja; si no se mueve por ella, se vuelve a leer el eje (y avanza
+    /// otra vez su aceleración, como en el original) para andar.
+    fn controlar(&mut self, e: &mut Entidad, c: &Comando, escalera: bool) {
+        if !(escalera && self.trepar(e, c)) {
+            self.avance = Fx(self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR));
+        }
         self.vel.x = Fx(self.ejes[LATERAL].leer(c.lateral, ACEL_ANDAR));
         let g = self.ejes[GUINADA].leer(c.girar, ACEL_GIRO);
         let p = self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
         self.girar(e, c, g, p);
+    }
+
+    /// Subir o bajar por la escalera (`Player_ClimbLadder`, 0x8007F1E0): sin gravedad ni avance, adelante
+    /// sube a la mitad de la velocidad de andar y atrás baja hasta el suelo. Devuelve si se mueve.
+    fn trepar(&mut self, e: &Entidad, c: &Comando) -> bool {
+        self.vel.y = Fx::CERO;
+        self.avance = Fx::CERO;
+        self.gravedad = false;
+        // El eje del original es negativo hacia delante.
+        let v = -self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR) >> 1;
+        if v < 0 {
+            self.en_suelo = false;
+            self.vel.y = Fx(v);
+            true
+        } else if v > 0 && e.pos.y < self.suelo_y {
+            self.vel.y = Fx(v.min((self.suelo_y - e.pos.y).0));
+            true
+        } else {
+            false
+        }
     }
 
     /// Un paso de movimiento (`Obj_Move`, 0x8006C83C, la parte del jugador): gravedad, velocidad girada
@@ -389,6 +450,39 @@ impl Jugador {
         self.mov = Vec3Fx::CERO;
         self.pos_segura = e.pos;
     }
+}
+
+/// Distancia en planta aproximada de `Obj_DistXZ` (0x80050658): |dx| + |dz| − mín/2, en unidades.
+fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
+    let dx = b.x.0.wrapping_sub(a.x.0).wrapping_abs();
+    let dz = b.z.0.wrapping_sub(a.z.0).wrapping_abs();
+    (dx >> 16) + (dz >> 16) - (dx.min(dz) >> 17)
+}
+
+/// Si el jugador en `pos` está al alcance de la escalera: a menos de su radio en planta y por debajo de
+/// su tope (`Ladder_Update`, 0x800611D0).
+fn alcanza(l: &Escalera, pos: Vec3Fx) -> bool {
+    let centro = Vec3Fx::de_unidades(l.pos);
+    let tope = centro.y.0.wrapping_sub(i32::from(l.alto) << 16);
+    i32::from(l.radio) >= distancia_xz(centro, pos) && pos.y.0 >= tope
+}
+
+/// Si `pos` está dentro del cilindro de la escalera (`Trigger_InCylinder`): entre −`alto` y −`bajo` en
+/// altura y a menos de `radio` en planta.
+fn en_cilindro(l: &Escalera, pos: Vec3Fx) -> bool {
+    let p = [pos.x.0, pos.y.0, pos.z.0].map(|c| i32::from((c >> 16) as i16));
+    let c = l.pos.map(i32::from);
+    let (a, b) = (-i32::from(l.alto), -i32::from(l.bajo));
+    let dy = p[1] - c[1];
+    if dy < a.min(b) || a.max(b) < dy {
+        return false;
+    }
+    let (dx, dz) = (p[0] - c[0], p[2] - c[2]);
+    let r = i32::from(l.radio);
+    if r < dx.abs() || r < dz.abs() {
+        return false;
+    }
+    r * r - (dx * dx + dz * dz) > 0
 }
 
 /// El vuelo de la cámara libre del visor, en punto fijo: se desplaza a [`VELOCIDAD_VUELO`] hacia donde
@@ -599,6 +693,67 @@ mod tests {
             m.paso(&esc, &[andar(127, 0)]);
         }
         assert_eq!(pos(&m), [300 << 16, 0, 396 << 16]);
+    }
+
+    /// Suelo a 0 hasta z = 600, una plataforma a −300 desde ahí y una escalera en (0, 0, 520) de radio 100
+    /// que sube hasta −300.
+    fn con_escalera() -> Escenario {
+        let mut tris: Vec<TriPrueba> = suelo_plano(-1000, -1000, 1000, 600, 0).to_vec();
+        tris.extend(suelo_plano(-1000, 600, 1000, 1000, -300));
+        Escenario {
+            zonas: vec![zona([-1000, -1000, 1000, 1000], &tris)],
+            escaleras: vec![Escalera {
+                pos: [0, 0, 520],
+                radio: 100,
+                alto: 300,
+                bajo: -250,
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn sube_por_la_escalera() {
+        let esc = con_escalera();
+        let mut m = mundo(0, 0, 440);
+        // El primer paso anda (aún no hay escalera); desde el segundo sube sin avanzar, a la mitad de
+        // la velocidad de andar (el eje ya va a 35).
+        m.paso(&esc, &[andar(127, 0)]);
+        assert_eq!(pos(&m), [0, 0, 472 << 16]);
+        assert_eq!(m.jugadores[0].escalera, Some(0));
+        m.paso(&esc, &[andar(127, 0)]);
+        assert_eq!(pos(&m), [0, -0x11_8000, 472 << 16]);
+        m.paso(&esc, &[andar(127, 0)]);
+        assert_eq!(pos(&m)[1], -0x23_0000);
+        // Arriba sale de la escalera, avanza y cae en la plataforma.
+        for _ in 0..40 {
+            m.paso(&esc, &[andar(127, 0)]);
+        }
+        assert!(m.jugadores[0].en_suelo);
+        assert_eq!(pos(&m)[1], -300 << 16);
+        assert!(pos(&m)[2] > 600 << 16);
+    }
+
+    #[test]
+    fn baja_por_la_escalera_hasta_el_suelo() {
+        let esc = con_escalera();
+        let mut m = mundo(0, 0, 440);
+        for _ in 0..6 {
+            m.paso(&esc, &[andar(127, 0)]);
+        }
+        assert!(pos(&m)[1] < -50 << 16);
+        let z = pos(&m)[2];
+        for _ in 0..12 {
+            m.paso(&esc, &[andar(-127, 0)]);
+        }
+        // Baja sin pasar del suelo y luego anda hacia atrás.
+        assert_eq!(pos(&m)[1], 0);
+        assert!(pos(&m)[2] < z);
+        for _ in 0..10 {
+            m.paso(&esc, &[andar(-127, 0)]);
+        }
+        assert!(m.jugadores[0].en_suelo);
+        assert_eq!(pos(&m)[1], 0);
     }
 
     #[test]

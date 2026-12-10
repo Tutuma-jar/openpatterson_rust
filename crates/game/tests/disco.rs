@@ -34,6 +34,13 @@ fn partidas_de_la_mision_1() {
         // hay nada más cerca (en 1_1 está 65 por encima; en 1_3, 342, sobre un objeto de la escena).
         let esc = escenario::escenario(&nivel);
         assert_eq!(esc.zonas.len(), nivel.tsps.len());
+        let escaleras = match id {
+            "1_1" => 0,
+            "1_2" => 2,
+            _ => 1,
+        };
+        assert_eq!(esc.escaleras.len(), escaleras, "{id}: escaleras");
+        assert!(esc.escaleras.iter().all(|l| l.radio > 0 && l.alto > 0));
         let suelo = sim::suelo::suelo(&esc, Vec3Fx::de_unidades(pos)).expect("suelo en el inicio");
         let d = i32::from(pos[1]) - suelo.altura;
         assert!(

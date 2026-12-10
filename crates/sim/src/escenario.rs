@@ -1,5 +1,5 @@
 //! El escenario: lo que no cambia durante la partida y la simulación necesita para moverse por el
-//! nivel (las zonas de colisión de los compartimentos). No forma parte del estado: ni se guarda ni
+//! nivel (las zonas de colisión de los compartimentos y las escaleras). No forma parte del estado: ni se guarda ni
 //! entra en la huella; cada equipo lo construye igual desde el disco.
 
 /// Eje por el que corta un nodo de la rejilla de una zona.
@@ -90,11 +90,28 @@ impl Zona {
     }
 }
 
+/// Una escalera de mano: una entidad `ETYPE_LADDER` (0x3011B913) con volumen de cilindro. Al entrar el
+/// jugador en el cilindro se crea su objeto (`Entity_OnPlayerEnter`, `Ladder_Create`), que lo deja
+/// subir mientras esté a menos de `radio` en planta y por debajo de su tope (`Ladder_Update`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Escalera {
+    /// Posición de la entidad, en unidades.
+    pub pos: [i16; 3],
+    /// `sizeX`: radio del cilindro y de la escalera.
+    pub radio: i16,
+    /// `sizeY`: altura del tope sobre la entidad.
+    pub alto: i16,
+    /// `sizeZ`: el cilindro va de −`alto` a −`bajo` respecto a la entidad (+Y abajo).
+    pub bajo: i16,
+}
+
 /// Todo lo fijo del nivel que usa la simulación.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Escenario {
     /// Una zona por compartimento, en el orden de los compartimentos (`g_Zones`).
     pub zonas: Vec<Zona>,
+    /// Las escaleras de mano, en el orden de las entidades.
+    pub escaleras: Vec<Escalera>,
     /// La altura del ojo agachado: −80, o −150 en la misión 5, nivel 4 (`Player_Update`).
     pub ojo_agachado: i32,
 }
@@ -103,6 +120,7 @@ impl Default for Escenario {
     fn default() -> Self {
         Self {
             zonas: Vec::new(),
+            escaleras: Vec::new(),
             ojo_agachado: crate::jugador::OJO_AGACHADO,
         }
     }
