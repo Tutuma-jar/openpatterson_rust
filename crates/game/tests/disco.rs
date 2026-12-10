@@ -4,7 +4,7 @@
 use game::{escenario, partida};
 use sim::fijo::Vec3Fx;
 use sim::trig::isqrt;
-use sim::{Arranque, Comando, accion};
+use sim::{Arranque, Comando, Grabacion, Traza, accion};
 
 #[test]
 fn partidas_de_la_mision_1() {
@@ -110,6 +110,38 @@ fn partidas_de_la_mision_1() {
             "{id}: paseo hasta {} unidades, acaba en {:?}",
             isqrt(lejos as u64),
             [p.x.entero(), p.y.entero(), p.z.entero()]
+        );
+    }
+}
+
+/// Las grabaciones de regresión de `grabaciones/` se reproducen igual que su traza.
+#[test]
+fn grabaciones_de_regresion() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let carpeta = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones");
+    let mut grabaciones: Vec<_> = std::fs::read_dir(&carpeta)
+        .expect("grabaciones/")
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "opgrab"))
+        .collect();
+    grabaciones.sort();
+    assert!(!grabaciones.is_empty());
+    for g in grabaciones {
+        let grabacion = Grabacion::from_bytes(&std::fs::read(&g).unwrap()).expect("leer");
+        let esperada = std::fs::read_to_string(g.with_extension("traza")).expect("su traza");
+        let nivel = game::nivel::cargar(&mut disc, &grabacion.arranque.nivel).expect("nivel");
+        let mut m = partida::crear(&nivel, &grabacion.arranque);
+        let esc = escenario::escenario(&nivel);
+        let traza = sim::grabacion::reproducir(&mut m, &esc, &grabacion);
+        assert_eq!(
+            traza.primera_diferencia(&Traza::from_texto(&esperada)),
+            None,
+            "{}",
+            g.display()
         );
     }
 }

@@ -1,16 +1,18 @@
-//! La aplicación: por ahora, un visor de niveles con cámara libre. La cámara es el jugador 0 de la
-//! simulación, que vuela con los comandos que salen del teclado y el ratón (o de una grabación).
+//! La aplicación: el jugador 0 de la simulación recorre el nivel con los comandos que salen del
+//! teclado y el ratón (o de una grabación), con la cámara en su ojo.
 //!
-//! Controles: clic para capturar el ratón (Esc lo suelta), WASD para moverse, E y Q para subir y
-//! bajar, Mayús para ir rápido, N y B para el nivel siguiente y el anterior, R para volver al inicio,
-//! F para quitar o poner la niebla y M para pasar los personajes a su siguiente animación.
+//! Controles: clic para capturar el ratón (Esc lo suelta), WASD para andar y moverse de lado, las
+//! flechas para girar y mirar arriba y abajo, Espacio para saltar, C o Ctrl para agacharse o
+//! levantarse, V para el modo vuelo (sin gravedad ni choques: ahí E y Q suben y bajan y Mayús va
+//! rápido), R para volver al inicio, N y B para el nivel siguiente y el anterior, F para quitar o poner
+//! la niebla y M para pasar los personajes a su siguiente animación.
 //!
 //! Parámetros (`--nombre valor` en escritorio, `?nombre=valor` en web): `nivel` (`1_1`), `disco`
 //! (escritorio: la imagen, o `OPENPATTERSON_DISC`; web: una dirección de donde descargarla, para
-//! desarrollo), `vista` (`x,y,z,guiñada,cabeceo`, ángulos en grados), `animacion` (número de la
-//! animación con la que arrancan los personajes que la tienen), `semilla` (del generador de la
-//! simulación, 1 por defecto) y `reproducir` (una grabación: escritorio, su archivo; web, una
-//! dirección). En escritorio además `grabar` (guarda la sesión en ese archivo al salir o al cambiar de
+//! desarrollo), `vista` (`x,y,z,guiñada,cabeceo`, ángulos en grados; el jugador arranca ahí en modo
+//! vuelo), `animacion` (número de la animación con la que arrancan los personajes que la tienen),
+//! `semilla` (del generador de la simulación, 1 por defecto) y `reproducir` (una grabación:
+//! escritorio, su archivo; web, una dirección). En escritorio además `grabar` (guarda la sesión en ese archivo al salir o al cambiar de
 //! nivel), `traza` (escribe la traza de la sesión o de la reproducción), `captura` (dibuja un
 //! fotograma en ese PNG y sale) y `pasos` (pasos de lógica antes de la captura).
 
@@ -385,6 +387,8 @@ impl Visor {
         for (k, a) in [
             (Key::Space, accion::SALTAR),
             (Key::KeyC, accion::AGACHARSE),
+            (Key::ControlLeft, accion::AGACHARSE),
+            (Key::ControlRight, accion::AGACHARSE),
             (Key::KeyV, accion::VOLAR),
             (Key::KeyE, accion::SUBIR),
             (Key::KeyQ, accion::BAJAR),
