@@ -5,13 +5,17 @@
 pub mod colores;
 pub mod comando;
 pub mod entidad;
+pub mod escenario;
 pub mod fijo;
 pub mod grabacion;
+mod gte;
 pub mod hash;
 pub mod mundo;
 pub mod rand;
+pub mod suelo;
 pub mod trig;
 
 pub use comando::{Comando, accion};
+pub use escenario::Escenario;
 pub use grabacion::{Arranque, Grabacion, Traza};
 pub use mundo::{Inicio, Mundo};

@@ -1,7 +1,7 @@
 //! Crea la partida de cada nivel de la misión 1 desde el disco, si se indica la imagen en
 //! `OPENPATTERSON_DISC` (un `.cue`, `.bin` o `.iso`). Sin la variable, se salta.
 
-use game::partida;
+use game::{escenario, partida};
 use sim::fijo::Vec3Fx;
 use sim::{Arranque, Comando, accion};
 
@@ -28,6 +28,17 @@ fn partidas_de_la_mision_1() {
         let animadas = m.entidades.iter().filter(|(_, e)| e.anim.is_some()).count();
         assert!(animadas > 0, "{id}: sin entidades animadas");
         assert!(m.colores.is_some(), "{id}: sin colores animados");
+
+        // Bajo el punto de inicio hay suelo de la zona: el jugador cae a él en los primeros pasos si no
+        // hay nada más cerca (en 1_1 está 65 por encima; en 1_3, 342, sobre un objeto de la escena).
+        let esc = escenario::escenario(&nivel);
+        assert_eq!(esc.zonas.len(), nivel.tsps.len());
+        let suelo = sim::suelo::suelo(&esc, Vec3Fx::de_unidades(pos)).expect("suelo en el inicio");
+        let d = i32::from(pos[1]) - suelo.altura;
+        assert!(
+            (-512..=sim::suelo::HUNDIDO).contains(&d),
+            "{id}: inicio a {d} del suelo"
+        );
 
         // Dos partidas con los mismos comandos acaban igual.
         let mut otra = partida::crear(&nivel, &a);

@@ -1,0 +1,98 @@
+//! El escenario: lo que no cambia durante la partida y la simulación necesita para moverse por el
+//! nivel (las zonas de colisión de los compartimentos). No forma parte del estado: ni se guarda ni
+//! entra en la huella; cada equipo lo construye igual desde el disco.
+
+/// Eje por el que corta un nodo de la rejilla de una zona.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Eje {
+    X,
+    Z,
+}
+
+/// Un nodo de la rejilla de una zona (`FloorNode`, `level.h`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Nodo {
+    /// Hoja: sus triángulos son `Zona::indices[desde..desde + cuenta]`; `celda` es la que devuelve la
+    /// búsqueda del suelo.
+    Hoja { desde: u32, cuenta: u32, celda: u16 },
+    /// Corta en `eje` a `corte` del borde de la celda en curso (que se acumula al bajar por `hi`): por
+    /// debajo, el nodo `lo`; desde ahí, el `hi`.
+    Corte {
+        eje: Eje,
+        corte: u16,
+        lo: u32,
+        hi: u32,
+    },
+}
+
+/// Un triángulo de una zona (`ZoneTri`): su plano es `n · p + d · 32768 = 0` con la normal `n` en 1.15,
+/// así que `d` va en unidades del mundo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Tri {
+    /// Índices en [`Zona::vertices`].
+    pub v: [u16; 3],
+    /// Índice en [`Zona::normales`].
+    pub normal: u16,
+    pub d: i16,
+}
+
+/// La zona de colisión de un compartimento (`Zone`, `collide.c`: Zone_Init): suelos, paredes y techos
+/// en una rejilla binaria en X y Z.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Zona {
+    /// El rectángulo que cubre, en x y z.
+    pub x0: i16,
+    pub z0: i16,
+    pub x1: i16,
+    pub z1: i16,
+    /// La rejilla, raíz primero.
+    pub nodos: Vec<Nodo>,
+    /// Las listas de triángulos de las hojas: índices en `tris`.
+    pub indices: Vec<u16>,
+    pub vertices: Vec<[i16; 3]>,
+    /// En 1.15: `y < 0` mira hacia arriba (suelo).
+    pub normales: Vec<[i16; 3]>,
+    pub tris: Vec<Tri>,
+}
+
+/// Un triángulo de una zona con sus vértices y su normal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TriZona {
+    pub v: [[i16; 3]; 3],
+    pub n: [i16; 3],
+    pub d: i16,
+}
+
+impl Zona {
+    /// El triángulo `i` con sus vértices y su normal; `None` si algún índice se sale (el original leería
+    /// lo que hubiera en memoria).
+    pub(crate) fn tri(&self, i: u16) -> Option<TriZona> {
+        let t = self.tris.get(usize::from(i))?;
+        let v = |k: usize| self.vertices.get(usize::from(t.v[k])).copied();
+        Some(TriZona {
+            v: [v(0)?, v(1)?, v(2)?],
+            n: *self.normales.get(usize::from(t.normal))?,
+            d: t.d,
+        })
+    }
+
+    /// Los índices de triángulo de una hoja.
+    pub(crate) fn lista(&self, desde: u32, cuenta: u32) -> &[u16] {
+        let a = (desde as usize).min(self.indices.len());
+        let b = (a + cuenta as usize).min(self.indices.len());
+        &self.indices[a..b]
+    }
+
+    /// Si (x, z) cae dentro del rectángulo (`Floor_ZoneAt`, `Walls_ZoneAt`).
+    pub(crate) fn contiene(&self, x: i32, z: i32) -> bool {
+        (i32::from(self.x0)..=i32::from(self.x1)).contains(&x)
+            && (i32::from(self.z0)..=i32::from(self.z1)).contains(&z)
+    }
+}
+
+/// Todo lo fijo del nivel que usa la simulación.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Escenario {
+    /// Una zona por compartimento, en el orden de los compartimentos (`g_Zones`).
+    pub zonas: Vec<Zona>,
+}
