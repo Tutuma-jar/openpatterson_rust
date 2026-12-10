@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sim::{Comando, Grabacion};
 
 /// Versión del protocolo. Sube cuando cambian los mensajes.
-pub const PROTOCOLO: u32 = 1;
+pub const PROTOCOLO: u32 = 2;
 
 /// Cada cuántos pasos manda el cliente la huella de su estado.
 pub const PASOS_POR_HUELLA: u32 = 30;

@@ -35,6 +35,7 @@ pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
             };
         }
         let i = m.add_jugador(inicio);
+        m.jugadores[i].municion_llena = a.municion_llena;
         if j == 0 && a.vista.is_some() {
             m.jugadores[i].vuelo = true;
         }

@@ -183,6 +183,7 @@ fn arranque_de_parametros() -> Arranque {
         jugadores: 1,
         animacion: platform::arg("animacion").and_then(|a| a.parse().ok()),
         vista: platform::arg("vista").as_deref().and_then(parse_vista),
+        municion_llena: platform::arg("municion").is_some(),
     }
 }
 

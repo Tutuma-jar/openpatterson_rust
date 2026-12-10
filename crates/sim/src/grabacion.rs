@@ -12,7 +12,7 @@ use crate::mundo::Mundo;
 
 /// Versión del formato de [`Grabacion`]. Sube cuando cambia el formato o la simulación de forma que
 /// las grabaciones viejas ya no dan lo mismo.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// Firma del principio de un archivo de grabación (`.opgrab`).
 const FIRMA: &[u8; 8] = b"OPGRAB\r\n";
@@ -30,6 +30,9 @@ pub struct Arranque {
     /// Dónde empieza el jugador 0 si no es en su inicio: x, y, z del ojo (unidades del mundo) y
     /// guiñada y cabeceo (4096 por vuelta).
     pub vista: Option<[i32; 5]>,
+    /// Con todas las armas del nivel cargadas al máximo (`CHEAT_AMMO`): sin él, una partida nueva
+    /// empieza sin munición (`g_GameOpts.mis[].lv[].ammo` a −1).
+    pub municion_llena: bool,
 }
 
 /// Una grabación.
@@ -80,15 +83,29 @@ pub struct Traza {
 
 impl Traza {
     /// La línea del estado de `m`: el paso, la huella y, por jugador, su posición (16.16 en
-    /// hexadecimal), guiñada y cabeceo.
+    /// hexadecimal), guiñada y cabeceo, y su salud (16.16), ranura, cargador y munición.
     pub fn linea(m: &Mundo) -> String {
         let mut s = format!("{:6} {:016X}", m.paso, m.huella());
         for j in &m.jugadores {
             if let Some(e) = m.entidades.get(j.entidad) {
                 let _ = write!(
                     s,
-                    " | {:08X} {:08X} {:08X} {:07X} {:08X}",
-                    e.pos.x.0, e.pos.y.0, e.pos.z.0, e.rot[1].0, j.cabeceo.0
+                    " | {:08X} {:08X} {:08X} {:07X} {:08X} {:06X} {} {} {}",
+                    e.pos.x.0,
+                    e.pos.y.0,
+                    e.pos.z.0,
+                    e.rot[1].0,
+                    j.cabeceo.0,
+                    j.vida,
+                    j.armas.ranura,
+                    j.armas
+                        .cargador
+                        .get(usize::from(j.armas.ranura))
+                        .unwrap_or(&0),
+                    j.armas
+                        .municion
+                        .get(usize::from(j.armas.ranura))
+                        .unwrap_or(&0),
                 );
             }
         }
@@ -159,6 +176,7 @@ mod tests {
             jugadores: 2,
             animacion: Some(4),
             vista: None,
+            municion_llena: false,
         });
         for i in 0..50 {
             g.comandos.push(vec![

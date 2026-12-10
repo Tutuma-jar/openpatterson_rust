@@ -35,7 +35,7 @@ pub fn main() -> ExitCode {
 const USO: &str = "uso:
   replay <imagen> <grabación.opgrab> [--traza salida.txt] [--comparar esperada.txt]
   replay todas <imagen> <carpeta>
-  replay generar <salida.opgrab> [--nivel 1_1] [--pasos 900] [--semilla 1] [--jugadores 1]";
+  replay generar <salida.opgrab> [--nivel 1_1] [--pasos 900] [--semilla 1] [--jugadores 1] [--municion 1]";
 
 /// Los argumentos sueltos y el valor de cada `--opción`.
 type Partidos<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
@@ -179,6 +179,7 @@ fn generar(args: &[String]) -> Result<(), String> {
         jugadores,
         animacion: None,
         vista: None,
+        municion_llena: opcion(&opciones, "municion").is_some_and(|v| v != "0"),
     });
     let mut r = Rand::new(semilla);
     let mut actual = vec![(Comando::default(), 0u32); usize::from(jugadores)];

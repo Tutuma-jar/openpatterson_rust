@@ -21,6 +21,7 @@ fn partidas_de_la_mision_1() {
             jugadores: 2,
             animacion: None,
             vista: None,
+            municion_llena: false,
         };
         let mut m = partida::crear(&nivel, &a);
         assert_eq!(m.jugadores.len(), 2);
@@ -178,6 +179,7 @@ fn armas_de_la_mision_1() {
         jugadores: 1,
         animacion: None,
         vista: None,
+        municion_llena: false,
     };
     let mut m = partida::crear(&nivel, &a);
     m.paso(&esc, &[Comando::default()]);
@@ -242,6 +244,7 @@ fn disparar_a_un_soldado_de_1_1() {
         jugadores: 1,
         animacion: None,
         vista: None,
+        municion_llena: false,
     };
     let mut m = partida::crear(&nivel, &a);
     m.paso(&esc, &[Comando::default()]);

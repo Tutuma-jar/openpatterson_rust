@@ -6,7 +6,8 @@ use crate::rand::Rand;
 
 /// Un comando que se mantiene unos pasos: casi siempre avanzar, a veces de lado (con botón o con
 /// stick), girando con los ejes o el ratón, y con alguna acción de vez en cuando (las que se pulsan
-/// actúan una vez al empezar).
+/// actúan una vez al empezar): a menudo disparando, y a veces apuntando, recargando o cambiando de
+/// arma.
 pub fn comando_al_azar(r: &mut Rand) -> Comando {
     let mut acciones = 0;
     for (a, probabilidad) in [
@@ -14,6 +15,10 @@ pub fn comando_al_azar(r: &mut Rand) -> Comando {
         (accion::AGACHARSE, 15),
         (accion::SIGUIENTE_ANIMACION, 20),
         (accion::REINICIAR, 60),
+        (accion::DISPARAR, 3),
+        (accion::APUNTAR, 12),
+        (accion::USAR, 30),
+        (accion::ENFUNDAR, 25),
     ] {
         if r.hasta(probabilidad) == 0 {
             acciones |= a;

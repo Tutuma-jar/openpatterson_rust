@@ -190,6 +190,8 @@ pub struct Jugador {
     pub golpes: [u8; 4],
     /// Lo último que ha cogido, para el aviso del HUD.
     pub aviso: Option<crate::recogible::Aviso>,
+    /// Empieza (y reaparece) con todas las armas cargadas al máximo ([`crate::Arranque::municion_llena`]).
+    pub municion_llena: bool,
 }
 
 impl Jugador {
@@ -228,6 +230,7 @@ impl Jugador {
             sacudida_pasos: 0,
             golpes: [0; 4],
             aviso: None,
+            municion_llena: false,
         }
     }
 
@@ -303,6 +306,9 @@ impl Jugador {
         if !self.armas.armado(&esc.armas) {
             let s = self.armas.sistema(&esc.armas, false, self.agachado);
             self.armas.reiniciar(&esc.armas, &s, rand);
+            if self.municion_llena {
+                self.armas.municion.clone_from(&self.armas.municion_max);
+            }
         }
         if pulsadas & accion::VOLAR != 0 {
             self.vuelo = !self.vuelo;
