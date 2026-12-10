@@ -26,8 +26,8 @@ mod imp {
 
     use super::Estado;
 
-    /// Lo que espera el hilo a que llegue algo antes de mirar si hay que enviar.
-    const ESPERA: Duration = Duration::from_millis(2);
+    /// Lo que duerme el hilo cuando no hay nada que leer ni enviar.
+    const ESPERA: Duration = Duration::from_millis(1);
 
     pub struct Conexion {
         salida: Option<Sender<Vec<u8>>>,
@@ -98,8 +98,10 @@ mod imp {
         if let MaybeTlsStream::Plain(s) = ws.get_ref() {
             // Los mensajes son pequeños y cada paso cuenta: sin esperar a juntarlos.
             let _ = s.set_nodelay(true);
-            s.set_read_timeout(Some(ESPERA))
-                .map_err(|e| e.to_string())?;
+            // Sin bloquear, en vez de leer con tiempo límite: en Windows, un `recv` que agota su
+            // tiempo deja el socket en un estado indeterminado (`SO_RCVTIMEO`) y la conexión acaba
+            // cayendo.
+            s.set_nonblocking(true).map_err(|e| e.to_string())?;
         }
         Ok(ws)
     }
@@ -112,23 +114,43 @@ mod imp {
         entrada: &Sender<Vec<u8>>,
     ) -> String {
         loop {
+            let mut ocupado = false;
             loop {
                 match salida.try_recv() {
                     Ok(b) => {
-                        if let Err(e) = ws.send(Message::binary(b)) {
+                        ocupado = true;
+                        // Lo que no cabe en el socket queda en la cola de tungstenite.
+                        if let Err(e) = ws.write(Message::binary(b)) {
                             return format!("al enviar: {e}");
                         }
                     }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
+                        // Se despide, esperando como mucho un segundo a que salga.
                         let _ = ws.close(None);
-                        let _ = ws.flush();
+                        let t0 = std::time::Instant::now();
+                        while t0.elapsed() < Duration::from_secs(1) {
+                            match ws.flush() {
+                                Err(tungstenite::Error::Io(e))
+                                    if e.kind() == io::ErrorKind::WouldBlock =>
+                                {
+                                    std::thread::sleep(ESPERA);
+                                }
+                                _ => break,
+                            }
+                        }
                         return "cerrada por el cliente".into();
                     }
                 }
             }
+            match ws.flush() {
+                Ok(()) => {}
+                Err(tungstenite::Error::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {}
+                Err(e) => return format!("al enviar: {e}"),
+            }
             match ws.read() {
                 Ok(Message::Binary(b)) => {
+                    ocupado = true;
                     if entrada.send(b.to_vec()).is_err() {
                         return "cerrada por el cliente".into();
                     }
@@ -138,14 +160,13 @@ mod imp {
                         format!("cerrada por el servidor: {}", c.reason)
                     });
                 }
-                Ok(_) => {}
-                Err(tungstenite::Error::Io(e))
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                    ) => {}
+                Ok(_) => ocupado = true,
+                Err(tungstenite::Error::Io(e)) if e.kind() == io::ErrorKind::WouldBlock => {}
                 Err(tungstenite::Error::ConnectionClosed) => return "cerrada".into(),
                 Err(e) => return e.to_string(),
+            }
+            if !ocupado {
+                std::thread::sleep(ESPERA);
             }
         }
     }

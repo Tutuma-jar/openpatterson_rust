@@ -135,6 +135,10 @@ struct Stats {
 
 const STATS_EVERY: Duration = Duration::from_secs(5);
 
+/// Si pasa este tiempo sin peticiones de dibujo (ventana tapada; en web, página oculta, que no llama a
+/// `requestAnimationFrame`), la lógica sigue sola sin dibujar: en red, el resto de la partida no espera.
+const SIN_DIBUJO: Duration = Duration::from_millis(250);
+
 struct Runner<A: App> {
     options: Options,
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
@@ -146,6 +150,8 @@ struct Runner<A: App> {
     clock: FixedStep,
     input: Input,
     last: Option<Instant>,
+    /// La última petición de dibujo.
+    dibujo: Instant,
     started: Instant,
     stats: Stats,
     exiting: bool,
@@ -164,6 +170,7 @@ impl<A: App> Runner<A> {
             clock: FixedStep::new(),
             input: Input::default(),
             last: None,
+            dibujo: now,
             started: now,
             stats: Stats {
                 since: now,
@@ -228,9 +235,10 @@ impl<A: App> Runner<A> {
             .unwrap_or(false)
     }
 
-    /// Un fotograma: los pasos de lógica que toquen y un dibujo.
-    fn frame(&mut self, event_loop: &ActiveEventLoop) {
-        let draw = !self.minimized()
+    /// Un fotograma: los pasos de lógica que toquen y, si `dibujar`, un dibujo.
+    fn frame(&mut self, event_loop: &ActiveEventLoop, dibujar: bool) {
+        let draw = dibujar
+            && !self.minimized()
             && self
                 .window
                 .as_ref()
@@ -334,7 +342,10 @@ impl<A: App> ApplicationHandler<Ready> for Runner<A> {
                     app.resize(size.width, size.height);
                 }
             }
-            WindowEvent::RedrawRequested => self.frame(event_loop),
+            WindowEvent::RedrawRequested => {
+                self.dibujo = Instant::now();
+                self.frame(event_loop, true);
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(key) = event.physical_key {
                     self.input
@@ -365,15 +376,18 @@ impl<A: App> ApplicationHandler<Ready> for Runner<A> {
         if self.app.is_none() {
             return;
         }
-        if self.minimized() {
-            // Minimizada no llegan peticiones de dibujo: la lógica sigue a su ritmo sin dibujar.
-            self.frame(event_loop);
+        let parada = Instant::now().saturating_duration_since(self.dibujo) >= SIN_DIBUJO;
+        if self.minimized() || parada {
+            // Minimizada, tapada u oculta no llegan peticiones de dibujo: la lógica sigue a su ritmo
+            // sin dibujar.
+            self.frame(event_loop, false);
             event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + time::TICK));
         } else {
-            event_loop.set_control_flow(ControlFlow::Wait);
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
+            // Se vuelve a mirar al cabo de un rato por si dejan de llegar.
+            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + SIN_DIBUJO));
+        }
+        if let Some(window) = &self.window {
+            window.request_redraw();
         }
     }
 }

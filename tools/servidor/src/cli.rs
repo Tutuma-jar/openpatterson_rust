@@ -20,8 +20,8 @@ const USO: &str = "uso: servidor [--puerto 7777] [--nivel 1_1] [--semilla 1] [--
 const PASO: Duration = Duration::from_nanos(33_366_667);
 /// Pasos que se recuperan como mucho de golpe si el servidor se ha retrasado.
 const RECUPERAR: u32 = 4;
-/// Lo que espera la lectura de un cliente antes de mirar si hay que enviarle algo.
-const ESPERA: Duration = Duration::from_millis(2);
+/// Lo que duerme el hilo de un cliente cuando no hay nada que leer ni enviar.
+const ESPERA: Duration = Duration::from_millis(1);
 
 /// Del hilo de un cliente al principal.
 enum Evento {
@@ -214,51 +214,85 @@ fn cliente(s: TcpStream, id: Id, tx: &Sender<Evento>) -> Result<(), String> {
     let _ = s.set_nodelay(true);
     let quien = s.peer_addr().map_or("?".into(), |a| a.to_string());
     let mut ws: WebSocket<TcpStream> = tungstenite::accept(s).map_err(|e| e.to_string())?;
+    // Sin bloquear, en vez de leer con tiempo límite: en Windows, un `recv` que agota su tiempo deja el
+    // socket en un estado indeterminado (`SO_RCVTIMEO`) y la conexión acaba cayendo.
     ws.get_ref()
-        .set_read_timeout(Some(ESPERA))
+        .set_nonblocking(true)
         .map_err(|e| e.to_string())?;
     println!("conexión {id} desde {quien}");
     let (tx_envio, rx_envio): (Sender<Envio>, Receiver<Envio>) = mpsc::channel();
     tx.send(Evento::Abierta(id, tx_envio))
         .map_err(|e| e.to_string())?;
     loop {
+        let mut ocupado = false;
         loop {
             match rx_envio.try_recv() {
-                Ok(Envio::Mensaje(b)) => ws.send(Message::binary(b)).map_err(|e| e.to_string())?,
+                Ok(Envio::Mensaje(b)) => {
+                    ocupado = true;
+                    // Lo que no cabe en el socket queda en la cola de tungstenite.
+                    ws.write(Message::binary(b)).map_err(|e| e.to_string())?;
+                }
                 Ok(Envio::Cerrar) | Err(TryRecvError::Disconnected) => {
-                    let _ = ws.close(None);
-                    let _ = ws.flush();
+                    cerrar(&mut ws);
                     return Ok(());
                 }
                 Err(TryRecvError::Empty) => break,
             }
         }
+        match ws.flush() {
+            Ok(()) => {}
+            Err(e) if bloquearia(&e) => {}
+            Err(e) => return fin(e),
+        }
         match ws.read() {
             Ok(Message::Binary(b)) => {
+                ocupado = true;
                 if tx.send(Evento::Mensaje(id, b.to_vec())).is_err() {
                     return Ok(());
                 }
             }
             Ok(Message::Close(_)) => return Ok(()),
-            Ok(_) => {}
-            Err(tungstenite::Error::Io(e))
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) => {}
-            Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
-                return Ok(());
-            }
-            // Un cliente que sale sin cerrar (se cierra su ventana) es una salida normal.
-            Err(tungstenite::Error::Io(e))
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
-                ) =>
-            {
-                return Ok(());
-            }
-            Err(e) => return Err(e.to_string()),
+            Ok(_) => ocupado = true,
+            Err(e) if bloquearia(&e) => {}
+            Err(e) => return fin(e),
+        }
+        if !ocupado {
+            std::thread::sleep(ESPERA);
+        }
+    }
+}
+
+/// Si el error es solo que el socket, sin bloquear, no tiene nada ahora.
+fn bloquearia(e: &tungstenite::Error) -> bool {
+    matches!(e, tungstenite::Error::Io(e) if e.kind() == io::ErrorKind::WouldBlock)
+}
+
+/// El final de una conexión por un error: el cierre del otro lado, también sin despedirse (se cierra
+/// su ventana), es una salida normal.
+fn fin(e: tungstenite::Error) -> Result<(), String> {
+    match e {
+        tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed => Ok(()),
+        tungstenite::Error::Io(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
+            ) =>
+        {
+            Ok(())
+        }
+        e => Err(e.to_string()),
+    }
+}
+
+/// Cierra la conexión después de enviar lo pendiente (un rechazo, por ejemplo), esperando como mucho
+/// un segundo.
+fn cerrar(ws: &mut WebSocket<TcpStream>) {
+    let _ = ws.close(None);
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(1) {
+        match ws.flush() {
+            Err(e) if bloquearia(&e) => std::thread::sleep(ESPERA),
+            _ => break,
         }
     }
 }
