@@ -1,8 +1,9 @@
 //! La partida: el mundo de la simulación creado desde un nivel y un [`Arranque`].
 
-use assets::bsd::SceneDef;
+use assets::bsd::{ClassExt, SceneDef};
 use sim::colores::{ColorAnimado, ColoresAnimados, PLAZAS};
 use sim::entidad::{Anim, Animacion, Entidad};
+use sim::escenario::Escenario;
 use sim::fijo::{Angulo, Fx, Vec3Fx};
 use sim::{Arranque, Inicio, Mundo};
 
@@ -17,6 +18,12 @@ use crate::nivel::{self, EYE_HEIGHT, Nivel};
 ///   `a.animacion` si la tiene);
 /// - los colores animados de la escena.
 pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
+    let esc = crate::escenario::escenario(nivel);
+    crear_con(nivel, &esc, a)
+}
+
+/// [`crear`] con el escenario ya hecho.
+pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
     let mut m = Mundo::new(a.semilla);
     for j in 0..usize::from(a.jugadores.max(1)) {
         let mut inicio = inicio(nivel, j);
@@ -67,6 +74,26 @@ pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
             anim: Some(anim),
             blanco: o.blanco,
         });
+    }
+    // Los recogibles de la escena (`Pickup_CreateForEntity`).
+    if let Some(ents) = &nivel.bsd.entities {
+        for e in &ents.list {
+            let d = &e.def;
+            let Some(ClassExt::Pickup { amount, kind, .. }) = d.script.as_ref().map(|s| &s.class)
+            else {
+                continue;
+            };
+            let Some(c) = esc.clase_recogible(*kind) else {
+                continue;
+            };
+            m.poner_recogible(
+                esc,
+                c,
+                Vec3Fx::de_unidades([d.pos[0], d.pos[1], d.pos[2]]),
+                [d.rot[0], d.rot[1], d.rot[2]].map(|r| Angulo::de_unidades(i32::from(r))),
+                *amount,
+            );
+        }
     }
     m.colores = colores(&nivel.bsd.scene);
     m

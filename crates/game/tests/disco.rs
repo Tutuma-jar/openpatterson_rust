@@ -283,10 +283,27 @@ fn disparar_a_un_soldado_de_1_1() {
     }
     let b = m.entidades.get(h).unwrap().blanco.unwrap();
     assert!(b.muerto, "{b:?}");
+    // Suelta lo suyo a sus pies.
+    let suelto = m.recogibles.last().expect("lo que suelta").clone();
+    assert_eq!((suelto.pos.x, suelto.pos.z), (objetivo.x, objetivo.z));
+    assert_eq!(
+        esc.recogibles[usize::from(suelto.clase)].efecto,
+        sim::recogible::Efecto::Municion(sim::armas::tipo::GARAND)
+    );
     // Muerto se queda en su pose.
     let pose = m.entidades.get(h).unwrap().anim.clone();
     for _ in 0..10 {
         m.paso(&esc, &[Comando::default()]);
     }
     assert_eq!(m.entidades.get(h).unwrap().anim, pose);
+    // Encima de lo que ha soltado, lo coge: su munición y el aviso.
+    let antes = m.jugadores[0].armas.municion[r] + m.jugadores[0].armas.cargador[r];
+    let n = m.recogibles.len();
+    m.entidades.get_mut(j).unwrap().pos = suelto.pos;
+    m.jugadores[0].pos_segura = suelto.pos;
+    m.paso(&esc, &[Comando::default()]);
+    assert_eq!(m.recogibles.len(), n - 1);
+    let ahora = m.jugadores[0].armas.municion[r] + m.jugadores[0].armas.cargador[r];
+    assert_eq!(ahora, antes + i16::from(suelto.cantidad));
+    assert_eq!(m.jugadores[0].aviso.map(|a| a.clase), Some(suelto.clase));
 }

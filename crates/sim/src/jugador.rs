@@ -188,6 +188,8 @@ pub struct Jugador {
     /// Pasos que queda encendida cada flecha del indicador de golpes: delante, detrás, izquierda y
     /// derecha (`g_HitBlink*`).
     pub golpes: [u8; 4],
+    /// Lo último que ha cogido, para el aviso del HUD.
+    pub aviso: Option<crate::recogible::Aviso>,
 }
 
 impl Jugador {
@@ -225,6 +227,7 @@ impl Jugador {
             sacudida: 0,
             sacudida_pasos: 0,
             golpes: [0; 4],
+            aviso: None,
         }
     }
 
@@ -276,6 +279,12 @@ impl Jugador {
         }
         for g in &mut self.golpes {
             *g = g.saturating_sub(1);
+        }
+        if let Some(a) = &mut self.aviso {
+            a.pasos += 1;
+            if a.pasos >= crate::recogible::PASOS_AVISO {
+                self.aviso = None;
+            }
         }
         if self.sacudida_pasos > 0 {
             self.sacudida_pasos -= 1;

@@ -13,6 +13,7 @@ use crate::jugador::{Inicio, Jugador};
 use crate::objetos;
 use crate::proyectil::{Explosion, Marcas, Proyectil};
 use crate::rand::Rand;
+use crate::recogible::Recogible;
 
 /// Todo el estado de la simulación.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -26,6 +27,7 @@ pub struct Mundo {
     pub proyectiles: Vec<Proyectil>,
     pub explosiones: Vec<Explosion>,
     pub marcas: Marcas,
+    pub recogibles: Vec<Recogible>,
 }
 
 impl Mundo {
@@ -40,6 +42,7 @@ impl Mundo {
             proyectiles: Vec::new(),
             explosiones: Vec::new(),
             marcas: Marcas::default(),
+            recogibles: Vec::new(),
         }
     }
 
@@ -95,6 +98,21 @@ impl Mundo {
             self.disparar(esc, i, d);
         }
         self.paso_proyectiles(esc);
+        // Lo que sueltan los enemigos que acaban de morir.
+        let mut sueltos = Vec::new();
+        for e in self.entidades.iter_mut() {
+            if let Some(b) = &mut e.blanco
+                && b.muerto
+                && b.suelta != 0
+            {
+                sueltos.push((b.suelta, e.pos, b.cantidad));
+                b.suelta = 0;
+            }
+        }
+        for (tipo, pos, cantidad) in sueltos {
+            self.soltar(esc, tipo, pos, cantidad);
+        }
+        self.recoger(esc);
         for e in self.entidades.iter_mut() {
             // Un blanco muerto se queda en su última pose.
             if e.blanco.is_some_and(|b| b.muerto) {
@@ -299,7 +317,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xC248_4FDC_797C_1FD9);
+        assert_eq!(m.huella(), 0x7697_3A66_233B_E99B);
     }
 
     #[test]

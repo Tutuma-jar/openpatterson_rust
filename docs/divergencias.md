@@ -92,12 +92,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Modo vuelo.** Un modo de desarrollo que no está en el original (V): sin gravedad ni choques, a 24
   unidades por paso (×4 con Mayús).
 
-## Red
-
-El original no tiene juego en red: dos jugadores en pantalla partida en la misma consola. Todo esto es
-nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
-
-- **Lockstep con un servidor que ordena los comandos.** Cada equipo simula la partida entera con los
 ## Combate
 
 - **Las balas salen del ojo.** `Player_UpdateAim` hace salir el proyectil del cañón cuando la mira
@@ -113,9 +107,17 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   toca; la explosión, a la primera pieza de cada blanco por paso.
 - **`ratan2`** (libgte) sale en el original de una tabla de arcotangentes; aquí se busca en la del
   seno. Puede diferir en una unidad.
+- **Lo que sueltan los enemigos** cae siempre a sus pies (el original deja las armas donde estaba la
+  pieza que se suelta) y no se borra al quedar fuera de la vista (`OBJ_DELETE_OFFSCREEN`, 150 pasos).
 - **Los centros de las piezas de golpe** de los enemigos se calculan al cargar, con las poses del disco,
   para cada fotograma de cada animación; el desplazamiento de la pieza se gira con `Quat_ToMatrix`.
 
+## Red
+
+El original no tiene juego en red: dos jugadores en pantalla partida en la misma consola. Todo esto es
+nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
+
+- **Lockstep con un servidor que ordena los comandos.** Cada equipo simula la partida entera con los
   comandos que reparte el servidor, que no simula. La propia entrada se ve con el retraso de un viaje
   de ida y vuelta más un paso de colchón (unos 70 ms en una red local), salvo los giros del ratón: la
   cámara se adelanta con los que aún no han entrado en el mundo. No hay predicción del movimiento ni
@@ -124,17 +126,17 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   ratón; si manda de más, se juntan (más de 4 en cola). Una pulsación corta no se pierde.
 - **Los demás jugadores se ven con el modelo del primer enemigo del nivel**, en su primera pose y sin
   animar. El juego no tiene modelo del protagonista, que nunca se ve.
+- **Fuego entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida) deja que los
+  jugadores se disparen; aquí se usa la vida, las armas y el daño de LEVEL, las piezas de golpe del
+  modelo del arma que llevan y la regla de que los propios proyectiles no dañan a quien los dispara
+  (sus explosiones, sí). Quien muere reaparece a los 300 pasos en su punto de inicio, con la salud y
+  las armas de partida nueva.
 - **Quien se va deja su cuerpo quieto** donde estaba; quien entra después ocupa la primera plaza libre
   y su cuerpo vuelve al inicio. Las plazas nuevas aparecen en el punto de inicio de su número, o en el
   del jugador 0 si el nivel no lo tiene.
 - **La lógica sigue sin dibujar** si dejan de llegar fotogramas (ventana tapada, pestaña oculta), para
   que la partida no espere a nadie. Los navegadores frenan los temporizadores de las pestañas ocultas
   (a 1 por segundo o menos), así que el cliente se retrasa y, al volver, se pone al día de golpe.
-- **Fuego entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida) deja que los
-  jugadores se disparen; aquí se usa la vida, las armas y el daño de LEVEL, las piezas de golpe del
-  modelo del arma que llevan y la regla de que los propios proyectiles no dañan a quien los dispara
-  (sus explosiones, sí). Quien muere reaparece a los 300 pasos en su punto de inicio, con la salud y
-  las armas de partida nueva.
 
 ## Provisional
 
@@ -145,6 +147,8 @@ Lo que falta mientras no lleguen las fases que lo hacen:
 - Los enemigos son solo blancos: no se mueven ni disparan (su IA es de la fase 7). Al morir se quedan
   quietos en su última pose y dejan de chocar con las balas, sin animación de muerte ni casco que
   salta.
+- Los recogibles de mensaje (clases 15–19) desaparecen al tocarlos sin mandar su mensaje: no hay
+  guiones que lo reciban.
 - Sin sonido: los disparos, impactos y explosiones no suenan (llega con el sonido de la fase 7).
 - Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación no corre hasta que se
   interpreten los guiones.

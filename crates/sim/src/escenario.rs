@@ -126,6 +126,8 @@ pub struct Escenario {
     pub armas: Vec<DefArma>,
     /// Las piezas de golpe de los modelos de los blancos, por id de `ObjDef`.
     pub golpes: Vec<ModeloGolpe>,
+    /// Las clases de recogible (`g_PickupKinds`).
+    pub recogibles: Vec<crate::recogible::ClaseRecogible>,
 }
 
 /// Una pieza de golpe de un modelo (`ObjPart`): su clase y su radio.
@@ -173,6 +175,7 @@ impl Default for Escenario {
             inicios: Vec::new(),
             armas: Vec::new(),
             golpes: Vec::new(),
+            recogibles: Vec::new(),
         }
     }
 }

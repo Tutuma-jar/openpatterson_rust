@@ -7,6 +7,7 @@ use sim::anim::{Modelo, Programa};
 use sim::armas::{DefArma, ParteJugador};
 use sim::escenario::{Caja, Eje, Escalera, Escenario, ModeloGolpe, Nodo, Parte, Tri, Zona};
 use sim::fijo::Vec3Fx;
+use sim::recogible::{ClaseRecogible, Efecto};
 
 use crate::nivel::Nivel;
 
@@ -31,10 +32,47 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
             .collect(),
         armas: armas(nivel),
         golpes: golpes(nivel),
+        recogibles: recogibles(nivel),
         ..Default::default()
     };
     esc.cajas = cajas(nivel, &esc);
     esc
+}
+
+/// Las clases de recogible (`g_PickupKinds`) con la esfera de límites de su modelo
+/// (`Pickup_Create`: el medio de la caja y la mitad de su lado mayor más 15).
+pub fn recogibles(nivel: &Nivel) -> Vec<ClaseRecogible> {
+    use assets::armas::PickupEffect;
+    nivel
+        .tablas
+        .pickups
+        .iter()
+        .map(|k| {
+            let def = nivel.bsd.obj_def(k.model);
+            let (centro, radio) = def.map_or(([0; 3], 0x1E >> 1), |d| {
+                let (a, b) = (d.corners[0], d.corners[7]);
+                let l: [i32; 3] =
+                    std::array::from_fn(|i| (i32::from(b[i]) - i32::from(a[i])).abs());
+                (
+                    std::array::from_fn(|i| (i32::from(a[i]) + (l[i] >> 1)) as i16),
+                    (l[0].max(l[1]).max(l[2]) + 0x1E) >> 1,
+                )
+            });
+            ClaseRecogible {
+                tipo: k.kind,
+                modelo: def.map(|d| d.id),
+                efecto: match k.effect {
+                    PickupEffect::Health(i) => {
+                        Efecto::Salud(sim::recogible::SALUD[usize::from(i).min(2)])
+                    }
+                    PickupEffect::Ammo(t) => Efecto::Municion(t),
+                    PickupEffect::Message => Efecto::Mensaje,
+                },
+                centro,
+                radio,
+            }
+        })
+        .collect()
 }
 
 /// Las piezas de golpe de los modelos de los enemigos, con el centro de cada una en cada fotograma de
