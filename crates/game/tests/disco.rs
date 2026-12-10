@@ -700,3 +700,91 @@ fn pantallas_de_la_shell() {
         }
     }
 }
+
+/// El flujo de la campaña por la shell, con el mando: vídeos de arranque, título, partida nueva,
+/// vídeo e informe de la misión, nivel, evaluación, fin de misión y el nivel siguiente.
+#[test]
+fn flujo_de_la_shell() {
+    use game::shell::flujo::{Boton, Salida, Shell, botones};
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
+    let mut s = Shell::new(menus, 1);
+    // Pasos sin tocar nada hasta que la shell pida algo que no sea cargar ni sonar.
+    let esperar = |s: &mut Shell, b: Option<Boton>| -> Salida {
+        for i in 0..2000 {
+            let pulsa = b.filter(|_| i % 20 == 0);
+            s.paso(botones(|x| Some(x) == pulsa));
+            if let Some(o) = s.salidas.iter().find(|o| {
+                !matches!(
+                    o,
+                    Salida::Recursos(_) | Salida::Sonido { .. } | Salida::Opciones
+                )
+            }) {
+                return o.clone();
+            }
+        }
+        panic!("la shell no pide nada en {}", s.nombre());
+    };
+    let video = |s: &mut Shell, b| match esperar(s, b) {
+        Salida::Video { ruta, .. } => ruta,
+        o => panic!("se esperaba un vídeo y llega {o:?} en {}", s.nombre()),
+    };
+    assert_eq!(video(&mut s, None), r"movie\intro\ea_logo.str");
+    s.video_acabado(false);
+    assert_eq!(video(&mut s, None), r"movie\intro\dwi.str");
+    s.video_acabado(true);
+    // Saltado: al título, con «partida nueva» elegida.
+    assert_eq!(
+        video(&mut s, Some(Boton::Cruz)),
+        r"movie\ingame\brief\m1b.str"
+    );
+    s.video_acabado(false);
+    assert_eq!(s.nombre(), "m_brief");
+    let Salida::Jugar(l) = esperar(&mut s, Some(Boton::Start)) else {
+        panic!("se esperaba jugar");
+    };
+    assert_eq!(l.id(), "1_1");
+    let ganado = game::partida::ResultadoNivel {
+        municion: vec![30; 13],
+        bajas_arma: vec![5; 13],
+        cumplidos: 2,
+        objetivos: 2,
+        completo: true,
+        salud: 0x80_0000,
+        estadisticas: sim::estadisticas::Estadisticas {
+            disparos: 200,
+            aciertos: 120,
+            bajas: 30,
+            ..Default::default()
+        },
+    };
+    s.volver(Some(ganado.clone()));
+    assert_eq!(s.nombre(), "m_pmeval");
+    for _ in 0..30 {
+        s.paso(botones(|_| false));
+    }
+    assert!(s.dibujos.len() > 20, "{} dibujos", s.dibujos.len());
+    // Evaluación → fin de misión → continuar (el cursor empieza en «guardar», que hay progreso).
+    let mut i = 0;
+    while s.nombre() != "m_postmis" {
+        s.paso(botones(|b| b == Boton::Cruz && i % 20 == 0));
+        i += 1;
+        assert!(i < 500);
+    }
+    for _ in 0..30 {
+        s.paso(botones(|_| false));
+    }
+    s.paso(botones(|b| b == Boton::Derecha));
+    s.paso(botones(|_| false));
+    let Salida::Jugar(l) = esperar(&mut s, Some(Boton::Start)) else {
+        panic!("se esperaba jugar");
+    };
+    assert_eq!(l.id(), "1_2");
+    assert_eq!(s.progreso.dotacion(&l), Some(vec![30; 13]));
+    // 30 bajas de las 21 pedidas y la salud entera: excelente.
+    assert_eq!(s.progreso.nota(0, 0), 2);
+}

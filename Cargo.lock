@@ -791,6 +791,8 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "disc",
+ "postcard",
+ "serde",
  "sim",
 ]
 

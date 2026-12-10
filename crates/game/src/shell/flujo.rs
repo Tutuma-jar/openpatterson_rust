@@ -1,0 +1,1739 @@
+//! La shell en marcha: la pantalla actual, su fotograma (`Menu_RunFrame`, `menu_draw.c`) y lo que
+//! hace cada pantalla al entrar, al leer el mando y al atender la orden (`*_menu.c` del decomp,
+//! `docs/motor/menus.md` y `docs/motor/arranque.md`).
+//!
+//! La shell no toca disco, GPU ni altavoces: lo que necesita de fuera lo pide con [`Salida`] (cargar
+//! las texturas de una pantalla, un sonido, un vídeo, jugar un nivel, guardar o cargar) y la aplicación
+//! se lo da. Cada paso (30 por segundo, como el original) deja en [`Shell::dibujos`] lo que se ve.
+
+use std::collections::HashMap;
+
+use super::dibujo::{self, Dibujo, Fundido, Lista, Sentido};
+use super::menus::{Menus, Pantalla};
+use super::progreso::{Lanzado, MEDALLA_DWI, MEDALLA_HONOR, MISIONES, Progreso, TRUCO_INVENCIBLE};
+use crate::partida::ResultadoNivel;
+
+/// Botones de la shell (los del mando que usa).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Boton {
+    Arriba,
+    Abajo,
+    Izquierda,
+    Derecha,
+    Cruz,
+    Triangulo,
+    Start,
+}
+
+const BOTONES: usize = 7;
+
+/// El mando como lo ve la shell (`Pad_Update`, `Pad_Pressed`): cada pulsación se da una vez, a quien
+/// la lea primero mientras sigue pulsado; sin repetición.
+#[derive(Debug, Clone, Default)]
+pub struct Mando {
+    abajo: [bool; BOTONES],
+    cambio: [bool; BOTONES],
+    usado: [bool; BOTONES],
+}
+
+impl Mando {
+    /// Los botones pulsados ahora.
+    pub fn actualizar(&mut self, pulsados: [bool; BOTONES]) {
+        for i in 0..BOTONES {
+            if pulsados[i] != self.abajo[i] {
+                self.cambio[i] = !self.cambio[i];
+                if !pulsados[i] {
+                    self.usado[i] = false;
+                }
+                self.abajo[i] = pulsados[i];
+            }
+        }
+    }
+
+    /// `PadHit`: la pulsación de `b`, si está por leer.
+    pub fn pulsado(&mut self, b: Boton) -> bool {
+        let i = b as usize;
+        if self.cambio[i] && !self.usado[i] {
+            self.usado[i] = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// `Any`: de dos, el primero que esté (sin gastar el segundo si es el primero).
+    fn alguno(&mut self, a: Boton, b: Boton) -> bool {
+        self.pulsado(a) || self.pulsado(b)
+    }
+}
+
+/// Los pulsados, en el orden de [`Boton`].
+pub fn botones(f: impl Fn(Boton) -> bool) -> [bool; BOTONES] {
+    use Boton::*;
+    [Arriba, Abajo, Izquierda, Derecha, Cruz, Triangulo, Start].map(f)
+}
+
+/// Lo que la shell pide a la aplicación.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Salida {
+    /// Cargar las texturas de la pantalla: el primer `.rsc` que exista de la lista.
+    Recursos(Vec<String>),
+    /// Un efecto del banco de la shell (`Shell.VAB`), con su tono (0x10000, el suyo).
+    Sonido { id: u16, tono: u32 },
+    /// Reproducir un vídeo y llamar luego a [`Shell::video_acabado`].
+    Video {
+        ruta: String,
+        ultimo: u32,
+        doble: bool,
+    },
+    /// Jugar el nivel y llamar luego a [`Shell::volver`].
+    Jugar(Lanzado),
+    /// Guardar [`Shell::progreso`].
+    Guardar,
+    /// Leer la partida guardada y dársela a [`Shell::cargado`].
+    Cargar,
+    /// Cambiaron las opciones de sonido.
+    Opciones,
+}
+
+/// Por qué se volvió de un nivel (`g_LevelExitReason`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Razon {
+    /// Ganado (`REASON_WON`): con los objetivos principales o sin ellos.
+    Ganado,
+    /// Abandonado desde la pausa (`REASON_MENU`).
+    Menu,
+    /// Sin nivel: arranque o partida nueva (`REASON_TITLE`).
+    Titulo,
+    /// Ya apuntado (`REASON_DONE`).
+    Hecho,
+}
+
+// Órdenes (`CMD_*`, y las de cada pantalla sobre los mismos números).
+const SALIR: u8 = 2;
+const ANTERIOR: u8 = 3;
+const SIGUIENTE: u8 = 4;
+const DERECHA: u8 = 5;
+const IZQUIERDA: u8 = 6;
+const VOLVER: u8 = 7;
+const ESPECIAL: u8 = 10;
+const ESPECIAL2: u8 = 11;
+const ESPECIAL3: u8 = 12;
+const ESPECIAL4: u8 = 13;
+
+// Efectos comunes.
+const SFX_MOVER: u16 = 5;
+const SFX_ACEPTAR: u16 = 6;
+const SFX_ATRAS: u16 = 7;
+const SFX_NO: u16 = 0x17;
+
+/// Pasos quieto en el título hasta el vídeo de demostración (`g_TitleTimeout`, 32 s).
+pub const ESPERA_TITULO: i32 = 0x3C0;
+
+/// Las cifras de la evaluación: hasta 999 999.
+fn cifras(v: i64) -> String {
+    if v > 999_999 {
+        "999999".into()
+    } else {
+        v.max(0).to_string()
+    }
+}
+
+/// Posiciones de los números de la evaluación del nivel (`g_PmEvalNumPos`).
+const POS_PMEVAL: [[i32; 2]; 15] = [
+    [285, 61],
+    [371, 61],
+    [288, 71],
+    [224, 81],
+    [167, 91],
+    [280, 110],
+    [347, 121],
+    [319, 132],
+    [125, 159],
+    [134, 169],
+    [134, 178],
+    [165, 188],
+    [175, 198],
+    [333, 187],
+    [344, 198],
+];
+
+/// Las de la evaluación de la partida (`g_EvalNumPos`).
+const POS_EVAL: [[i32; 2]; 13] = [
+    [288, 71],
+    [224, 81],
+    [167, 91],
+    [280, 110],
+    [347, 121],
+    [319, 132],
+    [125, 159],
+    [134, 169],
+    [134, 178],
+    [165, 188],
+    [175, 198],
+    [333, 187],
+    [344, 198],
+];
+
+/// Estrellas de cada nivel en la pantalla de misiones (`k_LevelStarPos`).
+const POS_ESTRELLAS: [[[i32; 2]; 4]; 7] = [
+    [[340, 81], [274, 93], [231, 106], [0, 0]],
+    [[402, 79], [338, 93], [232, 106], [253, 119]],
+    [[308, 79], [372, 92], [285, 105], [169, 118]],
+    [[331, 81], [308, 93], [349, 106], [0, 0]],
+    [[343, 79], [383, 93], [372, 106], [236, 119]],
+    [[254, 80], [317, 93], [286, 106], [0, 0]],
+    [[299, 79], [331, 92], [278, 107], [0, 0]],
+];
+const POS_MEDALLAS: [[i32; 2]; 7] = [
+    [313, 68],
+    [430, 81],
+    [331, 93],
+    [448, 106],
+    [420, 120],
+    [446, 133],
+    [365, 147],
+];
+const NIVELES_MENU: [usize; 7] = [3, 4, 4, 3, 4, 3, 3];
+
+/// La shell.
+pub struct Shell {
+    pub menus: Menus,
+    /// La pantalla en curso.
+    pub actual: usize,
+    pub progreso: Progreso,
+    pub razon: Razon,
+    /// Lo último lanzado y si fue de la campaña (`LAUNCH_MISSION`).
+    pub lanzado: Lanzado,
+    pub de_campana: bool,
+    /// El resultado del último nivel.
+    pub resultado: Option<ResultadoNivel>,
+    /// Hay progreso sin guardar (`g_UnsavedProgress`).
+    pub sin_guardar: bool,
+    guardado: bool,
+    guardar_desde_mision: bool,
+    video_vuelta: u8,
+    video_de_galeria: bool,
+    video_de_titulo: bool,
+    video_tras_mision: bool,
+    nota: i16,
+    fundido: Fundido,
+    retardo: i32,
+    entrada: bool,
+    entrar: bool,
+    en_video: bool,
+    pub mando: Mando,
+    dejando: bool,
+    titulo_espera: i32,
+    titulo_agotado: bool,
+    titulo_voz: Option<i32>,
+    variante: u8,
+    ambiente: [i32; 3],
+    azar: u32,
+    guerra_pregunta: bool,
+    guerra_si: bool,
+    mision_lista: bool,
+    mision_eleccion: usize,
+    mision_nivel: usize,
+    postmis_orden: u8,
+    postmis_ultimo: bool,
+    audio_sube: [bool; 2],
+    /// Se acaba de cargar una partida.
+    cargada: bool,
+    /// Los números que se dibujan (evaluaciones): texto y posición.
+    numeros: Vec<(String, [i32; 2])>,
+    /// Tamaño de cada textura cargada, por nombre en minúsculas (lo pone la aplicación).
+    pub tamanos: HashMap<String, [i32; 2]>,
+    /// Lo pedido en el último paso.
+    pub salidas: Vec<Salida>,
+    /// Lo que se ve, en orden de dibujo, y lo que resta el fundido (0–255).
+    pub dibujos: Vec<Dibujo>,
+    pub resta: u8,
+    /// Acaba de salir de una pantalla: este fotograma es negro.
+    pub negro: bool,
+}
+
+impl Shell {
+    /// La shell al arrancar el juego (`Shell_Init` la primera vez): opciones por defecto, partida
+    /// nueva y el vídeo de EA. `variante` es la del título (1 o 2).
+    pub fn new(menus: Menus, variante: u8) -> Self {
+        let mut s = Self {
+            menus,
+            actual: 0,
+            progreso: Progreso::default(),
+            razon: Razon::Titulo,
+            lanzado: Lanzado::default(),
+            de_campana: false,
+            resultado: None,
+            sin_guardar: false,
+            guardado: false,
+            guardar_desde_mision: false,
+            video_vuelta: 0,
+            video_de_galeria: false,
+            video_de_titulo: false,
+            video_tras_mision: false,
+            nota: 0,
+            fundido: Fundido::new(Sentido::Entrada),
+            retardo: 8,
+            entrada: false,
+            entrar: true,
+            en_video: false,
+            mando: Mando::default(),
+            dejando: false,
+            titulo_espera: ESPERA_TITULO,
+            titulo_agotado: false,
+            titulo_voz: None,
+            variante,
+            ambiente: [0; 3],
+            azar: 0x1234_5678,
+            guerra_pregunta: false,
+            guerra_si: false,
+            mision_lista: true,
+            mision_eleccion: 0,
+            mision_nivel: 0,
+            postmis_orden: 0,
+            postmis_ultimo: false,
+            audio_sube: [true; 2],
+            cargada: false,
+            numeros: Vec::new(),
+            tamanos: HashMap::new(),
+            salidas: Vec::new(),
+            dibujos: Vec::new(),
+            resta: 0,
+            negro: false,
+        };
+        s.ir("m_movie_ea");
+        s
+    }
+
+    /// Empieza en otra pantalla (para pruebas y capturas).
+    pub fn empezar_en(&mut self, nombre: &str) {
+        self.ir(nombre);
+    }
+
+    /// El nombre de la pantalla en curso.
+    pub fn nombre(&self) -> &str {
+        &self.menus.pantallas[self.actual].nombre
+    }
+
+    fn ir(&mut self, nombre: &str) {
+        match self.menus.buscar(nombre) {
+            Some(i) => self.actual = i,
+            None => {
+                // Un enlace roto en el original deja la pantalla nula; aquí, el título.
+                self.actual = self.menus.buscar("m_title").unwrap_or(0);
+            }
+        }
+        self.entrar = true;
+    }
+
+    fn rand(&mut self) -> u32 {
+        self.azar = self.azar.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (self.azar >> 16) & 0x7FFF
+    }
+
+    fn p(&mut self) -> &mut Pantalla {
+        &mut self.menus.pantallas[self.actual]
+    }
+
+    fn sonido(&mut self, id: u16) {
+        self.salidas.push(Salida::Sonido { id, tono: 0x10000 });
+    }
+
+    fn cursor(&self) -> usize {
+        self.menus.pantallas[self.actual].cursor
+    }
+
+    fn fundir_salida(&mut self) {
+        self.fundido = Fundido::new(Sentido::Salida);
+        self.entrada = false;
+    }
+
+    /// El fundido de salida acabó: hay que elegir pantalla.
+    fn salida_hecha(&self) -> bool {
+        self.fundido.hecho && self.fundido.sentido == Sentido::Salida
+    }
+
+    /// La pantalla del enlace del elemento en curso.
+    fn enlace(&self) -> Option<usize> {
+        let p = &self.menus.pantallas[self.actual];
+        p.elementos.get(p.cursor).and_then(|e| e.enlace)
+    }
+
+    fn a(&mut self, siguiente: Option<usize>) {
+        self.actual = siguiente.unwrap_or_else(|| self.menus.buscar("m_title").unwrap_or(0));
+        self.entrar = true;
+        self.negro = true;
+    }
+
+    fn a_nombre(&mut self, n: &str) {
+        let i = self.menus.buscar(n);
+        self.a(i);
+    }
+
+    /// Un paso con los botones pulsados.
+    pub fn paso(&mut self, pulsados: [bool; BOTONES]) {
+        self.mando.actualizar(pulsados);
+        self.salidas.clear();
+        self.negro = false;
+        if self.en_video {
+            return;
+        }
+        if self.entrar {
+            self.entrar = false;
+            self.al_entrar();
+            if self.en_video {
+                return;
+            }
+        }
+        // `onDraw`: lo propio de la pantalla y `Screen_Draw`.
+        self.antes_de_dibujar();
+        let mut l = Lista::default();
+        self.numeros_a(&mut l);
+        let i = self.actual;
+        l.pantalla(&mut self.menus.pantallas[i]);
+        self.dibujos = l.ordenar();
+        if !self.fundido.hecho {
+            self.retardo = 8;
+            self.entrada = false;
+        } else {
+            self.retardo -= 1;
+            if self.retardo < 0 {
+                self.entrada = true;
+                self.retardo = -1;
+            }
+        }
+        self.resta = if self.fundido.hecho {
+            if self.fundido.sentido == Sentido::Salida {
+                255
+            } else {
+                0
+            }
+        } else {
+            self.fundido.paso()
+        };
+        let orden = if self.entrada { self.leer() } else { 0 };
+        self.atender(orden);
+    }
+
+    /// Acabó el vídeo que se pidió (`MovieMenu_OnCommand`). `saltado`: con START.
+    pub fn video_acabado(&mut self, saltado: bool) {
+        self.en_video = false;
+        let nombre = self.nombre().to_owned();
+        let p = &self.menus.pantallas[self.actual];
+        let tiene = |pre: &str| {
+            p.elementos
+                .iter()
+                .any(|e| e.nombre.starts_with(pre) && e.nombre.len() == pre.len() + 1)
+        };
+        let (breve, galeria) = (tiene("m_i_b"), tiene("m_i_g"));
+        if saltado && ["m_movie_ea", "m_movie_dwi", "m_movie_moh"].contains(&nombre.as_str()) {
+            return self.a_nombre("m_title");
+        }
+        if breve {
+            if self.video_de_titulo {
+                self.video_de_titulo = false;
+                return self.a_nombre("m_title");
+            }
+        } else if galeria {
+            if self.video_tras_mision {
+                self.video_tras_mision = false;
+                return self.a_nombre("m_pmeval");
+            }
+        } else if self.video_vuelta == 3 {
+            self.video_vuelta = 2;
+            return self.a_nombre("m_movie_mov_medal");
+        } else if (self.video_vuelta == 1 || self.video_vuelta == 2) && !self.video_de_galeria {
+            return self.a_nombre("m_postmis");
+        }
+        let e = self.enlace();
+        self.a(e);
+    }
+
+    /// Se vuelve de un nivel (`Shell_Init` al volver): con `resultado` si se ganó, sin él si se
+    /// abandonó desde la pausa.
+    pub fn volver(&mut self, resultado: Option<ResultadoNivel>) {
+        self.razon = if resultado.is_some() {
+            Razon::Ganado
+        } else {
+            Razon::Menu
+        };
+        self.resultado = resultado;
+        self.video_tras_mision = false;
+        self.video_de_titulo = false;
+        self.video_de_galeria = false;
+        self.video_vuelta = 0;
+        self.guardado = false;
+        self.guardar_desde_mision = false;
+        self.nota = 0;
+        self.fundido = Fundido::new(Sentido::Entrada);
+        let completo = self.resultado.as_ref().is_some_and(|r| r.completo);
+        let l = self.lanzado;
+        if self.de_campana && self.razon == Razon::Ganado {
+            if completo && l.ultimo() {
+                self.video_tras_mision = true;
+                self.ir(&format!("m_movie_g{}", l.mision + 1));
+            } else if completo && l.nivel == 1 && l.mision == 7 {
+                self.video_tras_mision = true;
+                self.ir("m_movie_g7");
+            } else {
+                self.ir("m_pmeval");
+            }
+        } else {
+            self.ir("m_title");
+        }
+    }
+
+    /// La partida leída tras [`Salida::Cargar`] (`Load_ApplyGame`).
+    pub fn cargado(&mut self, p: Option<Progreso>) {
+        if let Some(p) = p {
+            self.progreso = p;
+            self.razon = Razon::Hecho;
+            self.sin_guardar = false;
+            self.lanzado = Lanzado {
+                mision: self.progreso.mision,
+                nivel: self.progreso.nivel,
+            };
+            let m = self.progreso.mision;
+            self.progreso.nivel_de[m] = self.progreso.nivel;
+            self.cargada = true;
+            self.salidas.push(Salida::Opciones);
+            self.sonido(SFX_ACEPTAR);
+            self.fundir_salida();
+        } else {
+            self.sonido(SFX_NO);
+        }
+    }
+
+    /// `Progress_Update`.
+    fn apuntar(&mut self, seguir: bool) {
+        if self.razon != Razon::Ganado || !self.de_campana {
+            return;
+        }
+        if let Some(r) = self.resultado.clone() {
+            let l = self.lanzado;
+            self.progreso.apuntar(&l, &r, self.nota, seguir);
+        }
+        self.razon = Razon::Hecho;
+    }
+
+    /// `Game_SetLaunch(LAUNCH_MISSION)`.
+    fn lanzar(&mut self) {
+        self.lanzado = self.progreso.lanzar();
+        self.de_campana = true;
+        self.resultado = None;
+    }
+
+    /// `m_movie_bN` de la misión `mi`, o el informe si no es su primer nivel.
+    fn a_informe(&mut self, mi: usize, nivel: usize) {
+        self.video_de_titulo = false;
+        if nivel == 0 {
+            self.a_nombre(&format!("m_movie_b{}", mi + 1));
+        } else {
+            self.a_nombre("m_brief");
+        }
+    }
+
+    // ---- entrar -------------------------------------------------------------------------------
+
+    fn recursos(&mut self, base: &str) {
+        self.salidas.push(Salida::Recursos(vec![
+            format!(r"DATA\SCR1\{base}.RSC"),
+            format!(r"DATA\SCR2\{base}.RSC"),
+        ]));
+    }
+
+    fn al_entrar(&mut self) {
+        let nombre = self.nombre().to_owned();
+        self.numeros.clear();
+        if nombre.starts_with("m_movie_") {
+            let p = &self.menus.pantallas[self.actual];
+            if let Some(m) = p.fondo.as_ref().and_then(|f| f.peliculas.first()) {
+                self.salidas.push(Salida::Video {
+                    ruta: m.ruta.clone(),
+                    ultimo: m.ultimo.max(0) as u32,
+                    doble: m.doble,
+                });
+                self.en_video = true;
+            } else {
+                let e = self.enlace();
+                self.a(e);
+            }
+            return;
+        }
+        // `Screen_Enter`.
+        self.dejando = false;
+        match nombre.as_str() {
+            "m_title" => {
+                let v = self.variante;
+                self.recursos(&format!("MTITLE{v}"));
+                self.guardar_desde_mision = false;
+                self.titulo_espera = ESPERA_TITULO;
+                self.titulo_agotado = false;
+                self.titulo_voz = None;
+                let fila = if self.razon == Razon::Titulo { 1 } else { 0 };
+                let p = self.p();
+                let t: Vec<u32> = p.tabla.iter().skip(fila * 7).take(7).copied().collect();
+                for (k, e) in p.elementos.iter_mut().enumerate() {
+                    e.deshabilitado = t.get(k).is_some_and(|&v| v == 0);
+                }
+                // Fuera de esta versión: dos jugadores y galería.
+                for k in [4, 5] {
+                    if let Some(e) = p.elementos.get_mut(k) {
+                        e.deshabilitado = true;
+                    }
+                }
+                p.cursor = if fila == 1 { 1 } else { 0 };
+                for k in 0..3 {
+                    self.ambiente[k] = (self.rand() % 300 + 150) as i32;
+                }
+            }
+            "m_war" => {
+                self.recursos("MWAR");
+                self.guerra_pregunta = false;
+                self.guerra_si = false;
+            }
+            "m_mission" => {
+                self.recursos("MMISSION");
+                self.mision_lista = true;
+                self.mision_refrescar(None);
+                let p = self.p();
+                let e = &mut p.elementos[0];
+                if e.opciones.get(e.opcion).is_none_or(|o| o.deshabilitada) {
+                    e.opcion = 0;
+                }
+            }
+            "m_brief" => {
+                if self.progreso.mision == 6 {
+                    self.progreso.mision = 7;
+                }
+                let m = self.progreso.mision;
+                let (a, b) = (m + 1, self.progreso.nivel_de[m] + 1);
+                self.salidas.push(Salida::Recursos(vec![format!(
+                    r"DATA\SCR2\MBRIEF\M{a}\{b}.RSC"
+                )]));
+                let p = self.p();
+                for (k, e) in p.elementos.iter_mut().enumerate().take(3) {
+                    for (o, s) in e.opciones.iter_mut().zip(["l", "s", "r"]) {
+                        o.nombre = format!(r"mbrief\m{a}\l{b}\{}{s}.tim", k + 1);
+                    }
+                }
+                p.cursor = 0;
+            }
+            "m_pmeval" => {
+                self.recursos("MPMEVAL");
+                self.pmeval_entrar();
+            }
+            "m_postmis" => {
+                self.recursos("MPOSTMIS");
+                self.guardar_desde_mision = false;
+                self.postmis_ultimo = self.lanzado.ultimo();
+                self.postmis_preparar(false);
+            }
+            "m_option" => {
+                self.recursos("MOPTION");
+                let p = self.p();
+                // El vídeo lo oculta el original; contraseñas, trucos y mando quedan fuera.
+                for k in [0, 1, 2, 4] {
+                    if let Some(e) = p.elementos.get_mut(k) {
+                        e.deshabilitado = true;
+                        e.oculto = k == 4;
+                    }
+                }
+                if p.elementos.get(p.cursor).is_some_and(|e| e.deshabilitado) {
+                    dibujo::siguiente(p);
+                }
+            }
+            "m_audio" => {
+                self.recursos("MAUDIO");
+                let o = &self.progreso;
+                let v = [
+                    o.volumen_efectos,
+                    o.volumen_musica,
+                    o.sonido_mono,
+                    o.solo_ambiente,
+                ];
+                let p = self.p();
+                for (e, v) in p.elementos.iter_mut().zip(v) {
+                    e.opcion = usize::from(v).min(e.opciones.len().saturating_sub(1));
+                }
+                if let Some(f) = &mut p.fondo {
+                    for k in [3, 4] {
+                        if let Some(o) = f.opciones.get_mut(k) {
+                            o.oculta = true;
+                        }
+                    }
+                }
+            }
+            "m_commend" => {
+                self.recursos("MCOMMEND");
+                self.p().cursor = 1;
+            }
+            "m_medals" => {
+                self.recursos("MMEDALS");
+                let m = self.progreso.medallas;
+                let bits = [1, 2, 4, 8, 0x10, 0x20, 0x80, 0x100, 0x200, 0x400, 0x800];
+                let p = self.p();
+                for (e, b) in p.elementos.iter_mut().zip(bits) {
+                    let tiene = m & b != 0;
+                    e.deshabilitado = !tiene;
+                    e.oculto = !tiene;
+                }
+                let ocultar: &[usize] = if m & MEDALLA_HONOR != 0 {
+                    &[8, 9]
+                } else if m & 0x400 != 0 {
+                    &[8]
+                } else {
+                    &[]
+                };
+                for &k in ocultar {
+                    p.elementos[k].oculto = true;
+                    p.elementos[k].deshabilitado = true;
+                }
+                p.cursor = p
+                    .elementos
+                    .iter()
+                    .position(|e| !e.deshabilitado)
+                    .unwrap_or(0);
+            }
+            "m_eval" => {
+                self.recursos("MEVAL");
+                self.eval_entrar();
+            }
+            "m_save" => self.recursos("MSAVE"),
+            "m_load" => self.recursos("MLOAD"),
+            otra => {
+                let base = format!("M{}", otra.trim_start_matches("m_").to_uppercase());
+                self.recursos(&base);
+            }
+        }
+        self.fundido = Fundido::new(Sentido::Entrada);
+        self.entrada = false;
+        self.retardo = 8;
+    }
+
+    // ---- dibujar ------------------------------------------------------------------------------
+
+    fn antes_de_dibujar(&mut self) {
+        if self.nombre() == "m_title" {
+            let c = self.cursor();
+            let v = self.variante;
+            if let Some(f) = &mut self.p().fondo {
+                let mut ver = |k: usize, si: bool| {
+                    if let Some(o) = f.opciones.get_mut(k) {
+                        o.oculta = !si;
+                    }
+                };
+                ver(3, c != 6);
+                ver(4, c == 6);
+                if v == 1 {
+                    ver(6, c == 2);
+                } else {
+                    ver(5, c != 5);
+                    ver(6, c == 5);
+                }
+            }
+        }
+    }
+
+    /// Los números de las evaluaciones, con las cifras del elemento `*_dummy_numbers` (cada cifra,
+    /// tan ancha como su textura).
+    fn numeros_a(&mut self, l: &mut Lista) {
+        if self.numeros.is_empty() {
+            return;
+        }
+        let i = self.actual;
+        let p = &mut self.menus.pantallas[i];
+        let Some(k) = p
+            .elementos
+            .iter()
+            .position(|e| e.nombre.ends_with("_dummy_numbers"))
+        else {
+            return;
+        };
+        for (texto, [x0, y]) in &self.numeros {
+            let mut x = *x0;
+            for c in texto.bytes() {
+                let d = usize::from(c - b'0');
+                let Some(img) = p.elementos[k].opciones.get_mut(d) else {
+                    continue;
+                };
+                let w = self
+                    .tamanos
+                    .get(&img.nombre.to_ascii_lowercase())
+                    .map_or(8, |t| t[0]);
+                let (ox, oy, od) = (img.x, img.y, img.profundidad);
+                img.x = x;
+                img.y = *y;
+                img.profundidad = 0x3FC;
+                l.fija(img);
+                img.x = ox;
+                img.y = oy;
+                img.profundidad = od;
+                x += w;
+            }
+        }
+    }
+
+    // ---- leer el mando ------------------------------------------------------------------------
+
+    fn izq_der(&mut self) -> u8 {
+        use Boton::*;
+        if self.mando.pulsado(Izquierda) {
+            self.sonido(SFX_MOVER);
+            ANTERIOR
+        } else if self.mando.pulsado(Derecha) {
+            self.sonido(SFX_MOVER);
+            SIGUIENTE
+        } else {
+            0
+        }
+    }
+
+    fn cuatro(&mut self) -> u8 {
+        use Boton::*;
+        if self.mando.alguno(Izquierda, Arriba) {
+            self.sonido(SFX_MOVER);
+            ANTERIOR
+        } else if self.mando.alguno(Derecha, Abajo) {
+            self.sonido(SFX_MOVER);
+            SIGUIENTE
+        } else {
+            0
+        }
+    }
+
+    fn aceptar(&mut self) -> bool {
+        self.mando.alguno(Boton::Start, Boton::Cruz)
+    }
+
+    fn leer(&mut self) -> u8 {
+        use Boton::*;
+        let c = self.cursor();
+        match self.nombre().to_owned().as_str() {
+            "m_title" => {
+                if self.titulo_voz.is_some() {
+                    return 0;
+                }
+                if self.titulo_espera <= 0 {
+                    self.titulo_agotado = true;
+                    return ESPECIAL;
+                }
+                self.titulo_espera -= 1;
+                if self.aceptar() {
+                    self.titulo_espera = ESPERA_TITULO;
+                    return SALIR;
+                }
+                let o = self.izq_der();
+                if o != 0 {
+                    self.titulo_espera = ESPERA_TITULO;
+                }
+                o
+            }
+            "m_war" => {
+                if self.guerra_pregunta {
+                    if self.mando.pulsado(Triangulo) {
+                        self.sonido(SFX_ATRAS);
+                        return ESPECIAL2;
+                    }
+                    if self.mando.alguno(Izquierda, Derecha) {
+                        self.sonido(SFX_MOVER);
+                        return ESPECIAL3;
+                    }
+                    if self.aceptar() {
+                        if self.guerra_si {
+                            self.sonido(SFX_ACEPTAR);
+                            return ESPECIAL4;
+                        }
+                        self.sonido(SFX_ATRAS);
+                        return ESPECIAL2;
+                    }
+                    return 0;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return VOLVER;
+                }
+                if self.aceptar() {
+                    if c == 4 {
+                        if self.sin_guardar {
+                            self.sonido(0x20);
+                            self.guerra_pregunta = true;
+                            return ESPECIAL;
+                        }
+                        self.sonido(SFX_ACEPTAR);
+                    } else {
+                        self.sonido([0x22, 0x21, 0x1F, 0x20][c.min(3)]);
+                    }
+                    return SALIR;
+                }
+                self.izq_der()
+            }
+            "m_mission" => {
+                if self.aceptar() {
+                    self.sonido(SFX_ACEPTAR);
+                    if self.mision_lista {
+                        self.mision_lista = false;
+                        return VOLVER;
+                    }
+                    return DERECHA;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    if self.mision_lista {
+                        return SALIR;
+                    }
+                    self.mision_lista = true;
+                    return IZQUIERDA;
+                }
+                self.cuatro()
+            }
+            "m_brief" => {
+                if self.mando.pulsado(Triangulo) {
+                    if c > 0 {
+                        self.sonido(SFX_MOVER);
+                        return DERECHA;
+                    }
+                    self.sonido(SFX_ATRAS);
+                    return IZQUIERDA;
+                }
+                if self.mando.pulsado(Start) {
+                    self.sonido(SFX_ACEPTAR);
+                    return SALIR;
+                }
+                if self.mando.pulsado(Cruz) {
+                    self.sonido(SFX_MOVER);
+                    return ANTERIOR;
+                }
+                if self.mando.pulsado(Izquierda) {
+                    return DERECHA;
+                }
+                if self.mando.pulsado(Derecha) {
+                    return SIGUIENTE;
+                }
+                0
+            }
+            "m_pmeval" | "m_eval" | "m_medals" => {
+                if self.aceptar() {
+                    self.sonido(SFX_ACEPTAR);
+                    return SALIR;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return SALIR;
+                }
+                if self.nombre() == "m_medals" {
+                    self.izq_der()
+                } else {
+                    0
+                }
+            }
+            "m_postmis" => {
+                let fila = c == 4 || c == 5;
+                let op = self.menus.pantallas[self.actual].elementos[c].opcion;
+                if self.aceptar() {
+                    self.sonido(SFX_ACEPTAR);
+                    return match c {
+                        0 => SALIR,
+                        1 => ESPECIAL3,
+                        2 => DERECHA,
+                        3 if self.sin_guardar => VOLVER,
+                        3 => 9,
+                        4 if op == 0 => ESPECIAL3,
+                        5 if op == 0 => 9,
+                        _ => {
+                            self.salidas.pop();
+                            self.sonido(SFX_ATRAS);
+                            8
+                        }
+                    };
+                }
+                if fila && self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return 8;
+                }
+                match self.cuatro() {
+                    ANTERIOR if fila => 11,
+                    SIGUIENTE if fila => ESPECIAL,
+                    o => o,
+                }
+            }
+            "m_audio" => {
+                if self.aceptar() {
+                    self.sonido(if c >= 2 { 0xB } else { 0xE });
+                    return DERECHA;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return SALIR;
+                }
+                self.izq_der()
+            }
+            "m_commend" => {
+                if self.aceptar() {
+                    self.sonido(if c == 0 { SFX_ACEPTAR } else { 0x1F });
+                    return SALIR;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return VOLVER;
+                }
+                self.izq_der()
+            }
+            "m_save" | "m_load" => {
+                if self.aceptar() {
+                    return ESPECIAL;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return VOLVER;
+                }
+                0
+            }
+            _ => {
+                // `OptionMenu_OnInput`.
+                if self.aceptar() {
+                    return SALIR;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return VOLVER;
+                }
+                self.izq_der()
+            }
+        }
+    }
+
+    // ---- atender la orden ---------------------------------------------------------------------
+
+    fn atender(&mut self, orden: u8) {
+        let nombre = self.nombre().to_owned();
+        if nombre == "m_title" {
+            self.titulo_ambiente();
+            if let Some(n) = &mut self.titulo_voz {
+                *n += 1;
+                if *n >= 41 {
+                    self.titulo_voz = None;
+                    self.fundir_salida();
+                }
+                return;
+            }
+        }
+        if !self.fundido.hecho {
+            return;
+        }
+        if self.salida_hecha() {
+            return self.elegir_siguiente(&nombre);
+        }
+        let c = self.cursor();
+        match (nombre.as_str(), orden) {
+            (_, 0) => {}
+            ("m_title", ESPECIAL) => self.fundir_salida(),
+            ("m_title", SALIR) => {
+                let enlace = self
+                    .enlace()
+                    .map(|i| self.menus.pantallas[i].nombre.clone());
+                match (c, enlace.as_deref()) {
+                    (3, _) => {
+                        let id = 0x32 + (self.rand() % 3) as u16;
+                        self.sonido(id);
+                        self.titulo_voz = Some(0);
+                        return;
+                    }
+                    (0 | 1, _) => self.sonido(SFX_ACEPTAR),
+                    (_, Some("m_option")) => self.sonido(10),
+                    (_, Some("m_gallery")) => self.sonido(0x19),
+                    (_, Some("m_war")) => self.sonido(0x1E),
+                    (_, Some("m_play")) => self.sonido(0x28),
+                    _ => self.sonido(SFX_ACEPTAR),
+                }
+                self.fundir_salida();
+            }
+            ("m_war", ESPECIAL2) => self.guerra_pregunta = false,
+            ("m_war", ESPECIAL3) => self.guerra_si = !self.guerra_si,
+            ("m_war", ESPECIAL4) => {
+                self.guerra_pregunta = false;
+                self.fundir_salida();
+            }
+            ("m_war", ESPECIAL) => {}
+            ("m_mission", VOLVER) => {
+                let m = self.menus.pantallas[self.actual].elementos[0].opcion;
+                self.mision_refrescar(Some(m + 1));
+            }
+            ("m_mission", IZQUIERDA) => self.mision_refrescar(None),
+            ("m_mission", DERECHA) => {
+                let p = &self.menus.pantallas[self.actual];
+                self.mision_eleccion = p.elementos[0].opcion;
+                self.mision_nivel = p.elementos[1].opcion;
+                self.dejando = true;
+                self.fundir_salida();
+            }
+            ("m_mission", ANTERIOR) => {
+                let p = self.p();
+                let c = p.cursor;
+                dibujo::izquierda(&mut p.elementos[c]);
+            }
+            ("m_mission", SIGUIENTE) => {
+                let p = self.p();
+                let c = p.cursor;
+                dibujo::derecha(&mut p.elementos[c]);
+            }
+            ("m_brief", IZQUIERDA) => self.fundir_salida(),
+            ("m_brief", ANTERIOR) => {
+                if c + 1 >= 3 {
+                    self.dejando = true;
+                    self.fundir_salida();
+                } else {
+                    self.p().cursor += 1;
+                }
+            }
+            ("m_brief", SALIR) => {
+                self.dejando = true;
+                self.fundir_salida();
+            }
+            ("m_brief", SIGUIENTE) => {
+                if c + 1 < 3 {
+                    self.sonido(SFX_MOVER);
+                    self.p().cursor += 1;
+                }
+            }
+            ("m_brief", DERECHA) => {
+                if c > 0 {
+                    self.sonido(SFX_MOVER);
+                    self.p().cursor -= 1;
+                }
+            }
+            ("m_postmis", SALIR | DERECHA | ESPECIAL3 | 9) => {
+                self.postmis_orden = orden;
+                self.fundir_salida();
+            }
+            ("m_postmis", VOLVER) => self.postmis_preparar(true),
+            ("m_postmis", 8) => self.postmis_preparar(false),
+            ("m_postmis", 11 | ESPECIAL) => {
+                let p = self.p();
+                let c = p.cursor;
+                if orden == 11 {
+                    dibujo::izquierda(&mut p.elementos[c]);
+                } else {
+                    dibujo::derecha(&mut p.elementos[c]);
+                }
+            }
+            ("m_audio", DERECHA) => self.audio_cambiar(c),
+            ("m_option", SALIR) => {
+                self.sonido(match c {
+                    0 => 0x15,
+                    1 => 0x1F,
+                    _ => 0x14,
+                });
+                self.fundir_salida();
+            }
+            ("m_save", ESPECIAL) => {
+                if self.guardar_desde_mision {
+                    self.apuntar(true);
+                }
+                self.salidas.push(Salida::Guardar);
+                self.sin_guardar = false;
+                self.guardado = true;
+                self.sonido(SFX_ACEPTAR);
+                self.fundir_salida();
+            }
+            ("m_load", ESPECIAL) => self.salidas.push(Salida::Cargar),
+            (_, SALIR) => self.fundir_salida(),
+            (_, VOLVER) => {
+                self.dejando = true;
+                self.fundir_salida();
+            }
+            (_, ANTERIOR) => dibujo::anterior(self.p()),
+            (_, SIGUIENTE) => dibujo::siguiente(self.p()),
+            _ => {}
+        }
+    }
+
+    /// Acabó el fundido de salida: la pantalla siguiente.
+    fn elegir_siguiente(&mut self, nombre: &str) {
+        let c = self.cursor();
+        match nombre {
+            "m_title" => {
+                if self.titulo_agotado {
+                    return self.a_nombre("m_movie_demo");
+                }
+                if c == 3 {
+                    if self.progreso.mision == 6 {
+                        self.progreso.mision = 7;
+                    }
+                    self.video_de_titulo = true;
+                    let m = self.progreso.mision;
+                    return self.a_nombre(&format!("m_movie_b{}", m + 1));
+                }
+                if c < 2 {
+                    if self.progreso.mision == 6 {
+                        self.progreso.mision = 7;
+                    }
+                    let m = self.progreso.mision;
+                    let n = self.progreso.nivel_de[m];
+                    self.a_informe(m, n);
+                    self.lanzar();
+                    return;
+                }
+                let e = self.enlace();
+                self.a(e)
+            }
+            "m_war" => {
+                if self.dejando {
+                    return self.a_nombre("m_title");
+                }
+                if c == 4 {
+                    self.nueva_partida();
+                    self.lanzar();
+                    let m = self.progreso.mision;
+                    return self.a_informe(m, 0);
+                }
+                let e = self.enlace();
+                self.a(e)
+            }
+            "m_mission" => {
+                if !self.dejando {
+                    let e = self.enlace();
+                    return self.a(e);
+                }
+                let pick = self.mision_eleccion;
+                let mi = if pick == 6 { 7 } else { pick };
+                self.progreso.mision = mi;
+                self.progreso.nivel_de[mi] = self.mision_nivel;
+                self.a_informe(pick, self.mision_nivel);
+                self.lanzar();
+            }
+            "m_brief" => {
+                if !self.dejando
+                    && let Some(e) = self.enlace()
+                {
+                    return self.a(Some(e));
+                }
+                // `g_ShellDone`: al nivel.
+                let l = self.lanzado;
+                self.salidas.push(Salida::Jugar(l));
+                self.entrar = true;
+                self.negro = true;
+            }
+            "m_pmeval" => {
+                match self.video_vuelta {
+                    0 => {
+                        let e = self.enlace();
+                        self.a(e)
+                    }
+                    2 => self.a_nombre("m_movie_mov_medal"),
+                    _ => self.a_nombre("m_movie_moh_medal"),
+                }
+                self.video_de_galeria = false;
+            }
+            "m_postmis" => {
+                let completo = self.resultado.as_ref().is_some_and(|r| r.completo);
+                match self.postmis_orden {
+                    DERECHA => {
+                        if completo {
+                            self.apuntar(false);
+                        }
+                        let l = self.lanzado;
+                        self.progreso.mision = l.mision;
+                        self.progreso.nivel_de[l.mision] = l.nivel;
+                        self.a_informe(l.mision, l.nivel);
+                        self.lanzar();
+                    }
+                    ESPECIAL3 => {
+                        if !self.guardado {
+                            self.apuntar(true);
+                        }
+                        self.lanzar();
+                        self.a_nombre("m_brief");
+                    }
+                    9 => {
+                        if !self.guardado && completo {
+                            self.apuntar(true);
+                        }
+                        self.a_nombre("m_title");
+                    }
+                    _ => {
+                        self.guardar_desde_mision = true;
+                        let e = self.menus.buscar("m_save");
+                        self.a(e);
+                    }
+                }
+            }
+            "m_save" => {
+                if self.guardar_desde_mision {
+                    self.guardar_desde_mision = false;
+                    self.a_nombre("m_postmis")
+                } else {
+                    self.a_nombre("m_war")
+                }
+            }
+            "m_load" => {
+                if std::mem::take(&mut self.cargada) {
+                    self.a_nombre("m_title")
+                } else {
+                    self.a_nombre("m_war")
+                }
+            }
+            "m_commend" => {
+                if self.dejando {
+                    return self.a_nombre("m_war");
+                }
+                let e = self.enlace();
+                self.a(e)
+            }
+            _ => {
+                if self.dejando {
+                    let destino = match nombre {
+                        "m_audio" | "m_medals" | "m_eval" => None,
+                        _ => Some("m_title"),
+                    };
+                    if let Some(d) = destino {
+                        return self.a_nombre(d);
+                    }
+                }
+                let e = self.enlace();
+                self.a(e)
+            }
+        }
+    }
+
+    /// `Opts_NewGame`: deja las opciones de sonido.
+    fn nueva_partida(&mut self) {
+        let o = &self.progreso;
+        let (a, b, c, d) = (
+            o.volumen_musica,
+            o.volumen_efectos,
+            o.sonido_mono,
+            o.solo_ambiente,
+        );
+        self.progreso = Progreso {
+            volumen_musica: a,
+            volumen_efectos: b,
+            sonido_mono: c,
+            solo_ambiente: d,
+            ..Progreso::default()
+        };
+        self.razon = Razon::Titulo;
+        self.sin_guardar = false;
+    }
+
+    // ---- título -------------------------------------------------------------------------------
+
+    fn titulo_ambiente(&mut self) {
+        if !self.fundido.hecho || self.fundido.sentido == Sentido::Salida {
+            return;
+        }
+        if self.ambiente[0] <= 0 {
+            let id = (self.rand() % 2 + 1) as u16;
+            self.sonido(id);
+            self.ambiente[0] = (self.rand() % 300 + 150) as i32;
+        } else if self.ambiente[1] <= 0 {
+            let id = if self.rand() % 2 == 0 { 8 } else { 9 };
+            let tono = self.rand() % 0xC000 + 0xC000;
+            self.salidas.push(Salida::Sonido { id, tono });
+            self.ambiente[1] = (self.rand() % 300 + 150) as i32;
+        } else if self.ambiente[2] <= 0 {
+            self.sonido(0);
+            self.ambiente[2] = (self.rand() % 300 + 150) as i32;
+        }
+        for a in &mut self.ambiente {
+            *a -= 1;
+        }
+    }
+
+    // ---- misiones -----------------------------------------------------------------------------
+
+    /// Si el nivel `k` (desde 1) de la misión del menú `m` (desde 1) está abierto, y sus estrellas.
+    fn estado_nivel(&self, m: usize, k: usize) -> (bool, usize) {
+        let mi = if m == 7 { 7 } else { m - 1 };
+        let ab = self.progreso.abierto(mi, k - 1);
+        let nota = self.progreso.nota(mi, k - 1);
+        (ab, (nota + 1).max(0) as usize)
+    }
+
+    /// `Mission_Refresh`: la lista de misiones (`None`) o los niveles de una.
+    fn mision_refrescar(&mut self, mision: Option<usize>) {
+        let abiertas: Vec<bool> = (1..=7).map(|m| self.estado_nivel(m, 1).0).collect();
+        let medallas = self.progreso.medallas;
+        let niveles: Vec<(bool, usize)> = match mision {
+            Some(m) => (1..=4).map(|k| self.estado_nivel(m, k)).collect(),
+            None => Vec::new(),
+        };
+        let p = self.p();
+        // `Mission_HideAll`.
+        for e in p.elementos.iter_mut().take(5) {
+            for o in &mut e.opciones {
+                o.oculta = true;
+                o.deshabilitada = true;
+            }
+        }
+        p.elementos[1].oculto = true;
+        p.elementos[1].deshabilitado = true;
+        if let Some(f) = &mut p.fondo {
+            for o in f.opciones.iter_mut().skip(3) {
+                o.oculta = true;
+            }
+        }
+        let medalla_bit = |i: usize| 1u32 << if i == 6 { 7 } else { i };
+        match mision {
+            None => {
+                for (i, &ab) in abiertas.iter().enumerate() {
+                    for k in [2 * i, 2 * i + 1] {
+                        if let Some(o) = p.elementos[4].opciones.get_mut(k) {
+                            o.oculta = !ab;
+                        }
+                    }
+                    if let Some(o) = p.elementos[0].opciones.get_mut(i) {
+                        o.oculta = !ab;
+                        o.deshabilitada = !ab;
+                    }
+                    if let Some(f) = &mut p.fondo
+                        && let Some(o) = f.opciones.get_mut(15 + i)
+                        && medallas & medalla_bit(i) != 0
+                        && ab
+                    {
+                        o.oculta = false;
+                        [o.x, o.y] = POS_MEDALLAS[i];
+                    }
+                }
+                p.cursor = 0;
+            }
+            Some(m) => {
+                for k in [2 * m - 2, 2 * m - 1] {
+                    if let Some(o) = p.elementos[2].opciones.get_mut(k) {
+                        o.oculta = false;
+                    }
+                }
+                let mut s = 3;
+                let primero = (m - 1) * 8;
+                for i in primero..primero + 8 {
+                    let k = (i - primero) / 2 + 1;
+                    let (ab, estrellas) = niveles[k - 1];
+                    let visible = NIVELES_MENU[m - 1] >= k && ab;
+                    if let Some(o) = p.elementos[3].opciones.get_mut(i) {
+                        o.oculta = !visible;
+                    }
+                    if visible && i & 1 == 1 {
+                        let [mut x, y] = POS_ESTRELLAS[m - 1][k - 1];
+                        for _ in 0..estrellas {
+                            if let Some(f) = &mut p.fondo
+                                && let Some(o) = f.opciones.get_mut(s)
+                            {
+                                o.x = x;
+                                o.y = y;
+                                o.oculta = false;
+                            }
+                            s += 1;
+                            x += 0x14;
+                        }
+                    }
+                }
+                let fila = &mut p.elementos[1];
+                fila.oculto = false;
+                fila.deshabilitado = false;
+                fila.opcion = 0;
+                for (i, o) in fila.opciones.iter_mut().enumerate().take(4) {
+                    let ab = niveles[i].0 && i < NIVELES_MENU[m - 1];
+                    o.oculta = !ab;
+                    o.deshabilitada = !ab;
+                }
+                p.cursor = 1;
+                if let Some(f) = &mut p.fondo
+                    && let Some(o) = f.opciones.get_mut(m + 14)
+                    && medallas & medalla_bit(m - 1) != 0
+                {
+                    o.oculta = false;
+                    o.x = POS_MEDALLAS[m - 1][0];
+                    o.y = 68;
+                }
+            }
+        }
+    }
+
+    // ---- evaluación ---------------------------------------------------------------------------
+
+    fn pmeval_entrar(&mut self) {
+        let Some(r) = self.resultado.clone() else {
+            return;
+        };
+        self.guardado = false;
+        if r.completo {
+            self.sin_guardar = true;
+        }
+        let e = &r.estadisticas;
+        let z = super::progreso::Zonas::de(&e.zonas);
+        let pct = if e.disparos != 0 {
+            ((e.aciertos as f32 / e.disparos as f32 * 100.0) as i64).min(100)
+        } else {
+            0
+        };
+        let v: [i64; 15] = [
+            r.cumplidos as i64,
+            r.objetivos as i64,
+            e.disparos.into(),
+            e.aciertos.into(),
+            pct,
+            e.recibidos.into(),
+            e.rotos.into(),
+            e.bajas.into(),
+            z.cabeza.into(),
+            z.torso.into(),
+            z.pieza8.into(),
+            z.piernas_a.into(),
+            z.piernas_b.into(),
+            z.brazos_a.into(),
+            z.brazos_b.into(),
+        ];
+        self.numeros = v
+            .iter()
+            .zip(POS_PMEVAL)
+            .map(|(&n, pos)| (cifras(n), pos))
+            .collect();
+        let l = self.lanzado;
+        // El arma favorita (la primera con más bajas).
+        let mut mejor = (0usize, 0u32);
+        for (i, &k) in r.bajas_arma.iter().enumerate().take(13) {
+            if k > mejor.1 {
+                mejor = (i, k);
+            }
+        }
+        // La zona más tocada (la última con más golpes) y su frase.
+        let grupos = [
+            z.cabeza,
+            z.torso,
+            z.pieza8,
+            z.piernas_a + z.piernas_b,
+            z.brazos_a + z.brazos_b,
+        ];
+        let mut g = (0usize, 0u32);
+        for (i, &n) in grupos.iter().enumerate() {
+            if n >= g.1 {
+                g = (i, n);
+            }
+        }
+        let (base, n) = [(13, 5), (5, 4), (9, 4), (2, 3), (0, 2)][g.0];
+        let frase = base + (self.rand() % n) as usize;
+        self.nota = Progreso::calificar(&l, &r);
+        let truco = r.completo
+            && (self.progreso.truco_ganado(&l, Some(self.nota)).is_some()
+                || (self.progreso.medallas_nuevas(&l, Some(self.nota)) & MEDALLA_HONOR != 0
+                    && self.progreso.trucos & TRUCO_INVENCIBLE == 0));
+        let medallas = if r.completo {
+            self.progreso.medallas_nuevas(&l, Some(self.nota))
+        } else {
+            0
+        };
+        self.video_vuelta = match (medallas & MEDALLA_DWI != 0, medallas & MEDALLA_HONOR != 0) {
+            (true, true) => 3,
+            (true, false) => 2,
+            (false, true) => 1,
+            _ => 0,
+        };
+        let nota = self.nota;
+        let largo_pct = self.numeros[4].0.len() as i32;
+        let p = self.p();
+        let e = &mut p.elementos;
+        if let Some(fav) = e.get_mut(2) {
+            fav.oculto = mejor.1 == 0;
+            fav.opcion = mejor.0;
+        }
+        if let Some(mis) = e.get_mut(1) {
+            let t = (l.mision as i32 + 1, l.nivel as i32 + 1);
+            mis.opcion = mis
+                .opciones
+                .iter()
+                .position(|o| (o.w, o.h) == t)
+                .unwrap_or(0);
+        }
+        if let Some(gun) = e.get_mut(3) {
+            gun.oculto = g.1 == 0;
+            gun.opcion = frase;
+        }
+        if let Some(ov) = e.get_mut(4) {
+            ov.opcion = nota.max(0) as usize;
+        }
+        if let Some(f) = &mut p.fondo {
+            let mut ver = |k: usize, si: bool| {
+                if let Some(o) = f.opciones.get_mut(k) {
+                    o.oculta = !si;
+                }
+            };
+            ver(4, medallas != 0);
+            ver(5, truco);
+            ver(6, !r.completo);
+            ver(7, !r.completo);
+            if let Some(o) = f.opciones.get_mut(3) {
+                o.x = largo_pct * 8 + 0xA7;
+            }
+        }
+    }
+
+    fn eval_entrar(&mut self) {
+        let o = &self.progreso;
+        let z = o.zonas;
+        let pct = if o.disparos != 0 {
+            ((o.aciertos as f32 / o.disparos as f32 * 100.0) as i64).clamp(0, 100)
+        } else {
+            0
+        };
+        let v: [i64; 13] = [
+            o.disparos.into(),
+            o.aciertos.into(),
+            pct,
+            o.recibidos.into(),
+            o.rotos.into(),
+            o.bajas.into(),
+            z.cabeza.into(),
+            z.torso.into(),
+            z.pieza8.into(),
+            z.piernas_a.into(),
+            z.piernas_b.into(),
+            z.brazos_a.into(),
+            z.brazos_b.into(),
+        ];
+        self.numeros = v
+            .iter()
+            .zip(POS_EVAL)
+            .map(|(&n, pos)| (cifras(n), pos))
+            .collect();
+        let mut mejor = (0usize, 0u32);
+        for (i, &k) in o.bajas_arma.iter().enumerate() {
+            if k >= mejor.1 {
+                mejor = (i, k);
+            }
+        }
+        let grupos = [
+            z.cabeza,
+            z.torso,
+            z.pieza8,
+            z.piernas_a + z.piernas_b,
+            z.brazos_a + z.brazos_b,
+        ];
+        let mut g = (0usize, 0u32);
+        for (i, &n) in grupos.iter().enumerate() {
+            if n >= g.1 {
+                g = (i, n);
+            }
+        }
+        if self.progreso.foto_nueva {
+            let (base, n) = [(13, 5), (5, 4), (9, 4), (2, 3), (0, 2)][g.0];
+            self.progreso.foto = (base + self.rand() % n) as u8;
+            self.progreso.foto_nueva = false;
+        }
+        let foto = usize::from(self.progreso.foto);
+        let largo = self.numeros[2].0.len() as i32;
+        let p = self.p();
+        if let Some(fav) = p.elementos.get_mut(1) {
+            fav.oculto = mejor.1 == 0;
+            fav.opcion = mejor.0;
+        }
+        if let Some(gun) = p.elementos.get_mut(2) {
+            gun.oculto = g.1 == 0;
+            gun.opcion = foto;
+        }
+        if let Some(f) = &mut p.fondo
+            && let Some(o) = f.opciones.get_mut(3)
+        {
+            o.x = largo * 8 + 0xA7;
+        }
+    }
+
+    // ---- fin de misión ------------------------------------------------------------------------
+
+    /// `PostMis_Setup`: lo que se ofrece; con `pregunta`, el «¿seguro?» de volver al cuartel.
+    fn postmis_preparar(&mut self, pregunta: bool) {
+        let completo = self.resultado.as_ref().is_some_and(|r| r.completo);
+        let ver = [
+            self.sin_guardar,
+            completo && !self.postmis_ultimo,
+            !(completo && self.guardado),
+            true,
+        ];
+        let p = self.p();
+        if let Some(f) = &mut p.fondo {
+            for (k, &v) in ver.iter().enumerate() {
+                for j in [3 + k, 7 + k] {
+                    if let Some(o) = f.opciones.get_mut(j) {
+                        o.oculta = pregunta || !v;
+                    }
+                }
+            }
+            for j in 11..14 {
+                if let Some(o) = f.opciones.get_mut(j) {
+                    o.oculta = !pregunta;
+                }
+            }
+        }
+        for (k, &v) in ver.iter().enumerate() {
+            if let Some(e) = p.elementos.get_mut(k) {
+                e.oculto = pregunta || !v;
+                e.deshabilitado = pregunta || !v;
+            }
+        }
+        let antes = p.cursor;
+        for k in [4, 5] {
+            if let Some(e) = p.elementos.get_mut(k) {
+                let si = pregunta && k == 5;
+                e.oculto = !si;
+                e.deshabilitado = !si;
+                if si {
+                    e.opcion = 1;
+                }
+            }
+        }
+        p.cursor = if pregunta {
+            5
+        } else if antes == 4 {
+            1
+        } else if antes == 5 {
+            3
+        } else {
+            (0..4).find(|&k| !p.elementos[k].deshabilitado).unwrap_or(3)
+        };
+    }
+
+    // ---- sonido -------------------------------------------------------------------------------
+
+    fn audio_cambiar(&mut self, c: usize) {
+        let i = self.actual;
+        let e = &mut self.menus.pantallas[i].elementos[c];
+        let n = e.opciones.len();
+        if c < 2 {
+            let sube = &mut self.audio_sube[c];
+            if *sube {
+                if e.opcion + 1 >= n {
+                    *sube = false;
+                    e.opcion = e.opcion.saturating_sub(1);
+                } else {
+                    e.opcion += 1;
+                }
+            } else if e.opcion == 0 {
+                *sube = true;
+                e.opcion = (e.opcion + 1).min(n.saturating_sub(1));
+            } else {
+                e.opcion -= 1;
+            }
+        } else {
+            dibujo::derecha(e);
+        }
+        let v = self.menus.pantallas[self.actual].elementos[c].opcion as u8;
+        let o = &mut self.progreso;
+        match c {
+            0 => o.volumen_efectos = v,
+            1 => o.volumen_musica = v,
+            2 => o.sonido_mono = v,
+            _ => o.solo_ambiente = v,
+        }
+        self.salidas.push(Salida::Opciones);
+    }
+}
+
+/// La pantalla de un nivel de la campaña: la misión del menú (1–7) de `mi`.
+pub fn mision_del_menu(mi: usize) -> usize {
+    if mi >= 7 { 7 } else { mi + 1 }
+}
+
+/// El número de misiones de [`MISIONES`] (para quien recorra la tabla).
+pub fn misiones() -> usize {
+    MISIONES.len()
+}

@@ -31,6 +31,10 @@ pub struct Imagen {
     pub hasta: [u8; 3],
     pub periodo: i32,
     pub oculta: bool,
+    /// El cursor de opciones la salta.
+    pub deshabilitada: bool,
+    /// El vaivén de color en curso (sigue de una visita a la siguiente, como en el original).
+    pub pulso: super::dibujo::Pulso,
 }
 
 impl Imagen {
@@ -50,6 +54,8 @@ impl Imagen {
             hasta: [i.to[0], i.to[1], i.to[2]],
             periodo: i.pulse_period,
             oculta: false,
+            deshabilitada: false,
+            pulso: Default::default(),
         }
     }
 
@@ -70,6 +76,8 @@ impl Imagen {
             hasta: c,
             periodo: -1,
             oculta: false,
+            deshabilitada: false,
+            pulso: Default::default(),
         }
     }
 

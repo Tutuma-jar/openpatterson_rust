@@ -1,0 +1,546 @@
+//! El progreso de la campaña (`GameOpts` y `progress.c` del decomp, `docs/motor/arranque.md`): qué
+//! niveles están abiertos, su nota, la munición con que empieza cada uno, los totales de la partida,
+//! las medallas y las opciones de sonido. Es lo que se guarda.
+
+use serde::{Deserialize, Serialize};
+
+use crate::partida::ResultadoNivel;
+
+/// Armas de `g_Weapons`.
+pub const ARMAS: usize = 13;
+
+/// Una misión de `g_Missions` (`MisTbl_Init`): su registro de progreso y sus niveles. La de índice 6
+/// (MSN8) no se juega.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MisionTabla {
+    pub slot: usize,
+    pub niveles: usize,
+}
+
+pub const MISIONES: [MisionTabla; 8] = [
+    MisionTabla {
+        slot: 0,
+        niveles: 3,
+    },
+    MisionTabla {
+        slot: 1,
+        niveles: 4,
+    },
+    MisionTabla {
+        slot: 2,
+        niveles: 4,
+    },
+    MisionTabla {
+        slot: 3,
+        niveles: 3,
+    },
+    MisionTabla {
+        slot: 4,
+        niveles: 4,
+    },
+    MisionTabla {
+        slot: 6,
+        niveles: 3,
+    },
+    MisionTabla {
+        slot: 7,
+        niveles: 3,
+    },
+    MisionTabla {
+        slot: 8,
+        niveles: 3,
+    },
+];
+
+/// Bajas que hacen falta para pasar de «normal» en cada nivel (`k_LevelKillsGoal`).
+pub const BAJAS_META: [[u32; 4]; 8] = [
+    [21, 49, 40, 9999],
+    [5, 9, 35, 17],
+    [29, 24, 37, 25],
+    [68, 64, 51, 9999],
+    [49, 40, 46, 43],
+    [49, 32, 30, 51],
+    [45, 53, 26, 9999],
+    [45, 53, 26, 9999],
+];
+
+/// Medallas (`MEDAL_*`): el bit `1 << mi` es la de cada misión (salvo la 6).
+pub const MEDALLA_DWI: u32 = 0x100;
+pub const MEDALLA_BRONCE: u32 = 0x200;
+pub const MEDALLA_PLATA: u32 = 0x400;
+pub const MEDALLA_HONOR: u32 = 0x800;
+/// Truco de invencible (`CHEAT_INVINCIBLE`).
+pub const TRUCO_INVENCIBLE: u32 = 0x80;
+
+/// Un nivel (`LevelRec`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegistroNivel {
+    /// Munición de cada arma con que empieza (−1: sin el arma).
+    pub municion: [i16; ARMAS],
+    /// −1, sin nota; 0, 1 o 2 (normal, bien, excelente).
+    pub nota: i16,
+    /// Salud con que empieza, 16.16.
+    pub salud: i32,
+    pub abierto: bool,
+}
+
+impl Default for RegistroNivel {
+    fn default() -> Self {
+        Self {
+            municion: [-1; ARMAS],
+            nota: -1,
+            salud: 0,
+            abierto: false,
+        }
+    }
+}
+
+/// Una misión (`MisRec`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct RegistroMision {
+    pub niveles: [RegistroNivel; 4],
+    pub hecha: bool,
+    /// Su último nivel se ganó jugando.
+    pub jugada: bool,
+}
+
+/// Los totales de golpes por zona (`hitsHead`…`hitsArmB`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Zonas {
+    pub cabeza: u32,
+    pub torso: u32,
+    pub pieza8: u32,
+    pub piernas_a: u32,
+    pub brazos_a: u32,
+    pub piernas_b: u32,
+    pub brazos_b: u32,
+}
+
+impl Zonas {
+    /// Las de un nivel, desde los golpes por pieza.
+    pub fn de(z: &[u32]) -> Self {
+        let p = |i: usize| z.get(i).copied().unwrap_or(0);
+        Self {
+            cabeza: p(0),
+            torso: p(7),
+            pieza8: p(8),
+            piernas_a: p(10) + p(12) + p(14) + p(16),
+            brazos_a: p(6) + p(2),
+            piernas_b: p(9) + p(11) + p(13) + p(15),
+            brazos_b: p(5) + p(1),
+        }
+    }
+}
+
+/// `GameOpts`: lo que se guarda.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Progreso {
+    pub nombre: String,
+    pub disparos: u32,
+    pub aciertos: u32,
+    pub recibidos: u32,
+    pub rotos: u32,
+    pub bajas: u32,
+    pub zonas: Zonas,
+    pub bajas_arma: [u32; ARMAS],
+    pub codigo_medalla: u32,
+    pub desbloqueado: u32,
+    pub escenarios: u32,
+    /// Opciones de sonido: volúmenes 0–6, estéreo (0) o mono (1), solo ambiente.
+    pub volumen_musica: u8,
+    pub volumen_efectos: u8,
+    pub sonido_mono: u8,
+    pub solo_ambiente: u8,
+    /// La misión en curso (índice de [`MISIONES`]) y su nivel.
+    pub mision: usize,
+    pub nivel: usize,
+    /// El nivel en curso de cada misión (`g_Missions[].level`).
+    pub nivel_de: [usize; 8],
+    pub foto_nueva: bool,
+    pub foto: u8,
+    pub medallas: u32,
+    pub trucos: u32,
+    pub trucos_activos: u32,
+    pub misiones: [RegistroMision; 10],
+}
+
+impl Default for Progreso {
+    /// `Opts_SetDefaults` y `Opts_NewGame`.
+    fn default() -> Self {
+        let mut p = Self {
+            nombre: "noname".into(),
+            disparos: 0,
+            aciertos: 0,
+            recibidos: 0,
+            rotos: 0,
+            bajas: 0,
+            zonas: Zonas::default(),
+            bajas_arma: [0; ARMAS],
+            codigo_medalla: 0,
+            desbloqueado: 0x7F,
+            escenarios: 0x1F,
+            volumen_musica: 4,
+            volumen_efectos: 4,
+            sonido_mono: 0,
+            solo_ambiente: 0,
+            mision: 0,
+            nivel: 0,
+            nivel_de: [0; 8],
+            foto_nueva: false,
+            foto: 0,
+            medallas: 0,
+            trucos: 0,
+            trucos_activos: 0,
+            misiones: [RegistroMision::default(); 10],
+        };
+        for m in &mut p.misiones {
+            m.niveles[0].salud = 0x80_0000;
+        }
+        p.misiones[0].niveles[0].abierto = true;
+        p
+    }
+}
+
+/// Lo que se lanza: la misión y el nivel de [`MISIONES`] (`g_LaunchMission`, `g_LaunchLevel`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Lanzado {
+    pub mision: usize,
+    pub nivel: usize,
+}
+
+impl Lanzado {
+    fn tabla(&self) -> MisionTabla {
+        MISIONES[self.mision]
+    }
+
+    /// El último nivel de su misión.
+    pub fn ultimo(&self) -> bool {
+        self.nivel + 1 >= self.tabla().niveles
+    }
+
+    /// El nivel del disco (`1_1`…`9_4`): en la última misión, el tercero es el `LVL4`.
+    pub fn id(&self) -> String {
+        let t = self.tabla();
+        let l = if self.mision == 7 && self.nivel == 2 {
+            3
+        } else {
+            self.nivel
+        };
+        format!("{}_{}", t.slot + 1, l + 1)
+    }
+}
+
+impl Progreso {
+    /// La versión del formato guardado.
+    pub const VERSION: u32 = 1;
+
+    /// En bytes, con la firma y la versión delante.
+    pub fn guardar(&self) -> Vec<u8> {
+        let mut v = b"OPMOH".to_vec();
+        v.extend_from_slice(&Self::VERSION.to_le_bytes());
+        v.extend(postcard::to_allocvec(self).expect("serializar el progreso"));
+        v
+    }
+
+    /// Desde lo guardado; `None` si no es una partida o es de otra versión.
+    pub fn leer(datos: &[u8]) -> Option<Self> {
+        let resto = datos.strip_prefix(b"OPMOH")?;
+        let (v, resto) = resto.split_first_chunk::<4>()?;
+        if u32::from_le_bytes(*v) != Self::VERSION {
+            return None;
+        }
+        let p: Self = postcard::from_bytes(resto).ok()?;
+        (p.mision < 8 && p.nivel < 4).then_some(p)
+    }
+
+    fn nivel_reg(&mut self, mi: usize, l: usize) -> &mut RegistroNivel {
+        &mut self.misiones[MISIONES[mi].slot].niveles[l.min(3)]
+    }
+
+    /// Si el nivel `l` de la misión `mi` está abierto.
+    pub fn abierto(&self, mi: usize, l: usize) -> bool {
+        self.misiones[MISIONES[mi].slot].niveles[l.min(3)].abierto
+    }
+
+    /// La nota del nivel.
+    pub fn nota(&self, mi: usize, l: usize) -> i16 {
+        self.misiones[MISIONES[mi].slot].niveles[l.min(3)].nota
+    }
+
+    /// `Game_SetLaunch(LAUNCH_MISSION)`: lo que se va a jugar. Con nota por estrenar, sin trucos de
+    /// juego.
+    pub fn lanzar(&mut self) -> Lanzado {
+        if self.mision == 6 {
+            self.mision = 7;
+        }
+        let l = Lanzado {
+            mision: self.mision,
+            nivel: self.nivel_de[self.mision],
+        };
+        self.nivel = l.nivel;
+        if l.mision == 7 && l.nivel == 2 {
+            self.misiones[8].niveles[3] = self.misiones[8].niveles[2];
+        }
+        if self.nota(l.mision, l.nivel) == -1 {
+            self.trucos_activos &= 1 | 2;
+        }
+        l
+    }
+
+    /// La munición y la salud con que empieza lo lanzado (`None`: la de partida nueva).
+    pub fn dotacion(&self, l: &Lanzado) -> Option<Vec<i16>> {
+        let r = &self.misiones[l.tabla().slot].niveles[l.nivel];
+        r.municion
+            .iter()
+            .any(|&m| m >= 0)
+            .then(|| r.municion.to_vec())
+    }
+
+    /// `Progress_Update`: apunta el nivel jugado; con `seguir`, la campaña pasa al siguiente.
+    pub fn apuntar(&mut self, l: &Lanzado, r: &ResultadoNivel, nota: i16, seguir: bool) {
+        let t = l.tabla();
+        if l.ultimo() {
+            self.misiones[t.slot].jugada = true;
+        }
+        // `Progress_SaveWeapons`.
+        if l.nivel + 1 < t.niveles {
+            let n = self.nivel_reg(l.mision, l.nivel + 1);
+            for (i, m) in n.municion.iter_mut().enumerate() {
+                *m = r.municion.get(i).copied().unwrap_or(-1);
+            }
+            n.salud = r.salud;
+        }
+        // `Progress_AddStats`.
+        let e = &r.estadisticas;
+        self.disparos += e.disparos;
+        self.aciertos += e.aciertos;
+        self.recibidos += e.recibidos;
+        self.rotos += e.rotos;
+        self.bajas += e.bajas;
+        let z = Zonas::de(&e.zonas);
+        let t = &mut self.zonas;
+        t.cabeza += z.cabeza;
+        t.torso += z.torso;
+        t.pieza8 += z.pieza8;
+        t.piernas_a += z.piernas_a;
+        t.brazos_a += z.brazos_a;
+        t.piernas_b += z.piernas_b;
+        t.brazos_b += z.brazos_b;
+        let nivel = self.nivel_de[l.mision];
+        let reg = self.nivel_reg(l.mision, nivel);
+        if nota > reg.nota {
+            reg.nota = nota;
+        }
+        for (i, k) in r.bajas_arma.iter().enumerate().take(ARMAS) {
+            self.bajas_arma[i] += k;
+        }
+        self.foto_nueva = true;
+        // `Progress_AwardMedals`.
+        let nuevas = self.medallas_nuevas(l, None);
+        self.medallas |= nuevas;
+        if nuevas & MEDALLA_HONOR != 0 {
+            self.trucos |= TRUCO_INVENCIBLE;
+        }
+        if nuevas & MEDALLA_DWI != 0 {
+            self.desbloqueado |= 0x0FE0_0000;
+        }
+        self.completar_mision(l);
+        if seguir {
+            self.siguiente_nivel();
+        } else {
+            let (mut i, mut j) = (l.mision, l.nivel + 1);
+            if j >= t_niveles(i) {
+                j = 0;
+                i = if i == 5 { 7 } else { i + 1 };
+            }
+            if i < 8 {
+                self.nivel_reg(i, j).abierto = true;
+            }
+        }
+    }
+
+    /// `Progress_NextLevel`.
+    pub fn siguiente_nivel(&mut self) {
+        let cm = self.mision;
+        self.nivel_de[cm] += 1;
+        let mut n = self.nivel_de[cm];
+        if n >= MISIONES[cm].niveles {
+            let mut nueva = cm + 1;
+            if nueva == 6 {
+                nueva += 1;
+            }
+            if nueva >= 8 {
+                self.mision = 7;
+                self.nivel_de[7] = MISIONES[7].niveles - 1;
+            } else {
+                self.mision = nueva;
+                self.nivel_de[nueva] = 0;
+                n = 0;
+            }
+        }
+        self.nivel = self.nivel_de[self.mision];
+        let m = self.mision;
+        self.nivel_reg(m, n).abierto = true;
+    }
+
+    /// El truco de la misión de `l`, si se acaba de ganar (`Progress_MissionCheatEarned`): todos sus
+    /// niveles en excelente. `nota` es la del nivel recién jugado, si aún no está apuntada.
+    pub fn truco_ganado(&self, l: &Lanzado, nota: Option<i16>) -> Option<u32> {
+        let mi = l.mision;
+        let bit = if mi < 7 { 1 << mi } else { 1 << (mi - 1) };
+        if self.trucos & bit != 0 {
+            return None;
+        }
+        let todas = (0..MISIONES[mi].niveles).all(|k| {
+            let r = match nota {
+                Some(n) if k == self.nivel_de[mi] => n,
+                _ => self.nota(mi, k),
+            };
+            r == 2
+        });
+        todas.then_some(bit)
+    }
+
+    fn completar_mision(&mut self, l: &Lanzado) {
+        if let Some(b) = self.truco_ganado(l, None) {
+            self.trucos |= b;
+        }
+        if !l.ultimo() {
+            return;
+        }
+        self.misiones[l.tabla().slot].hecha = true;
+        match l.mision {
+            1 => self.desbloqueado |= 0x180,
+            2 => self.desbloqueado |= 0x1E00,
+            3 => {
+                self.desbloqueado |= 0x2000;
+                self.escenarios |= 0x20;
+            }
+            4 => self.desbloqueado |= 0xC000,
+            5 => self.desbloqueado |= 0xF_0000,
+            7 => {
+                self.desbloqueado |= 0x10_0000;
+                self.escenarios |= 0x40;
+            }
+            _ => {}
+        }
+    }
+
+    /// `Progress_MedalMask`: las medallas nuevas tras jugar `l`. `nota` como en [`truco_ganado`].
+    pub fn medallas_nuevas(&self, l: &Lanzado, nota: Option<i16>) -> u32 {
+        let (mut hechas, mut estrellas, mut todas, mut mascara) = (0, 0, 0, 0);
+        for m in (0..8).filter(|&m| m != 6) {
+            let n = MISIONES[m].niveles;
+            let cnt = (0..n)
+                .filter(|&k| {
+                    let r = match nota {
+                        Some(x) if m == l.mision && k == self.nivel_de[m] => x,
+                        _ => self.nota(m, k),
+                    };
+                    r == 2
+                })
+                .count();
+            let acabada = (m == l.mision && l.ultimo()) || self.misiones[MISIONES[m].slot].jugada;
+            if acabada {
+                hechas += 1;
+            }
+            if cnt + 1 >= n && acabada {
+                estrellas += 1;
+                if self.medallas & (1 << m) == 0 {
+                    mascara |= 1 << m;
+                }
+                if cnt >= n {
+                    todas += 1;
+                }
+            }
+        }
+        let fin = (l.nivel == 2 && l.mision == 7) || self.misiones[8].jugada;
+        if hechas >= 7 && fin {
+            let mut dar = |b: u32, si: bool| {
+                if si && self.medallas & b == 0 {
+                    mascara |= b;
+                }
+            };
+            dar(MEDALLA_BRONCE, true);
+            dar(MEDALLA_PLATA, estrellas >= 4);
+            dar(MEDALLA_HONOR, estrellas >= 7);
+            dar(MEDALLA_DWI, todas >= 7 || self.codigo_medalla != 0);
+        }
+        mascara
+    }
+
+    /// La nota del nivel (`PmEval_ShowOverall`).
+    pub fn calificar(l: &Lanzado, r: &ResultadoNivel) -> i16 {
+        if !r.completo || r.estadisticas.bajas < BAJAS_META[l.mision][l.nivel.min(3)] {
+            0
+        } else if r.salud as f32 / 8_388_608.0 > 0.75 {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// Lo que va de campaña, para el título de la partida guardada (`save_menu.c`): niveles con nota
+    /// sobre 24, como mucho 99.
+    pub fn porcentaje(&self) -> u32 {
+        let n: u32 = (0..8)
+            .filter(|&m| m != 6)
+            .map(|m| {
+                (0..MISIONES[m].niveles)
+                    .filter(|&k| self.nota(m, k) >= 0)
+                    .count() as u32
+            })
+            .sum();
+        (n * 100 / 24).min(99)
+    }
+}
+
+fn t_niveles(mi: usize) -> usize {
+    MISIONES.get(mi).map_or(0, |t| t.niveles)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ganado(bajas: u32) -> ResultadoNivel {
+        let e = sim::estadisticas::Estadisticas {
+            bajas,
+            ..Default::default()
+        };
+        ResultadoNivel {
+            municion: vec![10; ARMAS],
+            bajas_arma: vec![0; ARMAS],
+            cumplidos: 1,
+            objetivos: 1,
+            completo: true,
+            salud: 0x80_0000,
+            estadisticas: e,
+        }
+    }
+
+    #[test]
+    fn la_campana_entera_da_todas_las_medallas() {
+        let mut p = Progreso::default();
+        let mut jugados = Vec::new();
+        for _ in 0..24 {
+            let l = p.lanzar();
+            jugados.push(l.id());
+            let r = ganado(100);
+            let nota = Progreso::calificar(&l, &r);
+            assert_eq!(nota, 2);
+            p.apuntar(&l, &r, nota, true);
+        }
+        assert_eq!(jugados, crate::campana::niveles());
+        assert_eq!(
+            p.medallas,
+            0xBF | MEDALLA_BRONCE | MEDALLA_PLATA | MEDALLA_HONOR | MEDALLA_DWI
+        );
+        assert_eq!(p.porcentaje(), 99);
+        // La munición pasa al nivel siguiente de la misión.
+        assert_eq!(p.misiones[0].niveles[1].municion, [10; ARMAS]);
+        let q = Progreso::leer(&p.guardar()).expect("leer lo guardado");
+        assert_eq!(p, q);
+        assert!(Progreso::leer(b"OPMOH\x02\0\0\0").is_none());
+    }
+}
