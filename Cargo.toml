@@ -15,6 +15,7 @@ disc = { path = "crates/disc" }
 assets = { path = "crates/assets" }
 sim = { path = "crates/sim" }
 game = { path = "crates/game" }
+net = { path = "crates/net" }
 
 log = "0.4"
 winit = "0.30"
