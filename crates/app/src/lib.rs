@@ -4,9 +4,10 @@
 //! bajar, Mayús para ir rápido, N y B para el nivel siguiente y el anterior, R para volver al inicio
 //! y F para quitar o poner la niebla.
 //!
-//! Parámetros (`--nombre valor` en escritorio, `?nombre=valor` en web): `nivel` (`1_1`); en
-//! escritorio además `disco` (o `OPENPATTERSON_DISC`), `vista` (`x,y,z,guiñada,cabeceo`, ángulos en
-//! grados) y `captura` (dibuja un fotograma en ese PNG y sale).
+//! Parámetros (`--nombre valor` en escritorio, `?nombre=valor` en web): `nivel` (`1_1`), `disco`
+//! (escritorio: la imagen, o `OPENPATTERSON_DISC`; web: una dirección de donde descargarla, para
+//! desarrollo) y `vista` (`x,y,z,guiñada,cabeceo`, ángulos en grados). En escritorio además
+//! `captura` (dibuja un fotograma en ese PNG y sale).
 
 mod nivel;
 
@@ -51,6 +52,10 @@ pub struct Visor {
 async fn abrir_disco() -> Result<Disc<Fuente>, String> {
     #[cfg(target_arch = "wasm32")]
     {
+        if let Some(url) = platform::arg("disco").filter(|u| !u.is_empty()) {
+            let bytes = platform::web::fetch_disc(&url).await?;
+            return Disc::open(bytes).map_err(|e| format!("{url}: {e}"));
+        }
         loop {
             let bytes = platform::web::pick_disc().await?;
             match Disc::open(bytes) {

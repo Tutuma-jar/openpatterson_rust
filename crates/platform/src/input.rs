@@ -21,9 +21,10 @@ pub struct Input {
 }
 
 impl Input {
-    /// La tecla está pulsada (tecla física, independiente de la distribución del teclado).
+    /// La tecla está pulsada (tecla física, independiente de la distribución del teclado), o se pulsó
+    /// y se soltó desde el paso anterior: una pulsación corta cuenta al menos un paso.
     pub fn held(&self, key: Key) -> bool {
-        self.held.contains(&key)
+        self.held.contains(&key) || self.pressed.contains(&key)
     }
 
     /// La tecla se pulsó desde el paso anterior.
@@ -81,7 +82,9 @@ impl Input {
         if !focused {
             // Sin foco no llegan las sueltas: se dan todas por soltadas.
             self.held.clear();
+            self.pressed.clear();
             self.buttons.clear();
+            self.clicked.clear();
         }
     }
 
@@ -110,6 +113,16 @@ mod tests {
             "la repetición no es una pulsación nueva"
         );
         i.key(Key::KeyW, false, false);
+        assert!(!i.held(Key::KeyW));
+    }
+
+    #[test]
+    fn pulsacion_corta_cuenta_un_paso() {
+        let mut i = Input::default();
+        i.key(Key::KeyW, true, false);
+        i.key(Key::KeyW, false, false);
+        assert!(i.held(Key::KeyW));
+        i.consumed();
         assert!(!i.held(Key::KeyW));
     }
 

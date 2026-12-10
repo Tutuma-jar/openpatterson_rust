@@ -119,6 +119,26 @@ pub async fn pick_disc() -> Result<JsBytes, String> {
     Ok(JsBytes::new(Uint8Array::new(&buffer)))
 }
 
+/// Descarga la imagen del disco de una dirección (desarrollo: `?disco=http://127.0.0.1:8081/disco.bin`,
+/// para probar sin elegir el archivo a mano).
+pub async fn fetch_disc(url: &str) -> Result<JsBytes, String> {
+    let window = web_sys::window().ok_or("sin ventana")?;
+    set_disc_status(&format!("Descargando {url}…"));
+    show_panel(true);
+    let resp = JsFuture::from(window.fetch_with_str(url))
+        .await
+        .map_err(|e| format!("no se pudo descargar {url}: {e:?}"))?;
+    let resp: web_sys::Response = resp.dyn_into().map_err(|_| "respuesta no válida")?;
+    if !resp.ok() {
+        return Err(format!("{url}: HTTP {}", resp.status()));
+    }
+    let buffer = JsFuture::from(resp.array_buffer().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("no se pudo leer {url}: {e:?}"))?;
+    show_panel(false);
+    Ok(JsBytes::new(Uint8Array::new(&buffer)))
+}
+
 /// Valor de un parámetro de la dirección de la página (`?nivel=1_1`).
 pub(crate) fn url_param(name: &str) -> Option<String> {
     let search = web_sys::window()?.location().search().ok()?;
