@@ -124,18 +124,115 @@ struct Pending {
 }
 
 impl Pending {
-    fn finish(self, movie: &mut Movie) {
+    /// El fotograma, o `None` si le faltan sectores.
+    fn finish(self) -> Option<Frame> {
         if self.parts.iter().any(Option::is_none) {
-            movie.incomplete += 1;
-            return;
+            return None;
         }
         let data = self.parts.iter().flatten().flatten().copied().collect();
-        movie.frames.push(Frame {
+        Some(Frame {
             number: self.header.frame,
             width: self.header.width,
             height: self.header.height,
             data,
-        });
+        })
+    }
+}
+
+/// Lo que sale de un sector al separarlo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    /// Un fotograma completo (el anterior, al empezar otro, o el último con [`Demux::finish`]).
+    Frame(Frame),
+    /// Un fotograma al que le faltaban sectores.
+    Incomplete,
+    /// Los grupos de sonido de un sector de audio.
+    Audio {
+        file: u8,
+        channel: u8,
+        coding: xa::Coding,
+        groups: Vec<u8>,
+    },
+}
+
+/// Separación de un `.STR` sector a sector, según se lee (sin tener el archivo entero).
+#[derive(Default)]
+pub struct Demux {
+    pending: Option<Pending>,
+    /// Sectores vistos, para la posición de los errores.
+    sectors: usize,
+}
+
+impl Demux {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Un sector en bruto (2352 bytes); lo que completa, si algo.
+    pub fn push(&mut self, sector: &[u8]) -> Result<Option<Piece>, Error> {
+        let base = self.sectors * RAW_SECTOR;
+        self.sectors += 1;
+        if sector.len() != RAW_SECTOR {
+            return Err(Error::bad(base, "sector en bruto incompleto"));
+        }
+        // Solo hay subcabecera en Mode 2; lo demás (relleno, Mode 1) se ignora.
+        if sector[15] != 2 {
+            return Ok(None);
+        }
+        let (file, channel, submode, coding) = (sector[16], sector[17], sector[18], sector[19]);
+        let data = &sector[DATA_OFFSET..];
+        if submode & SUBMODE_FORM2 != 0 {
+            if submode & SUBMODE_AUDIO == 0 {
+                return Ok(None);
+            }
+            let coding =
+                xa::Coding::from_byte(coding).map_err(|what| Error::bad(base + 19, what))?;
+            return Ok(Some(Piece::Audio {
+                file,
+                channel,
+                coding,
+                groups: data[..xa::SECTOR_GROUPS * xa::GROUP].to_vec(),
+            }));
+        }
+        let Some(header) = SectorHeader::parse(data)? else {
+            return Ok(None);
+        };
+        if header.sectors == 0 || header.sector >= header.sectors {
+            return Err(Error::bad(
+                base + DATA_OFFSET + 4,
+                format!("sector {} de {}", header.sector, header.sectors),
+            ));
+        }
+        let same = self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.header.frame == header.frame && p.header.sectors == header.sectors);
+        let mut out = None;
+        if !same {
+            if let Some(p) = self.pending.take() {
+                out = Some(p.finish().map_or(Piece::Incomplete, Piece::Frame));
+            }
+            self.pending = Some(Pending {
+                header,
+                parts: vec![None; header.sectors as usize],
+            });
+        }
+        let p = self.pending.as_mut().expect("fotograma en curso");
+        let payload = &data[HEADER_SIZE..HEADER_SIZE + VIDEO_PAYLOAD];
+        p.parts[header.sector as usize] = Some(payload.try_into().expect("tamaño fijo"));
+        // Con todos sus sectores, el fotograma sale ya.
+        if p.parts.iter().all(Option::is_some) && out.is_none() {
+            let p = self.pending.take().expect("fotograma en curso");
+            out = p.finish().map(Piece::Frame);
+        }
+        Ok(out)
+    }
+
+    /// El fotograma a medio juntar al acabar, si lo hay.
+    pub fn finish(&mut self) -> Option<Piece> {
+        self.pending
+            .take()
+            .map(|p| p.finish().map_or(Piece::Incomplete, Piece::Frame))
     }
 }
 
@@ -148,79 +245,44 @@ pub fn demux(raw: &[u8]) -> Result<Movie, Error> {
         ));
     }
     let mut movie = Movie::default();
-    let mut pending: Option<Pending> = None;
+    let mut d = Demux::new();
+    let put = |movie: &mut Movie, piece: Piece, at: usize| -> Result<(), Error> {
+        match piece {
+            Piece::Frame(f) => movie.frames.push(f),
+            Piece::Incomplete => movie.incomplete += 1,
+            Piece::Audio {
+                file,
+                channel,
+                coding,
+                groups,
+            } => match movie
+                .audio
+                .iter_mut()
+                .find(|t| t.file == file && t.channel == channel)
+            {
+                Some(t) if t.coding != coding => {
+                    return Err(Error::bad(at + 19, "la codificación del canal cambia"));
+                }
+                Some(t) => t.data.extend_from_slice(&groups),
+                None => movie.audio.push(AudioTrack {
+                    file,
+                    channel,
+                    coding,
+                    data: groups,
+                }),
+            },
+        }
+        Ok(())
+    };
     for (i, sector) in raw.chunks_exact(RAW_SECTOR).enumerate() {
-        let base = i * RAW_SECTOR;
-        // Solo hay subcabecera en Mode 2; lo demás (relleno, Mode 1) se ignora.
-        if sector[15] != 2 {
-            continue;
+        if let Some(p) = d.push(sector)? {
+            put(&mut movie, p, i * RAW_SECTOR)?;
         }
-        let (file, channel, submode, coding) = (sector[16], sector[17], sector[18], sector[19]);
-        let data = &sector[DATA_OFFSET..];
-        if submode & SUBMODE_FORM2 != 0 {
-            if submode & SUBMODE_AUDIO != 0 {
-                push_audio(&mut movie, base + 19, file, channel, coding, data)?;
-            }
-            continue;
-        }
-        let Some(header) = SectorHeader::parse(data)? else {
-            continue;
-        };
-        if header.sectors == 0 || header.sector >= header.sectors {
-            return Err(Error::bad(
-                base + DATA_OFFSET + 4,
-                format!("sector {} de {}", header.sector, header.sectors),
-            ));
-        }
-        let same = pending
-            .as_ref()
-            .is_some_and(|p| p.header.frame == header.frame && p.header.sectors == header.sectors);
-        if !same {
-            if let Some(p) = pending.take() {
-                p.finish(&mut movie);
-            }
-            pending = Some(Pending {
-                header,
-                parts: vec![None; header.sectors as usize],
-            });
-        }
-        let p = pending.as_mut().expect("fotograma en curso");
-        let payload = &data[HEADER_SIZE..HEADER_SIZE + VIDEO_PAYLOAD];
-        p.parts[header.sector as usize] = Some(payload.try_into().expect("tamaño fijo"));
     }
-    if let Some(p) = pending {
-        p.finish(&mut movie);
+    if let Some(p) = d.finish() {
+        put(&mut movie, p, raw.len())?;
     }
     Ok(movie)
-}
-
-fn push_audio(
-    movie: &mut Movie,
-    offset: usize,
-    file: u8,
-    channel: u8,
-    coding: u8,
-    data: &[u8],
-) -> Result<(), Error> {
-    let coding = xa::Coding::from_byte(coding).map_err(|what| Error::bad(offset, what))?;
-    let groups = &data[..xa::SECTOR_GROUPS * xa::GROUP];
-    match movie
-        .audio
-        .iter_mut()
-        .find(|t| t.file == file && t.channel == channel)
-    {
-        Some(t) if t.coding != coding => {
-            return Err(Error::bad(offset, "la codificación del canal cambia"));
-        }
-        Some(t) => t.data.extend_from_slice(groups),
-        None => movie.audio.push(AudioTrack {
-            file,
-            channel,
-            coding,
-            data: groups.to_vec(),
-        }),
-    }
-    Ok(())
 }
 
 #[cfg(test)]

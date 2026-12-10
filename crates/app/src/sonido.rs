@@ -7,6 +7,7 @@
 //! (`Sound_CalcVolume`). El hilo de audio mezcla las voces con esos volúmenes. El azar del tono y del
 //! volumen es cosmético: lo pone aquí un generador propio, fuera de la simulación.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use game::nivel::Nivel;
@@ -54,6 +55,39 @@ struct Mezcla {
     musica: Option<VozAudio>,
     /// En pausa: todo calla y se queda donde estaba (`g_PauseVoicesMuted`, `g_PauseStreams`).
     pausa: bool,
+    /// El audio que llega por trozos (el XA de los vídeos).
+    flujo: Option<Flujo>,
+}
+
+/// Audio estéreo que llega por trozos y se remuestrea a la salida.
+#[derive(Default)]
+struct Flujo {
+    /// Muestras intercaladas (izquierda, derecha) por sonar.
+    muestras: VecDeque<i16>,
+    /// Entre el primer par y el segundo (0–1) y cuánto avanza por muestra de salida.
+    cursor: f64,
+    avance: f64,
+}
+
+impl Flujo {
+    fn rellenar(&mut self, salida: &mut [f32]) {
+        for par in salida.chunks_exact_mut(2) {
+            while self.cursor >= 1.0 && self.muestras.len() >= 4 {
+                self.muestras.drain(..2);
+                self.cursor -= 1.0;
+            }
+            if self.muestras.len() < 4 {
+                return;
+            }
+            let f = self.cursor as f32;
+            for (c, s) in par.iter_mut().enumerate() {
+                let a = f32::from(self.muestras[c]);
+                let b = f32::from(self.muestras[2 + c]);
+                *s += (a + (b - a) * f) / 32768.0;
+            }
+            self.cursor += self.avance;
+        }
+    }
 }
 
 impl Mezcla {
@@ -61,6 +95,9 @@ impl Mezcla {
         salida.fill(0.0);
         if self.pausa {
             return;
+        }
+        if let Some(f) = &mut self.flujo {
+            f.rellenar(salida);
         }
         let n = salida.len() / 2;
         for v in self.voces.iter_mut().chain([&mut self.musica]).flatten() {
@@ -135,6 +172,7 @@ impl Sonidos {
             voces: vec![None; VOCES],
             musica: None,
             pausa: false,
+            flujo: None,
         }));
         let m = Arc::clone(&mezcla);
         let audio = platform::audio::Audio::abrir(Box::new(move |s| match m.lock() {
@@ -162,6 +200,38 @@ impl Sonidos {
         if let Ok(mut m) = self.mezcla.lock() {
             m.voces.fill(None);
             m.musica = None;
+        }
+    }
+
+    /// Empieza un flujo estéreo de `hz` muestras por segundo (el audio de un vídeo); `None` lo quita.
+    pub fn flujo(&mut self, hz: Option<u32>) {
+        let salida = self.audio.as_ref().map_or(48_000, |a| a.frecuencia());
+        if let Ok(mut m) = self.mezcla.lock() {
+            m.flujo = hz.map(|hz| Flujo {
+                avance: f64::from(hz) / f64::from(salida),
+                ..Default::default()
+            });
+        }
+    }
+
+    /// Empieza el flujo a `hz` si no estaba ya en marcha.
+    pub fn empezar_flujo(&mut self, hz: u32) {
+        let falta = self
+            .mezcla
+            .lock()
+            .map(|m| m.flujo.is_none())
+            .unwrap_or(false);
+        if falta {
+            self.flujo(Some(hz));
+        }
+    }
+
+    /// Añade al flujo muestras intercaladas (izquierda, derecha).
+    pub fn meter(&mut self, pcm: &[i16]) {
+        if let Ok(mut m) = self.mezcla.lock()
+            && let Some(f) = &mut m.flujo
+        {
+            f.muestras.extend(pcm);
         }
     }
 
@@ -463,6 +533,7 @@ mod tests {
         let mut m = Mezcla {
             musica: None,
             pausa: false,
+            flujo: None,
             voces: vec![Some(VozAudio {
                 pcm: Arc::from(vec![16384i16; 4]),
                 cursor: 0.0,

@@ -253,6 +253,7 @@ local (con CORS) en vez de pedirlo.
 | `traza` | solo escritorio: escribe la traza de la sesión o de la reproducción (una línea por paso con la huella del estado y, de cada jugador, la posición, los ángulos, la salud, la ranura, el cargador y la munición) |
 | `captura` | solo escritorio: dibuja un fotograma en ese PNG y sale |
 | `pausa` | empieza con el menú de pausa abierto (para capturas) |
+| `video` | antes del nivel, ese vídeo del disco (`MOVIE\INTRO\MEDAL.STR`); se salta con Intro, espacio o Esc |
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
 | `bot` | el jugador propio juega solo con comandos al azar desde esa semilla, para probar la red sin manos |

@@ -28,6 +28,7 @@ mod hud;
 mod pausa;
 mod personajes;
 mod sonido;
+mod video;
 
 use std::f32::consts::{PI, TAU};
 
@@ -107,6 +108,8 @@ enum Pantalla {
     /// La imagen de fin de nivel, los pasos que le quedan y el color de la barra de carga; al acabar,
     /// el nivel siguiente.
     Fin { pasos: u16, color: [u8; 3] },
+    /// Un vídeo; al acabar, el nivel.
+    Video(Box<video::Video>),
 }
 
 /// Pasos que se ve la imagen de fin de nivel (en el original, lo que tarda en cargarse el siguiente).
@@ -1045,12 +1048,19 @@ impl App for Visor {
             #[cfg(not(target_arch = "wasm32"))]
             captura: platform::arg("captura").filter(|p| !p.is_empty()),
         };
+        // `video`: primero ese vídeo del disco (`MOVIE\INTRO\EA_LOGO.STR`), y luego el nivel.
+        if let Some(ruta) = platform::arg("video").filter(|p| !p.is_empty()) {
+            match video::Video::abrir(&mut visor.disc, &ruta, u32::MAX, true) {
+                Ok(v) => visor.pantalla = Pantalla::Video(Box::new(v)),
+                Err(e) => log::warn!("sin vídeo: {e}"),
+            }
+        }
         // `pausa`: se empieza con el menú de pausa abierto (para capturas).
         if platform::arg("pausa").is_some() {
             visor.pausa = Some(pausa::Pausa::new());
         }
-        // En red, el nivel llega con la bienvenida del servidor.
-        if visor.red.is_none() {
+        // En red, el nivel llega con la bienvenida del servidor; tras un vídeo, al acabar.
+        if visor.red.is_none() && matches!(visor.pantalla, Pantalla::Nivel) {
             visor.cargar(&arranque);
             if let (Some(t), Some(e)) = (&mut visor.sesion.traza, &visor.escena) {
                 t.anotar(&e.mundo);
@@ -1061,6 +1071,35 @@ impl App for Visor {
 
     fn tick(&mut self, input: &Input) {
         self.prev = self.camera;
+        if let Pantalla::Video(v) = &mut self.pantalla {
+            // `Movie_PollSkip`: se salta con la X o START.
+            let saltar = [Key::Enter, Key::Space, Key::Escape]
+                .iter()
+                .any(|&k| input.pressed(k));
+            let sonidos = &mut self.sonidos;
+            v.avanzar(
+                &mut self.disc,
+                1.0 / platform::time::TICKS_PER_SECOND,
+                |hz, pcm| {
+                    sonidos.empezar_flujo(hz);
+                    sonidos.meter(pcm);
+                },
+            );
+            if let Some(img) = v.imagen() {
+                self.renderer.gpu().set_image(Some(&img));
+            }
+            if saltar || v.acabado {
+                self.sonidos.flujo(None);
+                self.renderer.gpu().set_image(None);
+                self.pantalla = Pantalla::Nivel;
+                if self.escena.is_none() && self.red.is_none() {
+                    let a = self.sesion.grabacion.arranque.clone();
+                    self.cargar(&a);
+                }
+            }
+            self.sonidos.bombear();
+            return;
+        }
         if let Pantalla::Fin { pasos, .. } = &mut self.pantalla {
             let saltar = [Key::Enter, Key::Space, Key::Escape]
                 .iter()
@@ -1186,6 +1225,11 @@ impl App for Visor {
             e.efectos
                 .actualizar(self.renderer.gpu(), &e.mundo, fogonazos, &camera, alpha);
         }
+        if let Pantalla::Video(_) = self.pantalla {
+            self.window.pre_present_notify();
+            self.renderer.render_2d([0; 3], &[]);
+            return;
+        }
         if let Pantalla::Fin { pasos, color } = self.pantalla {
             // La barra de carga (`ClearImage` en 0x8E, 0xCF, de 6 de alto) crece de 0x1E a 0xF1.
             let hecho = u32::from(PASOS_FIN - pasos.min(PASOS_FIN));
@@ -1246,6 +1290,58 @@ mod tests {
     /// Con `OPENPATTERSON_DISC`, carga cada nivel de la misión 1, avanza su partida y lo dibuja sin
     /// ventana desde el punto de inicio. Sin la variable, se salta: el repositorio no contiene datos
     /// del disco.
+    /// Un vídeo se reproduce desde el disco por sectores: fotogramas de 320 × 240 con su audio, al
+    /// ritmo del lector. Con `OPENPATTERSON_CAPTURAS`, el fotograma de los 3 s en PNG.
+    #[test]
+    fn video_por_sectores() {
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let mut v = video::Video::abrir(&mut disc, r"\MOVIE\INTRO\MEDAL.STR", u32::MAX, true)
+            .expect("abrir el vídeo");
+        let (mut fotogramas, mut muestras, mut hz) = (0, 0, 0);
+        let t0 = std::time::Instant::now();
+        let mut ultima = None;
+        // 3 s.
+        for _ in 0..90 {
+            v.avanzar(&mut disc, 1.0 / 29.97, |h, pcm| {
+                hz = h;
+                muestras += pcm.len() / 2;
+            });
+            if let Some(img) = v.imagen() {
+                assert_eq!((img.width, img.height), (320, 240));
+                fotogramas += 1;
+                ultima = Some(img);
+            }
+        }
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        eprintln!("vídeo: {fotogramas} fotogramas y {muestras} muestras a {hz} Hz en {ms:.0} ms");
+        assert!(fotogramas >= 40, "{fotogramas} fotogramas en 3 s");
+        // 37 800 Hz durante 3 s, más lo que se adelanta el primer trozo.
+        assert_eq!(hz, 37_800);
+        assert!(
+            (muestras as i64 - 3 * 37_800).abs() < 37_800 / 2,
+            "{muestras} muestras"
+        );
+        assert!(!v.acabado);
+        if let (Some(dir), Some(img)) = (std::env::var_os("OPENPATTERSON_CAPTURAS"), ultima) {
+            let f = std::path::Path::new(&dir).join("video.png");
+            let mut enc = png::Encoder::new(
+                std::io::BufWriter::new(std::fs::File::create(f).unwrap()),
+                img.width,
+                img.height,
+            );
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(&img.rgba)
+                .unwrap();
+        }
+    }
+
     /// Las imágenes de fin de nivel se leen del disco y se dibujan a pantalla completa. Con
     /// `OPENPATTERSON_CAPTURAS=<carpeta>` se guardan en PNG para verlas.
     #[test]

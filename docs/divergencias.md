@@ -167,6 +167,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La pantalla de fin de nivel** (`Level_ShowEndScreen`) se ve 90 pasos (o hasta pulsar Intro, espacio
   o Esc) y su barra de carga crece en ese tiempo; en el original dura lo que tarda en cargarse el nivel
   siguiente. En red no sale: el nivel cambia en el mismo paso en todos los equipos.
+- **Los vídeos** se leen sector a sector al ritmo que marca su audio XA (los sectores de audio por
+  segundo por cada cuántos viene uno), no con la velocidad del lector de `MenuMovie.doubleSpeed`, que
+  solo vale para los vídeos sin audio; el resultado es el mismo. Se muestra el último fotograma completo
+  de cada paso y el audio se remuestrea a la salida. Con una imagen `.iso`, sin los sectores en bruto,
+  los vídeos se saltan.
 - **Las imágenes a pantalla completa** (pantallas fijas y vídeos) se dibujan como una textura RGBA
   ajustada al área 4:3, con filtro bilineal, en vez de copiarse al búfer de pantalla.
 

@@ -104,51 +104,76 @@ impl Channel {
 /// Decodifica grupos de sonido seguidos (múltiplo de 128 bytes) a PCM intercalado. El estado de
 /// cada canal sigue de un grupo al siguiente.
 pub fn decode(data: &[u8], coding: Coding) -> Result<Pcm, Error> {
-    if data.len() % GROUP != 0 {
-        return Err(Error::bad(
-            data.len() - data.len() % GROUP,
-            "grupo de sonido incompleto",
-        ));
-    }
-    let units = coding.units();
-    let mut chans = [Channel::default(); 2];
-    let mut samples = Vec::with_capacity(data.len() / GROUP * units * UNIT_SAMPLES);
-    let mut buf = [[0i16; UNIT_SAMPLES]; 2];
-    for group in data.chunks_exact(GROUP) {
-        let mut u = 0;
-        while u < units {
-            let step = if coding.stereo { 2 } else { 1 };
-            for c in 0..step {
-                let unit = u + c;
-                let param = group[4 + unit];
-                if coding.bits == 4 {
-                    let sample = |j: usize| {
-                        let byte = group[16 + 4 * j + unit / 2];
-                        let nib = if unit % 2 == 0 { byte & 0xF } else { byte >> 4 };
-                        ((nib as i16) << 12) as i32
-                    };
-                    chans[c].unit(param, sample, &mut buf[c]);
-                } else {
-                    let sample = |j: usize| (group[16 + 4 * j + unit] as i8 as i32) << 8;
-                    chans[c].unit(param, sample, &mut buf[c]);
-                }
-            }
-            if coding.stereo {
-                for j in 0..UNIT_SAMPLES {
-                    samples.push(buf[0][j]);
-                    samples.push(buf[1][j]);
-                }
-            } else {
-                samples.extend_from_slice(&buf[0]);
-            }
-            u += step;
-        }
-    }
+    let mut d = Decoder::new(coding);
+    let mut samples = Vec::with_capacity(data.len() / GROUP * coding.units() * UNIT_SAMPLES);
+    d.feed(data, &mut samples)?;
     Ok(Pcm {
         channels: coding.channels(),
         rate: coding.rate,
         samples,
     })
+}
+
+/// Un decodificador que sigue de un trozo al siguiente (los sectores de un vídeo según llegan).
+#[derive(Debug, Clone)]
+pub struct Decoder {
+    pub coding: Coding,
+    chans: [Channel; 2],
+}
+
+impl Decoder {
+    pub fn new(coding: Coding) -> Self {
+        Self {
+            coding,
+            chans: [Channel::default(); 2],
+        }
+    }
+
+    /// Decodifica grupos de sonido seguidos (múltiplo de 128 bytes) y añade las muestras, intercaladas,
+    /// a `samples`.
+    pub fn feed(&mut self, data: &[u8], samples: &mut Vec<i16>) -> Result<(), Error> {
+        if data.len() % GROUP != 0 {
+            return Err(Error::bad(
+                data.len() - data.len() % GROUP,
+                "grupo de sonido incompleto",
+            ));
+        }
+        let coding = self.coding;
+        let units = coding.units();
+        let chans = &mut self.chans;
+        let mut buf = [[0i16; UNIT_SAMPLES]; 2];
+        for group in data.chunks_exact(GROUP) {
+            let mut u = 0;
+            while u < units {
+                let step = if coding.stereo { 2 } else { 1 };
+                for c in 0..step {
+                    let unit = u + c;
+                    let param = group[4 + unit];
+                    if coding.bits == 4 {
+                        let sample = |j: usize| {
+                            let byte = group[16 + 4 * j + unit / 2];
+                            let nib = if unit % 2 == 0 { byte & 0xF } else { byte >> 4 };
+                            ((nib as i16) << 12) as i32
+                        };
+                        chans[c].unit(param, sample, &mut buf[c]);
+                    } else {
+                        let sample = |j: usize| (group[16 + 4 * j + unit] as i8 as i32) << 8;
+                        chans[c].unit(param, sample, &mut buf[c]);
+                    }
+                }
+                if coding.stereo {
+                    for j in 0..UNIT_SAMPLES {
+                        samples.push(buf[0][j]);
+                        samples.push(buf[1][j]);
+                    }
+                } else {
+                    samples.extend_from_slice(&buf[0]);
+                }
+                u += step;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
