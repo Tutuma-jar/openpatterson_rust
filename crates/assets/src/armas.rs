@@ -5,6 +5,11 @@
 //! - Los textos de munición y de salud (`g_AmmoText0`…`12`, `g_CanteenText`…): punteros a cadenas,
 //!   que `Weapons_SetAmmoText` (0x800469E0) copia a `WeaponDef.ammoText` al arrancar.
 //!
+//! - `g_EnemyWeapons` (0x80097FF0): 4 `EnemyWeapon` de 0x30 (`level.h:2827`; `Enemy_Fire`).
+//! - `g_AttachmentDefs` (0x800980B0): 3 `AttachmentDef` de 0x3C, arma, casco y granada de un
+//!   soldado (`level.h:2849`; `Enemy_SetAttachments`).
+//! - `g_ScriptTexts` (0x80098188): 294 punteros a los textos de los guiones (`ShowScriptText`).
+//!
 //! Se leen de la imagen del overlay con [`Image`]; en la de LEVEL2P las direcciones son otras y no
 //! se leen aquí.
 
@@ -47,6 +52,17 @@ const G_FONT_V: u32 = 0x8009_9F10;
 pub const FONT_CHARS: usize = 60;
 /// `g_HitQuadV0`…`2`: los tres vértices (`SVECTOR`) de la aguja del HUD (`HitIndicator_SetQuad`).
 const G_HIT_QUAD_V: u32 = 0x8009_A5A0;
+/// `g_EnemyWeapons` en LEVEL.
+pub const G_ENEMY_WEAPONS: u32 = 0x8009_7FF0;
+pub const NUM_ENEMY_WEAPONS: usize = 4;
+const ENEMY_WEAPON_SIZE: u32 = 0x30;
+/// `g_AttachmentDefs` en LEVEL.
+pub const G_ATTACHMENT_DEFS: u32 = 0x8009_80B0;
+pub const NUM_ATTACHMENTS: usize = 3;
+const ATTACHMENT_SIZE: u32 = 0x3C;
+/// `g_ScriptTexts` en LEVEL.
+pub const G_SCRIPT_TEXTS: u32 = 0x8009_8188;
+pub const NUM_SCRIPT_TEXTS: usize = 294;
 /// Longitud máxima que se lee de un texto.
 const MAX_TEXT: usize = 64;
 
@@ -142,6 +158,55 @@ pub struct PickupKind {
     pub effect: PickupEffect,
 }
 
+/// Tipo de proyectil del cohete de un enemigo (`EnemyWeapon.kind`; el resto, bala).
+pub const ENEMY_ROCKET: i32 = 0x1773;
+
+/// Un arma de soldado (`EnemyWeapon`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnemyWeapon {
+    /// +0x0: modelo del arma; `Enemy_Create` elige el arma por él.
+    pub model: u32,
+    /// +0x4: [`ENEMY_ROCKET`] o bala.
+    pub kind: i32,
+    /// +0x8, +0xC: puntos de atrás y de la boca del cañón (articulaciones del modelo del arma).
+    pub barrel_rear: i32,
+    pub barrel_tip: i32,
+    /// +0x10…+0x24: espera entre disparos, disparos por ráfaga y espera entre ráfagas, con su azar.
+    pub shot_wait: u8,
+    pub shot_wait_rnd: i32,
+    pub burst: u8,
+    pub burst_rnd: i32,
+    pub pause: u8,
+    pub pause_rnd: i32,
+    /// +0x28: sonido del disparo (muestra y banco; negativos, ninguno o el del modelo).
+    pub snd: i32,
+    pub snd_bank: i32,
+}
+
+/// Una pieza suelta de un soldado (`AttachmentDef`): arma, casco o granada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttachmentDef {
+    /// +0x0: pasos que dura suelta.
+    pub life: i32,
+    pub max_bounces: i32,
+    pub friction: i32,
+    /// +0xC: gravedad (16.16).
+    pub gravity: i32,
+    /// +0x10: velocidad horizontal al soltarla (16.16; −1, la que llevaba).
+    pub speed: i32,
+    pub vel_y: i32,
+    /// +0x1C: giro al azar por paso, como mucho.
+    pub spin: i32,
+    /// +0x20: modelo que pasa a tener (0, el mismo).
+    pub model: u32,
+    /// +0x24: sonido al caer (−1, ninguno), su azar y su banco (negativo, el del modelo).
+    pub sound: i32,
+    pub sound_rnd: i32,
+    pub sound_bank: i32,
+    /// +0x30: ángulo en el que se queda.
+    pub rest_rot: [i32; 3],
+}
+
 /// Las tablas de LEVEL que usan las armas.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tables {
@@ -154,6 +219,12 @@ pub struct Tables {
     pub font_v: Vec<u8>,
     /// Los vértices de la aguja del HUD, que se giran con el rumbo y se proyectan a 400.
     pub needle: [[i16; 3]; 3],
+    /// Las armas de los soldados.
+    pub enemy_weapons: Vec<EnemyWeapon>,
+    /// Arma, casco y granada de un soldado al soltarse.
+    pub attachments: Vec<AttachmentDef>,
+    /// Los textos de los guiones por número (vacío donde el puntero no apunta a la imagen).
+    pub script_texts: Vec<String>,
 }
 
 impl Tables {
@@ -176,6 +247,15 @@ impl Tables {
                 let at = G_HIT_QUAD_V + 8 * i;
                 [h16(img, at), h16(img, at + 2), h16(img, at + 4)].map(|r| r.unwrap_or(0))
             }),
+            enemy_weapons: (0..NUM_ENEMY_WEAPONS as u32)
+                .map(|i| enemy_weapon(img, G_ENEMY_WEAPONS + i * ENEMY_WEAPON_SIZE))
+                .collect::<Result<_, _>>()?,
+            attachments: (0..NUM_ATTACHMENTS as u32)
+                .map(|i| attachment(img, G_ATTACHMENT_DEFS + i * ATTACHMENT_SIZE))
+                .collect::<Result<_, _>>()?,
+            script_texts: (0..NUM_SCRIPT_TEXTS as u32)
+                .map(|i| text(img, G_SCRIPT_TEXTS + 4 * i).unwrap_or_default())
+                .collect(),
         })
     }
 
@@ -249,6 +329,50 @@ fn weapon(img: &Image, at: u32, ammo_text: u32) -> Result<WeaponDef, Error> {
     })
 }
 
+fn enemy_weapon(img: &Image, at: u32) -> Result<EnemyWeapon, Error> {
+    let w = |o: u32| img.u32_at(at + o).map(|v| v as i32);
+    let b = |o: u32| img.u32_at(at + o).map(|v| v as u8);
+    Ok(EnemyWeapon {
+        model: img.u32_at(at)?,
+        kind: w(4)?,
+        barrel_rear: w(8)?,
+        barrel_tip: w(0xC)?,
+        shot_wait: b(0x10)?,
+        shot_wait_rnd: w(0x14)?,
+        burst: b(0x18)?,
+        burst_rnd: w(0x1C)?,
+        pause: b(0x20)?,
+        pause_rnd: w(0x24)?,
+        snd: w(0x28)?,
+        snd_bank: w(0x2C)?,
+    })
+}
+
+fn attachment(img: &Image, at: u32) -> Result<AttachmentDef, Error> {
+    let w = |o: u32| img.u32_at(at + o).map(|v| v as i32);
+    Ok(AttachmentDef {
+        life: w(0)?,
+        max_bounces: w(4)?,
+        friction: w(8)?,
+        gravity: w(0xC)?,
+        speed: w(0x10)?,
+        vel_y: w(0x14)?,
+        spin: w(0x1C)?,
+        model: img.u32_at(at + 0x20)?,
+        sound: w(0x24)?,
+        sound_rnd: w(0x28)?,
+        sound_bank: w(0x2C)?,
+        rest_rot: [w(0x30)?, w(0x34)?, w(0x38)?],
+    })
+}
+
+impl Tables {
+    /// El arma de soldado cuyo modelo es `model` (`Enemy_Create`).
+    pub fn enemy_weapon_by_model(&self, model: u32) -> Option<usize> {
+        self.enemy_weapons.iter().position(|w| w.model == model)
+    }
+}
+
 fn pickup_kind(img: &Image, i: usize) -> Result<PickupKind, Error> {
     let at = G_PICKUP_KINDS + i as u32 * PICKUP_KIND_SIZE;
     let weapon = h16(img, at + 0xA)?;
@@ -296,6 +420,12 @@ mod tests {
         w32(p(0), 0x6C8F_8AA8);
         w32(p(4), 0x9C57_B5EF);
         w32(p(4) + 8, 0x0001_0018);
+        // Arma de soldado 0, casco y un texto de guion.
+        w32(G_ENEMY_WEAPONS, 0x808C_B720);
+        w32(G_ENEMY_WEAPONS + 0x10, 4);
+        w32(G_ENEMY_WEAPONS + 0x18, 32);
+        w32(G_ATTACHMENT_DEFS + ATTACHMENT_SIZE + 0x10, 10 << 16);
+        w32(G_SCRIPT_TEXTS + 4, 0x8009_E9F0);
         d[off(0x8009_E9F0)..off(0x8009_E9F0) + 11].copy_from_slice(b"SMG ROUNDS\0");
         d
     }
@@ -319,6 +449,14 @@ mod tests {
         assert_eq!(t.pickup(0x9C57_B5EF).unwrap().effect, PickupEffect::Ammo(1));
         assert_eq!(t.pickups[15].effect, PickupEffect::Message);
         assert_eq!(t.health_texts[2], "SMG ROUNDS");
+        assert_eq!(t.enemy_weapon_by_model(0x808C_B720), Some(0));
+        assert_eq!(
+            (t.enemy_weapons[0].shot_wait, t.enemy_weapons[0].burst),
+            (4, 32)
+        );
+        assert_eq!(t.attachments[1].speed, 10 << 16);
+        assert_eq!(t.script_texts[1], "SMG ROUNDS");
+        assert_eq!(t.script_texts.len(), NUM_SCRIPT_TEXTS);
     }
 
     #[test]

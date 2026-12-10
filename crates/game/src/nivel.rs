@@ -1,4 +1,4 @@
-//! Carga de un nivel desde el disco: la escena (`.BSD`), las texturas (`.TAF`) y los compartimentos
+//! Carga de un nivel desde el disco: la escena (`.BSD`), las texturas y los sonidos (`.TAF`) y los compartimentos
 //! (`.TSP`).
 
 use std::io::{Read, Seek};
@@ -7,6 +7,7 @@ use assets::armas::Tables;
 use assets::bsd::{Bsd, ObjDef};
 use assets::tim::Vram;
 use assets::tsp::Tsp;
+use assets::vab::Vab;
 use disc::Disc;
 
 /// `EntityDef.kind` del punto de inicio de un jugador (decomp: ETYPE_START, FindPlayerStart).
@@ -26,6 +27,8 @@ pub struct Nivel {
     pub tsps: Vec<Tsp>,
     /// Las tablas de armas y recogibles de `LEVEL.BIN`.
     pub tablas: Tables,
+    /// Los bancos de sonido del `.TAF`, en el orden en que se cargan (`SceneDef_LoadSoundBanks`).
+    pub bancos: Vec<Vab>,
 }
 
 /// Los niveles del disco (`1_1`, `1_2`…), en orden de misión y nivel.
@@ -67,6 +70,7 @@ pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, Str
     // g_TafVariant).
     let path = format!("{dir}\\{id}0.TAF");
     let taf = assets::taf::Taf::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
+    let bancos = taf.banks;
     let mut vram = Vram::new();
     for tim in &taf.tims {
         vram.put(tim);
@@ -89,6 +93,7 @@ pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, Str
         vram,
         tsps,
         tablas,
+        bancos,
     })
 }
 
