@@ -3,7 +3,7 @@
 //! variable, la prueba se salta: el repositorio no contiene datos del disco.
 
 use assets::tsp::{NodeKind, Tsp};
-use assets::{Format, exe::Exe, gfx, movie, rsc::Rsc, sst, taf::Taf, tim, vab::Vab, vb};
+use assets::{Format, bsd::Bsd, exe::Exe, gfx, movie, rsc::Rsc, sst, taf::Taf, tim, vab::Vab, vb};
 
 /// Lee un archivo o entrada según su formato. Devuelve el error como texto.
 fn parse(path: &str, data: &[u8]) -> Result<(), String> {
@@ -57,6 +57,10 @@ fn parse(path: &str, data: &[u8]) -> Result<(), String> {
             if exe.image().offset(entry).is_none() {
                 return Err(format!("entrada 0x{entry:08X} fuera de la imagen"));
             }
+        }
+        Format::Bsd => {
+            let bsd = Bsd::parse(data).map_err(e)?;
+            check_bsd(&bsd, data.len())?;
         }
         _ => {}
     }
@@ -143,6 +147,103 @@ fn parse_str(raw: &[u8]) -> Result<usize, String> {
         }
     }
     Ok(movie.frames.len())
+}
+
+/// Coherencia de una escena: los índices caen dentro de sus tablas.
+fn check_bsd(b: &Bsd, len: usize) -> Result<(), String> {
+    let fail = |what: String| Err(what);
+    if b.num_defs as usize != b.obj_defs.len() || b.obj_defs.len() != b.parts.len() + 1 {
+        return fail(format!(
+            "{} ObjDef con {} partes",
+            b.obj_defs.len(),
+            b.parts.len()
+        ));
+    }
+    if b.parts.last().is_none_or(|&p| (p as usize) < len - 0x800) {
+        return fail("la última parte no cubre el archivo".into());
+    }
+    for a in &b.anims {
+        if a.frames(&b.anim_keys).len() != a.num_frames as usize && a.first_key.is_some() {
+            return fail("animación con fotogramas fuera".into());
+        }
+    }
+    for k in &b.anim_keys {
+        if k.quats
+            .as_ref()
+            .is_some_and(|q| q.len() != k.num_joints as usize)
+        {
+            return fail("cuaterniones de menos".into());
+        }
+    }
+    let nb = b.bones.len();
+    if b.bones
+        .iter()
+        .any(|x| x.child.is_some_and(|c| c >= nb) || x.sibling.is_some_and(|c| c >= nb))
+    {
+        return fail("hueso fuera".into());
+    }
+    for (i, d) in b.obj_defs.iter().enumerate() {
+        let bad = d.skin_mesh.is_some_and(|k| k >= b.skin_meshes.len())
+            || d.skin_verts.is_some_and(|k| k >= b.skin_vert_sets.len())
+            || d.bones.is_some_and(|k| k >= nb)
+            || d.anim
+                .iter()
+                .flatten()
+                .flatten()
+                .any(|&k| k >= b.anims.len());
+        if bad {
+            return fail(format!("ObjDef {i}: índice de sección fuera"));
+        }
+        let nv = d.verts.len();
+        let tris = d
+            .tris
+            .iter()
+            .chain(d.tris_first.iter())
+            .flatten()
+            .map(|t| t.verts);
+        let colored = d.tris_colored.iter().flatten().copied();
+        if nv > 0
+            && tris
+                .chain(colored)
+                .any(|t| t.iter().any(|&v| v as usize >= nv))
+        {
+            return fail(format!("ObjDef {i}: vértice fuera"));
+        }
+        if let Some(m) = d.mesh() {
+            if m.faces
+                .iter()
+                .any(|f| f.verts.iter().any(|&v| v as usize >= m.positions.len()))
+            {
+                return fail(format!("ObjDef {i}: malla con vértice fuera"));
+            }
+        }
+        if let Some(p) = d.parent_id {
+            if b.obj_def(p).is_none() && !b.scene.name.is_empty() {
+                return fail(format!("ObjDef {i}: padre {p:X} que no está"));
+            }
+        }
+    }
+    if let Some(mt) = &b.msg_table {
+        for s in mt.scripts.iter().flatten() {
+            if s.handlers
+                .iter()
+                .any(|&(_, pos)| pos as usize >= s.bytes.len())
+            {
+                return fail(format!("guion 0x{:X}: manejador fuera", s.offset));
+            }
+        }
+    }
+    if let Some(ps) = &b.property_sets {
+        let n = b.entities.as_ref().map_or(0, |e| e.list.len());
+        if ps
+            .iter()
+            .flat_map(|p| &p.ents)
+            .any(|&e| e < 0 || e as usize >= n)
+        {
+            return fail("conjunto de propiedades con una entidad fuera".into());
+        }
+    }
+    Ok(())
 }
 
 #[test]

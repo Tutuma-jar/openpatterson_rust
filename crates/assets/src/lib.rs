@@ -8,6 +8,7 @@
 //! campo; en `docs/formatos.md` está el resumen.
 
 pub mod adpcm;
+pub mod bsd;
 pub mod exe;
 pub mod gfx;
 pub mod movie;
