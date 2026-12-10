@@ -13,7 +13,7 @@ use sim::Arranque;
 use tungstenite::{Message, WebSocket};
 
 const USO: &str = "uso: servidor [--puerto 7777] [--nivel 1_1] [--semilla 1] [--jugadores 4] \
-                   [--grabar partida.opgrab] [--exit-after segundos]";
+                   [--grabar partida.opgrab] [--exit-after segundos] [--municion]";
 
 /// Un paso de lógica: dos VSync NTSC, 1001/30000 s (como `platform::time::TICK`, sin depender de la
 /// ventana).
@@ -72,6 +72,7 @@ fn opciones() -> Result<Opciones, String> {
             "--semilla" => o.config.arranque.semilla = num(valor()?)? as u32,
             "--jugadores" => o.config.jugadores_max = (num(valor()?)? as usize).clamp(1, 255),
             "--grabar" => o.grabar = Some(valor()?.clone()),
+            "--municion" => o.config.arranque.municion_llena = true,
             "--exit-after" => {
                 let v = valor()?;
                 let s: f64 = v.parse().map_err(|e| format!("{a} {v}: {e}"))?;

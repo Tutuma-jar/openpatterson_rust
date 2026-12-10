@@ -269,7 +269,7 @@ Lo que el visor hace distinto del original está en [`docs/divergencias.md`](doc
 **En red** (`tools/servidor`; el servidor no necesita el disco, cada jugador pone el suyo)
 
 ```sh
-cargo run -p servidor --release -- --puerto 7777 --nivel 1_1 --jugadores 4 --grabar partida.opgrab
+cargo run -p servidor --release -- --puerto 7777 --nivel 1_1 --jugadores 4 --grabar partida.opgrab --municion
 cargo run -p app --release -- --disco "<imagen>.cue" --servidor ws://127.0.0.1:7777
 # navegador: http://127.0.0.1:8080/?servidor=ws://127.0.0.1:7777
 ```
@@ -279,7 +279,7 @@ cada jugador y se lo manda a todos, y cada equipo da el mismo paso (lockstep). Q
 empezada recibe sus comandos y se pone al día reproduciéndolos. Cada 30 pasos los clientes mandan la
 huella de su mundo y el servidor avisa en el registro si alguna no coincide («DESINCRONÍA»). La partida
 del servidor (`--grabar`, que se escribe cuando se va el último jugador) es una grabación normal: se
-reproduce con `replay`. Lo que esto cambia respecto a jugar solo está en
+reproduce con `replay`. Con `--municion` los jugadores empiezan con las armas cargadas. Lo que esto cambia respecto a jugar solo está en
 [`docs/divergencias.md`](docs/divergencias.md#red).
 
 **Reproducir grabaciones sin ventana** (`tools/replay`; la traza que escribe es la misma que la del
