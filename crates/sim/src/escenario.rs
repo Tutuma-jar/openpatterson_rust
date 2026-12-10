@@ -2,6 +2,7 @@
 //! nivel (las zonas de colisión de los compartimentos, las escaleras y las cajas de los objetos fijos). No forma parte del estado: ni se guarda ni
 //! entra en la huella; cada equipo lo construye igual desde el disco.
 
+use crate::jugador::Inicio;
 pub use crate::objetos::Caja;
 
 /// Eje por el que corta un nodo de la rejilla de una zona.
@@ -118,6 +119,19 @@ pub struct Escenario {
     pub cajas: Vec<Caja>,
     /// La altura del ojo agachado: −80, o −150 en la misión 5, nivel 4 (`Player_Update`).
     pub ojo_agachado: i32,
+    /// Dónde aparece cada jugador que entra en la partida ya empezada, por su número.
+    pub inicios: Vec<Inicio>,
+}
+
+impl Escenario {
+    /// Dónde aparece el jugador `j`: su inicio, el del 0 si no tiene, y el origen si no hay ninguno.
+    pub fn inicio(&self, j: usize) -> Inicio {
+        self.inicios
+            .get(j)
+            .or(self.inicios.first())
+            .copied()
+            .unwrap_or_default()
+    }
 }
 
 impl Default for Escenario {
@@ -127,6 +141,7 @@ impl Default for Escenario {
             escaleras: Vec::new(),
             cajas: Vec::new(),
             ojo_agachado: crate::jugador::OJO_AGACHADO,
+            inicios: Vec::new(),
         }
     }
 }

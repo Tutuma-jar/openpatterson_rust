@@ -19,15 +19,7 @@ use crate::nivel::{self, EYE_HEIGHT, Nivel};
 pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
     let mut m = Mundo::new(a.semilla);
     for j in 0..usize::from(a.jugadores.max(1)) {
-        let (pos, rot) = nivel
-            .inicio(j)
-            .or_else(|| nivel.inicio(0))
-            .unwrap_or((nivel.centro(), 0));
-        let mut inicio = Inicio {
-            pos: Vec3Fx::de_unidades(pos),
-            guinada: Angulo::de_unidades(i32::from(rot)),
-            cabeceo: Angulo(0),
-        };
+        let mut inicio = inicio(nivel, j);
         if let (0, Some([x, y, z, g, c])) = (j, a.vista) {
             inicio = Inicio {
                 pos: Vec3Fx::new(Fx::ent(x), Fx::ent(y - i32::from(EYE_HEIGHT)), Fx::ent(z)),
@@ -77,6 +69,23 @@ pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
     }
     m.colores = colores(&nivel.bsd.scene);
     m
+}
+
+/// Cuántos jugadores pueden tener su propio inicio en el escenario; el resto aparece en el del 0.
+pub const JUGADORES_MAX: usize = 8;
+
+/// Dónde empieza el jugador `j`: en su punto de inicio, en el del jugador 0 si el suyo no existe, y en
+/// el centro del nivel si tampoco.
+pub fn inicio(nivel: &Nivel, j: usize) -> Inicio {
+    let (pos, rot) = nivel
+        .inicio(j)
+        .or_else(|| nivel.inicio(0))
+        .unwrap_or((nivel.centro(), 0));
+    Inicio {
+        pos: Vec3Fx::de_unidades(pos),
+        guinada: Angulo::de_unidades(i32::from(rot)),
+        cabeceo: Angulo(0),
+    }
 }
 
 /// Los colores animados de `SceneDef`: las listas y el estado inicial que trae el archivo (índice,

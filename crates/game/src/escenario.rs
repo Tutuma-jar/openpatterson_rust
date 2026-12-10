@@ -10,7 +10,7 @@ use crate::nivel::Nivel;
 
 /// El escenario del nivel: una zona por compartimento, en su orden (`g_Zones`; los que no tienen, con
 /// una vacía para no mover los índices), las escaleras, las cajas de los objetos fijos y el ojo agachado más alto de la misión 5, nivel 4
-/// (`Player_Update`).
+/// (`Player_Update`), y dónde aparece cada jugador que entra con la partida ya empezada.
 pub fn escenario(nivel: &Nivel) -> Escenario {
     let mut esc = Escenario {
         zonas: nivel
@@ -24,6 +24,9 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
         } else {
             sim::jugador::OJO_AGACHADO
         },
+        inicios: (0..crate::partida::JUGADORES_MAX)
+            .map(|j| crate::partida::inicio(nivel, j))
+            .collect(),
         ..Default::default()
     };
     esc.cajas = cajas(nivel, &esc);

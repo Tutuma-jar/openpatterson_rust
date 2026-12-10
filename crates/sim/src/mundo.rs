@@ -54,8 +54,14 @@ impl Mundo {
     }
 
     /// Un paso de lógica en el escenario `esc` con el comando de cada jugador, en el orden de los
-    /// jugadores; a los que no tienen les toca el comando vacío.
+    /// jugadores; a los que no tienen les toca el comando vacío. Si hay más comandos que jugadores,
+    /// los que faltan entran antes del paso, cada uno en su inicio del escenario: así un jugador que
+    /// se une a la partida ya empezada queda en la grabación sin nada más que su comando.
     pub fn paso(&mut self, esc: &Escenario, comandos: &[Comando]) {
+        while self.jugadores.len() < comandos.len() {
+            let j = self.jugadores.len();
+            self.add_jugador(esc.inicio(j));
+        }
         self.paso = self.paso.wrapping_add(1);
         let mut siguiente = false;
         let mut antes = Vec::with_capacity(self.jugadores.len());
@@ -358,6 +364,46 @@ mod tests {
         }
         assert!(m.jugadores[0].en_suelo);
         assert_eq!(m.entidad_jugador(0).unwrap().pos.y, Fx::CERO);
+    }
+
+    #[test]
+    fn entra_un_jugador_con_su_comando() {
+        let mut esc = escenario();
+        esc.inicios = vec![
+            Inicio::default(),
+            Inicio {
+                pos: Vec3Fx::de_unidades([500, 0, 0]),
+                guinada: Angulo::de_unidades(1024),
+                cabeceo: Angulo(0),
+            },
+        ];
+        let mut m = mundo(1);
+        let quieto = Comando::default();
+        m.paso(&esc, &[quieto]);
+        assert_eq!(m.jugadores.len(), 1);
+        // Llegan dos comandos más: entran el 1 en su inicio y el 2 en el del 0, y ya dan su paso.
+        let adelante = Comando {
+            andar: 127,
+            ..Default::default()
+        };
+        m.paso(&esc, &[quieto, quieto, adelante]);
+        assert_eq!(m.jugadores.len(), 3);
+        let e1 = m.entidad_jugador(1).unwrap();
+        assert_eq!(
+            (e1.pos.x, e1.rot[1]),
+            (Fx::ent(500), Angulo::de_unidades(1024))
+        );
+        assert_eq!(m.jugadores[2].inicio, Inicio::default());
+        assert!(m.entidad_jugador(2).unwrap().pos.z > Fx::CERO);
+        // Con menos comandos no sale nadie: los que faltan reciben el vacío.
+        m.paso(&esc, &[quieto]);
+        assert_eq!(m.jugadores.len(), 3);
+        // Lo mismo que si hubieran estado desde el principio en la grabación.
+        let mut otro = mundo(1);
+        otro.paso(&esc, &[quieto]);
+        otro.paso(&esc, &[quieto, quieto, adelante]);
+        otro.paso(&esc, &[quieto]);
+        assert_eq!(m.huella(), otro.huella());
     }
 
     #[test]
