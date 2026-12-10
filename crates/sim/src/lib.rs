@@ -6,10 +6,12 @@ pub mod colores;
 pub mod comando;
 pub mod entidad;
 pub mod fijo;
+pub mod grabacion;
 pub mod hash;
 pub mod mundo;
 pub mod rand;
 pub mod trig;
 
 pub use comando::{Comando, accion};
+pub use grabacion::{Arranque, Grabacion, Traza};
 pub use mundo::{Inicio, Mundo};
