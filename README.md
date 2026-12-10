@@ -1,4 +1,4 @@
-# # openpatterson_rust
+# openpatterson_rust
 
 Reimplementación en Rust del motor de **Medal of Honor (PlayStation, 1999)**, escrita desde cero y
 tomando como referencia la descompilación del juego,
@@ -97,8 +97,12 @@ tools/
 
 - **Descompilación del juego**
   ([moh_decomp](https://github.com/Tutuma-jar/moh_decomp)):
-  especificación de formatos, constantes y comportamiento. Su `docs/research.md` recoge los hallazgos
-  sobre cómo funciona el juego.
+  especificación de formatos, constantes y comportamiento. Lo más útil:
+  - `docs/research.md`: los hallazgos sobre cómo funciona el juego, cada uno con su código
+    («research BX2»). Aquí se citan igual.
+  - `docs/motor/`: documentación del motor (memoria, subsistemas).
+  - `config/symbols*.txt`: nombre, dirección, origen y confianza de cada símbolo; de aquí sale la
+    función o dirección que se cita junto a cada constante.
 - **El juego original en un emulador**, con la imagen del disco del usuario: para comparar a simple
   vista y medir (tiempos, velocidades, daño, reacciones de la IA) cuando el decomp no basta.
 
@@ -112,13 +116,15 @@ tools/
 3. **Grabaciones de regresión.** La simulación es determinista: una grabación (entradas por
    fotograma) produce siempre la misma **traza** (posición, ángulo, vida, munición y estado de cada
    entidad, sucesos de misión). `tools/replay` reproduce el conjunto de grabaciones y avisa si alguna
-   traza cambia sin que se haya querido. Al menos una grabación por misión, más muerte, todas las
-   armas, escenas y menús.
+   traza cambia sin que se haya querido. Al menos una grabación por misión, además de la muerte del
+   jugador, todas las armas, las escenas y los menús.
 4. **Pruebas de formatos:** cada parser lee el disco completo sin errores y el resultado se puede
    exportar y revisar.
 5. **Prueba de juego humana** para lo que las trazas no miden (sensación del ratón, sonido, imagen).
-6. **Integración continua:** compilación de escritorio y `wasm32`, pruebas y grabaciones de regresión
-   en cada cambio (las trazas, sin datos del disco, se guardan en el repo o en un almacén privado).
+6. **Comprobaciones en cada cambio:** compilación de escritorio y `wasm32`, `cargo clippy`, pruebas y
+   grabaciones de regresión. Por ahora se ejecutan en local antes de cada commit; la integración
+   continua se añadirá cuando el repositorio se publique (las trazas, sin datos del disco, se guardan
+   en el repo o en un almacén privado).
 
 ## 8. Hoja de ruta
 
@@ -153,9 +159,27 @@ varios jugadores en red: si algo lo rompe, se arregla en ese momento, no al lleg
   por qué y cómo desactivarla si aplica.
 - Nada de contenido del disco en el repositorio, ni en pruebas ni en ejemplos.
 
+### Mensajes de commit
+
+```
+<área>: <resumen en presente, como mucho 72 caracteres, sin punto final>
+
+<cuerpo opcional: qué cambia y por qué, líneas de 72 como mucho.
+Referencias al decomp como «decomp: NombreFunción (0x8001ABCD)» o
+«research BX2»; las divergencias, también en docs/divergencias.md>
+```
+
+- **Área:** el crate o la zona que cambia: `platform`, `disc`, `assets`, `render`, `sim`, `game`,
+  `net`, `app`, `tools/extract`, `tools/viewer`, `tools/replay`, `workspace`, `docs`, `ci`. Si son
+  varias, separadas por comas (`sim, game:`); si es transversal, `workspace:`.
+- **Resumen:** verbo en presente de tercera persona: «Añade», «Corrige», «Separa», «Documenta».
+- Cada commit es un cambio coherente que compila y pasa las comprobaciones.
+- Ejemplos: `docs: Corrige el título del README`,
+  `sim: Añade aritmética de punto fijo 16.16 (decomp: FixedMul)`.
+
 ## 10. Decisiones abiertas
 
-- Nombre del proyecto y licencia del código.
+- Licencia del código.
 - Modelo de red para 8 jugadores: servidor con autoridad vs. rollback entre pares.
 - Formato de los paquetes de mods.
 - Qué hacer con los vídeos y la música en la web (el usuario los aporta desde su disco).
