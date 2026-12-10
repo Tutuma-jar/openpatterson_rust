@@ -11,6 +11,7 @@ use crate::fijo::Angulo;
 use crate::fijo::Vec3Fx;
 use crate::jugador::{Inicio, Jugador};
 use crate::objetos;
+use crate::proyectil::{Explosion, Marcas, Proyectil};
 use crate::rand::Rand;
 
 /// Todo el estado de la simulación.
@@ -22,6 +23,9 @@ pub struct Mundo {
     pub entidades: Tabla,
     pub jugadores: Vec<Jugador>,
     pub colores: Option<ColoresAnimados>,
+    pub proyectiles: Vec<Proyectil>,
+    pub explosiones: Vec<Explosion>,
+    pub marcas: Marcas,
 }
 
 impl Mundo {
@@ -33,6 +37,9 @@ impl Mundo {
             entidades: Tabla::default(),
             jugadores: Vec::new(),
             colores: None,
+            proyectiles: Vec::new(),
+            explosiones: Vec::new(),
+            marcas: Marcas::default(),
         }
     }
 
@@ -43,6 +50,7 @@ impl Mundo {
             rot: [Angulo(0), inicio.guinada, Angulo(0)],
             modelo: None,
             anim: None,
+            blanco: None,
         });
         self.jugadores.push(Jugador::new(entidad, inicio));
         self.jugadores.len() - 1
@@ -65,6 +73,7 @@ impl Mundo {
         self.paso = self.paso.wrapping_add(1);
         let mut siguiente = false;
         let mut antes = Vec::with_capacity(self.jugadores.len());
+        let mut disparos = Vec::new();
         for (i, j) in self.jugadores.iter_mut().enumerate() {
             let c = comandos.get(i).copied().unwrap_or_default();
             let pulsadas = c.acciones & !j.previo.acciones;
@@ -75,13 +84,22 @@ impl Mundo {
                 continue;
             };
             antes.push(e.pos);
-            // Los proyectiles de lo que sale del arma llegan con el commit siguiente.
-            let _disparo = j.paso(esc, e, &c, pulsadas, &mut self.rand);
+            if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
+                disparos.push((i, d));
+            }
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
             j.sobre = false;
         }
         self.choques(esc, &antes);
+        for (i, d) in disparos {
+            self.disparar(esc, i, d);
+        }
+        self.paso_proyectiles(esc);
         for e in self.entidades.iter_mut() {
+            // Un blanco muerto se queda en su última pose.
+            if e.blanco.is_some_and(|b| b.muerto) {
+                continue;
+            }
             if let Some(a) = &mut e.anim {
                 if siguiente {
                     a.siguiente();
@@ -204,6 +222,7 @@ mod tests {
                     actual: 0,
                     fotograma: 0,
                 }),
+                blanco: None,
             });
         }
         m.colores = Some(ColoresAnimados {
@@ -280,7 +299,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xB5E4_AFC2_22A8_3743);
+        assert_eq!(m.huella(), 0xC248_4FDC_797C_1FD9);
     }
 
     #[test]

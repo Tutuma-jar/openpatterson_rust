@@ -211,3 +211,82 @@ fn armas_de_la_mision_1() {
     );
     assert_eq!(disparos[8] - disparos[7], 57, "{disparos:?}");
 }
+
+/// Combate en 1_1: los soldados son blancos con sus piezas de golpe del disco; delante de uno y
+/// apuntando a su pecho, unos tiros del Garand lo matan.
+#[test]
+fn disparar_a_un_soldado_de_1_1() {
+    use sim::fijo::{Angulo, Fx};
+    use sim::proyectil::Quien;
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    assert!(!esc.golpes.is_empty());
+    for g in &esc.golpes {
+        // La cabeza (pieza 0) queda por encima de los pies en el primer fotograma.
+        let a = g
+            .centros
+            .iter()
+            .find(|a| !a.is_empty())
+            .expect("fotogramas");
+        let (cabeza, pie) = (a[0][0][1], a[0].last().unwrap()[1]);
+        assert!(cabeza < pie - 150, "{:08X}: {cabeza} {pie}", g.id);
+    }
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+    };
+    let mut m = partida::crear(&nivel, &a);
+    m.paso(&esc, &[Comando::default()]);
+    let (h, objetivo) = m
+        .entidades
+        .iter()
+        .find(|(_, e)| e.blanco.is_some() && e.modelo.is_some_and(|id| esc.golpe(id).is_some()))
+        .map(|(h, e)| (h, e.pos))
+        .expect("un soldado");
+    // El jugador, a 400 delante del soldado (en +z) y mirándolo; cae al suelo y recarga.
+    let j = m.jugadores[0].entidad;
+    let e = m.entidades.get_mut(j).unwrap();
+    e.pos = Vec3Fx::new(objetivo.x, objetivo.y, Fx(objetivo.z.0 + (400 << 16)));
+    e.rot[1] = Angulo::de_unidades(2048);
+    m.jugadores[0].pos_segura = e.pos;
+    let r = usize::from(m.jugadores[0].armas.ranura);
+    m.jugadores[0].armas.municion[r] = 30;
+    for _ in 0..60 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    // Al pecho (la pieza 7) desde el ojo.
+    let pecho = m
+        .objetivos(&esc)
+        .into_iter()
+        .find(|o| o.quien == Quien::Enemigo(h))
+        .unwrap()
+        .piezas[7]
+        .pos;
+    let p = m.entidades.get(j).unwrap().pos;
+    let ojo = (p.y.0 >> 16) + m.jugadores[0].ojo;
+    let dz = (p.z.0 >> 16) - pecho[2];
+    m.jugadores[0].cabeceo = Angulo::de_unidades(sim::trig::ratan2(ojo - pecho[1], dz));
+    let c = Comando {
+        acciones: accion::DISPARAR,
+        ..Comando::default()
+    };
+    for _ in 0..100 {
+        m.paso(&esc, &[c]);
+    }
+    let b = m.entidades.get(h).unwrap().blanco.unwrap();
+    assert!(b.muerto, "{b:?}");
+    // Muerto se queda en su pose.
+    let pose = m.entidades.get(h).unwrap().anim.clone();
+    for _ in 0..10 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    assert_eq!(m.entidades.get(h).unwrap().anim, pose);
+}

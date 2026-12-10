@@ -58,6 +58,33 @@ pub fn rcos(a: i32) -> i32 {
     rsin(a.wrapping_add(0x400))
 }
 
+/// `ratan2(y, x)` de libgte: el ángulo de (x, y) en 4096 por vuelta, de −2048 a 2048. Aquí se busca en
+/// la tabla del seno el mayor ángulo del primer octante cuya tangente no pasa de la razón (el original
+/// usa una tabla de arcotangentes; ver `docs/divergencias.md`).
+pub fn ratan2(y: i32, x: i32) -> i32 {
+    if x == 0 && y == 0 {
+        return 0;
+    }
+    let (ax, ay) = (i64::from(x).abs(), i64::from(y).abs());
+    // Primer octante: 0 ≤ menor ≤ mayor.
+    let (mayor, menor) = if ay > ax { (ay, ax) } else { (ax, ay) };
+    let (mut lo, mut hi) = (0i32, 0x200i32);
+    while lo < hi {
+        let m = (lo + hi + 1) / 2;
+        // tan(m) ≤ menor / mayor  ⇔  sin(m) · mayor ≤ cos(m) · menor.
+        if i64::from(rsin(m)) * mayor <= i64::from(rcos(m)) * menor {
+            lo = m;
+        } else {
+            hi = m - 1;
+        }
+    }
+    let mut a = if ay > ax { 0x400 - lo } else { lo };
+    if x < 0 {
+        a = 0x800 - a;
+    }
+    if y < 0 { -a } else { a }
+}
+
 /// Raíz cuadrada entera por defecto (⌊√x⌋).
 pub fn isqrt(x: u64) -> u64 {
     if x < 2 {
@@ -108,6 +135,20 @@ mod tests {
         for (i, &v) in TABLA.iter().enumerate() {
             let f = ((i as f64) * std::f64::consts::PI / 2048.0).sin() * 4096.0;
             assert_eq!(i32::from(v), f.round() as i32, "{i}");
+        }
+    }
+
+    #[test]
+    fn arcotangente() {
+        assert_eq!(ratan2(0, 100), 0);
+        assert_eq!(ratan2(100, 0), 0x400);
+        assert_eq!(ratan2(100, 100), 0x200);
+        assert_eq!(ratan2(0, -100), 0x800);
+        assert_eq!(ratan2(-100, 0), -0x400);
+        assert_eq!(ratan2(-100, -100), -0x600);
+        for a in (-2047..2048).step_by(37) {
+            let b = ratan2(rsin(a) * 8, rcos(a) * 8);
+            assert!((b - a).abs() <= 1, "{a} → {b}");
         }
     }
 

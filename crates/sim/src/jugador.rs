@@ -45,6 +45,8 @@ pub const OJO_AGACHADO: i32 = -0x50;
 /// Lo que se mueve el ojo por paso al agacharse o levantarse, y a qué distancia llega de golpe.
 const PASO_OJO: i32 = 0x14;
 const CERCA_OJO: i32 = 0x12;
+/// Pasos que un jugador muerto tarda en reaparecer (los de `Player_UpdateDead` en LEVEL2P).
+pub const ESPERA_REAPARECER: u16 = 300;
 /// Por debajo de y = 5000 el jugador ha caído fuera del mundo (`Player_Update`).
 pub const FUERA_DEL_MUNDO: i32 = 0x1388_0000;
 /// Lo que el suelo puede quedar por debajo de los pies sin que el jugador salga al aire
@@ -175,6 +177,17 @@ pub struct Jugador {
     pub vida_max: i32,
     /// Sus armas; vacías hasta el primer paso, que le da las del escenario.
     pub armas: Armas,
+    /// Pasos desde que murió (0, vivo).
+    pub muerte: u16,
+    /// Empujón del último golpe, que se suma al movimiento `empuje_pasos` pasos (`PlayerCtl.knock`).
+    pub empuje: Vec3Fx,
+    pub empuje_pasos: u8,
+    /// Temblor de la cámara: fuerza y pasos que quedan (`Camera_Shake`).
+    pub sacudida: u8,
+    pub sacudida_pasos: u8,
+    /// Pasos que queda encendida cada flecha del indicador de golpes: delante, detrás, izquierda y
+    /// derecha (`g_HitBlink*`).
+    pub golpes: [u8; 4],
 }
 
 impl Jugador {
@@ -206,6 +219,32 @@ impl Jugador {
             vida: armas::VIDA_MAX,
             vida_max: armas::VIDA_MAX,
             armas: Armas::default(),
+            muerte: 0,
+            empuje: Vec3Fx::CERO,
+            empuje_pasos: 0,
+            sacudida: 0,
+            sacudida_pasos: 0,
+            golpes: [0; 4],
+        }
+    }
+
+    /// Resta salud (`Obj_Hurt`); a 0, muere.
+    pub fn herir(&mut self, dano: i32) {
+        if self.muerte > 0 {
+            return;
+        }
+        self.vida = self.vida.saturating_sub(dano);
+        if self.vida <= 0 {
+            self.vida = 0;
+            self.muerte = 1;
+        }
+    }
+
+    /// Hace temblar la cámara (`Camera_Shake`): se queda el temblor más fuerte.
+    pub fn sacudir(&mut self, fuerza: u8, pasos: u8) {
+        if fuerza >= self.sacudida {
+            self.sacudida = fuerza;
+            self.sacudida_pasos = pasos;
         }
     }
 
@@ -235,6 +274,23 @@ impl Jugador {
             self.reaparecer(e);
             return None;
         }
+        for g in &mut self.golpes {
+            *g = g.saturating_sub(1);
+        }
+        if self.sacudida_pasos > 0 {
+            self.sacudida_pasos -= 1;
+            if self.sacudida_pasos == 0 {
+                self.sacudida = 0;
+            }
+        }
+        // Muerto: quieto hasta que reaparece en su inicio, con la salud y las armas de partida nueva.
+        if self.muerte > 0 {
+            self.muerte = self.muerte.saturating_add(1);
+            if self.muerte > ESPERA_REAPARECER {
+                self.reaparecer(e);
+            }
+            return None;
+        }
         if !self.armas.armado(&esc.armas) {
             let s = self.armas.sistema(&esc.armas, false, self.agachado);
             self.armas.reiniciar(&esc.armas, &s, rand);
@@ -257,9 +313,9 @@ impl Jugador {
             self.pos_segura = e.pos;
             return None;
         }
-        // Caída fuera del mundo: el original mata al jugador; sin vida todavía, vuelve al inicio.
+        // Caída fuera del mundo: 10 000 de daño (`Player_Update`).
         if e.pos.y.0 > FUERA_DEL_MUNDO {
-            self.reaparecer(e);
+            self.herir(0x2710_0000);
             return None;
         }
         let mandos = Mandos {
@@ -288,6 +344,17 @@ impl Jugador {
             self.gravedad = true;
         }
         let en_marcha = self.avance != Fx::CERO || self.vel.x != Fx::CERO;
+        // El empujón del último golpe (agachado, no).
+        if self.empuje_pasos > 0 {
+            if self.agachado {
+                self.empuje_pasos = 0;
+            } else {
+                self.mov.x = self.mov.x - Fx(self.vel.x.0 >> 2) + self.empuje.x;
+                self.mov.y = self.mov.y - Fx(self.vel.y.0 >> 2) + self.empuje.y;
+                self.mov.z = self.mov.z - Fx(self.vel.z.0 >> 2) + self.empuje.z;
+                self.empuje_pasos -= 1;
+            }
+        }
         let s = self
             .armas
             .sistema(&esc.armas, mandos.disparar, self.agachado);
@@ -820,11 +887,18 @@ mod tests {
     }
 
     #[test]
-    fn reaparece_al_caer_del_mundo() {
+    fn muere_al_caer_del_mundo_y_reaparece() {
         let esc = Escenario::default();
         let mut m = mundo(0, 0, 0);
         m.entidades.get_mut(m.jugadores[0].entidad).unwrap().pos.y = Fx(FUERA_DEL_MUNDO + 1);
         m.paso(&esc, &[Comando::default()]);
+        assert_eq!(m.jugadores[0].vida, 0);
+        for _ in 0..ESPERA_REAPARECER {
+            assert!(m.jugadores[0].muerte > 0);
+            m.paso(&esc, &[Comando::default()]);
+        }
+        assert_eq!(m.jugadores[0].muerte, 0);
+        assert_eq!(m.jugadores[0].vida, crate::armas::VIDA_MAX);
         assert_eq!(pos(&m), [0, 0, 0]);
     }
 }

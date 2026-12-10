@@ -142,7 +142,12 @@ pub struct Objeto {
     pub def: u32,
     pub pos: [i16; 3],
     pub rot: [i16; 3],
+    /// Un enemigo: se le puede disparar.
+    pub blanco: Option<sim::entidad::Blanco>,
 }
+
+/// Los modelos de casco del equipo de un enemigo (`MODEL_HELMET`, `MODEL_HELMET2`).
+const CASCOS: [u32; 2] = [0x8A52_2920, 0xAA17_14FE];
 
 impl Nivel {
     /// Los objetos del escenario y los enemigos: las entidades de las clases 2, 3 y 6 con el primer
@@ -161,10 +166,26 @@ impl Nivel {
                 else {
                     return None;
                 };
+                let blanco = match &d.script.as_ref()?.class {
+                    ClassExt::Enemy {
+                        health,
+                        drop_amount,
+                        drop_kind,
+                        ..
+                    } => Some(sim::entidad::Blanco {
+                        vida: i32::from(*health) << 16,
+                        casco: obj_defs.iter().skip(1).any(|k| CASCOS.contains(k)),
+                        muerto: false,
+                        suelta: *drop_kind,
+                        cantidad: *drop_amount,
+                    }),
+                    _ => None,
+                };
                 Some(Objeto {
                     def: *obj_defs.first()?,
                     pos: [d.pos[0], d.pos[1], d.pos[2]],
                     rot: [d.rot[0], d.rot[1], d.rot[2]],
+                    blanco,
                 })
             })
             .collect()

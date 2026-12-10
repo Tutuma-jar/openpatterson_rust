@@ -124,9 +124,35 @@ pub struct Escenario {
     pub inicios: Vec<Inicio>,
     /// Las ranuras de arma del nivel (`g_SlotWeapons`): los modelos de arma de la escena, en su orden.
     pub armas: Vec<DefArma>,
+    /// Las piezas de golpe de los modelos de los blancos, por id de `ObjDef`.
+    pub golpes: Vec<ModeloGolpe>,
+}
+
+/// Una pieza de golpe de un modelo (`ObjPart`): su clase y su radio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Parte {
+    /// `PART_*`.
+    pub clase: i32,
+    pub radio: i32,
+}
+
+/// Las piezas de golpe de un modelo con esqueleto y dónde quedan en cada fotograma: el centro de cada
+/// una en el espacio del objeto (`Obj_CalcHitPoints` antes de la matriz del objeto), calculado al
+/// cargar con las poses del disco.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ModeloGolpe {
+    pub id: u32,
+    pub partes: Vec<Parte>,
+    /// `centros[animación][fotograma][pieza]`.
+    pub centros: Vec<Vec<Vec<[i16; 3]>>>,
 }
 
 impl Escenario {
+    /// Las piezas de golpe del modelo `id`.
+    pub fn golpe(&self, id: u32) -> Option<&ModeloGolpe> {
+        self.golpes.iter().find(|g| g.id == id)
+    }
+
     /// Dónde aparece el jugador `j`: su inicio, el del 0 si no tiene, y el origen si no hay ninguno.
     pub fn inicio(&self, j: usize) -> Inicio {
         self.inicios
@@ -146,6 +172,7 @@ impl Default for Escenario {
             ojo_agachado: crate::jugador::OJO_AGACHADO,
             inicios: Vec::new(),
             armas: Vec::new(),
+            golpes: Vec::new(),
         }
     }
 }

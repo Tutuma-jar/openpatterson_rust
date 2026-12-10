@@ -4,8 +4,8 @@
 use assets::bsd::{Bsd, ClassExt, ObjDef};
 use assets::tsp::{Axis, FloorNode, Zone};
 use sim::anim::{Modelo, Programa};
-use sim::armas::DefArma;
-use sim::escenario::{Caja, Eje, Escalera, Escenario, Nodo, Tri, Zona};
+use sim::armas::{DefArma, ParteJugador};
+use sim::escenario::{Caja, Eje, Escalera, Escenario, ModeloGolpe, Nodo, Parte, Tri, Zona};
 use sim::fijo::Vec3Fx;
 
 use crate::nivel::Nivel;
@@ -30,10 +30,104 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
             .map(|j| crate::partida::inicio(nivel, j))
             .collect(),
         armas: armas(nivel),
+        golpes: golpes(nivel),
         ..Default::default()
     };
     esc.cajas = cajas(nivel, &esc);
     esc
+}
+
+/// Las piezas de golpe de los modelos de los enemigos, con el centro de cada una en cada fotograma de
+/// cada animación (`Obj_CalcHitPoints` sin la matriz del objeto): el punto medio de sus dos
+/// articulaciones más el desplazamiento girado con la primera, o el punto fijo.
+pub fn golpes(nivel: &Nivel) -> Vec<ModeloGolpe> {
+    let bsd = &nivel.bsd;
+    let Some(ents) = &bsd.entities else {
+        return Vec::new();
+    };
+    let mut out: Vec<ModeloGolpe> = Vec::new();
+    for e in &ents.list {
+        let Some(ClassExt::Enemy { obj_defs, .. }) = e.def.script.as_ref().map(|s| &s.class) else {
+            continue;
+        };
+        let Some(&id) = obj_defs.first() else {
+            continue;
+        };
+        if out.iter().any(|g| g.id == id) {
+            continue;
+        }
+        let Some(def) = bsd.obj_def(id) else {
+            continue;
+        };
+        if def.parts.is_empty() || !crate::nivel::tiene_esqueleto(def) {
+            continue;
+        }
+        let n = def.anim.as_ref().map_or(0, Vec::len);
+        let centros = (0..n)
+            .map(|a| {
+                (0..crate::nivel::fotogramas(bsd, def, a))
+                    .map(|f| centros(bsd, def, a, f))
+                    .collect()
+            })
+            .collect();
+        out.push(ModeloGolpe {
+            id,
+            partes: def
+                .parts
+                .iter()
+                .map(|p| Parte {
+                    clase: p.kind,
+                    radio: p.radius,
+                })
+                .collect(),
+            centros,
+        });
+    }
+    out
+}
+
+/// Los centros de las piezas de `def` en el fotograma `frame` de su animación número `anim`.
+fn centros(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Vec<[i16; 3]> {
+    use assets::bsd::pose::{frame_pose, quat_matrix, skin};
+    let pose = (|| {
+        let pa = bsd.anims.get((*def.anim.as_ref()?.get(anim)?)?)?;
+        let frames = pa.frames(&bsd.anim_keys);
+        let pose = frame_pose(frames, frame)?;
+        let r = frames[frame].root;
+        let set = bsd.skin_vert_sets.get(def.skin_verts?)?;
+        let s = skin(&bsd.bones, def.bones?, &pose, [r.x, r.y, r.z], set);
+        Some((pose, s.joints))
+    })();
+    def.parts
+        .iter()
+        .map(|p| {
+            let o = [p.offset[0], p.offset[1], p.offset[2]];
+            match p.joint0 {
+                0xFFFE | 0xFFFF => o,
+                j0 => {
+                    let Some((pose, joints)) = &pose else {
+                        return [0; 3];
+                    };
+                    let punto = |j: u16| joints.get(usize::from(j)).copied().flatten();
+                    let (Some(a), Some(b)) = (punto(j0), punto(p.joint1)) else {
+                        return [0; 3];
+                    };
+                    let w = match pose.get(usize::from(j0)) {
+                        Some(&q) if o != [0; 3] => {
+                            let m = quat_matrix(q);
+                            m.map(|r| {
+                                ((0..3).map(|k| r[k] * i32::from(o[k])).sum::<i32>() >> 12) as i16
+                            })
+                        }
+                        _ => [0; 3],
+                    };
+                    std::array::from_fn(|k| {
+                        w[k].wrapping_add(((i32::from(a[k]) + i32::from(b[k])) >> 1) as i16)
+                    })
+                }
+            }
+        })
+        .collect()
 }
 
 /// `ObjDef.type` de los modelos del jugador (`TYPE_PLAYER`).
@@ -64,6 +158,16 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                 fogonazo_hueso: w.flash_joint,
                 fogonazo_pos: w.flash_pos,
                 anim: modelo(bsd, d),
+                partes: d
+                    .parts
+                    .iter()
+                    .map(|p| ParteJugador {
+                        clase: p.kind,
+                        radio: p.radius,
+                        junta: p.joint0,
+                        offset: [p.offset[0], p.offset[1], p.offset[2]],
+                    })
+                    .collect(),
             })
         })
         .collect()

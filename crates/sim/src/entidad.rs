@@ -74,6 +74,23 @@ pub struct Entidad {
     /// Id de su `ObjDef`, si tiene modelo.
     pub modelo: Option<u32>,
     pub anim: Option<Anim>,
+    /// Si se le puede disparar (un enemigo): su salud y lo que suelta.
+    pub blanco: Option<Blanco>,
+}
+
+/// Un enemigo como blanco (la IA llega con la fase 7): salud, casco y lo que suelta al morir
+/// (`EntityDefEnemy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Blanco {
+    /// Salud, 16.16.
+    pub vida: i32,
+    /// Lleva casco: un tiro en la cabeza lo hace saltar la mitad de las veces y sobrevive.
+    pub casco: bool,
+    /// Muerto: se queda quieto en su última pose y deja de chocar.
+    pub muerto: bool,
+    /// Lo que suelta al morir: tipo de recogible (`drop_kind`, 0 nada) y cantidad.
+    pub suelta: u32,
+    pub cantidad: u8,
 }
 
 /// La tabla de entidades.
@@ -161,6 +178,7 @@ mod tests {
 
     fn e(x: i16) -> Entidad {
         Entidad {
+            blanco: None,
             pos: Vec3Fx::de_unidades([x, 0, 0]),
             rot: [Angulo(0); 3],
             modelo: None,

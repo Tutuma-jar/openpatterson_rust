@@ -90,6 +90,21 @@ pub struct DefArma {
     pub fogonazo_hueso: u16,
     pub fogonazo_pos: [i16; 3],
     pub anim: Modelo,
+    /// Las piezas de golpe del jugador con esta arma en la mano (las del modelo del arma).
+    pub partes: Vec<ParteJugador>,
+}
+
+/// Una pieza de golpe del jugador (`ObjPart` del modelo del arma): fija respecto a sus pies o a la
+/// altura de su ojo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParteJugador {
+    /// `PART_*`.
+    pub clase: i32,
+    pub radio: i32,
+    /// `joint0`: 0xFFFE, a la altura del ojo; 0xFFFF, fija; otra, en una articulación del arma (no se
+    /// calcula: no choca).
+    pub junta: u16,
+    pub offset: [i16; 3],
 }
 
 impl DefArma {
@@ -670,6 +685,32 @@ pub(crate) mod pruebas {
             fogonazo_hueso: 0,
             fogonazo_pos: [0; 3],
             anim: modelo(),
+            partes: vec![
+                ParteJugador {
+                    clase: 7,
+                    radio: 50,
+                    junta: 16,
+                    offset: [-70, -60, 10],
+                },
+                ParteJugador {
+                    clase: 1,
+                    radio: 30,
+                    junta: 0xFFFE,
+                    offset: [-4, -13, 21],
+                },
+                ParteJugador {
+                    clase: 1,
+                    radio: 70,
+                    junta: 0xFFFE,
+                    offset: [-12, 55, 14],
+                },
+                ParteJugador {
+                    clase: 1,
+                    radio: 70,
+                    junta: 0xFFFF,
+                    offset: [-12, -61, 14],
+                },
+            ],
         }
     }
 

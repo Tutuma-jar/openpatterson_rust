@@ -65,6 +65,7 @@ pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
             rot: o.rot.map(|r| Angulo::de_unidades(i32::from(r))),
             modelo: Some(o.def),
             anim: Some(anim),
+            blanco: o.blanco,
         });
     }
     m.colores = colores(&nivel.bsd.scene);

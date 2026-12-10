@@ -98,6 +98,24 @@ El original no tiene juego en red: dos jugadores en pantalla partida en la misma
 nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 
 - **Lockstep con un servidor que ordena los comandos.** Cada equipo simula la partida entera con los
+## Combate
+
+- **Las balas salen del ojo.** `Player_UpdateAim` hace salir el proyectil del cañón cuando la mira
+  queda lejos y del ojo cuando queda cerca; aquí sale siempre del ojo hacia la mira, sin el punto de
+  mira contra las esferas de los objetos. El recorrido hasta la mira no choca con el escenario
+  (`noCollide`), como en el original.
+- **La granada**, con física simplificada: cae, rebota en el triángulo que toca perdiendo un tercio y
+  rueda frenando por el suelo, sin el reparto de `Obj_Move` entre paredes y suelo. Estalla a los 90
+  pasos (`Player_ThrowGrenade`) o si toca a alguien.
+- **La explosión** hace daño 25 pasos (su fuego) y se ve 90; en el original los dos dependen de sus
+  partículas.
+- **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido y a la primera pieza que
+  toca; la explosión, a la primera pieza de cada blanco por paso.
+- **`ratan2`** (libgte) sale en el original de una tabla de arcotangentes; aquí se busca en la del
+  seno. Puede diferir en una unidad.
+- **Los centros de las piezas de golpe** de los enemigos se calculan al cargar, con las poses del disco,
+  para cada fotograma de cada animación; el desplazamiento de la pieza se gira con `Quat_ToMatrix`.
+
   comandos que reparte el servidor, que no simula. La propia entrada se ve con el retraso de un viaje
   de ida y vuelta más un paso de colchón (unos 70 ms en una red local), salvo los giros del ratón: la
   cámara se adelanta con los que aún no han entrado en el mundo. No hay predicción del movimiento ni
@@ -112,13 +130,22 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 - **La lógica sigue sin dibujar** si dejan de llegar fotogramas (ventana tapada, pestaña oculta), para
   que la partida no espere a nadie. Los navegadores frenan los temporizadores de las pestañas ocultas
   (a 1 por segundo o menos), así que el cliente se retrasa y, al volver, se pone al día de golpe.
+- **Fuego entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida) deja que los
+  jugadores se disparen; aquí se usa la vida, las armas y el daño de LEVEL, las piezas de golpe del
+  modelo del arma que llevan y la regla de que los propios proyectiles no dañan a quien los dispara
+  (sus explosiones, sí). Quien muere reaparece a los 300 pasos en su punto de inicio, con la salud y
+  las armas de partida nueva.
 
 ## Provisional
 
 Lo que falta mientras no lleguen las fases que lo hacen:
 
-- Caer por debajo de y = 5000 devuelve al jugador al punto de inicio: en el original muere, pero aún
-  no hay vida.
+- Al morir, el jugador se queda quieto 300 pasos y reaparece en su inicio (también con un jugador): sin
+  la animación de muerte, el fundido ni el menú de volver a empezar.
+- Los enemigos son solo blancos: no se mueven ni disparan (su IA es de la fase 7). Al morir se quedan
+  quietos en su última pose y dejan de chocar con las balas, sin animación de muerte ni casco que
+  salta.
+- Sin sonido: los disparos, impactos y explosiones no suenan (llega con el sonido de la fase 7).
 - Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación no corre hasta que se
   interpreten los guiones.
 - Los personajes reproducen en bucle una animación de pose, la 0 al empezar, sin los programas de
