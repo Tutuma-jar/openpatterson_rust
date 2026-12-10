@@ -92,6 +92,27 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Modo vuelo.** Un modo de desarrollo que no está en el original (V): sin gravedad ni choques, a 24
   unidades por paso (×4 con Mayús).
 
+## Red
+
+El original no tiene juego en red: dos jugadores en pantalla partida en la misma consola. Todo esto es
+nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
+
+- **Lockstep con un servidor que ordena los comandos.** Cada equipo simula la partida entera con los
+  comandos que reparte el servidor, que no simula. La propia entrada se ve con el retraso de un viaje
+  de ida y vuelta más un paso de colchón (unos 70 ms en una red local), salvo los giros del ratón: la
+  cámara se adelanta con los que aún no han entrado en el mundo. No hay predicción del movimiento ni
+  rollback.
+- **Si un jugador no manda su comando a tiempo**, el servidor repite lo que mantenía, sin los giros del
+  ratón; si manda de más, se juntan (más de 4 en cola). Una pulsación corta no se pierde.
+- **Los demás jugadores se ven con el modelo del primer enemigo del nivel**, en su primera pose y sin
+  animar. El juego no tiene modelo del protagonista, que nunca se ve.
+- **Quien se va deja su cuerpo quieto** donde estaba; quien entra después ocupa la primera plaza libre
+  y su cuerpo vuelve al inicio. Las plazas nuevas aparecen en el punto de inicio de su número, o en el
+  del jugador 0 si el nivel no lo tiene.
+- **La lógica sigue sin dibujar** si dejan de llegar fotogramas (ventana tapada, pestaña oculta), para
+  que la partida no espere a nadie. Los navegadores frenan los temporizadores de las pestañas ocultas
+  (a 1 por segundo o menos), así que el cliente se retrasa y, al volver, se pone al día de golpe.
+
 ## Provisional
 
 Lo que falta mientras no lleguen las fases que lo hacen:

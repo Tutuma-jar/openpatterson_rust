@@ -85,12 +85,13 @@ crates/
   render/     renderer wgpu: mundo, modelos, sprites, cielo, niebla, HUD
   sim/        núcleo determinista: matemáticas de punto fijo, entidades, colisiones, aleatoriedad
   game/       jugabilidad: jugador, armas, IA, misiones, menús
-  net/        multijugador: protocolo, sincronización, servidor
+  net/        multijugador: protocolo, servidor y cliente del lockstep (sin red ni reloj)
   app/        ejecutable de escritorio y punto de entrada web
 tools/
   extract/    lista y exporta el contenido del disco
   viewer/     visor de mapas y modelos
   replay/     reproduce grabaciones y compara sus trazas con las guardadas
+  servidor/   servidor de partidas en red
 ```
 
 ## 6. Fuentes de referencia
@@ -189,6 +190,9 @@ determinista (`crates/sim`), que avanza con los comandos que salen del teclado y
 sesión se puede grabar y reproducir con el mismo resultado. Un modo vuelo de desarrollo, sin gravedad ni
 choques, deja recorrer el mapa como una cámara libre. Necesita la imagen propia del disco.
 
+También se juega en red, de 2 a 4 jugadores, en escritorio y en el navegador a la vez (ver **En red**
+más abajo).
+
 **Escritorio**
 
 ```sh
@@ -230,7 +234,9 @@ local (con CORS) en vez de pedirlo.
 | `grabar` | solo escritorio: guarda la sesión en esa grabación al salir o al cambiar de nivel (la grabación es de un nivel) |
 | `traza` | solo escritorio: escribe la traza de la sesión o de la reproducción (una línea por paso con la huella del estado y la posición y los ángulos de cada jugador) |
 | `captura` | solo escritorio: dibuja un fotograma en ese PNG y sale |
-| `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes |
+| `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
+| `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
+| `bot` | el jugador propio juega solo con comandos al azar desde esa semilla, para probar la red sin manos |
 
 **Controles:**
 
@@ -248,6 +254,22 @@ local (con CORS) en vez de pedirlo.
 | M | pasar los personajes a su siguiente animación |
 
 Lo que el visor hace distinto del original está en [`docs/divergencias.md`](docs/divergencias.md).
+
+**En red** (`tools/servidor`; el servidor no necesita el disco, cada jugador pone el suyo)
+
+```sh
+cargo run -p servidor --release -- --puerto 7777 --nivel 1_1 --jugadores 4 --grabar partida.opgrab
+cargo run -p app --release -- --disco "<imagen>.cue" --servidor ws://127.0.0.1:7777
+# navegador: http://127.0.0.1:8080/?servidor=ws://127.0.0.1:7777
+```
+
+La simulación es determinista, así que solo viajan los comandos: en cada paso el servidor toma el de
+cada jugador y se lo manda a todos, y cada equipo da el mismo paso (lockstep). Quien entra con la partida
+empezada recibe sus comandos y se pone al día reproduciéndolos. Cada 30 pasos los clientes mandan la
+huella de su mundo y el servidor avisa en el registro si alguna no coincide («DESINCRONÍA»). La partida
+del servidor (`--grabar`, que se escribe cuando se va el último jugador) es una grabación normal: se
+reproduce con `replay`. Lo que esto cambia respecto a jugar solo está en
+[`docs/divergencias.md`](docs/divergencias.md#red).
 
 **Reproducir grabaciones sin ventana** (`tools/replay`; la traza que escribe es la misma que la del
 visor)
@@ -289,7 +311,10 @@ cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
 ```
 
-Las pruebas no abren ventanas: el renderer se prueba dibujando sobre una textura sin ventana.
+Las pruebas no abren ventanas: el renderer se prueba dibujando sobre una textura sin ventana. La red se
+prueba en memoria (`crates/net/tests/lockstep.rs`: un servidor y varios clientes con retrasos, entradas
+tardías y plazas heredadas acaban con el mismo mundo) y con un servidor WebSocket local
+(`platform::red`).
 
 Con `OPENPATTERSON_DISC=<imagen>.cue`, `cargo test --release` también pasa todos los archivos del
 disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s), compara la tabla de senos con la del
@@ -301,7 +326,10 @@ contiene datos del disco.
 ## 11. Decisiones abiertas
 
 - Licencia del código.
-- Modelo de red para 8 jugadores: servidor con autoridad vs. rollback entre pares.
+- Modelo de red para 8 jugadores. El prototipo de la fase 5 usa lockstep con un servidor que ordena los
+  comandos y no simula: va bien porque la simulación es determinista, todo es una grabación y el
+  servidor no necesita el disco. Le falta la predicción del movimiento propio (rollback sobre el
+  estado serializable), que habrá que valorar con latencias reales.
 - Formato de los paquetes de mods.
 - Qué hacer con los vídeos y la música en la web (el usuario los aporta desde su disco).
 - Alojamiento del servidor y de la web de búsqueda de partidas.
