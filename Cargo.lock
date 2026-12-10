@@ -2025,6 +2025,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "servidor"
+version = "0.1.0"
+dependencies = [
+ "net",
+ "sim",
+ "tungstenite",
+]
+
+[[package]]
 name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

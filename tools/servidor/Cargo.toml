@@ -1,0 +1,16 @@
+[package]
+name = "servidor"
+description = "Servidor de partidas en red: reparte los comandos de cada paso, sin simular ni leer el disco"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Solo escritorio: en wasm32 la herramienta compila vacía.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+net.workspace = true
+sim.workspace = true
+tungstenite.workspace = true
+
+[lints]
+workspace = true
