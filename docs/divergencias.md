@@ -46,9 +46,30 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   número de articulaciones (lee un cuaternión de más) y el grupo de vértices igual al número de
   grupos. Aquí las dos cortan ese hueso como las mayores.
 
-## Provisional (visor de la fase 2)
+## Simulación
 
-No son divergencias del juego, sino del visor mientras no hay simulación:
+- **Dos generadores aleatorios.** El original tiene uno solo, el `rand` de PSY-Q, y lo usan a la vez
+  la lógica, el dibujo (`Sky_DrawStars`, `Stars_Init`) y el sonido, así que lo que se dibuja cambia la
+  partida. Aquí la simulación lleva el suyo en el estado y lo cosmético usa otro, con la misma
+  fórmula.
+- **Semilla de la grabación.** El original siembra una vez con `srand(g_TitleCount)` en `Shell_Init`,
+  un número que depende de lo pulsado en los menús, y el estado sigue corriendo entre niveles. Aquí
+  cada partida empieza con la semilla de su arranque (`--semilla`, 1 por defecto) y la grabación la
+  guarda.
+- **Nada depende del tiempo de CPU.** El original hace en el tiempo libre de cada fotograma
+  (`Frame_IdleWork`) el trabajo que le da tiempo: mensajes, cola de entidades, carga de
+  compartimentos; y `MSG_TICK` de los guiones cuenta interrupciones de VSync (`g_VSyncTicks`). Aquí
+  todo eso irá por paso de lógica y en cantidad fija.
+- **Comandos de acción, no de botón.** Cada jugador manda acciones (`CTL_*`), ejes y giros por paso,
+  no el estado del mando; la traducción del mando o del teclado (`CtlLoadScheme`) queda fuera de la
+  simulación. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick.
+
+## Provisional (visor)
+
+No son divergencias del juego, sino del visor mientras la simulación no tiene jugador:
+
+- El jugador 0 vuela como una cámara libre (24 unidades por paso, ×4 con Mayús), sin gravedad ni
+  colisiones, con el ojo a `EYE_HEIGHT` de su posición.
 
 - Los personajes reproducen en bucle una animación de pose, la 0 al empezar, sin los programas de
   animación (`AnimDef.cmds`), sin mezcla entre animaciones, sin el movimiento de la raíz

@@ -183,7 +183,9 @@ Requisitos: Rust estable (el `rust-toolchain.toml` instala el target `wasm32-unk
 `rustfmt`) y, para la web, [Trunk](https://trunkrs.dev): `cargo install --locked trunk`.
 
 La aplicación es por ahora un **visor de niveles**: dibuja el nivel con sus objetos y sus personajes
-animados, y se recorre con la cámara libre. Necesita la imagen propia del disco.
+animados, y se recorre con la cámara libre. La cámara es el jugador 0 de la simulación determinista
+(`crates/sim`), que vuela con los comandos que salen del teclado y el ratón, así que cada sesión se
+puede grabar y reproducir con el mismo resultado. Necesita la imagen propia del disco.
 
 **Escritorio**
 
@@ -192,6 +194,8 @@ cargo run -p app --release -- --disco "<imagen>.cue"                # o OPENPATT
 cargo run -p app --release -- --disco "<imagen>.cue" --nivel 1_2
 cargo run -p app --release -- --background --exit-after 10 ...      # sin quitar el foco, sale a los 10 s
 cargo run -p app --release -- --background --disco "<imagen>.cue" --nivel 1_1     --vista "-7662,150,15418,0,-5" --animacion 10 --pasos 8 --captura salida.png
+cargo run -p app --release -- --disco "<imagen>.cue" --grabar sesion.opgrab           # graba lo que se hace
+cargo run -p app --release -- --disco "<imagen>.cue" --reproducir sesion.opgrab --traza traza.txt
 ```
 
 `--background` (o `OPENPATTERSON_BACKGROUND=1`) abre la ventana sin activarla y fuera de la pantalla; se
@@ -219,6 +223,10 @@ local (con CORS) en vez de pedirlo.
 | `disco` | escritorio: la imagen (`.cue`, `.bin` o `.iso`); navegador: una dirección de donde descargarla |
 | `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados) |
 | `animacion` | número de la animación de pose con la que arrancan los personajes que la tienen |
+| `semilla` | semilla del generador de la simulación (1 por defecto) |
+| `reproducir` | una grabación (`.opgrab`) que se reproduce en vez de leer la entrada, con su nivel, semilla, animación y vista; escritorio: su archivo; navegador: una dirección. Al acabar, el registro muestra la última línea de la traza y vuelve el control |
+| `grabar` | solo escritorio: guarda la sesión en esa grabación al salir o al cambiar de nivel (la grabación es de un nivel) |
+| `traza` | solo escritorio: escribe la traza de la sesión o de la reproducción (una línea por paso con la huella del estado y la posición y los ángulos de cada jugador) |
 | `captura` | solo escritorio: dibuja un fotograma en ese PNG y sale |
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes |
 
@@ -228,6 +236,20 @@ para volver al punto de inicio, F para quitar o poner la niebla y M para pasar l
 siguiente animación.
 
 Lo que el visor hace distinto del original está en [`docs/divergencias.md`](docs/divergencias.md).
+
+**Reproducir grabaciones sin ventana** (`tools/replay`; la traza que escribe es la misma que la del
+visor)
+
+```sh
+cargo run -p replay --release -- "<imagen>.cue" sesion.opgrab --traza traza.txt --comparar esperada.txt
+cargo run -p replay --release -- todas "<imagen>.cue" grabaciones/   # cada X.opgrab con su X.traza
+cargo run -p replay --release -- generar sesion.opgrab --nivel 1_1 --pasos 900 --semilla 1
+```
+
+`todas` es la comprobación de regresión: reproduce cada grabación de la carpeta y la compara con su
+traza (si falta, la escribe); dice el primer paso distinto y sale con código 1 si alguna cambia.
+`generar` hace una grabación de comandos al azar para probar sin jugar a mano. Las grabaciones y
+trazas no contienen datos del disco.
 
 **Extraer el disco** (hace falta la imagen propia del juego: `.cue`/`.bin` o `.iso`)
 
@@ -254,8 +276,9 @@ cargo test --workspace
 Las pruebas no abren ventanas: el renderer se prueba dibujando sobre una textura sin ventana.
 
 Con `OPENPATTERSON_DISC=<imagen>.cue`, `cargo test --release` también pasa todos los archivos del
-disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s) y dibuja sin ventana cada nivel de la
-misión 1 desde su punto de inicio (`crates/app`). La ruta tiene que ser absoluta: las pruebas se
+disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s), compara la tabla de senos con la del
+SLUS (`crates/sim/tests/disco.rs`), crea y avanza la partida de cada nivel de la misión 1
+(`crates/game/tests/disco.rs`) y lo dibuja sin ventana desde su punto de inicio (`crates/app`). La ruta tiene que ser absoluta: las pruebas se
 ejecutan desde la carpeta de cada crate. Sin la variable, esas pruebas se saltan: el repositorio no
 contiene datos del disco.
 
