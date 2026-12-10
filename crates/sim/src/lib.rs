@@ -3,4 +3,6 @@
 //! y en el navegador.
 
 pub mod fijo;
+pub mod hash;
+pub mod rand;
 pub mod trig;

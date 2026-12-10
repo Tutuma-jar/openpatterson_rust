@@ -12,6 +12,7 @@ wgpu.workspace = true
 bytemuck.workspace = true
 glam.workspace = true
 assets.workspace = true
+sim.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true

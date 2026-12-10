@@ -7,10 +7,13 @@
 //!
 //! Los `f32` solo salen de aquí para dibujar.
 
+use serde::{Deserialize, Serialize};
 use std::ops::{Add, AddAssign, Mul, Neg, Sub, SubAssign};
 
 /// Número en 16.16.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct Fx(pub i32);
 
 impl Fx {
@@ -80,7 +83,7 @@ impl SubAssign for Fx {
 }
 
 /// Vector de 16.16 (`Vec3` de `level.h`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Vec3Fx {
     pub x: Fx,
     pub y: Fx,
@@ -129,7 +132,9 @@ impl AddAssign for Vec3Fx {
 
 /// Ángulo de 4096 unidades por vuelta, en 16.16 (una vuelta es 0x1000_0000). La guiñada se envuelve
 /// con [`Angulo::envuelto`]; el cabeceo se limita y puede ser negativo.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct Angulo(pub i32);
 
 impl Angulo {

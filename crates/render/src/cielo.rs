@@ -84,20 +84,8 @@ pub fn sky_bands(color: [u8; 3], pitch: f32) -> SkyBands {
     bands
 }
 
-/// Generador como el `rand` de la PS1 (0–0x7FFF), con su misma fórmula.
-#[derive(Debug, Clone)]
-pub struct Rand(u32);
-
-impl Rand {
-    pub fn new(seed: u32) -> Self {
-        Self(seed)
-    }
-
-    pub fn rand(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(0x41C6_4E6D).wrapping_add(12345);
-        (self.0 >> 16) & 0x7FFF
-    }
-}
+/// El `rand` de la PS1 (aquí, para las estrellas: un generador cosmético, fuera de la simulación).
+pub use sim::rand::Rand;
 
 /// Número de estrellas (decomp: InitMoon).
 pub const STARS: usize = 255;
@@ -226,13 +214,6 @@ mod tests {
         };
         assert!(count_low(0.6) < count_low(0.0));
         assert!(count_low(-0.6) > count_low(0.0));
-    }
-
-    #[test]
-    fn rand_como_la_ps1() {
-        let mut r = Rand::new(1);
-        // 1 · 0x41C64E6D + 12345 = 0x41C67EA6 → 0x41C6.
-        assert_eq!(r.rand(), 0x41C6);
     }
 
     #[test]

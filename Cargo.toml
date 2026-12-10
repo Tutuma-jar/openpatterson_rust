@@ -13,6 +13,7 @@ platform = { path = "crates/platform" }
 render = { path = "crates/render" }
 disc = { path = "crates/disc" }
 assets = { path = "crates/assets" }
+sim = { path = "crates/sim" }
 
 log = "0.4"
 winit = "0.30"
@@ -31,6 +32,8 @@ js-sys = "0.3"
 glam = "0.34"
 png = "0.18"
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

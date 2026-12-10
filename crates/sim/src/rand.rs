@@ -1,0 +1,54 @@
+//! El generador de la libc de PSY-Q (`rand`/`srand`, SLUS 0x8001552C/0x8001555C): un LCG de 32 bits
+//! que da 15 bits. Es el único que tiene el original.
+//!
+//! La simulación lleva el suyo en el estado, sembrado desde la grabación; lo cosmético (el parpadeo de
+//! las estrellas…) usa otro aparte, para que dibujar no cambie la partida (ver `docs/divergencias.md`).
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Rand(u32);
+
+impl Rand {
+    /// `srand(semilla)`.
+    pub const fn new(semilla: u32) -> Self {
+        Self(semilla)
+    }
+
+    /// `rand()`: 0–0x7FFF.
+    pub fn rand(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(0x41C6_4E6D).wrapping_add(12345);
+        (self.0 >> 16) & 0x7FFF
+    }
+
+    /// `RAND(r)` de `inlines.h`: `rand() · r >> 15`, en [0, r).
+    pub fn hasta(&mut self, r: i32) -> i32 {
+        ((i64::from(self.rand()) * i64::from(r)) >> 15) as i32
+    }
+
+    /// `RAND_SIGNED(r)` de `inlines.h`: en [−r, r).
+    pub fn con_signo(&mut self, r: i32) -> i32 {
+        self.hasta(2 * r) - r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn como_la_ps1() {
+        let mut r = Rand::new(1);
+        // 1 · 0x41C64E6D + 12345 = 0x41C67EA6 → 0x41C6.
+        assert_eq!(r.rand(), 0x41C6);
+    }
+
+    #[test]
+    fn rangos() {
+        let mut r = Rand::new(7);
+        for _ in 0..10_000 {
+            assert!((0..10).contains(&r.hasta(10)));
+            assert!((-5..5).contains(&r.con_signo(5)));
+        }
+    }
+}
