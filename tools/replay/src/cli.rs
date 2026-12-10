@@ -73,23 +73,7 @@ fn leer(path: &Path) -> Result<Grabacion, String> {
 
 /// Reproduce `g` desde su arranque en el nivel del disco; al ganar un nivel, sigue en el siguiente.
 fn reproducir(disco: &mut Disco, g: &Grabacion) -> Result<Traza, String> {
-    let mut nivel = game::nivel::cargar(disco, &g.arranque.nivel)?;
-    let mut mundo = game::partida::crear(&nivel, &g.arranque);
-    let mut escenario = game::escenario::escenario(&nivel);
-    let mut t = Traza::default();
-    t.anotar(&mundo);
-    for c in &g.comandos {
-        mundo.paso(&escenario, c);
-        t.anotar(&mundo);
-        if mundo.guiones.ganado
-            && let Some(id) = game::campana::siguiente(&nivel.id)
-        {
-            nivel = game::nivel::cargar(disco, &id)?;
-            escenario = game::escenario::escenario(&nivel);
-            mundo = game::partida::pasar(&nivel, &g.arranque, &mundo);
-        }
-    }
-    Ok(t)
+    game::partida::reproducir(disco, g)
 }
 
 /// Compara `traza` con `esperada` y lo cuenta.
@@ -229,17 +213,12 @@ fn generar(args: &[String]) -> Result<(), String> {
             for en in mundo.enemigos.iter().filter(|e| e.muerto()) {
                 muertos.insert((nivel.id.clone(), en.entidad));
             }
-            if mundo.guiones.ganado
-                && let Some(id) = game::campana::siguiente(&nivel.id)
-            {
+            let antes = nivel.id.clone();
+            if let Some(id) = game::partida::seguir(disco, &g.arranque, nivel, esc, mundo)? {
                 println!(
-                    "paso {}: nivel {} ganado, sigue el {id}",
-                    g.comandos.len() + 1,
-                    nivel.id
+                    "paso {}: nivel {antes} ganado, sigue el {id}",
+                    g.comandos.len() + 1
                 );
-                *nivel = game::nivel::cargar(disco, &id)?;
-                *esc = game::escenario::escenario(nivel);
-                *mundo = game::partida::pasar(nivel, &g.arranque, mundo);
                 *piloto = crate::piloto::Piloto::new(esc);
             }
         }

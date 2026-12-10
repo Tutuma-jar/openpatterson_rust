@@ -84,10 +84,39 @@ pub fn primitivas(mundo: &Mundo, esc: &Escenario, tablas: &Tables, yo: usize) ->
         let color = AVISO_COLOR.map(|s| s.saturating_mul(k));
         textos.push((AVISO, texto, color, true));
     }
+    // Los textos de los guiones (`ShowScriptText`): gris 0x80, semitransparentes.
+    for t in &mundo.guiones.textos {
+        if let Some(s) = usize::try_from(t.indice)
+            .ok()
+            .and_then(|k| tablas.script_texts.get(k))
+        {
+            textos.push(([sim::guion::TEXTO_X, t.y], s.clone(), [0x80; 3], true));
+        }
+    }
     for (xy, s, color, semi) in &textos {
         texto(&mut out, tablas, *xy, s, *color, *semi);
     }
+    // El fundido a negro de la muerte antes de la vida nueva (`Player_UpdateDead`): se resta blanco.
+    if mundo.jugadores.len() == 1 {
+        let desde = game::partida::PASOS_MUERTE - FUNDIDO;
+        if j.muerte > desde {
+            let k = (u32::from(j.muerte - desde) * 255 / u32::from(FUNDIDO)).min(255) as u8;
+            out.push(pantalla(k));
+        }
+    }
     out
+}
+
+/// Pasos del fundido a negro (`ScreenFade_Create(…, 0xF, …)`).
+const FUNDIDO: u16 = 0xF;
+
+/// Toda la pantalla restando `k` (modo de mezcla 2): a 255, negro.
+fn pantalla(k: u8) -> Prim2d {
+    Prim2d::F4 {
+        xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
+        color: [k; 3],
+        blend: Some(2),
+    }
 }
 
 /// El texto del aviso de un recogible: el de la munición de su arma o el de su clase de salud.
@@ -133,7 +162,7 @@ pub fn cifras(mut valor: i32, modo: u8) -> String {
 }
 
 /// Un texto con la fuente de 10 × 7 (`Text_Draw`): una letra cada 12 píxeles, sin los espacios.
-fn texto(
+pub(crate) fn texto(
     out: &mut Vec<Prim2d>,
     tablas: &Tables,
     xy: [i16; 2],

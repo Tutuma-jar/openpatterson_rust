@@ -45,6 +45,23 @@ const G_AMMO_TEXTS: [u32; NUM_WEAPONS] = [
 ];
 /// `g_CanteenText`, `g_FirstAidText`, `g_SurgeonPackText` (`HealthPickup_OnTouch`).
 const G_HEALTH_TEXTS: [u32; 3] = [0x8009_E864, 0x8009_E868, 0x8009_E86C];
+/// Las imágenes de fin de nivel (`Level_ShowEndScreen`): victoria, éxito, fracaso y vuelta al menú.
+const S_FIN: [u32; 4] = [0x8003_C620, 0x8003_C630, 0x8003_C640, 0x8003_C650];
+/// Los textos del menú de pausa (`Pause_Update`), en el orden de [`Pausa`].
+const S_PAUSA: [u32; 12] = [
+    0x8003_C524, // s_Paused
+    0x8003_C52C, // s_MissionObjectives
+    0x8003_C540, // s_TotalEnemiesNeutralized
+    0x8003_C560, // s_XToAcceptStartToContinue
+    0x8003_C584, // s_InsertController1
+    0x8003_C5AC, // s_Dollar
+    0x8003_C5B0, // s_Hash
+    0x8003_C5B4, // s_Continue
+    0x8003_C5C0, // s_Quit
+    0x8003_C5C8, // s_AreYouSure
+    0x8003_C5D8, // s_Yes
+    0x8003_C5DC, // s_No
+];
 /// `g_FontU` y `g_FontV`: u y v de cada letra de la fuente del HUD, desde el carácter 0x21 (`Text_Draw`).
 const G_FONT_U: u32 = 0x8009_9ED4;
 const G_FONT_V: u32 = 0x8009_9F10;
@@ -229,6 +246,10 @@ pub struct Tables {
     pub attachments: Vec<AttachmentDef>,
     /// Los textos de los guiones por número (vacío donde el puntero no apunta a la imagen).
     pub script_texts: Vec<String>,
+    /// Los textos del menú de pausa, por [`Pausa`].
+    pub pause_texts: Vec<String>,
+    /// Las rutas de las imágenes de fin de nivel: victoria, éxito, fracaso y vuelta al menú.
+    pub end_tims: Vec<String>,
     /// El tono de la SPU de cada nota ([`K_VAB_PITCH`]; 0x1000 donde no se puede leer).
     pub vab_pitch: Vec<u16>,
 }
@@ -261,6 +282,14 @@ impl Tables {
                 .collect::<Result<_, _>>()?,
             script_texts: (0..NUM_SCRIPT_TEXTS as u32)
                 .map(|i| text(img, G_SCRIPT_TEXTS + 4 * i).unwrap_or_default())
+                .collect(),
+            pause_texts: S_PAUSA
+                .iter()
+                .map(|&a| cadena(img, a).unwrap_or_default())
+                .collect(),
+            end_tims: S_FIN
+                .iter()
+                .map(|&a| cadena(img, a).unwrap_or_default())
                 .collect(),
             vab_pitch: (0..NUM_VAB_PITCH as u32)
                 .map(|i| h16(img, K_VAB_PITCH + 2 * i).map_or(0x1000, |v| v as u16))
@@ -306,6 +335,33 @@ fn sound(img: &Image, addr: u32) -> Result<WeaponSound, Error> {
 }
 
 /// La cadena a la que apunta el puntero de `addr`.
+/// Los textos de [`Tables::pause_texts`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pausa {
+    Pausado,
+    Objetivos,
+    Bajas,
+    Ayuda,
+    Mando,
+    Casilla,
+    Marca,
+    Continuar,
+    Salir,
+    Seguro,
+    Si,
+    No,
+}
+
+/// La cadena que empieza en `addr`.
+fn cadena(img: &Image, addr: u32) -> Result<String, Error> {
+    let off = img
+        .offset(addr)
+        .ok_or_else(|| Error::bad(0, format!("texto en 0x{addr:08X} fuera de la imagen")))?;
+    let end = (off + MAX_TEXT).min(img.bytes.len());
+    Ok(cstr(&img.bytes[off..end]))
+}
+
+/// La cadena a la que apunta la palabra de `addr`.
 fn text(img: &Image, addr: u32) -> Result<String, Error> {
     let p = img.u32_at(addr)?;
     let off = img

@@ -52,11 +52,16 @@ struct Mezcla {
     voces: Vec<Option<VozAudio>>,
     /// La música (la voz 0), en bucle.
     musica: Option<VozAudio>,
+    /// En pausa: todo calla y se queda donde estaba (`g_PauseVoicesMuted`, `g_PauseStreams`).
+    pausa: bool,
 }
 
 impl Mezcla {
     fn rellenar(&mut self, salida: &mut [f32]) {
         salida.fill(0.0);
+        if self.pausa {
+            return;
+        }
         let n = salida.len() / 2;
         for v in self.voces.iter_mut().chain([&mut self.musica]).flatten() {
             if v.acabada || v.pcm.is_empty() {
@@ -119,6 +124,8 @@ pub struct Sonidos {
     rand: Rand,
     /// La música ya se ha pedido (`g_MusicActivated`).
     pub con_musica: bool,
+    /// La música del nivel ya decodificada, para volver a empezarla en la vida nueva.
+    pista: Option<Arc<[i16]>>,
 }
 
 impl Sonidos {
@@ -127,6 +134,7 @@ impl Sonidos {
         let mezcla = Arc::new(Mutex::new(Mezcla {
             voces: vec![None; VOCES],
             musica: None,
+            pausa: false,
         }));
         let m = Arc::clone(&mezcla);
         let audio = platform::audio::Audio::abrir(Box::new(move |s| match m.lock() {
@@ -143,11 +151,41 @@ impl Sonidos {
             bancos: Vec::new(),
             rand: Rand::new(0x50_4E44),
             con_musica: false,
+            pista: None,
+        }
+    }
+
+    /// Calla todo, música incluida (`InitNewLife`); la pista del nivel se guarda para [`Self::reanudar`].
+    pub fn callar(&mut self) {
+        self.voces.fill(None);
+        self.con_musica = false;
+        if let Ok(mut m) = self.mezcla.lock() {
+            m.voces.fill(None);
+            m.musica = None;
+        }
+    }
+
+    /// Calla o vuelve a sonar todo sin perder por dónde iba (la pausa).
+    pub fn pausar(&mut self, pausa: bool) {
+        if let Ok(mut m) = self.mezcla.lock() {
+            m.pausa = pausa;
+        }
+    }
+
+    /// Vuelve a empezar la música del nivel si ya se decodificó; si no, `false`.
+    pub fn reanudar(&mut self) -> bool {
+        match self.pista.clone() {
+            Some(p) => {
+                self.empezar(p);
+                true
+            }
+            None => false,
         }
     }
 
     /// Calla todo, música incluida, y toma los bancos de `nivel`.
     pub fn nivel(&mut self, nivel: &Nivel) {
+        self.pista = None;
         self.voces.fill(None);
         self.con_musica = false;
         if let Ok(mut m) = self.mezcla.lock() {
@@ -168,12 +206,18 @@ impl Sonidos {
 
     /// Empieza la música `pcm`, en bucle (`Music_Start`).
     pub fn musica(&mut self, pcm: Vec<i16>) {
+        let pcm: Arc<[i16]> = Arc::from(pcm);
+        self.pista = Some(Arc::clone(&pcm));
+        self.empezar(pcm);
+    }
+
+    fn empezar(&mut self, pcm: Arc<[i16]>) {
         self.con_musica = true;
         let Some(audio) = &self.audio else { return };
         let avance = HZ_MUSICA / f64::from(audio.frecuencia());
         if let Ok(mut m) = self.mezcla.lock() {
             m.musica = Some(VozAudio {
-                pcm: Arc::from(pcm),
+                pcm,
                 cursor: 0.0,
                 avance,
                 bucle: true,
@@ -418,6 +462,7 @@ mod tests {
     fn mezcla() {
         let mut m = Mezcla {
             musica: None,
+            pausa: false,
             voces: vec![Some(VozAudio {
                 pcm: Arc::from(vec![16384i16; 4]),
                 cursor: 0.0,

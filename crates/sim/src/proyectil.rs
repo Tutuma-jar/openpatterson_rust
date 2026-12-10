@@ -292,6 +292,8 @@ struct Golpe {
     previo: Vec3Fx,
     pos: Vec3Fx,
     dir: [i32; 3],
+    /// El arma del jugador que disparó el proyectil (`shotWeapon`), para las estadísticas.
+    arma: Option<u8>,
 }
 
 impl Mundo {
@@ -424,6 +426,7 @@ impl Mundo {
         let Some(e) = self.entidades.get(j.entidad) else {
             return;
         };
+        self.estadisticas.disparos += 1;
         let ojo = mas(e.pos, [0, j.ojo << 16, 0]);
         let guinada = e.rot[1].unidades();
         let cabeceo = j.cabeceo.unidades();
@@ -632,6 +635,10 @@ impl Mundo {
                     previo: p.previo,
                     pos: Vec3Fx::de_unidades(punto.map(|c| c as i16)),
                     dir,
+                    arma: match p.tirador {
+                        Tirador::Jugador(_) => Some(p.arma),
+                        Tirador::Enemigo(_) => None,
+                    },
                 },
             );
             return false;
@@ -837,6 +844,7 @@ impl Mundo {
                                 previo: ex.pos,
                                 pos: ex.pos,
                                 dir: [0, 0, 0x1000],
+                                arma: None,
                             },
                         );
                     }
@@ -929,6 +937,7 @@ impl Mundo {
                 && !x.roto
             {
                 x.roto = true;
+                self.estadisticas.rotos += 1;
                 if d.suelta != 0
                     && let Some(c) = esc.clase_recogible(d.suelta)
                     && let Some(e) = self.entidades.get(entidad)
@@ -981,7 +990,20 @@ impl Mundo {
                 frente,
             };
             let mut sonidos = Vec::new();
-            en.danar(&herida, esc, &mut self.rand, &mut sonidos);
+            let antes = en.c.vida;
+            let murio = en.danar(&herida, esc, &mut self.rand, &mut sonidos);
+            // Las estadísticas (`Enemy_OnDamage`, `Obj_Hurt`).
+            let explosion = g.tipo == crate::enemigo::tipo::EXPLOSION;
+            let st = &mut self.estadisticas;
+            if en.c.vida != antes {
+                if g.arma.is_some() {
+                    st.aciertos += 1;
+                }
+                st.zona(g.pieza, explosion);
+            }
+            if murio {
+                st.baja(g.arma);
+            }
             // La carne (`rand() >> 15` siempre es 0: solo la primera muestra).
             if g.tipo != crate::enemigo::tipo::EXPLOSION {
                 let _ = self.rand.rand();
@@ -1040,6 +1062,10 @@ impl Mundo {
             dano = DANO_CERCA;
         }
         let antes = j.vida;
+        if j.muerte == 0 {
+            self.estadisticas.recibidos += 1;
+        }
+        let j = &mut self.jugadores[i];
         j.herir(escalar(dano, g.clase));
         if j.vida == antes {
             return;

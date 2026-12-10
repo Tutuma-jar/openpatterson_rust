@@ -192,6 +192,9 @@ pub struct Jugador {
     pub aviso: Option<crate::recogible::Aviso>,
     /// Empieza (y reaparece) con todas las armas cargadas al máximo ([`crate::Arranque::municion_llena`]).
     pub municion_llena: bool,
+    /// La munición con la que empieza cada arma de `g_Weapons` (vacía: la del escenario), la que
+    /// dejó el nivel anterior de la misión ([`crate::armas::Armas::dotacion`]).
+    pub dotacion: Vec<i16>,
 }
 
 impl Jugador {
@@ -231,6 +234,7 @@ impl Jugador {
             golpes: [0; 4],
             aviso: None,
             municion_llena: false,
+            dotacion: Vec::new(),
         }
     }
 
@@ -257,9 +261,12 @@ impl Jugador {
     /// Vuelve al punto de inicio, de pie y parado.
     pub fn reaparecer(&mut self, e: &mut Entidad) {
         let vuelo = self.vuelo;
+        let dotacion = std::mem::take(&mut self.dotacion);
         *self = Self {
             previo: self.previo,
             vuelo,
+            municion_llena: self.municion_llena,
+            dotacion,
             ..Self::new(self.entidad, self.inicio)
         };
         e.pos = self.inicio.pos;
@@ -305,7 +312,7 @@ impl Jugador {
         }
         if !self.armas.armado(&esc.armas) {
             let s = self.armas.sistema(&esc.armas, false, self.agachado);
-            self.armas.reiniciar(&esc.armas, &s, rand);
+            self.armas.reiniciar(&esc.armas, &s, rand, &self.dotacion);
             if self.municion_llena {
                 self.armas.municion.clone_from(&self.armas.municion_max);
             }

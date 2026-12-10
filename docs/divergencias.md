@@ -151,11 +151,16 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   caja del objeto en `Obj_Move`) y las explosiones lo dañan si su esfera toca la caja.
 - **El V2 cae en línea recta** hacia su meta (`V2_StartDive`), a 300 unidades por paso desde el punto
   15000 por encima al otro lado de ella, sin el bamboleo ni el giro de `V2_Update`.
-- **Los textos de los guiones** (objetivos, avisos) se guardan en la simulación pero no se muestran:
-  el HUD aún no los dibuja.
-- **Al pasar de nivel** el paso sigue contando desde el del nivel anterior (el original empieza de
-  nuevo): así una grabación sigue siendo una sola secuencia de pasos. Los jugadores empiezan el nivel
-  nuevo con la salud y las armas de partida nueva.
+- **Al pasar de nivel y en la vida nueva** el paso sigue contando desde el anterior (el original empieza
+  de nuevo): así una grabación sigue siendo una sola secuencia de pasos. Dentro de una misión cada arma
+  empieza el nivel con la munición que le quedaba (`Progress_SaveWeapons`) y la salud vuelve a 128, como
+  en el original sin código de medallas.
+- **La vida nueva** (`InitNewLife`) llega 90 pasos después de morir, con un fundido a negro en los 15
+  últimos; en el original, al acabar la animación de la cámara de la muerte. Solo con un jugador: con
+  varios, cada uno reaparece por su cuenta (ver **Red**).
+- **Las estadísticas del nivel** son del nivel entero, como en el original (`g_Level*`), aunque haya
+  varios jugadores. Un acierto se cuenta por golpe que quita salud a un soldado, no por proyectil; los de
+  las explosiones no cuentan como aciertos y sus bajas no tienen arma.
 
 ## Sonido
 
@@ -168,8 +173,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **El volumen se recalcula cada paso** y se suaviza dentro de él; el original lo hace cada cuatro
   fotogramas. El de los efectos y el de la música son los de las opciones por defecto (4 de 6).
 - **La música empieza de una vez**: se decodifica la pista entera al pedirla el guion, sin el flujo del
-  CD por medios búferes. Al morir no vuelve a empezar (en el original, `InitNewLife` la para y la
-  arranca de nuevo).
+  CD por medios búferes; en la vida nueva vuelve a empezar desde la copia ya decodificada.
+- **En la pausa** todo calla y se queda donde estaba, sin los sonidos de mover y aceptar del menú.
 - **Los sonidos en bucle** se cortan cuando desaparece quien los emite; en el original siguen hasta que
   alguien para su voz.
 
@@ -190,8 +195,11 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 - **Fuego entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida) deja que los
   jugadores se disparen; aquí se usa la vida, las armas y el daño de LEVEL, las piezas de golpe del
   modelo del arma que llevan y la regla de que los propios proyectiles no dañan a quien los dispara
-  (sus explosiones, sí). Quien muere reaparece a los 300 pasos en su punto de inicio, con la salud y
-  las armas de partida nueva.
+  (sus explosiones, sí). Con más de un jugador, quien muere reaparece a los 300 pasos en su punto de
+  inicio, con la salud y las armas con las que empezó el nivel; con uno solo, el nivel vuelve a empezar
+  (`InitNewLife`), como sin red.
+- **La pausa no para la partida en red**: el panel se superpone y el jugador se queda quieto mientras
+  los demás siguen. Salir desde ella deja la partida en red y se sigue en local.
 - **Quien se va deja su cuerpo quieto** donde estaba; quien entra después ocupa la primera plaza libre
   y su cuerpo vuelve al inicio. Las plazas nuevas aparecen en el punto de inicio de su número, o en el
   del jugador 0 si el nivel no lo tiene.
@@ -203,8 +211,10 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 
 Lo que falta mientras no lleguen las fases que lo hacen:
 
-- Al morir, el jugador se queda quieto 300 pasos y reaparece en su inicio (también con un jugador): sin
-  la animación de muerte, el fundido ni el menú de volver a empezar.
+- Al morir, el jugador se queda quieto hasta la vida nueva, sin la animación de la cámara de la muerte.
+- Salir desde la pausa vuelve a empezar el nivel de la sesión: falta la shell (menús).
+- Sin la pantalla de fin de nivel (`VICTORY.TIM`, `SUCCESS.TIM`, `FAILURE.TIM`): falta el dibujo de
+  imágenes a pantalla completa.
 - Sin la máscara de la mira telescópica (`Player_DrawScope`): con el francotirador apuntado solo cambia
   el zum.
 - Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación corre, pero no mueve su caja.

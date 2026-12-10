@@ -143,6 +143,9 @@ pub struct Mandos {
     pub apuntar: bool,
 }
 
+/// Las armas de `g_Weapons` (13).
+pub const ARMAS_DEL_JUEGO: usize = 13;
+
 /// El estado de las armas de un jugador (`PlayerCtl`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Armas {
@@ -245,14 +248,39 @@ impl Armas {
         }
     }
 
+    /// La munición de cada arma de `g_Weapons` al acabar el nivel (`UpdateLevelStats`): reserva más
+    /// cargador de la ranura que la lleva; −1 la que no tiene.
+    pub fn dotacion(&self, defs: &[DefArma]) -> Vec<i16> {
+        let mut v = vec![-1i16; ARMAS_DEL_JUEGO];
+        for (i, d) in defs.iter().enumerate() {
+            let (Some(&m), Some(r)) = (self.municion.get(i), v.get_mut(usize::from(d.tipo))) else {
+                continue;
+            };
+            *r = m.saturating_add(self.cargador.get(i).copied().unwrap_or(0));
+        }
+        v
+    }
+
     /// Munición y arma de partida nueva (`Player_Restart` con `Player_Reset`): cada ranura con su
     /// munición inicial y el cargador vacío; si no hay arma de último recurso con munición, la primera
     /// de último recurso con 0; en la mano, la primera con munición, o la ranura 0 con 0.
-    pub fn reiniciar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand) {
+    ///
+    /// `dotacion` es la munición con la que se empieza cada arma de `g_Weapons` (por su [`DefArma::tipo`]),
+    /// la que dejó el nivel anterior de la misión (`GameOpts.mis[].lv[].ammo`); sin ella, la de la definición.
+    pub fn reiniciar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand, dotacion: &[i16]) {
         let n = defs.len();
         self.municion = defs
             .iter()
-            .map(|d| if d.sin_cargador() { 0 } else { d.municion })
+            .map(|d| {
+                if d.sin_cargador() {
+                    0
+                } else {
+                    dotacion
+                        .get(usize::from(d.tipo))
+                        .copied()
+                        .unwrap_or(d.municion)
+                }
+            })
             .collect();
         self.municion_max = defs
             .iter()
@@ -758,7 +786,7 @@ pub(crate) mod pruebas {
     fn nuevo(defs: &[DefArma]) -> (Armas, Rand) {
         let mut a = Armas::default();
         let mut rand = Rand::new(1);
-        a.reiniciar(defs, &Sistema::default(), &mut rand);
+        a.reiniciar(defs, &Sistema::default(), &mut rand, &[]);
         (a, rand)
     }
 

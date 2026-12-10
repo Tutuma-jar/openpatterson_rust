@@ -169,6 +169,24 @@ pub struct Objetivo {
     pub hecho: bool,
 }
 
+/// Un texto de los guiones en pantalla (`Text_Add` de `ShowScriptText`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TextoGuion {
+    /// Índice en los textos de los guiones (`g_ScriptTexts`).
+    pub indice: i32,
+    /// Altura en la pantalla de 512 × 240; la x es siempre [`TEXTO_X`].
+    pub y: i16,
+    /// Pasos que le quedan.
+    pub pasos: u16,
+}
+
+/// Columna de los textos de los guiones.
+pub const TEXTO_X: i16 = 0x14;
+/// Primera altura de los textos de los guiones (`ScriptSys_Init`), a la que vuelven al pasar de 0x9D.
+const TEXTO_Y: i16 = 0x78;
+/// Textos en pantalla como mucho (`g_Texts`).
+const TEXTOS_MAX: usize = 50;
+
 /// Los volúmenes en los que está un objeto (`Obj.cell`, `triggerMask` y los del paso anterior).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Dentro {
@@ -192,8 +210,12 @@ pub struct Guiones {
     /// Banderas de cada guion (`SCRIPT_FLAGS`), que comparten todos los que lo usan.
     pub banderas_guion: Vec<Vec<u8>>,
     pub objetivos: Vec<Objetivo>,
-    /// El último texto en pantalla y los pasos que le quedan.
-    pub texto: Option<(i32, u16)>,
+    /// Los textos en pantalla (`ShowScriptText`), del más viejo al más nuevo.
+    pub textos: Vec<TextoGuion>,
+    /// El último texto mostrado y la altura del siguiente (`g_ScriptTextLast`, `g_ScriptTextY`; 0, la
+    /// de partida).
+    pub texto_ultimo: i32,
+    pub texto_y: i16,
     /// Estado del nivel (`Level_SetState`): ganado, objetivos principales cumplidos, niebla y música.
     pub ganado: bool,
     pub primarios: i32,
@@ -385,6 +407,28 @@ pub fn contiene(e: &DefEntidad, p: [i32; 3]) -> bool {
 }
 
 impl Guiones {
+    /// `ShowScriptText`: el texto `k` en pantalla; si cambia de texto, una línea más abajo.
+    pub fn mostrar_texto(&mut self, k: i32) {
+        if self.textos.len() >= TEXTOS_MAX {
+            return;
+        }
+        if self.texto_y == 0 {
+            self.texto_y = TEXTO_Y;
+        }
+        if k != self.texto_ultimo {
+            self.texto_ultimo = k;
+            self.texto_y += 12;
+            if self.texto_y >= 0x9D {
+                self.texto_y = TEXTO_Y;
+            }
+        }
+        self.textos.push(TextoGuion {
+            indice: k,
+            y: self.texto_y,
+            pasos: PASOS_TEXTO,
+        });
+    }
+
     /// El estado inicial de los guiones del escenario `d`.
     pub fn new(d: &Datos) -> Self {
         let n = d.entidades.len();
@@ -737,12 +781,11 @@ impl Mundo {
                 self.correr(esc, ev);
             }
         }
-        if let Some((_, p)) = &mut self.guiones.texto {
-            *p = p.saturating_sub(1);
-            if *p == 0 {
-                self.guiones.texto = None;
-            }
+        // `Text_Update`: cada texto se quita al acabar su tiempo.
+        for t in &mut self.guiones.textos {
+            t.pasos = t.pasos.saturating_sub(1);
         }
+        self.guiones.textos.retain(|t| t.pasos > 0);
     }
 
     /// `Entity_SpawnOnce` → `Entity_Spawn`: crea el objeto de una entidad que aún no existe.
@@ -1387,7 +1430,7 @@ impl Mundo {
             }
             8 => {
                 let k = p.saca().i();
-                self.guiones.texto = Some((k, PASOS_TEXTO));
+                self.guiones.mostrar_texto(k);
             }
             9 => {
                 let a = p.saca().i();

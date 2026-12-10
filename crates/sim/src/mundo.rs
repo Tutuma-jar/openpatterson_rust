@@ -33,6 +33,8 @@ pub struct Mundo {
     pub enemigos: Vec<Enemigo>,
     /// Los objetos del escenario que han creado los guiones, en el orden en que se crearon.
     pub objetos: Vec<objetos::Objeto>,
+    /// Las estadísticas del nivel.
+    pub estadisticas: crate::estadisticas::Estadisticas,
     /// La voz de alerta en curso (`g_AlertQueue`), la alarma (`g_AlarmPoint`, −1 ninguna) y el
     /// alcance cercano común de los soldados (`g_EnemyNearRange`).
     pub alerta: Alerta,
@@ -71,6 +73,7 @@ impl Mundo {
             recogibles: Vec::new(),
             enemigos: Vec::new(),
             objetos: Vec::new(),
+            estadisticas: Default::default(),
             alerta: Alerta::default(),
             alarma: -1,
             cerca: None,
@@ -744,7 +747,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x7B36_4B74_52E6_ADE5);
+        assert_eq!(m.huella(), 0x7F7A_7E69_976C_594F);
     }
 
     #[test]

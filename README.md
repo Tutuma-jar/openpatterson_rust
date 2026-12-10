@@ -252,6 +252,7 @@ local (con CORS) en vez de pedirlo.
 | `grabar` | solo escritorio: guarda la sesión en esa grabación al salir o al cambiar de nivel (la grabación es de un nivel) |
 | `traza` | solo escritorio: escribe la traza de la sesión o de la reproducción (una línea por paso con la huella del estado y, de cada jugador, la posición, los ángulos, la salud, la ranura, el cargador y la munición) |
 | `captura` | solo escritorio: dibuja un fotograma en ese PNG y sale |
+| `pausa` | empieza con el menú de pausa abierto (para capturas) |
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
 | `bot` | el jugador propio juega solo con comandos al azar desde esa semilla, para probar la red sin manos |
@@ -260,7 +261,8 @@ local (con CORS) en vez de pedirlo.
 
 | tecla | qué hace |
 |---|---|
-| clic, Esc | captura el ratón y lo suelta |
+| clic | captura el ratón |
+| Esc, P | pausa (con el ratón suelto): flechas para elegir, Intro o espacio para aceptar, Esc o P para seguir |
 | ratón, flechas | girar y mirar arriba y abajo |
 | W, S, A, D | andar adelante y atrás, y de lado |
 | Espacio | saltar |

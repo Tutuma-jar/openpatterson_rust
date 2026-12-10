@@ -167,9 +167,30 @@ fn colores(scene: &SceneDef) -> Option<ColoresAnimados> {
     Some(ColoresAnimados { lista })
 }
 
-/// El mundo de `nivel` tras ganar el anterior, `antes`: una partida nueva con el arranque `a` y tantos
-/// jugadores como había, que sigue contando los pasos (las huellas de la red van por paso).
-pub fn pasar(nivel: &Nivel, a: &Arranque, antes: &Mundo) -> Mundo {
+/// El mundo de `nivel` tras ganar el anterior, `antes` (del nivel `id_antes`, con el escenario
+/// `esc_antes`): una partida nueva con el arranque `a` y tantos jugadores como había, que sigue
+/// contando los pasos (las huellas de la red van por paso).
+pub fn pasar(
+    nivel: &Nivel,
+    a: &Arranque,
+    antes: &Mundo,
+    id_antes: &str,
+    esc_antes: &Escenario,
+) -> Mundo {
+    // `Progress_SaveWeapons`: dentro de la misión, cada arma empieza con la munición que le quedaba;
+    // en el primer nivel de una misión, sin nada (la de partida nueva).
+    let misma_mision = id_antes.split('_').next() == nivel.id.split('_').next();
+    let dotaciones: Vec<Vec<i16>> = antes
+        .jugadores
+        .iter()
+        .map(|j| {
+            if misma_mision {
+                j.armas.dotacion(&esc_antes.armas)
+            } else {
+                Vec::new()
+            }
+        })
+        .collect();
     let a = Arranque {
         nivel: nivel.id.clone(),
         jugadores: u8::try_from(antes.jugadores.len()).unwrap_or(u8::MAX),
@@ -177,6 +198,116 @@ pub fn pasar(nivel: &Nivel, a: &Arranque, antes: &Mundo) -> Mundo {
         ..a.clone()
     };
     let mut m = crear(nivel, &a);
+    for (j, d) in m.jugadores.iter_mut().zip(dotaciones) {
+        j.dotacion = d;
+    }
     m.paso = antes.paso;
     m
+}
+
+/// Pasos desde la muerte del único jugador hasta la vida nueva: la cámara de la muerte y el fundido a
+/// negro de `Player_UpdateDead` (aproximados).
+pub const PASOS_MUERTE: u16 = 90;
+
+/// Si toca vida nueva (`LVL_RESPAWN`): con un solo jugador, muerto hace [`PASOS_MUERTE`] pasos. Con
+/// varios, cada uno reaparece por su cuenta (lo hace la simulación).
+pub fn toca_vida_nueva(m: &Mundo) -> bool {
+    matches!(m.jugadores.as_slice(), [j] if j.muerte >= PASOS_MUERTE)
+}
+
+/// La vida nueva (`InitNewLife`): el nivel vuelve a empezar sin recargarlo, con la munición con la que
+/// se entró en él, la salud llena y el paso que seguía.
+pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -> Mundo {
+    let a = Arranque {
+        nivel: nivel.id.clone(),
+        jugadores: u8::try_from(antes.jugadores.len()).unwrap_or(u8::MAX),
+        vista: None,
+        ..a.clone()
+    };
+    let mut m = crear_con(nivel, esc, &a);
+    for (j, k) in m.jugadores.iter_mut().zip(&antes.jugadores) {
+        j.dotacion.clone_from(&k.dotacion);
+    }
+    m.paso = antes.paso;
+    m
+}
+
+/// Lo que pasa entre dos pasos fuera de la simulación, igual en el visor, en la red y al reproducir:
+/// con el nivel ganado, el siguiente de la campaña (que se carga del disco); con el único jugador
+/// muerto, la vida nueva. Devuelve el nivel nuevo, si se ha pasado.
+pub fn seguir<R: std::io::Read + std::io::Seek>(
+    disco: &mut disc::Disc<R>,
+    a: &Arranque,
+    nivel: &mut Nivel,
+    esc: &mut Escenario,
+    mundo: &mut Mundo,
+) -> Result<Option<String>, String> {
+    if mundo.guiones.ganado
+        && let Some(id) = crate::campana::siguiente(&nivel.id)
+    {
+        let otro = nivel::cargar(disco, &id)?;
+        let otro_esc = crate::escenario::escenario(&otro);
+        *mundo = pasar(&otro, a, mundo, &nivel.id, esc);
+        *nivel = otro;
+        *esc = otro_esc;
+        return Ok(Some(id));
+    }
+    if toca_vida_nueva(mundo) {
+        *mundo = vida_nueva(nivel, esc, a, mundo);
+    }
+    Ok(None)
+}
+
+/// Reproduce la grabación `g` desde su arranque, con [`seguir`] tras cada paso, y devuelve su traza.
+pub fn reproducir<R: std::io::Read + std::io::Seek>(
+    disco: &mut disc::Disc<R>,
+    g: &sim::Grabacion,
+) -> Result<sim::Traza, String> {
+    let mut nivel = nivel::cargar(disco, &g.arranque.nivel)?;
+    let mut mundo = crear(&nivel, &g.arranque);
+    let mut esc = crate::escenario::escenario(&nivel);
+    let mut t = sim::Traza::default();
+    t.anotar(&mundo);
+    for c in &g.comandos {
+        mundo.paso(&esc, c);
+        t.anotar(&mundo);
+        seguir(disco, &g.arranque, &mut nivel, &mut esc, &mut mundo)?;
+    }
+    Ok(t)
+}
+
+/// El resultado de un nivel para la shell (`g_LevelResult`, `UpdateLevelStats`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResultadoNivel {
+    /// Munición de cada arma de `g_Weapons` al acabar (−1, sin el arma) y sus bajas.
+    pub municion: Vec<i16>,
+    pub bajas_arma: Vec<u32>,
+    /// Objetivos cumplidos y totales.
+    pub cumplidos: usize,
+    pub objetivos: usize,
+    /// Los objetivos principales cumplidos (`g_bPrimaryObjectivesComplete`): por el guion o porque
+    /// están todos.
+    pub completo: bool,
+    /// Salud del jugador 0, 16.16.
+    pub salud: i32,
+    pub estadisticas: sim::estadisticas::Estadisticas,
+}
+
+/// El resultado del nivel de `m` (del jugador 0, como el original).
+pub fn resultado(m: &Mundo, esc: &Escenario) -> ResultadoNivel {
+    let j = m.jugadores.first();
+    let objetivos = m.guiones.objetivos.len();
+    let cumplidos = m.guiones.objetivos.iter().filter(|o| o.hecho).count();
+    ResultadoNivel {
+        municion: j.map_or_else(
+            || vec![-1; sim::armas::ARMAS_DEL_JUEGO],
+            |j| j.armas.dotacion(&esc.armas),
+        ),
+        bajas_arma: m.estadisticas.bajas_arma.to_vec(),
+        cumplidos,
+        objetivos,
+        completo: m.guiones.primarios != 0 || cumplidos == objetivos,
+        salud: j.map_or(0, |j| j.vida),
+        estadisticas: m.estadisticas.clone(),
+    }
 }

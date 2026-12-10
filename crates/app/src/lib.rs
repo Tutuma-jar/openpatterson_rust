@@ -25,6 +25,7 @@
 mod cielo;
 mod efectos;
 mod hud;
+mod pausa;
 mod personajes;
 mod sonido;
 
@@ -117,6 +118,9 @@ pub struct Visor {
     raton: (f64, f64),
     fog: bool,
     sonidos: sonido::Sonidos,
+    /// El menú de pausa abierto (Esc o P). Con un jugador fuera de red la partida se para; en red el
+    /// panel solo se superpone.
+    pausa: Option<pausa::Pausa>,
     #[cfg(not(target_arch = "wasm32"))]
     captura: Option<String>,
 }
@@ -548,7 +552,7 @@ impl Visor {
         }
         self.sonidos.paso(&e.nivel, &e.mundo, self.yo, &self.camera);
         // El guion pide la música (`Level_SetState(1)`): una vez por nivel.
-        if e.mundo.guiones.musica && !self.sonidos.con_musica {
+        if e.mundo.guiones.musica && !self.sonidos.con_musica && !self.sonidos.reanudar() {
             match nivel::musica(&mut self.disc, &e.nivel.id) {
                 Ok(pcm) => {
                     log::info!(
@@ -565,6 +569,7 @@ impl Visor {
             }
         }
         self.pasar_si_ganado();
+        self.vida_nueva_si_muerto();
     }
 
     /// Con el nivel ganado (`LVL_WON`), el siguiente de la campaña, con los mismos jugadores y sin cortar la
@@ -580,13 +585,21 @@ impl Visor {
         };
         log::info!("nivel {} ganado: sigue el {id}", e.nivel.id);
         let antes = e.mundo.clone();
+        let id_antes = e.nivel.id.clone();
+        let esc_antes = e.escenario.clone();
         let arranque = Arranque {
             nivel: id,
             ..self.sesion.grabacion.arranque.clone()
         };
         self.cargar(&arranque);
         if let Some(e) = &mut self.escena {
-            e.mundo = game::partida::pasar(&e.nivel, &self.sesion.grabacion.arranque, &antes);
+            e.mundo = game::partida::pasar(
+                &e.nivel,
+                &self.sesion.grabacion.arranque,
+                &antes,
+                &id_antes,
+                &esc_antes,
+            );
             let gpu = self.renderer.gpu();
             e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
             e.cuerpos.sync(&e.mundo, self.yo);
@@ -594,6 +607,31 @@ impl Visor {
                 self.camera = c;
                 self.prev = c;
             }
+        }
+    }
+
+    /// Con el único jugador muerto hace [`game::partida::PASOS_MUERTE`] pasos, la vida nueva
+    /// (`InitNewLife`): el nivel vuelve a empezar sin recargarlo, en silencio y sin música hasta que el
+    /// guion la pida.
+    fn vida_nueva_si_muerto(&mut self) {
+        let Some(e) = &mut self.escena else { return };
+        if !game::partida::toca_vida_nueva(&e.mundo) {
+            return;
+        }
+        log::info!("vida nueva en {}", e.nivel.id);
+        e.mundo = game::partida::vida_nueva(
+            &e.nivel,
+            &e.escenario,
+            &self.sesion.grabacion.arranque,
+            &e.mundo,
+        );
+        self.sonidos.callar();
+        let gpu = self.renderer.gpu();
+        e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
+        e.cuerpos.sync(&e.mundo, self.yo);
+        if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
+            self.camera = c;
+            self.prev = c;
         }
     }
 
@@ -677,6 +715,7 @@ impl Visor {
                 t.anotar(&e.mundo);
             }
             self.pasar_si_ganado();
+            self.vida_nueva_si_muerto();
         }
         let Some(e) = &mut self.escena else { return };
         let gpu = self.renderer.gpu();
@@ -740,11 +779,34 @@ impl Visor {
         }
     }
 
-    /// El HUD del jugador propio.
+    /// El HUD del jugador propio y, encima, el menú de pausa.
     fn hud(&self) -> Vec<render::Prim2d> {
         self.escena.as_ref().map_or_else(Vec::new, |e| {
-            hud::primitivas(&e.mundo, &e.escenario, &e.nivel.tablas, self.yo)
+            let mut p = hud::primitivas(&e.mundo, &e.escenario, &e.nivel.tablas, self.yo);
+            if let Some(m) = &self.pausa {
+                p.extend(m.primitivas(&e.mundo, &e.nivel.tablas));
+            }
+            p
         })
+    }
+
+    /// Abandonar la partida desde la pausa (`LVL_QUIT`): por ahora, el nivel vuelve a empezar desde el
+    /// arranque de la sesión.
+    fn abandonar(&mut self) {
+        let Some(e) = &self.escena else { return };
+        log::info!("partida abandonada en {}", e.nivel.id);
+        self.terminar_sesion();
+        // En red se deja la partida y se sigue en local con el mundo como está.
+        if self.red.take().is_some() {
+            return;
+        }
+        let a = self.sesion.grabacion.arranque.clone();
+        self.sesion = Sesion {
+            modo: Modo::Libre,
+            grabacion: Grabacion::new(a.clone()),
+            traza: None,
+        };
+        self.cargar(&a);
     }
 
     /// Los compartimentos, los objetos, los recogibles, los personajes, centrados en el ojo las
@@ -925,9 +987,14 @@ impl App for Visor {
             raton: (0.0, 0.0),
             fog: true,
             sonidos: sonido::Sonidos::new(),
+            pausa: None,
             #[cfg(not(target_arch = "wasm32"))]
             captura: platform::arg("captura").filter(|p| !p.is_empty()),
         };
+        // `pausa`: se empieza con el menú de pausa abierto (para capturas).
+        if platform::arg("pausa").is_some() {
+            visor.pausa = Some(pausa::Pausa::new());
+        }
         // En red, el nivel llega con la bienvenida del servidor.
         if visor.red.is_none() {
             visor.cargar(&arranque);
@@ -944,8 +1011,36 @@ impl App for Visor {
         if input.clicked(MouseButton::Left) && !self.window.grabbed() {
             self.window.set_grab(true);
         }
-        if input.pressed(Key::Escape) {
+        if let Some(p) = &mut self.pausa {
+            match p.entrada(input) {
+                pausa::Salida::Nada => {}
+                pausa::Salida::Continuar => {
+                    self.pausa = None;
+                    self.sonidos.pausar(false);
+                    self.window.set_grab(true);
+                }
+                pausa::Salida::Salir => {
+                    self.pausa = None;
+                    self.sonidos.pausar(false);
+                    self.abandonar();
+                }
+            }
+            // En red la partida sigue, sin la entrada propia.
+            if self.red.is_some() {
+                self.tick_red(Comando::default());
+                self.fin_de_tick();
+            }
+            return;
+        }
+        if input.pressed(Key::Escape) || input.pressed(Key::KeyP) {
             self.window.set_grab(false);
+            if self.escena.is_some() && !matches!(self.sesion.modo, Modo::Reproduciendo { .. }) {
+                self.pausa = Some(pausa::Pausa::new());
+                if self.red.is_none() {
+                    self.sonidos.pausar(true);
+                }
+                return;
+            }
         }
         if input.pressed(Key::KeyN) {
             self.cambiar_nivel(1);

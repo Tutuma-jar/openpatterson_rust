@@ -11,6 +11,7 @@ pub mod comando;
 pub mod enemigo;
 pub mod entidad;
 pub mod escenario;
+pub mod estadisticas;
 pub mod fijo;
 pub mod grabacion;
 mod gte;

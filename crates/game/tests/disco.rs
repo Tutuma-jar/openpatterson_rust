@@ -136,10 +136,7 @@ fn grabaciones_de_regresion() {
     for g in grabaciones {
         let grabacion = Grabacion::from_bytes(&std::fs::read(&g).unwrap()).expect("leer");
         let esperada = std::fs::read_to_string(g.with_extension("traza")).expect("su traza");
-        let nivel = game::nivel::cargar(&mut disc, &grabacion.arranque.nivel).expect("nivel");
-        let mut m = partida::crear(&nivel, &grabacion.arranque);
-        let esc = escenario::escenario(&nivel);
-        let traza = sim::grabacion::reproducir(&mut m, &esc, &grabacion);
+        let traza = partida::reproducir(&mut disc, &grabacion).expect("reproducir");
         assert_eq!(
             traza.primera_diferencia(&Traza::from_texto(&esperada)),
             None,
@@ -449,8 +446,15 @@ fn guiones_de_la_mision_1() {
         assert!(m.guiones.ganado, "{id}: no se gana en la salida");
         if let Some(sig) = game::campana::siguiente(id) {
             let n = game::nivel::cargar(&mut disc, &sig).expect("el siguiente");
-            let otra = partida::pasar(&n, &a, &m);
+            let otra = partida::pasar(&n, &a, &m, id, &esc);
             assert_eq!(otra.paso, m.paso);
+            // Dentro de la misión, cada arma sigue con la munición que tenía; en otra, de cero.
+            let dot = if game::campana::ultimo_de_su_mision(id) {
+                Vec::new()
+            } else {
+                m.jugadores[0].armas.dotacion(&esc.armas)
+            };
+            assert_eq!(otra.jugadores[0].dotacion, dot, "{id}");
             assert!(!otra.guiones.ganado && otra.enemigos.is_empty());
         }
         eprintln!("{id}: {pisados} volúmenes, {} soldados", m.enemigos.len());
@@ -594,4 +598,68 @@ fn guiones_de_la_campana() {
         }
     }
     assert!(sin_ganar.is_empty(), "sin ganar: {sin_ganar:?}");
+}
+
+/// Los textos del menú de pausa salen de LEVEL.
+#[test]
+fn textos_de_pausa() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let t = &nivel.tablas.pause_texts;
+    assert_eq!(t[assets::armas::Pausa::Pausado as usize], "PAUSED");
+    assert_eq!(t[assets::armas::Pausa::Continuar as usize], "CONTINUE");
+    assert_eq!(t[assets::armas::Pausa::No as usize], "NO");
+    let fin: Vec<&str> = nivel.tablas.end_tims.iter().map(String::as_str).collect();
+    assert_eq!(
+        fin,
+        [
+            r"\victory.tim",
+            r"\success.tim",
+            r"\failure.tim",
+            r"\return.tim"
+        ]
+    );
+}
+
+/// Con un jugador, morir lleva a la vida nueva (`InitNewLife`): el nivel empieza de nuevo sin
+/// recargarse y el paso sigue contando.
+#[test]
+fn vida_nueva_al_morir() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: true,
+    };
+    let mut m = partida::crear(&nivel, &a);
+    for _ in 0..10 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    m.jugadores[0].herir(i32::MAX);
+    let mut pasos = 0;
+    while !partida::toca_vida_nueva(&m) {
+        m.paso(&esc, &[Comando::default()]);
+        pasos += 1;
+        assert!(pasos < 1000, "no llega la vida nueva");
+    }
+    assert_eq!(pasos, partida::PASOS_MUERTE - 1);
+    let otra = partida::vida_nueva(&nivel, &esc, &a, &m);
+    assert_eq!(otra.paso, m.paso);
+    assert_eq!(otra.jugadores[0].muerte, 0);
+    assert_eq!(otra.jugadores[0].vida, otra.jugadores[0].vida_max);
+    assert_eq!(otra.estadisticas, Default::default());
+    assert!(!partida::toca_vida_nueva(&otra));
 }
