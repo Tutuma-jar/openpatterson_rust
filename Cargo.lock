@@ -141,8 +141,11 @@ dependencies = [
 name = "app"
 version = "0.1.0"
 dependencies = [
+ "assets",
+ "disc",
  "log",
  "platform",
+ "png",
  "render",
 ]
 

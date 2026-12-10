@@ -6,6 +6,7 @@
 //! semitransparente queda en el mismo espacio de color que en la consola.
 
 mod camara;
+pub mod escena;
 mod mundo;
 
 use std::fmt;
