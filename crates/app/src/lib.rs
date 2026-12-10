@@ -42,7 +42,7 @@ impl App for Demo {
         }
     }
 
-    fn tick(&mut self) {
+    fn tick(&mut self, _input: &platform::Input) {
         self.prev_angle = self.angle;
         self.angle = (self.angle + SPIN_PER_TICK) % ANGLE_ONE;
     }

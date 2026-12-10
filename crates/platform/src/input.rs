@@ -1,0 +1,134 @@
+//! Entrada de teclado y ratón, acumulada entre pasos de lógica.
+//!
+//! La plataforma recoge los eventos según llegan y la aplicación los lee una vez por paso de lógica
+//! ([`crate::App::tick`]). Las pulsaciones y el movimiento del ratón se acumulan hasta el siguiente paso:
+//! si en un fotograma no hay ningún paso, no se pierden.
+
+use std::collections::HashSet;
+
+pub use winit::event::MouseButton;
+pub use winit::keyboard::KeyCode as Key;
+
+/// Estado de la entrada visto por un paso de lógica.
+#[derive(Debug, Default, Clone)]
+pub struct Input {
+    held: HashSet<Key>,
+    pressed: HashSet<Key>,
+    buttons: HashSet<MouseButton>,
+    clicked: HashSet<MouseButton>,
+    mouse: (f64, f64),
+    focused: bool,
+}
+
+impl Input {
+    /// La tecla está pulsada (tecla física, independiente de la distribución del teclado).
+    pub fn held(&self, key: Key) -> bool {
+        self.held.contains(&key)
+    }
+
+    /// La tecla se pulsó desde el paso anterior.
+    pub fn pressed(&self, key: Key) -> bool {
+        self.pressed.contains(&key)
+    }
+
+    /// El botón del ratón está pulsado.
+    pub fn button(&self, button: MouseButton) -> bool {
+        self.buttons.contains(&button)
+    }
+
+    /// El botón del ratón se pulsó desde el paso anterior.
+    pub fn clicked(&self, button: MouseButton) -> bool {
+        self.clicked.contains(&button)
+    }
+
+    /// Movimiento relativo del ratón desde el paso anterior, en unidades del sistema (≈ píxeles).
+    pub fn mouse_delta(&self) -> (f64, f64) {
+        self.mouse
+    }
+
+    /// La ventana tiene el foco del teclado.
+    pub fn focused(&self) -> bool {
+        self.focused
+    }
+
+    pub(crate) fn key(&mut self, key: Key, down: bool, repeat: bool) {
+        if down {
+            if !repeat {
+                self.pressed.insert(key);
+            }
+            self.held.insert(key);
+        } else {
+            self.held.remove(&key);
+        }
+    }
+
+    pub(crate) fn mouse_button(&mut self, button: MouseButton, down: bool) {
+        if down {
+            self.clicked.insert(button);
+            self.buttons.insert(button);
+        } else {
+            self.buttons.remove(&button);
+        }
+    }
+
+    pub(crate) fn mouse_motion(&mut self, dx: f64, dy: f64) {
+        self.mouse.0 += dx;
+        self.mouse.1 += dy;
+    }
+
+    pub(crate) fn focus(&mut self, focused: bool) {
+        self.focused = focused;
+        if !focused {
+            // Sin foco no llegan las sueltas: se dan todas por soltadas.
+            self.held.clear();
+            self.buttons.clear();
+        }
+    }
+
+    /// Fin de un paso: se olvidan las pulsaciones y el movimiento ya entregados.
+    pub(crate) fn consumed(&mut self) {
+        self.pressed.clear();
+        self.clicked.clear();
+        self.mouse = (0.0, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pulsacion_dura_un_paso() {
+        let mut i = Input::default();
+        i.key(Key::KeyW, true, false);
+        assert!(i.pressed(Key::KeyW) && i.held(Key::KeyW));
+        i.consumed();
+        assert!(!i.pressed(Key::KeyW) && i.held(Key::KeyW));
+        i.key(Key::KeyW, true, true);
+        assert!(
+            !i.pressed(Key::KeyW),
+            "la repetición no es una pulsación nueva"
+        );
+        i.key(Key::KeyW, false, false);
+        assert!(!i.held(Key::KeyW));
+    }
+
+    #[test]
+    fn raton_se_acumula_hasta_el_paso() {
+        let mut i = Input::default();
+        i.mouse_motion(2.0, -1.0);
+        i.mouse_motion(3.0, 4.0);
+        assert_eq!(i.mouse_delta(), (5.0, 3.0));
+        i.consumed();
+        assert_eq!(i.mouse_delta(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn perder_el_foco_suelta_todo() {
+        let mut i = Input::default();
+        i.key(Key::ShiftLeft, true, false);
+        i.mouse_button(MouseButton::Left, true);
+        i.focus(false);
+        assert!(!i.held(Key::ShiftLeft) && !i.button(MouseButton::Left));
+    }
+}

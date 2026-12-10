@@ -4,6 +4,7 @@
 //! [`App`] y la plataforma la llama: pasos de lógica a ritmo fijo ([`time::FixedStep`]) y un dibujo por
 //! fotograma de pantalla.
 
+pub mod input;
 pub mod log;
 pub mod time;
 mod window;
@@ -12,10 +13,12 @@ use std::future::Future;
 use std::time::Duration;
 
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::keyboard::PhysicalKey;
 use winit::window::WindowId;
 
+pub use crate::input::{Input, Key, MouseButton};
 use crate::time::{FixedStep, Instant};
 pub use crate::window::Window;
 
@@ -27,8 +30,9 @@ pub trait App: Sized + 'static {
     /// Crea la aplicación con la ventana ya abierta. Es asíncrona porque en el navegador la GPU se pide
     /// de forma asíncrona.
     fn create(window: Window) -> impl Future<Output = Self> + 'static;
-    /// Un paso de lógica (ritmo fijo, [`time::TICKS_PER_SECOND`]).
-    fn tick(&mut self);
+    /// Un paso de lógica (ritmo fijo, [`time::TICKS_PER_SECOND`]) con la entrada acumulada desde el
+    /// paso anterior.
+    fn tick(&mut self, input: &Input);
     /// Dibuja un fotograma. `alpha` es la fracción del paso siguiente ya transcurrida, para interpolar.
     fn frame(&mut self, alpha: f32);
     /// La zona de dibujo cambió de tamaño (píxeles físicos, puede ser 0).
@@ -126,6 +130,7 @@ struct Runner<A: App> {
     #[cfg(target_arch = "wasm32")]
     pending: std::rc::Rc<std::cell::RefCell<Option<A>>>,
     clock: FixedStep,
+    input: Input,
     last: Option<Instant>,
     started: Instant,
     stats: Stats,
@@ -143,6 +148,7 @@ impl<A: App> Runner<A> {
             #[cfg(target_arch = "wasm32")]
             pending: Default::default(),
             clock: FixedStep::new(),
+            input: Input::default(),
             last: None,
             started: now,
             stats: Stats {
@@ -224,7 +230,8 @@ impl<A: App> Runner<A> {
 
         let steps = self.clock.advance(elapsed);
         for _ in 0..steps.count {
-            app.tick();
+            app.tick(&self.input);
+            self.input.consumed();
         }
         self.stats.ticks += steps.count;
 
@@ -268,7 +275,7 @@ impl<A: App> ApplicationHandler<Ready> for Runner<A> {
         }
         let attrs = self.window_attributes();
         let window = match event_loop.create_window(attrs) {
-            Ok(w) => Window(std::sync::Arc::new(w)),
+            Ok(w) => Window::new(w),
             Err(e) => {
                 ::log::error!("no se pudo abrir la ventana: {e}");
                 event_loop.exit();
@@ -314,7 +321,29 @@ impl<A: App> ApplicationHandler<Ready> for Runner<A> {
                 }
             }
             WindowEvent::RedrawRequested => self.frame(event_loop),
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(key) = event.physical_key {
+                    self.input
+                        .key(key, event.state == ElementState::Pressed, event.repeat);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.input
+                    .mouse_button(button, state == ElementState::Pressed);
+            }
+            WindowEvent::Focused(focused) => {
+                self.input.focus(focused);
+                if let (false, Some(window)) = (focused, &self.window) {
+                    window.set_grab(false);
+                }
+            }
             _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta } = event {
+            self.input.mouse_motion(delta.0, delta.1);
         }
     }
 
