@@ -7,6 +7,8 @@
 pub mod input;
 pub mod log;
 pub mod time;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 mod window;
 
 use std::future::Future;
@@ -59,29 +61,40 @@ impl Options {
         }
     }
 
-    /// Lee las opciones de la línea de órdenes y del entorno: `--background` (o
-    /// `OPENPATTERSON_BACKGROUND=1`) y `--exit-after <segundos>`. En web no hay ninguna.
+    /// Lee las opciones de [`arg`] y del entorno: `--background` (o `OPENPATTERSON_BACKGROUND=1`) y
+    /// `--exit-after <segundos>`. En web no hay ninguna.
     pub fn from_env(title: impl Into<String>) -> Self {
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut opts = Self::new(title);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            opts.background = std::env::var("OPENPATTERSON_BACKGROUND").is_ok_and(|v| v == "1");
-            let mut args = std::env::args().skip(1);
-            while let Some(arg) = args.next() {
-                match arg.as_str() {
-                    "--background" => opts.background = true,
-                    "--exit-after" => {
-                        opts.exit_after = args
-                            .next()
-                            .and_then(|s| s.parse::<f64>().ok())
-                            .map(Duration::from_secs_f64);
-                    }
-                    other => ::log::warn!("opción desconocida: {other}"),
-                }
-            }
+            opts.background = arg("background").is_some()
+                || std::env::var("OPENPATTERSON_BACKGROUND").is_ok_and(|v| v == "1");
+            opts.exit_after = arg("exit-after")
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(Duration::from_secs_f64);
         }
         opts
+    }
+}
+
+/// Un parámetro de arranque: en escritorio, `--nombre valor` en la línea de órdenes (`Some("")` si va
+/// sin valor); en web, `?nombre=valor` en la dirección de la página.
+pub fn arg(name: &str) -> Option<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let flag = format!("--{name}");
+        let mut args = std::env::args().skip(1).skip_while(|a| *a != flag);
+        args.next()?;
+        Some(
+            args.next()
+                .filter(|v| !v.starts_with("--"))
+                .unwrap_or_default(),
+        )
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        web::url_param(name)
     }
 }
 

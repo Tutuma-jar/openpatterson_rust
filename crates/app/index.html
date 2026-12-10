@@ -20,13 +20,27 @@
         height: 100%;
         outline: none;
       }
-      #sin-webgpu {
+      #sin-webgpu,
+      #disco {
         display: none;
         position: absolute;
         inset: 0;
         place-content: center;
         text-align: center;
         padding: 16px;
+      }
+      #disco {
+        background: rgba(5, 5, 6, 0.92);
+        gap: 12px;
+      }
+      #disco label {
+        cursor: pointer;
+        padding: 10px 18px;
+        border: 1px solid #888;
+        border-radius: 4px;
+      }
+      #disco input {
+        display: none;
       }
     </style>
     <link data-trunk rel="rust" data-bin="openpatterson" />
@@ -35,6 +49,12 @@
     <canvas id="openpatterson" tabindex="0"></canvas>
     <div id="sin-webgpu">
       <p>Este navegador no tiene WebGPU. openpatterson necesita una versión reciente de Chrome o Firefox.</p>
+    </div>
+    <div id="disco">
+      <p>Elige la imagen de tu disco de Medal of Honor: el <code>.bin</code> (2352 bytes por sector) o un
+        <code>.iso</code>. No sale de tu navegador.</p>
+      <p><label>Elegir imagen…<input id="disco-archivo" type="file" accept=".bin,.iso,.img" /></label></p>
+      <p id="disco-estado"></p>
     </div>
     <script>
       if (!("gpu" in navigator)) {
