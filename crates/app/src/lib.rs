@@ -35,6 +35,9 @@ const MOUSE: f32 = 0.0025;
 struct Escena {
     nivel: Nivel,
     meshes: Vec<MeshId>,
+    /// Mallas de los modelos y los objetos que las usan.
+    model_meshes: Vec<MeshId>,
+    objetos: Vec<Draw>,
     anim: Option<cielo::AnimColors>,
     sky: Option<cielo::SkyMeshes>,
 }
@@ -111,6 +114,7 @@ impl Visor {
             for id in old
                 .meshes
                 .iter()
+                .chain(&old.model_meshes)
                 .copied()
                 .chain(old.sky.iter().flat_map(|s| s.meshes()))
             {
@@ -125,6 +129,36 @@ impl Visor {
             tris += data.triangles();
             meshes.push(gpu.create_mesh(&data));
         }
+        // Objetos del escenario: una malla por ObjDef.
+        let mut por_def = std::collections::HashMap::new();
+        let mut model_meshes = Vec::new();
+        let mut objetos = Vec::new();
+        let (mut sin_def, mut sin_malla) = (0, 0);
+        for o in nivel.objetos() {
+            let Some(def) = nivel.bsd.obj_def(o.def) else {
+                sin_def += 1;
+                continue;
+            };
+            let mesh = *por_def.entry(o.def).or_insert_with(|| {
+                render::escena::objdef_mesh(def).map(|m| {
+                    let id = gpu.create_mesh(&m);
+                    model_meshes.push(id);
+                    id
+                })
+            });
+            let Some(mesh) = mesh else {
+                sin_malla += 1;
+                continue;
+            };
+            objetos.push(Draw {
+                mesh,
+                model: render::escena::obj_matrix(o.pos, o.rot, def.scale),
+            });
+        }
+        log::info!(
+            "objetos: {} dibujados, {sin_malla} sin malla rígida, {sin_def} sin ObjDef",
+            objetos.len()
+        );
         let anim = cielo::AnimColors::new(&nivel.bsd.scene);
         let sky = cielo::SkyMeshes::new(gpu, &nivel.bsd.scene);
         let s = &nivel.bsd.scene;
@@ -140,6 +174,8 @@ impl Visor {
         self.escena = Some(Escena {
             nivel,
             meshes,
+            model_meshes,
+            objetos,
             anim,
             sky,
         });
@@ -224,7 +260,7 @@ impl Visor {
         }
     }
 
-    /// Los compartimentos y, centrados en el ojo, las estrellas y la luna.
+    /// Los compartimentos, los objetos y, centrados en el ojo, las estrellas y la luna.
     fn draws(&self, eye: Vec3) -> Vec<Draw> {
         let Some(e) = &self.escena else {
             return Vec::new();
@@ -237,6 +273,7 @@ impl Visor {
             mesh,
             model: Mat4::IDENTITY,
         }))
+        .chain(e.objetos.iter().copied())
         .collect()
     }
 

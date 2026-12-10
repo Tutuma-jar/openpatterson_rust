@@ -57,7 +57,8 @@ pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, Str
     let dir = format!("DATA\\MSN{m}\\LVL{l}");
 
     let path = format!("{dir}\\{id}.BSD");
-    let bsd = Bsd::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
+    let mut bsd = Bsd::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
+    bsd.inherit();
 
     // Texturas: la variante 0 (la 1 es la del truco de texturas alternativas; decomp: LoadScene,
     // g_TafVariant).
@@ -108,5 +109,37 @@ impl Nivel {
             return [0; 3];
         }
         [0, 1, 2].map(|i| ((min[i] + max[i]) / 2) as i16)
+    }
+}
+
+/// Un objeto del escenario que se dibuja.
+pub struct Objeto {
+    /// Id de su `ObjDef`.
+    pub def: u32,
+    pub pos: [i16; 3],
+    pub rot: [i16; 3],
+}
+
+impl Nivel {
+    /// Los objetos del escenario: las entidades de las clases 2 y 6 con el `ObjDef` que crean.
+    pub fn objetos(&self) -> Vec<Objeto> {
+        let Some(ents) = &self.bsd.entities else {
+            return Vec::new();
+        };
+        ents.list
+            .iter()
+            .filter_map(|e| {
+                let d = &e.def;
+                let ext = &d.script.as_ref()?.class;
+                let assets::bsd::ClassExt::Prop { obj_defs, .. } = ext else {
+                    return None;
+                };
+                Some(Objeto {
+                    def: *obj_defs.first()?,
+                    pos: [d.pos[0], d.pos[1], d.pos[2]],
+                    rot: [d.rot[0], d.rot[1], d.rot[2]],
+                })
+            })
+            .collect()
     }
 }

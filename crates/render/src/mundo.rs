@@ -17,6 +17,11 @@ pub const FACE_SEMI: i16 = 1;
 pub const FACE_UNTEXTURED: i16 = 2;
 /// La cara es del cielo: sin niebla y detrás de todo.
 pub const FACE_SKY: i16 = 4;
+/// La cara no toma colores animados (`trisFirst` de los modelos).
+pub const FACE_NO_ANIM: i16 = 8;
+/// La cara es de un modelo: un color es animado si su verde también es 0 (en los compartimentos el
+/// verde no se mira).
+pub const FACE_MODEL: i16 = 16;
 
 /// Un vértice de una cara. Los datos de la textura se repiten en los tres vértices de la cara.
 #[repr(C)]

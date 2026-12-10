@@ -102,6 +102,12 @@ impl Bsd {
     }
 
     /// Busca una `ObjDef` por su id (como `ObjDef_Find`).
+    /// Resuelve la herencia entre las definiciones de objeto, como al cargar la escena (ver
+    /// `objdef::inherit`).
+    pub fn inherit(&mut self) {
+        objdef::inherit(&mut self.obj_defs);
+    }
+
     pub fn obj_def(&self, id: u32) -> Option<&ObjDef> {
         self.obj_defs.iter().find(|d| d.id == id)
     }

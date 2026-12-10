@@ -115,9 +115,28 @@ fn bsd_minimo() {
             uv: [[1, 2], [3, 4], [5, 6]],
             clut: 0x7F40,
             tpage: 0x18,
+            first: false,
         }]
     );
     assert_eq!(def.tris.as_ref().unwrap()[0].top_bits, 3);
+
+    // Herencia: un hijo sin triángulos ni escala los toma del padre, y siempre sus vértices.
+    let mut parent = def.clone();
+    parent.id = 1;
+    parent.scale = [0x10000; 3];
+    let mut child = def.clone();
+    child.id = 2;
+    child.parent_id = Some(1);
+    child.tris = None;
+    child.verts = vec![[7, 7, 7, 0]];
+    child.scale = [0; 3];
+    child.kind = -1;
+    let mut defs = vec![child, parent.clone()];
+    super::objdef::inherit(&mut defs);
+    assert_eq!(defs[0].tris, parent.tris);
+    assert_eq!(defs[0].verts, parent.verts);
+    assert_eq!(defs[0].scale, [0x10000; 3]);
+    assert_eq!(defs[0].kind, parent.kind);
 
     let mt = b.msg_table.unwrap();
     assert_eq!(mt.count, 2);

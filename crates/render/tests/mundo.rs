@@ -6,9 +6,15 @@ use render::{Camera, Draw, Fog, Frame, Gpu, Image, MeshData, Tri, TriTex};
 const W: u32 = 256;
 const H: u32 = 192;
 
-fn gpu() -> Option<Gpu> {
+/// Las pruebas comparten un dispositivo a la vez: con varios creados en paralelo, algún controlador se
+/// queda esperando en `poll` para siempre.
+static UNA_A_LA_VEZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// El cerrojo va primero en la tupla para soltarse después del dispositivo.
+fn gpu() -> Option<(std::sync::MutexGuard<'static, ()>, Gpu)> {
+    let turno = UNA_A_LA_VEZ.lock().unwrap_or_else(|e| e.into_inner());
     match pollster::block_on(Gpu::headless()) {
-        Ok(g) => Some(g),
+        Ok(g) => Some((turno, g)),
         Err(e) => {
             eprintln!("prueba saltada: {e}");
             None
@@ -162,7 +168,9 @@ fn vram_de_prueba() -> (Vram, [(u16, u16); 3]) {
 
 #[test]
 fn texeles_como_la_vram_de_assets() {
-    let Some(mut gpu) = gpu() else { return };
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
     let (vram, pages) = vram_de_prueba();
     upload(&gpu, &vram);
     for (clut, tpage) in pages {
@@ -189,7 +197,9 @@ fn texeles_como_la_vram_de_assets() {
 
 #[test]
 fn color_de_vertice_modula_x2() {
-    let Some(mut gpu) = gpu() else { return };
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
     let (vram, pages) = vram_de_prueba();
     upload(&gpu, &vram);
     let (clut, tpage) = pages[0];
@@ -217,7 +227,9 @@ fn color_de_vertice_modula_x2() {
 
 #[test]
 fn caras_de_espaldas_no_se_ven() {
-    let Some(mut gpu) = gpu() else { return };
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
     let mut m = MeshData::new();
     // El mismo cuadro, en sentido contrario a las agujas del reloj.
     m.push(&Tri {
@@ -240,7 +252,9 @@ fn caras_de_espaldas_no_se_ven() {
 
 #[test]
 fn mezclas_semitransparentes() {
-    let Some(mut gpu) = gpu() else { return };
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
     let clear = [100, 100, 100];
     // Sin textura, color 60: media, suma, resta y suma de un cuarto.
     let cases = [(0, 80), (1, 160), (2, 40), (3, 115)];
@@ -256,7 +270,9 @@ fn mezclas_semitransparentes() {
 
 #[test]
 fn texeles_stp_solo_se_mezclan_en_caras_semitransparentes() {
-    let Some(mut gpu) = gpu() else { return };
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
     let mut vram = Vram::new();
     // Página 16 bpp con un téxel blanco con STP en la mitad izquierda y sin STP en la derecha.
     let mut d = vec![0u16; 256 * 256];
@@ -299,7 +315,9 @@ fn texeles_stp_solo_se_mezclan_en_caras_semitransparentes() {
 
 #[test]
 fn niebla_hacia_el_color_lejano() {
-    let Some(mut gpu) = gpu() else { return };
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
     let white = [255; 3];
     // A z = 400 la SZ es 800. Con fogDist 100: p = 1,25 · (1 − 100/800) > 1, todo color lejano.
     let fog = Some(Fog {

@@ -94,7 +94,8 @@ pub enum ClassExt {
         health: u8,
         drop_amount: u8,
         offscreen_frames: i16,
-        /// +0x60: [0] número y [1] id del `ObjDef` que se crea.
+        /// +0x60: lista contada de ids de `ObjDef` (sin el número delante): el primero es el que se
+        /// crea.
         obj_defs: Vec<u32>,
         script: i32,
         drop_kind: u32,
@@ -113,7 +114,7 @@ pub enum ClassExt {
         fov: i16,
         detect_range: i16,
         sight_range: i16,
-        /// +0x74: [0] número; [1] id del `ObjDef`; [2] y [3] claves de su equipo.
+        /// +0x74: lista contada (sin el número delante): el id del `ObjDef` y las claves de su equipo.
         obj_defs: Vec<u32>,
         script: i32,
         drop_kind: u32,

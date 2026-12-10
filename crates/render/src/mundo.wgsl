@@ -12,6 +12,8 @@ override MODO: u32 = 0u;
 const CARA_SEMI: u32 = 1u;
 const CARA_SIN_TEXTURA: u32 = 2u;
 const CARA_CIELO: u32 = 4u;
+const CARA_SIN_ANIM: u32 = 8u;
+const CARA_MODELO: u32 = 16u;
 
 struct Frame {
     view_proj: mat4x4<f32>,
@@ -67,9 +69,10 @@ fn vs_main(in: VsIn) -> VsOut {
     }
 
     var c = vec3<f32>(in.color.rgb);
-    // Colores animados (Compartment_DrawPolys, RenderObj_DrawTris): azul 0 y rojo < 0x28 toman el color
-    // animado número «rojo».
-    if frame.anim.x != 0u && in.color.b == 0u && in.color.r < 40u {
+    // Colores animados: en los compartimentos, azul 0 y rojo < 0x28 (Compartment_DrawPolys); en los
+    // modelos, verde también 0 (RenderObj_DrawTris). Toman el color animado número «rojo».
+    let anim_ok = (flags & CARA_SIN_ANIM) == 0u && ((flags & CARA_MODELO) == 0u || in.color.g == 0u);
+    if frame.anim.x != 0u && anim_ok && in.color.b == 0u && in.color.r < 40u {
         c = frame.anim_colors[in.color.r].rgb;
     }
     // Niebla por vértice, como DPCT con SetFogNear(fogDist, 0x190): p = 1,25 · (1 − fogDist / SZ).

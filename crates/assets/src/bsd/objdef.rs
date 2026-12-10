@@ -4,8 +4,8 @@
 //! sección (`RELOC_SECTION`, −1 ninguno); `anim` es −1 si no hay. `ObjDef_RelocAnims` (0x8003F788,
 //! `anim.c:145`) y `ObjDef_RelocVerts` (0x80086798) leen el archivo de animaciones y el de vértices.
 //!
-//! La herencia (`parentId`: lo que trae a 0 se copia del padre) la resuelve `LoadScene` y no se
-//! aplica aquí: cada `ObjDef` lleva solo lo suyo.
+//! La herencia (`parentId`: lo que trae a 0 se copia del padre) la resuelve `LoadScene` al cargar: al
+//! leer, cada `ObjDef` lleva solo lo suyo, y [`inherit`] la aplica como el original.
 
 use super::{PoseVec, SVector, count, index, off_m1, off0, span, svec, svecs, u32s};
 use crate::Error;
@@ -42,6 +42,8 @@ pub struct MeshFace {
     pub uv: [[u8; 2]; 3],
     pub clut: u16,
     pub tpage: u16,
+    /// De `tris_first`: se dibuja sin los colores animados de la escena.
+    pub first: bool,
 }
 
 /// Geometría estática de un `ObjDef` (ver [`ObjDef::mesh`]).
@@ -486,17 +488,17 @@ impl ObjDef {
     /// piel van por `skin_mesh`, y los que heredan geometría la tienen en su padre).
     pub fn mesh(&self) -> Option<Mesh> {
         let n = self.verts.len();
-        let faces: Vec<MeshFace> = self
-            .tris_first
-            .iter()
-            .chain(self.tris.iter())
-            .flatten()
-            .filter(|t| t.verts.iter().all(|&v| (v as usize) < n))
-            .map(|t| MeshFace {
+        let first = self.tris_first.iter().flatten().map(|t| (t, true));
+        let rest = self.tris.iter().flatten().map(|t| (t, false));
+        let faces: Vec<MeshFace> = first
+            .chain(rest)
+            .filter(|(t, _)| t.verts.iter().all(|&v| (v as usize) < n))
+            .map(|(t, first)| MeshFace {
                 verts: t.verts,
                 uv: t.uv,
                 clut: t.clut,
                 tpage: t.tpage,
+                first,
             })
             .collect();
         if n == 0 || faces.is_empty() {
@@ -507,6 +509,97 @@ impl ObjDef {
             colors: self.colors.clone(),
             faces,
         })
+    }
+}
+
+/// Resuelve la herencia entre definiciones como `LoadScene` (0x80087308, `load_scene.c:690`): en el
+/// orden de la tabla, cada una con padre toma de él lo que trae a 0 (o a −1 donde ese es el vacío). Va
+/// sobre las ya resueltas: un padre anterior en la tabla pasa también lo que heredó. Sin archivo de
+/// vértices (en el disco, ninguna lo trae) se toman siempre los vértices, normales y esquinas del
+/// padre. Un padre que no existe deja la definición como está (el original tomaría la última).
+pub fn inherit(defs: &mut [ObjDef]) {
+    for i in 0..defs.len() {
+        let Some(pid) = defs[i].parent_id else {
+            continue;
+        };
+        let Some(j) = defs.iter().position(|d| d.id == pid) else {
+            continue;
+        };
+        let src = defs[j].clone();
+        let def = &mut defs[i];
+        if def.triggers.is_empty() {
+            def.triggers = src.triggers.clone();
+        }
+        if def.height == 0 {
+            def.height = src.height;
+        }
+        if def.scale == [0; 3] {
+            def.scale = src.scale;
+        }
+        if def.sound_bank == 0 {
+            def.sound_bank = src.sound_bank;
+        }
+        if def.vert_file.is_none() {
+            def.vert_file = src.vert_file.clone();
+            def.extent = src.extent;
+            def.corners = src.corners;
+            def.verts = src.verts.clone();
+            def.normals = src.normals.clone();
+        }
+        if def.anim_file.is_none() {
+            def.anim_file = src.anim_file.clone();
+            def.first_anim = src.first_anim;
+        }
+        if def.throw_joint < 0 {
+            def.throw_joint = src.throw_joint;
+            def.throw_point[0] = src.throw_point[0];
+            if def.throw_joint < 0 {
+                def.throw_joint2 = src.throw_joint2;
+                def.throw_point[1] = src.throw_point[1];
+            }
+        }
+        if def.parts.is_empty() {
+            def.parts = src.parts.clone();
+        }
+        if def.anim.is_none() {
+            def.anim = src.anim.clone();
+        }
+        if def.unused20 == 0 {
+            def.unused20 = src.unused20;
+        }
+        if def.unused24.is_none() {
+            def.unused24 = src.unused24;
+        }
+        if def.unused28 == 0 {
+            def.unused28 = src.unused28;
+        }
+        if def.tris.is_none() {
+            def.tris = src.tris.clone();
+        }
+        if def.tris_colored.is_none() {
+            def.tris_colored = src.tris_colored.clone();
+        }
+        if def.tris_first.is_none() {
+            def.tris_first = src.tris_first.clone();
+        }
+        if def.skin_mesh.is_none() {
+            def.skin_mesh = src.skin_mesh;
+        }
+        if def.skin_verts.is_none() {
+            def.skin_verts = src.skin_verts;
+        }
+        if def.bones.is_none() {
+            def.bones = src.bones;
+        }
+        if def.colors.is_empty() {
+            def.colors = src.colors.clone();
+        }
+        if def.kind == -1 {
+            def.kind = src.kind;
+        }
+        if def.alt_models.contains(&-1) {
+            def.alt_models = src.alt_models;
+        }
     }
 }
 
