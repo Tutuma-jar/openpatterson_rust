@@ -59,7 +59,8 @@ struct Escena {
     meshes: Vec<MeshId>,
     /// Mallas de los modelos y los objetos que las usan.
     model_meshes: Vec<MeshId>,
-    objetos: Vec<Draw>,
+    /// Con la entidad de los objetos del escenario, que solo se dibujan mientras existen.
+    objetos: Vec<(Option<usize>, Draw)>,
     personajes: personajes::Personajes,
     /// Los demás jugadores.
     cuerpos: personajes::Cuerpos,
@@ -328,7 +329,7 @@ impl Visor {
                 sin_malla += 1;
                 continue;
             };
-            objetos.push(Draw { mesh, model });
+            objetos.push((o.del_escenario.then_some(o.entidad), Draw { mesh, model }));
         }
         // Los recogibles: el modelo de su clase, que es rígido.
         let recogibles = escenario
@@ -566,7 +567,7 @@ impl Visor {
         self.pasar_si_ganado();
     }
 
-    /// Con el nivel ganado (`LVL_WON`), el siguiente del disco, con los mismos jugadores y sin cortar la
+    /// Con el nivel ganado (`LVL_WON`), el siguiente de la campaña, con los mismos jugadores y sin cortar la
     /// sesión: los pasos que siguen son ya del nivel nuevo, igual en cada máquina de la red y al
     /// reproducir.
     fn pasar_si_ganado(&mut self) {
@@ -574,7 +575,7 @@ impl Visor {
         if !e.mundo.guiones.ganado {
             return;
         }
-        let Some(id) = game::partida::siguiente(&self.ids, &e.nivel.id) else {
+        let Some(id) = game::campana::siguiente(&e.nivel.id) else {
             return;
         };
         log::info!("nivel {} ganado: sigue el {id}", e.nivel.id);
@@ -770,7 +771,10 @@ impl Visor {
             mesh,
             model: Mat4::IDENTITY,
         }))
-        .chain(e.objetos.iter().copied())
+        .chain(e.objetos.iter().filter_map(|&(k, d)| {
+            let creado = |k: usize| e.mundo.guiones.objetos.get(k).copied().flatten().is_some();
+            k.is_none_or(creado).then_some(d)
+        }))
         .chain(e.personajes.draws(alpha))
         .chain(e.cuerpos.draws(alpha))
         .chain(recogibles)

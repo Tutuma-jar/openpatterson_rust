@@ -7,7 +7,9 @@
 //! Todo en enteros: puntos en unidades recortadas a 16 bits (`SVECTOR`), giros con matrices 4.12 de
 //! la GTE y productos de 32 bits.
 
-use crate::entidad::Entidad;
+use serde::{Deserialize, Serialize};
+
+use crate::entidad::{Entidad, Handle};
 use crate::fijo::{Fx, Vec3Fx};
 use crate::gte::{Matriz, girar, punto, rot_yxz};
 use crate::jugador::{ALTURA_AGACHADO, Jugador, RADIO};
@@ -21,6 +23,67 @@ pub const RADIO_PARED: i32 = 0x80;
 pub const CENTRO_DE_PIE: i32 = -100;
 /// Lo que se aparta como mucho un jugador de otro en un paso (`Player_OnTouch`).
 pub const EMPUJE_MAX: i32 = 0x41;
+
+/// Un objeto del escenario creado por su guion (`Prop_Create`, `BoxProp_Create`…).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Objeto {
+    /// Su definición en [`crate::escenario::Escenario::objetos`].
+    pub def: u16,
+    pub entidad: Handle,
+    /// Salud, 16.16 (`Obj.health`).
+    pub vida: i32,
+    /// `OBJ_DEAD`: se ha quedado sin salud.
+    pub muerto: bool,
+    /// `OBJ_BROKEN`: ya ha contado como roto y soltado lo suyo.
+    pub roto: bool,
+    /// Su programa de animación, si su modelo tiene.
+    pub anim: Option<crate::anim::Animador>,
+    /// El V2 en picado (`V2VAR_FLYING`): lo que avanza en cada paso, 16.16.
+    pub picado: Option<[i32; 3]>,
+}
+
+/// Lo que la animación de un objeto del escenario pide al mundo: sus variables de sistema, los
+/// sonidos (orden 2) y los mensajes que manda con él como emisor (orden 67).
+#[derive(Debug, Clone, Default)]
+pub struct EntornoObjeto {
+    pub s: crate::anim::Sistema,
+    pub sonidos: Vec<crate::anim::PideSonido>,
+    pub mensajes: Vec<i32>,
+}
+
+impl crate::anim::Entorno for EntornoObjeto {
+    fn sistema(&self, n: i32) -> i32 {
+        match n {
+            // Sin cámara en la simulación: se da por dibujado.
+            crate::anim::sys::DIBUJADO => 1,
+            _ => self.s.sistema(n),
+        }
+    }
+
+    fn orden(
+        &mut self,
+        a: &mut crate::anim::Animador,
+        o: &[u32],
+        _rand: &mut crate::rand::Rand,
+    ) -> Option<u32> {
+        let h = o.first().copied().unwrap_or(0);
+        match h >> 24 {
+            2 => {
+                let p = crate::anim::PideSonido::de(a, o, self);
+                if p.muestra >= 0 {
+                    self.sonidos.push(p);
+                }
+                Some(5)
+            }
+            0x43 => {
+                let mk = (h >> 16) & 0xFF;
+                self.mensajes.push(a.arg(1, mk, (h & 0xFFFF) as i32, self));
+                Some(0)
+            }
+            _ => None,
+        }
+    }
+}
 
 /// Un plano de una caja (`BoxPlane`): `n · p >> 15 = d` en el espacio del objeto, con la normal hacia
 /// fuera. Cuenta solo si el jugador está en su lado de la caja según los otros planos.
@@ -51,6 +114,9 @@ pub struct Caja {
     pub centro: [i16; 3],
     pub radio: i32,
     pub planos: [Plano; 6],
+    /// El objeto del escenario ([`crate::escenario::Escenario::objetos`]) de quien es: entonces solo
+    /// choca mientras ese objeto existe. `None`, siempre.
+    pub objeto: Option<u16>,
     /// Del objeto al mundo (`Obj.m`, sin la escala) y del mundo al objeto (los ángulos negados).
     pub(crate) al_mundo: Matriz,
     al_objeto: Matriz,
@@ -90,9 +156,62 @@ impl Caja {
             centro: std::array::from_fn(|k| (i32::from(pos[k]) + c[k]) as i16),
             radio,
             planos,
+            objeto: None,
             al_mundo,
             al_objeto,
         }
+    }
+
+    /// Dónde corta el segmento de `a` a `b` (unidades del mundo) la caja: la fracción del recorrido, en
+    /// 1/65536, del primer punto dentro; `None` si no la toca. Es el choque de un proyectil con la caja
+    /// de seis planos de un objeto (`Obj_CollideAll`, `Prop_OnTouch`), con el segmento en lugar de la
+    /// esfera del proyectil.
+    pub fn corte(&self, a: [i32; 3], b: [i32; 3]) -> Option<i64> {
+        let local = |p: [i32; 3]| -> [i64; 3] {
+            let r: [i32; 3] = std::array::from_fn(|k| p[k] - i32::from(self.pos[k]));
+            girar32(&self.al_objeto, r)
+        };
+        let (la, lb) = (local(a), local(b));
+        const UNO: i64 = 1 << 16;
+        let (mut t0, mut t1) = (0i64, UNO);
+        for k in 0..3 {
+            let (lo, hi) = {
+                let (x, y) = (i64::from(self.lo[k]), i64::from(self.hi[k]));
+                (x.min(y), x.max(y))
+            };
+            let d = lb[k] - la[k];
+            if d == 0 {
+                if la[k] < lo || la[k] > hi {
+                    return None;
+                }
+                continue;
+            }
+            let (mut e, mut s) = ((lo - la[k]) * UNO / d, (hi - la[k]) * UNO / d);
+            if e > s {
+                std::mem::swap(&mut e, &mut s);
+            }
+            t0 = t0.max(e);
+            t1 = t1.min(s);
+            if t0 > t1 {
+                return None;
+            }
+        }
+        Some(t0)
+    }
+
+    /// Si la esfera de centro `c` y radio `r` (unidades del mundo) toca la caja: el punto de la caja
+    /// más cercano a su centro está a menos de `r`.
+    pub fn toca_esfera(&self, c: [i32; 3], r: i32) -> bool {
+        let rel: [i32; 3] = std::array::from_fn(|k| c[k] - i32::from(self.pos[k]));
+        let l = girar32(&self.al_objeto, rel);
+        let d2: i64 = (0..3)
+            .map(|k| {
+                let (x, y) = (i64::from(self.lo[k]), i64::from(self.hi[k]));
+                let d = l[k] - l[k].clamp(x.min(y), x.max(y));
+                d * d
+            })
+            .sum();
+        d2 < i64::from(r) * i64::from(r)
     }
 
     /// Un punto del mundo en el espacio del objeto (`Obj_PointsToLocal`).
@@ -101,6 +220,16 @@ impl Caja {
             std::array::from_fn(|k| (i32::from(p[k]) - i32::from(self.pos[k])) as i16);
         girar(&self.al_objeto, r).map(|c| c as i16)
     }
+}
+
+/// `girar` sin recortar el vector a 16 bits (los proyectiles pueden estar lejos del objeto).
+fn girar32(m: &Matriz, v: [i32; 3]) -> [i64; 3] {
+    m.map(|f| {
+        (0..3)
+            .map(|k| i64::from(f[k]) * i64::from(v[k]))
+            .sum::<i64>()
+            >> 12
+    })
 }
 
 /// Parte entera de una posición, recortada a 16 bits.

@@ -344,18 +344,48 @@ fn disparar_a_un_soldado_de_1_1() {
     assert_eq!(m.jugadores[0].aviso.map(|a| a.clase), Some(suelto.clase));
 }
 
-/// Pone al jugador 0 de pie en el volumen de la entidad `e` (en el suelo que haya bajo su centro) como
-/// si llegara de fuera de toda celda: así entra en todos los volúmenes del sitio.
+/// Pone al jugador 0 de pie en el volumen de la entidad `e` (en un suelo dentro de él cuya celda lo
+/// cuenta, o en su centro si no hay) como si llegara de fuera de toda celda: así entra en todos los
+/// volúmenes del sitio.
 fn entrar(m: &mut sim::Mundo, esc: &sim::escenario::Escenario, e: usize) -> bool {
-    let p = esc.guion.entidades[e].pos;
-    let Some(s) = (-6..6)
-        .find_map(|k| sim::suelo::suelo(esc, Vec3Fx::de_unidades([p[0], p[1] + k * 100, p[2]])))
-    else {
+    let d = &esc.guion.entidades[e];
+    let p = d.pos.map(i32::from);
+    let r = i32::from(d.tam[0]).abs();
+    let lo_cuenta = |c: u16| {
+        esc.guion
+            .celdas
+            .get(usize::from(c))
+            .is_some_and(|l| l.iter().take(32).any(|&x| x as usize == e))
+    };
+    // Una rejilla de puntos dentro del volumen, de los más cercanos al centro a los más lejanos; en cada
+    // uno, los suelos de arriba abajo.
+    let paso = (r / 4).max(1);
+    let mut puntos: Vec<(i32, i32)> = (-4..=4)
+        .flat_map(|i| (-4..=4).map(move |k| (i * paso, k * paso)))
+        .collect();
+    puntos.sort_by_key(|&(x, z)| x * x + z * z);
+    let mut sitio = None;
+    'buscar: for (dx, dz) in puntos {
+        for k in -6..6 {
+            let q = [p[0] + dx, p[1] + k * 100, p[2] + dz];
+            let Some(s) = sim::suelo::suelo(esc, Vec3Fx::de_unidades(q.map(|v| v as i16))) else {
+                continue;
+            };
+            let pie = [q[0], s.altura, q[2]];
+            if lo_cuenta(s.celda) && sim::guion::contiene(d, pie) {
+                sitio = Some(pie);
+                break 'buscar;
+            }
+        }
+    }
+    let Some(pie) = sitio.or_else(|| sim::guion::contiene(d, p).then_some(p)) else {
         return false;
     };
+    let [x, y, z] = pie.map(|v| v as i16);
+    let p = [x, y, z];
     let h = m.jugadores[0].entidad;
     let e = m.entidades.get_mut(h).unwrap();
-    e.pos = Vec3Fx::de_unidades([p[0], s.altura as i16, p[2]]);
+    e.pos = Vec3Fx::de_unidades([p[0], y, p[2]]);
     m.jugadores[0].pos_segura = e.pos;
     m.jugadores[0].vida = m.jugadores[0].vida_max;
     m.guiones.dentro.clear();
@@ -372,7 +402,6 @@ fn guiones_de_la_mision_1() {
         return;
     };
     let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
-    let ids = game::nivel::ids(&disc);
     for id in ["1_1", "1_2", "1_3"] {
         let nivel = game::nivel::cargar(&mut disc, id).expect("cargar el nivel");
         let esc = escenario::escenario(&nivel);
@@ -418,7 +447,7 @@ fn guiones_de_la_mision_1() {
         assert!(entrar(&mut m, &esc, salida));
         m.paso(&esc, &[Comando::default()]);
         assert!(m.guiones.ganado, "{id}: no se gana en la salida");
-        if let Some(sig) = partida::siguiente(&ids, id) {
+        if let Some(sig) = game::campana::siguiente(id) {
             let n = game::nivel::cargar(&mut disc, &sig).expect("el siguiente");
             let otra = partida::pasar(&n, &a, &m);
             assert_eq!(otra.paso, m.paso);
@@ -426,4 +455,143 @@ fn guiones_de_la_mision_1() {
         }
         eprintln!("{id}: {pisados} volúmenes, {} soldados", m.enemigos.len());
     }
+}
+
+/// Cada nivel de la campaña se carga, crea su partida con los guiones en marcha y avanza sin romperse;
+/// el jugador empieza sobre el suelo.
+#[test]
+fn partidas_de_la_campana() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let mut fallos = Vec::new();
+    for id in game::campana::niveles() {
+        let nivel = match game::nivel::cargar(&mut disc, &id) {
+            Ok(n) => n,
+            Err(e) => {
+                fallos.push(format!("{id}: {e}"));
+                continue;
+            }
+        };
+        let esc = escenario::escenario(&nivel);
+        let a = Arranque {
+            nivel: id.clone(),
+            semilla: 1,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            municion_llena: true,
+        };
+        let mut m = partida::crear(&nivel, &a);
+        if nivel.inicio(0).is_none() {
+            fallos.push(format!("{id}: sin punto de inicio"));
+        }
+        let c = Comando {
+            andar: 127,
+            girar: 40,
+            ..Default::default()
+        };
+        for _ in 0..300 {
+            m.paso(&esc, &[c]);
+        }
+        let p = m.entidad_jugador(0).unwrap().pos;
+        if p.y.0 >= sim::jugador::FUERA_DEL_MUNDO {
+            fallos.push(format!("{id}: fuera del mundo"));
+        }
+        eprintln!(
+            "{id}: {} compartimentos, {} volúmenes, {} objetivos, {} soldados",
+            nivel.tsps.len(),
+            esc.guion.entidades.len(),
+            m.guiones.objetivos.len(),
+            m.enemigos.len()
+        );
+    }
+    assert!(fallos.is_empty(), "{fallos:#?}");
+}
+
+/// Cada nivel de la campaña se gana pisando sus volúmenes (con la acción dentro) y rompiendo los
+/// objetos que se pueden romper: los guiones llevan hasta la salida.
+#[test]
+fn guiones_de_la_campana() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let mut sin_ganar = Vec::new();
+    for id in game::campana::niveles() {
+        let nivel = game::nivel::cargar(&mut disc, &id).expect("cargar el nivel");
+        let esc = escenario::escenario(&nivel);
+        let a = Arranque {
+            nivel: id.clone(),
+            semilla: 1,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            municion_llena: true,
+        };
+        let mut m = partida::crear(&nivel, &a);
+        let mut pisados = 0;
+        let mut rotos = 0;
+        let mut ganado_en = None;
+        'rondas: for ronda in 0..3 {
+            for e in 0..esc.guion.entidades.len() {
+                let d = &esc.guion.entidades[e];
+                let fin = d.clase == 0 && d.tipo == sim::guion::FIN_DE_NIVEL;
+                if (d.al_entrar_jugador.is_empty() && d.al_actuar.is_empty() && !fin)
+                    || !entrar(&mut m, &esc, e)
+                {
+                    continue;
+                }
+                pisados += 1;
+                // Dentro, la acción (los volúmenes con `onAction`: poner cargas, abrir…).
+                m.paso(
+                    &esc,
+                    &[Comando {
+                        acciones: accion::USAR,
+                        ..Default::default()
+                    }],
+                );
+                for _ in 0..3 {
+                    m.paso(&esc, &[Comando::default()]);
+                }
+                if m.guiones.ganado {
+                    ganado_en = Some((ronda, e));
+                    break 'rondas;
+                }
+            }
+            // Los objetos que se rompen, rotos; y tiempo para las cuentas atrás de los guiones.
+            while let Some(k) = m
+                .objetos
+                .iter()
+                .position(|o| !o.muerto && esc.objetos[usize::from(o.def)].danable)
+            {
+                m.tocar_objeto(&esc, k, 1 << 30, true, false);
+                rotos += 1;
+                m.paso(&esc, &[Comando::default()]);
+            }
+            for _ in 0..6000 {
+                m.paso(&esc, &[Comando::default()]);
+                if m.guiones.ganado {
+                    ganado_en = Some((ronda, usize::MAX));
+                    break 'rondas;
+                }
+            }
+        }
+        eprintln!(
+            "{id}: {pisados} volúmenes, {rotos} objetos rotos, {} soldados, ganado en {ganado_en:?}, objetivos {:?}",
+            m.enemigos.len(),
+            m.guiones
+                .objetivos
+                .iter()
+                .map(|o| (o.id, o.hecho))
+                .collect::<Vec<_>>()
+        );
+        if ganado_en.is_none() {
+            sin_ganar.push(id);
+        }
+    }
+    assert!(sin_ganar.is_empty(), "sin ganar: {sin_ganar:?}");
 }

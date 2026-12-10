@@ -49,6 +49,9 @@ pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
         for k in 0..esc.soldados.len() {
             m.add_enemigo(esc, k as u16);
         }
+        for k in 0..esc.objetos.len() {
+            m.add_objeto(esc, k as u16);
+        }
     }
     for o in nivel.objetos() {
         if o.blanco.is_some() && esc.actor(o.def).is_some() {
@@ -162,12 +165,6 @@ fn colores(scene: &SceneDef) -> Option<ColoresAnimados> {
         })
         .collect();
     Some(ColoresAnimados { lista })
-}
-
-/// El nivel que sigue a `id` en `ids` (el orden del disco), si lo hay (`Progress_NextLevel`).
-pub fn siguiente(ids: &[String], id: &str) -> Option<String> {
-    let i = ids.iter().position(|x| x == id)?;
-    ids.get(i + 1).cloned()
 }
 
 /// El mundo de `nivel` tras ganar el anterior, `antes`: una partida nueva con el arranque `a` y tantos

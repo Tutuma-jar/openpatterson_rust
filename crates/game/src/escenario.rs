@@ -6,8 +6,8 @@ use assets::tsp::{Axis, FloorNode, Zone};
 use sim::anim::{Modelo, Programa};
 use sim::armas::{DefArma, ParteJugador};
 use sim::escenario::{
-    ArmaEnemigo, Caja, Camino, ClaseActor, DefSoldado, Eje, Escalera, Escenario, Foto, JUNTAS,
-    Junta, ModeloActor, ModeloGolpe, Nodo, Parte, PuntoEscena, Suelta, Tri, Zona,
+    ArmaEnemigo, Caja, Camino, ClaseActor, DefObjeto, DefSoldado, Eje, Escalera, Escenario, Foto,
+    JUNTAS, Junta, ModeloActor, ModeloGolpe, Nodo, Parte, PuntoEscena, Suelta, Tri, Zona,
 };
 use sim::fijo::Vec3Fx;
 use sim::recogible::{ClaseRecogible, Efecto};
@@ -55,7 +55,7 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
     let (mision, n) = mision_nivel(&nivel.id);
     esc.mision = mision;
     esc.nivel = n;
-    esc.cajas = cajas(nivel, &esc);
+    (esc.cajas, esc.objetos) = cajas(nivel, &esc);
     esc.guion = guion(nivel, &esc);
     esc.duraciones = duraciones(nivel);
     esc
@@ -209,7 +209,11 @@ pub fn guion(nivel: &Nivel, esc: &Escenario) -> sim::guion::Datos {
                     }
                     ClassExt::Prop { script, .. } => {
                         x.guion_objeto = *script;
-                        x.crea = Crea::Objeto;
+                        if let Some(o) =
+                            esc.objetos.iter().position(|o| usize::from(o.entidad) == i)
+                        {
+                            x.crea = Crea::Objeto(o as u16);
+                        }
                     }
                     _ => {}
                 }
@@ -676,56 +680,104 @@ pub fn modelo(bsd: &Bsd, def: &ObjDef) -> Modelo {
     }
 }
 
-/// Tipos de objeto (`ObjDef.type`) con caja de choque (decomp: TYPE_PROP, TYPE_SOLID_PROP, TYPE_BOX,
-/// TYPE_BOX2). TYPE_BREAKABLE y TYPE_BOX_GHOST no chocan.
+/// Tipos de objeto (`ObjDef.type`, decomp: `TYPE_*`). Con caja de choque: TYPE_PROP, TYPE_SOLID_PROP,
+/// TYPE_BOX y TYPE_BOX2; TYPE_BREAKABLE y TYPE_BOX_GHOST no chocan.
 const TYPE_PROP: i32 = 0x1770;
 const TYPE_SOLID_PROP: i32 = 0x1776;
 const TYPE_BOX: i32 = 0x1777;
 const TYPE_BOX2: i32 = 0x177A;
+/// Los que corren su programa de animación cada paso (`AnimProp_Update`, `SolidProp_Update`,
+/// `V2_Update`, `FixedGun_Update`).
+const TYPE_ANIM_PROP: i32 = 0x1775;
+const TYPE_V2: i32 = 0x1774;
+const TYPE_FIXED_GUN: i32 = 0x1772;
 
-/// Las cajas de choque de los objetos fijos del nivel, con el escenario `esc` ya con sus zonas.
+/// Las cajas de choque de los objetos del nivel y los objetos del escenario (clases 2 y 6), con el
+/// escenario `esc` ya con sus zonas.
 ///
 /// - Los objetos con modelo (`Prop_Create`, `SolidProp_Create`) usan las esquinas 0 y 7 de su
 ///   definición; las cajas sin modelo (`BoxProp_Create`), el tamaño de la entidad centrado en ella.
 /// - Un `TYPE_PROP` a menos de 55 del suelo se pone en él: el original lo hace en la definición de la
 ///   entidad al crearlo, así que vale desde que el objeto se vuelve a crear.
-/// - Se crean todas al empezar y no se borran fuera de la vista, y un `TYPE_SOLID_PROP` se queda en la
-///   pose inicial (no corre su programa de animación).
-pub fn cajas(nivel: &Nivel, esc: &Escenario) -> Vec<Caja> {
+/// - La caja de un objeto del escenario solo choca mientras su guion lo tiene creado. Las de los
+///   enemigos con un modelo de objeto chocan siempre, y un `TYPE_SOLID_PROP` se queda en la pose
+///   inicial (no corre su programa de animación).
+pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
+    let mut cajas = Vec::new();
+    let mut objetos = Vec::new();
     let Some(ents) = nivel.bsd.entities.as_ref() else {
-        return Vec::new();
+        return (cajas, objetos);
     };
-    ents.list
-        .iter()
-        .filter_map(|e| {
-            let d = &e.def;
-            let (ClassExt::Prop { obj_defs, .. } | ClassExt::Enemy { obj_defs, .. }) =
-                &d.script.as_ref()?.class
-            else {
-                return None;
-            };
-            let def = nivel.bsd.obj_def(*obj_defs.first()?)?;
-            let s = d.script.as_ref()?.size;
-            let mut pos = [d.pos[0], d.pos[1], d.pos[2]];
-            let rot = [d.rot[0], d.rot[1], d.rot[2]];
-            let esquina = |c: [i16; 4]| [c[0], c[1], c[2]];
-            let (a, b) = match def.kind {
-                TYPE_PROP | TYPE_SOLID_PROP => (esquina(def.corners[0]), esquina(def.corners[7])),
-                TYPE_BOX | TYPE_BOX2 => {
-                    let h = s.map(|t| (i32::from(t).abs() >> 1) as i16);
-                    (h.map(|t| -t), h)
-                }
-                _ => return None,
-            };
-            if def.kind == TYPE_PROP
-                && let Some(f) = sim::suelo::suelo(esc, Vec3Fx::de_unidades(pos))
-                && (i32::from(pos[1]) - f.altura).abs() < 0x37
-            {
-                pos[1] = f.altura as i16;
+    for (i, e) in ents.list.iter().enumerate() {
+        let d = &e.def;
+        let Some(sc) = d.script.as_ref() else {
+            continue;
+        };
+        let (obj_defs, prop) = match &sc.class {
+            ClassExt::Prop { obj_defs, .. } => (obj_defs, true),
+            ClassExt::Enemy { obj_defs, .. } => (obj_defs, false),
+            _ => continue,
+        };
+        let Some(def) = obj_defs.first().and_then(|&k| nivel.bsd.obj_def(k)) else {
+            continue;
+        };
+        let s = sc.size;
+        let mut pos = [d.pos[0], d.pos[1], d.pos[2]];
+        let rot = [d.rot[0], d.rot[1], d.rot[2]];
+        let esquina = |c: [i16; 4]| [c[0], c[1], c[2]];
+        let lados = match def.kind {
+            TYPE_PROP | TYPE_SOLID_PROP => Some((esquina(def.corners[0]), esquina(def.corners[7]))),
+            TYPE_BOX | TYPE_BOX2 => {
+                let h = s.map(|t| (i32::from(t).abs() >> 1) as i16);
+                Some((h.map(|t| -t), h))
             }
-            Some(Caja::new(pos, rot, a, b))
-        })
-        .collect()
+            _ => None,
+        };
+        if def.kind == TYPE_PROP
+            && let Some(f) = sim::suelo::suelo(esc, Vec3Fx::de_unidades(pos))
+            && (i32::from(pos[1]) - f.altura).abs() < 0x37
+        {
+            pos[1] = f.altura as i16;
+        }
+        let objeto = prop.then_some(objetos.len() as u16);
+        let caja = lados.map(|(a, b)| {
+            let mut c = Caja::new(pos, rot, a, b);
+            c.objeto = objeto;
+            cajas.push(c);
+            (cajas.len() - 1) as u16
+        });
+        if let ClassExt::Prop {
+            health,
+            drop_amount,
+            drop_kind,
+            ..
+        } = &sc.class
+        {
+            objetos.push(DefObjeto {
+                entidad: i as u16,
+                tipo: def.kind,
+                modelo: def.id,
+                pos,
+                rot,
+                vida: *health,
+                suelta: *drop_kind,
+                cantidad: *drop_amount,
+                caja,
+                danable: matches!(def.kind, TYPE_PROP | TYPE_BOX | TYPE_BOX2),
+                programas: def.anim_file.as_ref().map(|_| modelo(&nivel.bsd, def)),
+                disparadores: match def.kind {
+                    TYPE_ANIM_PROP | TYPE_V2 => 5,
+                    TYPE_SOLID_PROP | TYPE_FIXED_GUN => 10,
+                    _ => 0,
+                },
+                anima: matches!(
+                    def.kind,
+                    TYPE_ANIM_PROP | TYPE_SOLID_PROP | TYPE_V2 | TYPE_FIXED_GUN
+                ),
+            });
+        }
+    }
+    (cajas, objetos)
 }
 
 /// `EntityDef.type` de una escalera de mano (decomp: ETYPE_LADDER).

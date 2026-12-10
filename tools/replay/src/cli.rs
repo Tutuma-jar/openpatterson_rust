@@ -73,7 +73,6 @@ fn leer(path: &Path) -> Result<Grabacion, String> {
 
 /// Reproduce `g` desde su arranque en el nivel del disco; al ganar un nivel, sigue en el siguiente.
 fn reproducir(disco: &mut Disco, g: &Grabacion) -> Result<Traza, String> {
-    let ids = game::nivel::ids(disco);
     let mut nivel = game::nivel::cargar(disco, &g.arranque.nivel)?;
     let mut mundo = game::partida::crear(&nivel, &g.arranque);
     let mut escenario = game::escenario::escenario(&nivel);
@@ -83,7 +82,7 @@ fn reproducir(disco: &mut Disco, g: &Grabacion) -> Result<Traza, String> {
         mundo.paso(&escenario, c);
         t.anotar(&mundo);
         if mundo.guiones.ganado
-            && let Some(id) = game::partida::siguiente(&ids, &nivel.id)
+            && let Some(id) = game::campana::siguiente(&nivel.id)
         {
             nivel = game::nivel::cargar(disco, &id)?;
             escenario = game::escenario::escenario(&nivel);
@@ -202,12 +201,11 @@ fn generar(args: &[String]) -> Result<(), String> {
     let mut partida = match opcion(&opciones, "piloto") {
         Some(imagen) => {
             let mut disco = abrir(imagen)?;
-            let ids = game::nivel::ids(&disco);
             let nivel = game::nivel::cargar(&mut disco, &g.arranque.nivel)?;
             let mundo = game::partida::crear(&nivel, &g.arranque);
             let esc = game::escenario::escenario(&nivel);
             let piloto = crate::piloto::Piloto::new(&esc);
-            Some((disco, ids, nivel, mundo, esc, piloto))
+            Some((disco, nivel, mundo, esc, piloto))
         }
         None => None,
     };
@@ -225,14 +223,14 @@ fn generar(args: &[String]) -> Result<(), String> {
                 *c
             })
             .collect();
-        if let Some((disco, ids, nivel, mundo, esc, piloto)) = &mut partida {
+        if let Some((disco, nivel, mundo, esc, piloto)) = &mut partida {
             paso[0] = piloto.comando(mundo, esc);
             mundo.paso(esc, &paso);
             for en in mundo.enemigos.iter().filter(|e| e.muerto()) {
                 muertos.insert((nivel.id.clone(), en.entidad));
             }
             if mundo.guiones.ganado
-                && let Some(id) = game::partida::siguiente(ids, &nivel.id)
+                && let Some(id) = game::campana::siguiente(&nivel.id)
             {
                 println!(
                     "paso {}: nivel {} ganado, sigue el {id}",
@@ -247,7 +245,7 @@ fn generar(args: &[String]) -> Result<(), String> {
         }
         g.comandos.push(paso);
     }
-    if let Some((_, _, nivel, mundo, _, _)) = &partida {
+    if let Some((_, nivel, mundo, _, _)) = &partida {
         println!(
             "piloto: acaba en {} con {} soldados en pie, {} muertos por el camino, vida {}",
             nivel.id,

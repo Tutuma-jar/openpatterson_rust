@@ -31,6 +31,8 @@ pub struct Mundo {
     pub recogibles: Vec<Recogible>,
     /// Los soldados y los perros, en el orden en que se crearon.
     pub enemigos: Vec<Enemigo>,
+    /// Los objetos del escenario que han creado los guiones, en el orden en que se crearon.
+    pub objetos: Vec<objetos::Objeto>,
     /// La voz de alerta en curso (`g_AlertQueue`), la alarma (`g_AlarmPoint`, −1 ninguna) y el
     /// alcance cercano común de los soldados (`g_EnemyNearRange`).
     pub alerta: Alerta,
@@ -68,6 +70,7 @@ impl Mundo {
             marcas: Marcas::default(),
             recogibles: Vec::new(),
             enemigos: Vec::new(),
+            objetos: Vec::new(),
             alerta: Alerta::default(),
             alarma: -1,
             cerca: None,
@@ -148,6 +151,7 @@ impl Mundo {
             }
         }
         self.paso_enemigos(esc);
+        self.paso_objetos(esc);
         self.choques(esc, &antes);
         for (i, d) in disparos {
             self.disparar(esc, i, d);
@@ -219,8 +223,162 @@ impl Mundo {
                 continue;
             };
             for caja in &esc.cajas {
+                if caja
+                    .objeto
+                    .is_some_and(|o| !self.objetos.iter().any(|x| x.def == o))
+                {
+                    continue;
+                }
                 objetos::chocar(caja, j, e, centro, antes[i]);
             }
+        }
+    }
+
+    /// Crea un objeto del escenario (`Prop_Create`, `BoxProp_Create`…) con su entidad y la vida de su
+    /// definición; su caja empieza a chocar.
+    pub fn add_objeto(&mut self, esc: &Escenario, def: u16) -> Option<Handle> {
+        let d = esc.objetos.get(usize::from(def))?;
+        let h = self.entidades.crear(Entidad {
+            pos: Vec3Fx::de_unidades(d.pos),
+            rot: d.rot.map(|r| Angulo::de_unidades(i32::from(r))),
+            modelo: Some(d.modelo),
+            anim: None,
+            blanco: None,
+        });
+        // La animación inicial, y un paso de ella (`Entity_SpawnPosed`).
+        let anim = d.programas.as_ref().and_then(|m| {
+            let mut a = crate::anim::Animador::new(m, d.disparadores);
+            a.poner(m, i32::from(m.primera), true, 0).then_some(a)
+        });
+        self.objetos.push(objetos::Objeto {
+            def,
+            entidad: h,
+            vida: i32::from(d.vida) << 16,
+            muerto: false,
+            roto: false,
+            anim,
+            picado: None,
+        });
+        if self.objetos.last().is_some_and(|o| o.anim.is_some()) {
+            self.animar_objeto(esc, self.objetos.len() - 1, false);
+        }
+        Some(h)
+    }
+
+    /// Los objetos del escenario que animan (`AnimProp_Update`, `SolidProp_Update`, `V2_Update`…): sus
+    /// disparadores y un paso de su programa.
+    fn paso_objetos(&mut self, esc: &Escenario) {
+        let hs: Vec<Handle> = self
+            .objetos
+            .iter()
+            .filter(|o| {
+                o.anim.is_some() && esc.objetos.get(usize::from(o.def)).is_some_and(|d| d.anima)
+            })
+            .map(|o| o.entidad)
+            .collect();
+        for h in hs {
+            if let Some(k) = self.objetos.iter().position(|o| o.entidad == h) {
+                self.mover_v2(esc, k);
+                self.animar_objeto(esc, k, true);
+            }
+        }
+    }
+
+    /// `V2_StartDive`: el V2 se pone en alto al otro lado de su meta `meta` (15000 por encima) y cae hacia
+    /// ella; la petición 1 arranca la animación del picado.
+    pub(crate) fn picado_v2(&mut self, h: Handle, meta: [i16; 3]) {
+        let Some(e) = self.entidades.get_mut(h) else {
+            return;
+        };
+        let a = meta.map(i32::from);
+        let p = [e.pos.x.0 >> 16, e.pos.y.0 >> 16, e.pos.z.0 >> 16];
+        let b = [2 * a[0] - p[0], a[1] - 15000, 2 * a[2] - p[2]];
+        e.pos = Vec3Fx::new(
+            crate::fijo::Fx(b[0] << 16),
+            crate::fijo::Fx(b[1] << 16),
+            crate::fijo::Fx(b[2] << 16),
+        );
+        let d: [i64; 3] = std::array::from_fn(|k| i64::from(a[k] - b[k]));
+        let largo =
+            crate::trig::isqrt((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) as u64).max(1) as i64;
+        // `vel.y = -0x12C0000` en los ejes del cohete, que apunta a la meta: 300 por paso hacia ella.
+        let v = d.map(|c| (c * (0x12C << 16) / largo) as i32);
+        if let Some(o) = self.objetos.iter_mut().find(|o| o.entidad == h) {
+            o.picado = Some(v);
+            if let Some(an) = &mut o.anim {
+                an.peticion |= 1;
+            }
+        }
+    }
+
+    /// `V2_Update`: en picado avanza y, a menos de 0x226 del suelo, marca `ST_BUMPED`.
+    fn mover_v2(&mut self, esc: &Escenario, k: usize) {
+        let Some(o) = self.objetos.get(k) else {
+            return;
+        };
+        let h = o.entidad;
+        let Some(e) = self.entidades.get_mut(h) else {
+            return;
+        };
+        if let Some(v) = o.picado {
+            e.pos.x.0 = e.pos.x.0.wrapping_add(v[0]);
+            e.pos.y.0 = e.pos.y.0.wrapping_add(v[1]);
+            e.pos.z.0 = e.pos.z.0.wrapping_add(v[2]);
+        }
+        let pos = e.pos;
+        let cerca =
+            crate::suelo::suelo(esc, pos).is_some_and(|s| (pos.y.0 >> 16) - s.altura + 0x226 >= 0);
+        if cerca && let Some(a) = self.objetos.get_mut(k).and_then(|o| o.anim.as_mut()) {
+            a.estado |= crate::anim::st::CHOCO;
+        }
+    }
+
+    /// Un paso del programa de animación del objeto `k` (con sus disparadores antes si `disparadores`):
+    /// lo que pide sonar suena desde él y los mensajes que manda (orden 67, `AnimCmd_SendMsgSelf`) salen
+    /// con él como emisor.
+    fn animar_objeto(&mut self, esc: &Escenario, k: usize, disparadores: bool) {
+        let Some(o) = self.objetos.get_mut(k) else {
+            return;
+        };
+        let (h, def) = (o.entidad, o.def);
+        let Some(m) = esc
+            .objetos
+            .get(usize::from(def))
+            .and_then(|d| d.programas.as_ref())
+        else {
+            return;
+        };
+        let Some(mut a) = o.anim.take() else {
+            return;
+        };
+        let mut env = objetos::EntornoObjeto {
+            s: crate::anim::Sistema {
+                mision: esc.mision,
+                nivel: esc.nivel,
+                id_modelo: esc.objetos[usize::from(def)].modelo,
+                ..Default::default()
+            },
+            sonidos: Vec::new(),
+            mensajes: Vec::new(),
+        };
+        if disparadores {
+            a.disparadores(m, &mut env, &mut self.rand);
+        }
+        a.avanzar(m, &mut env, &mut self.rand);
+        let borrado = a.borrado;
+        if let Some(o) = self.objetos.get_mut(k) {
+            o.anim = Some(a);
+        }
+        let pos = self.entidades.get(h).map(|e| e.pos).unwrap_or_default();
+        for p in env.sonidos {
+            let s = p.sonido(0, Some(h), pos);
+            self.sonar(esc, s);
+        }
+        for msg in env.mensajes {
+            self.mandar(esc, msg, Some(h), None, None, None);
+        }
+        if borrado && self.entidades.get(h).is_some() {
+            self.borrar_objeto(esc, h);
         }
     }
 
@@ -586,7 +744,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x84D3_4F55_9788_276F);
+        assert_eq!(m.huella(), 0x7B36_4B74_52E6_ADE5);
     }
 
     #[test]

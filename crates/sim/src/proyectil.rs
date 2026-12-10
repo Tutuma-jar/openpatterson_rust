@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::armas::{Disparo, tipo};
 use crate::entidad::Handle;
 use crate::escenario::Escenario;
-use crate::fijo::{Fx, Vec3Fx};
+use crate::fijo::{Angulo, Fx, Vec3Fx};
 use crate::gte::{girar, rot_yxz};
 use crate::mundo::Mundo;
 use crate::rayo::{self, PIEZA_APAGADA, Pieza};
@@ -257,6 +257,9 @@ fn distancia_xz(a: [i32; 3], b: [i32; 3]) -> i32 {
     let (dx, dz) = ((b[0] - a[0]).abs(), (b[2] - a[2]).abs());
     dx + dz - (dx.min(dz) >> 1)
 }
+
+/// El modelo de la caja de los recogibles (decomp: MODEL_AMMO_BOX), que suena al recibir un tiro.
+const MODELO_CAJA_MUNICION: u32 = 0x6996_0D1C;
 
 /// A quién se le puede dar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -596,6 +599,16 @@ impl Mundo {
         if let Some(c) = pared {
             hasta = Vec3Fx::de_unidades(c.punto);
         }
+        // Los objetos del escenario también lo paran (`Obj_CollideAll` con su caja).
+        let objeto = if p.sin_choque == 0 {
+            self.objeto_en(esc, previo, hasta)
+        } else {
+            None
+        };
+        if let Some((_, punto)) = objeto {
+            hasta = punto;
+        }
+        let p = &self.proyectiles[i];
         if let Some((k, pieza)) = trazar(objetivos, previo, hasta, p.tirador, clase) {
             let p = self.proyectiles[i].clone();
             let punto = objetivos[k].piezas[pieza].pos;
@@ -621,6 +634,17 @@ impl Mundo {
                     dir,
                 },
             );
+            return false;
+        }
+        if let Some((o, punto)) = objeto {
+            let p = self.proyectiles[i].clone();
+            if clase == Clase::Cohete {
+                self.estallar(esc, punto, DISPERSION_OBJETO, true);
+                return false;
+            }
+            // Los disparos de los enemigos no les hacen daño (`Prop_OnTouch`), pero sí suenan.
+            let del_jugador = matches!(p.tirador, Tirador::Jugador(_));
+            self.tocar_objeto(esc, o, p.dano, del_jugador, false);
             return false;
         }
         if let Some(c) = pared {
@@ -818,11 +842,117 @@ impl Mundo {
                     }
                 }
             }
+            if ex.fuego > 0 && ex.dano > 0 {
+                // Los objetos del escenario que toca, con la caja.
+                let c = unidades(ex.pos);
+                let tocados: Vec<Handle> = self
+                    .objetos
+                    .iter()
+                    .filter(|o| {
+                        esc.objetos
+                            .get(usize::from(o.def))
+                            .and_then(|d| esc.cajas.get(usize::from(d.caja?)))
+                            .is_some_and(|b| b.toca_esfera(c, ex.radio))
+                    })
+                    .map(|o| o.entidad)
+                    .collect();
+                for h in tocados {
+                    if let Some(k) = self.objetos.iter().position(|o| o.entidad == h) {
+                        self.tocar_objeto(esc, k, ex.dano, false, true);
+                    }
+                }
+            }
             let ex = &mut self.explosiones[x];
             ex.fuego = ex.fuego.saturating_sub(1);
             ex.edad = ex.edad.saturating_add(1);
         }
         self.explosiones.retain(|e| e.edad < DURACION_EXPLOSION);
+    }
+
+    /// El primer objeto del escenario con caja que corta el tramo de `desde` a `hasta`: su índice en
+    /// [`Mundo::objetos`] y el punto.
+    fn objeto_en(&self, esc: &Escenario, desde: Vec3Fx, hasta: Vec3Fx) -> Option<(usize, Vec3Fx)> {
+        let a = [desde.x.0 >> 16, desde.y.0 >> 16, desde.z.0 >> 16];
+        let b = [hasta.x.0 >> 16, hasta.y.0 >> 16, hasta.z.0 >> 16];
+        let (k, t) = self
+            .objetos
+            .iter()
+            .enumerate()
+            .filter_map(|(k, o)| {
+                let c = esc.objetos.get(usize::from(o.def))?.caja?;
+                let t = esc.cajas.get(usize::from(c))?.corte(a, b)?;
+                Some((k, t))
+            })
+            .min_by_key(|&(k, t)| (t, k))?;
+        let en = |x: Fx, y: Fx| Fx(x.0 + ((i64::from(y.0 - x.0) * t) >> 16) as i32);
+        Some((
+            k,
+            Vec3Fx::new(
+                en(desde.x, hasta.x),
+                en(desde.y, hasta.y),
+                en(desde.z, hasta.z),
+            ),
+        ))
+    }
+
+    /// `Prop_OnTouch`: un proyectil (`explosion` falso) o una explosión toca el objeto `k` de
+    /// [`Mundo::objetos`]. Solo los `TYPE_PROP` y las cajas reciben daño, y de los proyectiles solo el
+    /// de los del jugador (`del_jugador`): `Obj_Hurt`, `MSG_HURT` a su guion y, al romperse, lo que
+    /// suelta. El golpe de un proyectil suena según el modelo.
+    pub fn tocar_objeto(
+        &mut self,
+        esc: &Escenario,
+        k: usize,
+        dano: i32,
+        del_jugador: bool,
+        explosion: bool,
+    ) {
+        let Some((entidad, def)) = self.objetos.get(k).map(|o| (o.entidad, o.def)) else {
+            return;
+        };
+        let Some(d) = esc.objetos.get(usize::from(def)) else {
+            return;
+        };
+        if !d.danable {
+            return;
+        }
+        if explosion || del_jugador {
+            let x = &mut self.objetos[k];
+            x.vida -= dano;
+            if x.vida <= 0 {
+                x.muerto = true;
+                x.vida = 0;
+            }
+            self.mensaje_directo(esc, Some(entidad), None, crate::guion::msg::HURT);
+            if let Some(x) = self.objetos.iter_mut().find(|x| x.entidad == entidad)
+                && x.muerto
+                && !x.roto
+            {
+                x.roto = true;
+                if d.suelta != 0
+                    && let Some(c) = esc.clase_recogible(d.suelta)
+                    && let Some(e) = self.entidades.get(entidad)
+                {
+                    let pos = e.pos;
+                    self.poner_recogible(esc, c, pos, [Angulo(0); 3], d.cantidad);
+                }
+            }
+            if explosion {
+                return;
+            }
+        }
+        // Cajas de munición y otros dos, 0x23; cinco más, 0x25; uno, 0x27.
+        let m = match d.modelo {
+            MODELO_CAJA_MUNICION | 0x4D68_2091 | 0x5C8D_7E20 => 0x23,
+            0x4A4B_9B8A | 0xD2E7_F597 | 0xA1EB_F698 | 0xE68B_C914 | 0xEBF2_A379 => 0x25,
+            0x5151_A6DA => 0x27,
+            _ => return,
+        };
+        if let Some(e) = self.entidades.get(entidad) {
+            let s = crate::sonido::Sonido::new(0, m, Some(entidad), e.pos, 0x2_0000)
+                .tono(0x1_0000, 0x4000);
+            self.sonar(esc, s);
+        }
     }
 
     /// El daño de un golpe (`Obj_DefaultOnDamage`, `Obj_Hurt` y el `onDamage` de cada uno).

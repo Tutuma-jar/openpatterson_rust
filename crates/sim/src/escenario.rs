@@ -109,6 +109,35 @@ pub struct Escalera {
     pub bajo: i16,
 }
 
+/// Un objeto del escenario (`EntityDefProp`, clases 2 y 6): lo crea su guion (`Func_Spawn`) con el
+/// primer `ObjDef` de su lista y lo borra al romperse o al acabar su papel.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DefObjeto {
+    /// Su entidad en [`crate::guion::Datos::entidades`].
+    pub entidad: u16,
+    /// `ObjDef.type` del modelo: qué creadora lo hace (`SpawnByType`).
+    pub tipo: i32,
+    /// Id del `ObjDef`.
+    pub modelo: u32,
+    pub pos: [i16; 3],
+    pub rot: [i16; 3],
+    /// Vida de la entidad (`EntityDefProp.health`), en unidades enteras.
+    pub vida: u8,
+    /// Lo que suelta al romperse: tipo de recogible (`dropKind`, 0 nada) y cantidad.
+    pub suelta: u32,
+    pub cantidad: u8,
+    /// Su caja de choque en [`Escenario::cajas`], si tiene.
+    pub caja: Option<u16>,
+    /// Recibe daño (`Prop_OnTouch`: `TYPE_PROP`, `TYPE_BOX`, `TYPE_BOX2`).
+    pub danable: bool,
+    /// Los programas de animación de su modelo, si tiene: arrancan al crearlo (`Entity_SpawnPosed`).
+    pub programas: Option<crate::anim::Modelo>,
+    /// Disparadores de su animación (`Obj_Create`) y si la avanza cada paso (`onUpdate` con
+    /// `Obj_UpdateAnim`: `TYPE_ANIM_PROP`, `TYPE_SOLID_PROP`, `TYPE_V2`, `TYPE_FIXED_GUN`).
+    pub disparadores: usize,
+    pub anima: bool,
+}
+
 /// Todo lo fijo del nivel que usa la simulación.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Escenario {
@@ -116,8 +145,11 @@ pub struct Escenario {
     pub zonas: Vec<Zona>,
     /// Las escaleras de mano, en el orden de las entidades.
     pub escaleras: Vec<Escalera>,
-    /// Las cajas de choque de los objetos fijos, en el orden de las entidades.
+    /// Las cajas de choque de los objetos fijos, en el orden de las entidades. Las de un objeto del
+    /// escenario ([`Caja::objeto`]) solo chocan mientras su objeto existe.
     pub cajas: Vec<Caja>,
+    /// Los objetos del escenario (entidades de las clases 2 y 6), que crean los guiones.
+    pub objetos: Vec<DefObjeto>,
     /// La altura del ojo agachado: −80, o −150 en la misión 5, nivel 4 (`Player_Update`).
     pub ojo_agachado: i32,
     /// Dónde aparece cada jugador que entra en la partida ya empezada, por su número.
@@ -345,6 +377,7 @@ impl Default for Escenario {
             zonas: Vec::new(),
             escaleras: Vec::new(),
             cajas: Vec::new(),
+            objetos: Vec::new(),
             ojo_agachado: crate::jugador::OJO_AGACHADO,
             inicios: Vec::new(),
             armas: Vec::new(),

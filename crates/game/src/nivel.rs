@@ -153,6 +153,10 @@ pub fn fotogramas(bsd: &Bsd, def: &ObjDef, anim: usize) -> usize {
 
 /// Un objeto del escenario que se dibuja.
 pub struct Objeto {
+    /// Su entidad en la lista de la escena.
+    pub entidad: usize,
+    /// Es un objeto del escenario (clases 2 y 6): existe mientras su guion lo tiene creado.
+    pub del_escenario: bool,
     /// Id de su `ObjDef`.
     pub def: u32,
     pub pos: [i16; 3],
@@ -174,13 +178,15 @@ impl Nivel {
         };
         ents.list
             .iter()
-            .filter_map(|e| {
+            .enumerate()
+            .filter_map(|(entidad, e)| {
                 let d = &e.def;
                 let (ClassExt::Prop { obj_defs, .. } | ClassExt::Enemy { obj_defs, .. }) =
                     &d.script.as_ref()?.class
                 else {
                     return None;
                 };
+                let del_escenario = matches!(&d.script.as_ref()?.class, ClassExt::Prop { .. });
                 let blanco = match &d.script.as_ref()?.class {
                     ClassExt::Enemy {
                         health,
@@ -197,6 +203,8 @@ impl Nivel {
                     _ => None,
                 };
                 Some(Objeto {
+                    entidad,
+                    del_escenario,
                     def: *obj_defs.first()?,
                     pos: [d.pos[0], d.pos[1], d.pos[2]],
                     rot: [d.rot[0], d.rot[1], d.rot[2]],

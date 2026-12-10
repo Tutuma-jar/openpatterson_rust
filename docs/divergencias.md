@@ -144,8 +144,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   ven y suenan. Las fuentes de humo (efecto 2) no se crean.
 - **Los recogibles de mensaje** (clases 15–19) mandan su mensaje con su entidad como emisor: el objeto
   del recogible, que es el emisor en el original, aquí no existe.
-- **Los objetos fijos se crean al cargar**, no cuando su entidad entra en juego (`Entity_SpawnOnce`); los
-  soldados y los recogibles, sí, cuando los crean los guiones.
+- **Los objetos del escenario** (`PROP`, `ANIM_PROP`, `SOLID_PROP`, `V2`, `FIXED_GUN`…) los crean los
+  guiones, como en el original, salvo en un nivel sin guiones, donde se crean todos al cargar. De sus
+  programas de animación solo corren los sonidos y los mensajes (`SendMsgSelf`); el `FIXED_GUN` no
+  dispara. Las balas que dan en un objeto se paran en su caja (el original mira el segmento contra la
+  caja del objeto en `Obj_Move`) y las explosiones lo dañan si su esfera toca la caja.
+- **El V2 cae en línea recta** hacia su meta (`V2_StartDive`), a 300 unidades por paso desde el punto
+  15000 por encima al otro lado de ella, sin el bamboleo ni el giro de `V2_Update`.
 - **Los textos de los guiones** (objetivos, avisos) se guardan en la simulación pero no se muestran:
   el HUD aún no los dibuja.
 - **Al pasar de nivel** el paso sigue contando desde el del nivel anterior (el original empieza de
@@ -202,13 +207,13 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   la animación de muerte, el fundido ni el menú de volver a empezar.
 - Sin la máscara de la mira telescópica (`Player_DrawScope`): con el francotirador apuntado solo cambia
   el zum.
-- Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación no corre.
+- Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación corre, pero no mueve su caja.
 - Los efectos de los disparos son cuadros de color (el fuego de las explosiones, los fogonazos de los
   soldados, las marcas de bala), sin las partículas, los restos, el humo ni la sangre del original.
 - Apuntar deja los pies quietos sin asomarse de lado (`aimStrafe`), y sin la mira móvil de los modos de
   apuntar (`PlayerScaleAim`, `Player_UpdateAim`).
-- Los programas de animación de los objetos que no son personajes ni el arma del jugador no corren. Las
-  órdenes de luces se saltan por su longitud, sin efecto. Los disparadores de botones del mando no
+- De los programas de animación de los objetos del escenario solo corren los sonidos y los mensajes; los
+  objetos se dibujan en su pose inicial y en su sitio de partida. Las órdenes de luces se saltan por su longitud, sin efecto. Los disparadores de botones del mando no
   saltan (la simulación recibe acciones, no botones).
 - Las animaciones de textura de los compartimentos (`TexAnim_Step`) las arrancan los guiones de nivel;
   hasta que se interpreten, las texturas no se animan.

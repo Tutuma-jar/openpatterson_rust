@@ -315,8 +315,8 @@ del disco.
 Las grabaciones de regresión están en [`grabaciones/`](grabaciones): un paseo al azar por cada nivel de
 la misión 1, uno con dos jugadores, una subida por cada escalera de mano, tres de combate al azar con las
 armas cargadas (en 1_1, en 1_3 y con dos jugadores que se disparan y se matan con una granada) y cuatro
-del piloto contra los soldados de los guiones: tres minutos en cada nivel de la misión 1 y dos minutos
-en 1_1 con un segundo jugador al azar. Si un cambio altera alguna a propósito, se borra su `.traza` y
+del piloto contra los soldados de los guiones: tres minutos en cada nivel de la misión 1, tres en el
+primer nivel de cada una de las demás misiones y dos minutos en 1_1 con un segundo jugador al azar. Si un cambio altera alguna a propósito, se borra su `.traza` y
 `todas` la vuelve a escribir.
 
 **Extraer el disco** (hace falta la imagen propia del juego: `.cue`/`.bin` o `.iso`)
@@ -348,9 +348,9 @@ tardías y plazas heredadas acaban con el mismo mundo) y con un servidor WebSock
 
 Con `OPENPATTERSON_DISC=<imagen>.cue`, `cargo test --release` también pasa todos los archivos del
 disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s), compara la tabla de senos con la del
-SLUS (`crates/sim/tests/disco.rs`), crea y avanza la partida de cada nivel de la misión 1 y
-reproduce las grabaciones de `grabaciones/`, recorre los volúmenes de los guiones de cada nivel hasta
-ganarlo y mata a un soldado oyendo los disparos (`crates/game/tests/disco.rs`), y lo dibuja sin ventana
+SLUS (`crates/sim/tests/disco.rs`), crea y avanza la partida de los 24 niveles de la campaña y
+reproduce las grabaciones de `grabaciones/`, recorre los volúmenes de los guiones de cada nivel de la
+campaña (y rompe sus objetos) hasta ganarlo y mata a un soldado oyendo los disparos (`crates/game/tests/disco.rs`), y lo dibuja sin ventana
 desde su punto de inicio (`crates/app`). La ruta tiene que ser absoluta: las pruebas se
 ejecutan desde la carpeta de cada crate. Sin la variable, esas pruebas se saltan: el repositorio no
 contiene datos del disco.

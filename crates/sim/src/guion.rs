@@ -43,6 +43,8 @@ const CILINDRO: i16 = 1;
 const CAJA: i16 = 2;
 /// Tipos de entidad sin guion que hacen algo al entrar el jugador (`Entity_OnPlayerEnter`).
 pub const FIN_DE_NIVEL: u32 = 0xD1BA_7D1E;
+/// `ObjDef.type` del cohete V2 (decomp: TYPE_V2), que va a su meta en picado.
+const TYPE_V2: i32 = 0x1774;
 /// Celda fuera de la rejilla.
 const SIN_CELDA: u16 = 0xFFFF;
 
@@ -64,8 +66,8 @@ pub enum Crea {
     Soldado(u16),
     /// Un recogible de la clase de [`Escenario::recogibles`] con su cantidad.
     Recogible { clase: u8, cantidad: u8 },
-    /// Un objeto del escenario (clases 2 y 6): ya está, sin guion propio.
-    Objeto,
+    /// El objeto del escenario (clases 2 y 6) de [`Escenario::objetos`].
+    Objeto(u16),
 }
 
 /// Una entidad de la escena tal como la ven los guiones (`EntityDef`).
@@ -558,8 +560,11 @@ fn casa(
 impl Mundo {
     /// La entidad de la que nació un objeto (`Obj.entity`): la de un soldado o perro.
     pub fn entidad_de(&self, esc: &Escenario, h: Handle) -> Option<u16> {
-        let en = self.enemigos.iter().find(|e| e.entidad == h)?;
-        Some(esc.soldados.get(usize::from(en.def))?.entidad)
+        if let Some(en) = self.enemigos.iter().find(|e| e.entidad == h) {
+            return Some(esc.soldados.get(usize::from(en.def))?.entidad);
+        }
+        let o = self.objetos.iter().find(|o| o.entidad == h)?;
+        Some(esc.objetos.get(usize::from(o.def))?.entidad)
     }
 
     /// `Script_FindIndex`.
@@ -767,13 +772,19 @@ impl Mundo {
                     r.entidad = Some(e);
                 }
             }
-            Crea::Objeto | Crea::Nada => {}
+            Crea::Objeto(o) => {
+                if let Some(h) = self.add_objeto(esc, o) {
+                    self.guiones.objetos[k] = Some(h);
+                    self.mensaje_directo(esc, Some(h), None, msg::INIT);
+                }
+            }
+            Crea::Nada => {}
         }
     }
 
     /// `Obj_Delete` de un personaje desde el guion: `MSG_REMOVED` a su guion, fuera sus registros y
     /// fuera él.
-    fn borrar_objeto(&mut self, esc: &Escenario, h: Handle) {
+    pub(crate) fn borrar_objeto(&mut self, esc: &Escenario, h: Handle) {
         if self.jugadores.iter().any(|j| j.entidad == h) {
             return;
         }
@@ -789,6 +800,7 @@ impl Mundo {
             }
         }
         self.enemigos.retain(|e| e.entidad != h);
+        self.objetos.retain(|o| o.entidad != h);
         self.entidades.borrar(h);
     }
 
@@ -869,6 +881,21 @@ impl Mundo {
         let otro = obj
             .and_then(|h| self.entidades.get(h))
             .map(|e| e.rot.map(|r| r.0));
+        // El V2 (`Obj_OnGoalSet`): con la meta de una entidad, el picado.
+        if let (None, Some(h), Some(d)) = (
+            otro,
+            a,
+            ent.and_then(|e| esc.guion.entidades.get(usize::from(e))),
+        ) && self.objetos.iter().any(|o| {
+            o.entidad == h
+                && esc
+                    .objetos
+                    .get(usize::from(o.def))
+                    .is_some_and(|x| x.tipo == TYPE_V2)
+        }) {
+            self.picado_v2(h, d.pos);
+            return;
+        }
         let Some(en) = a.and_then(|h| self.enemigos.iter_mut().find(|e| e.entidad == h)) else {
             return;
         };
@@ -1317,6 +1344,11 @@ impl Mundo {
                 if let Some(en) = yo.and_then(|h| self.enemigos.iter_mut().find(|e| e.entidad == h))
                 {
                     en.anim.guion |= bits;
+                } else if let Some(a) = yo
+                    .and_then(|h| self.objetos.iter_mut().find(|o| o.entidad == h))
+                    .and_then(|o| o.anim.as_mut())
+                {
+                    a.guion |= bits;
                 }
             }
             4 => {
@@ -1343,6 +1375,7 @@ impl Mundo {
                     (0, Some(h)) => i32::from(self.jugadores.iter().any(|j| j.entidad == h)),
                     (1, Some(h)) => i32::from(
                         self.enemigos.iter().any(|e| e.entidad == h && e.muerto())
+                            || self.objetos.iter().any(|o| o.entidad == h && o.muerto)
                             || self
                                 .jugadores
                                 .iter()
