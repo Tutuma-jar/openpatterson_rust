@@ -2,7 +2,14 @@
 //! y sin depender del orden de tablas hash. Las mismas entradas dan el mismo resultado en escritorio
 //! y en el navegador.
 
+pub mod colores;
+pub mod comando;
+pub mod entidad;
 pub mod fijo;
 pub mod hash;
+pub mod mundo;
 pub mod rand;
 pub mod trig;
+
+pub use comando::{Comando, accion};
+pub use mundo::{Inicio, Mundo};
