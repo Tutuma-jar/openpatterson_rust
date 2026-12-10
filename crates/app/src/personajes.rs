@@ -1,32 +1,29 @@
-//! Modelos con esqueleto (enemigos y objetos animados): reproducen en bucle una animación de pose
-//! y su malla se rehace en cada paso de lógica, en CPU. Sin los programas de animación
+//! Modelos con esqueleto (enemigos y objetos animados): la simulación lleva su animación y su
+//! fotograma, y aquí su malla se rehace en CPU cuando cambian. Sin los programas de animación
 //! (`AnimDef.cmds`): solo las poses.
 
 use assets::bsd::pose::{frame_pose, skin};
 use assets::bsd::{Bsd, ObjDef};
 use render::glam::Mat4;
 use render::{Draw, Gpu, MeshData, MeshId};
+use sim::Mundo;
+use sim::entidad::Handle;
 
 /// Un modelo animado de la escena.
 struct Animado {
+    entidad: Handle,
     /// Id de su `ObjDef`.
     def: u32,
     mesh: MeshId,
     model: Mat4,
-    /// Sus animaciones que existen: índices en `ObjDef.anim` (el número de animación).
-    anims: Vec<usize>,
-    /// La que se reproduce, en `anims`, y su fotograma.
-    cur: usize,
-    frame: usize,
+    /// La animación (número) y el fotograma de la malla que tiene.
+    pose: (u16, u16),
 }
 
 #[derive(Default)]
 pub struct Personajes {
     list: Vec<Animado>,
 }
-
-use game::nivel::fotogramas;
-pub use game::nivel::tiene_esqueleto;
 
 /// La malla del modelo `def` en el fotograma `frame` de su animación número `anim`. La animación
 /// puede pedir la malla de otro modelo (`PoseAnim.alt_model`, como `AnimCmd_Frame`); los huesos son
@@ -47,27 +44,31 @@ fn malla(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<MeshData>
 }
 
 impl Personajes {
-    /// Añade un modelo con esqueleto en `model`, con su primera animación con fotogramas (la del
-    /// fotograma 0 que copia `InitRenderObject` es la 0). `false` si no se puede dibujar.
-    pub fn add(&mut self, gpu: &mut Gpu, bsd: &Bsd, def: &ObjDef, model: Mat4) -> bool {
-        let n = def.anim.as_ref().map_or(0, Vec::len);
-        let anims: Vec<usize> = (0..n).filter(|&a| fotogramas(bsd, def, a) > 0).collect();
-        let Some(data) = anims.first().and_then(|&a| malla(bsd, def, a, 0)) else {
+    /// Añade el modelo de la entidad `entidad` en `model`, con la pose `(animación, fotograma)`.
+    /// `false` si no se puede dibujar.
+    pub fn add(
+        &mut self,
+        gpu: &mut Gpu,
+        bsd: &Bsd,
+        def: &ObjDef,
+        entidad: Handle,
+        model: Mat4,
+        pose: (u16, u16),
+    ) -> bool {
+        let Some(data) = malla(bsd, def, usize::from(pose.0), usize::from(pose.1)) else {
             return false;
         };
         log::debug!(
-            "con esqueleto: {:08X} en {:?}, {} animaciones",
+            "con esqueleto: {:08X} en {:?}",
             def.id,
-            model.w_axis.truncate(),
-            anims.len()
+            model.w_axis.truncate()
         );
         self.list.push(Animado {
+            entidad,
             def: def.id,
             mesh: gpu.create_mesh(&data),
             model,
-            anims,
-            cur: 0,
-            frame: 0,
+            pose,
         });
         true
     }
@@ -76,56 +77,23 @@ impl Personajes {
         self.list.len()
     }
 
-    /// Un fotograma más de cada uno (`Obj_UpdateAnim` avanza uno por fotograma de juego), en bucle.
-    pub fn tick(&mut self, gpu: &mut Gpu, bsd: &Bsd) {
+    /// Rehace la malla de los que la simulación ha cambiado de animación o de fotograma.
+    pub fn sync(&mut self, gpu: &mut Gpu, bsd: &Bsd, mundo: &Mundo) {
         for a in &mut self.list {
-            let Some(def) = bsd.obj_def(a.def) else {
+            let Some(anim) = mundo.entidades.get(a.entidad).and_then(|e| e.anim.as_ref()) else {
                 continue;
             };
-            let anim = a.anims[a.cur];
-            a.frame += 1;
-            if a.frame >= fotogramas(bsd, def, anim) {
-                a.frame = 0;
-            }
-            if let Some(data) = malla(bsd, def, anim, a.frame) {
-                gpu.update_mesh(a.mesh, &data);
-            }
-        }
-    }
-
-    /// Pone a todos los que la tienen la animación número `anim`.
-    pub fn poner(&mut self, gpu: &mut Gpu, bsd: &Bsd, anim: usize) {
-        for a in &mut self.list {
-            let Some(cur) = a.anims.iter().position(|&n| n == anim) else {
+            let pose = (anim.numero(), anim.fotograma);
+            if pose == a.pose {
                 continue;
-            };
-            a.cur = cur;
-            a.frame = 0;
-            if let Some(data) = bsd.obj_def(a.def).and_then(|def| malla(bsd, def, anim, 0)) {
-                gpu.update_mesh(a.mesh, &data);
             }
-        }
-    }
-
-    /// Pasa todos a su siguiente animación.
-    pub fn siguiente(&mut self, gpu: &mut Gpu, bsd: &Bsd) {
-        for a in &mut self.list {
-            a.cur = (a.cur + 1) % a.anims.len();
-            a.frame = 0;
+            a.pose = pose;
             if let Some(data) = bsd
                 .obj_def(a.def)
-                .and_then(|def| malla(bsd, def, a.anims[a.cur], 0))
+                .and_then(|def| malla(bsd, def, usize::from(pose.0), usize::from(pose.1)))
             {
                 gpu.update_mesh(a.mesh, &data);
             }
-        }
-        if let Some(a) = self.list.first() {
-            log::info!(
-                "animación {} de {} (el primero: número {})",
-                a.cur + 1,
-                a.anims.len(),
-                a.anims[a.cur]
-            );
         }
     }
 

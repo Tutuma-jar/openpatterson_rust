@@ -1,4 +1,5 @@
-//! La aplicación: por ahora, un visor de niveles con cámara libre.
+//! La aplicación: por ahora, un visor de niveles con cámara libre. La cámara es el jugador 0 de la
+//! simulación, que vuela con los comandos que salen del teclado y el ratón (o de una grabación).
 //!
 //! Controles: clic para capturar el ratón (Esc lo suelta), WASD para moverse, E y Q para subir y
 //! bajar, Mayús para ir rápido, N y B para el nivel siguiente y el anterior, R para volver al inicio,
@@ -6,42 +7,63 @@
 //!
 //! Parámetros (`--nombre valor` en escritorio, `?nombre=valor` en web): `nivel` (`1_1`), `disco`
 //! (escritorio: la imagen, o `OPENPATTERSON_DISC`; web: una dirección de donde descargarla, para
-//! desarrollo), `vista` (`x,y,z,guiñada,cabeceo`, ángulos en grados) y `animacion` (número de la
-//! animación con la que arrancan los personajes que la tienen). En escritorio además `captura`
-//! (dibuja un fotograma en ese PNG y sale) y `pasos` (pasos de lógica antes de la captura).
+//! desarrollo), `vista` (`x,y,z,guiñada,cabeceo`, ángulos en grados), `animacion` (número de la
+//! animación con la que arrancan los personajes que la tienen), `semilla` (del generador de la
+//! simulación, 1 por defecto) y `reproducir` (una grabación: escritorio, su archivo; web, una
+//! dirección). En escritorio además `grabar` (guarda la sesión en ese archivo al salir o al cambiar de
+//! nivel), `traza` (escribe la traza de la sesión o de la reproducción), `captura` (dibuja un
+//! fotograma en ese PNG y sale) y `pasos` (pasos de lógica antes de la captura).
 
 mod cielo;
 mod personajes;
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{PI, TAU};
 
 use disc::Disc;
+use game::nivel::{self, Nivel};
 use platform::{App, Input, Key, MouseButton, Options, Window};
 use render::glam::{Mat4, Vec3};
 use render::{Camera, Draw, Fog, Frame, MeshId, Renderer};
-
-use game::nivel::{self, Nivel};
+use sim::fijo::Angulo;
+use sim::{Arranque, Comando, Grabacion, Mundo, Traza, accion};
 
 #[cfg(not(target_arch = "wasm32"))]
 type Fuente = std::io::BufReader<std::fs::File>;
 #[cfg(target_arch = "wasm32")]
 type Fuente = platform::web::JsBytes;
 
-/// Velocidad de la cámara, en unidades del mundo por paso de lógica (×4 con Mayús).
-const SPEED: f32 = 24.0;
 /// Radianes por unidad de movimiento del ratón.
-const MOUSE: f32 = 0.0025;
+const MOUSE: f64 = 0.0025;
+/// Lo mismo en ángulo 16.16 de la simulación.
+const MOUSE_ANGULO: f64 = MOUSE * Angulo::VUELTA as f64 / std::f64::consts::TAU;
 
-/// Lo que se dibuja de un nivel.
+/// Lo que se dibuja de un nivel, y su simulación.
 struct Escena {
     nivel: Nivel,
+    mundo: Mundo,
     meshes: Vec<MeshId>,
     /// Mallas de los modelos y los objetos que las usan.
     model_meshes: Vec<MeshId>,
     objetos: Vec<Draw>,
     personajes: personajes::Personajes,
-    anim: Option<cielo::AnimColors>,
     sky: Option<cielo::SkyMeshes>,
+}
+
+/// Qué se hace con los comandos de la sesión.
+enum Modo {
+    /// Salen de la entrada y no se guardan.
+    Libre,
+    /// Salen de la entrada y se guardan en la grabación.
+    Grabando,
+    /// Salen de la grabación, desde el paso `siguiente`.
+    Reproduciendo { siguiente: usize },
+}
+
+/// La sesión en curso: su grabación y, si se pide, su traza.
+struct Sesion {
+    modo: Modo,
+    grabacion: Grabacion,
+    traza: Option<Traza>,
 }
 
 pub struct Visor {
@@ -50,8 +72,11 @@ pub struct Visor {
     disc: Disc<Fuente>,
     ids: Vec<String>,
     escena: Option<Escena>,
+    sesion: Sesion,
     prev: Camera,
     camera: Camera,
+    /// Lo que queda del movimiento del ratón por debajo de una unidad de ángulo.
+    raton: (f64, f64),
     fog: bool,
     #[cfg(not(target_arch = "wasm32"))]
     captura: Option<String>,
@@ -84,25 +109,115 @@ async fn abrir_disco() -> Result<Disc<Fuente>, String> {
     }
 }
 
-/// `x,y,z,guiñada,cabeceo` (ángulos en grados).
-fn parse_vista(s: &str) -> Option<Camera> {
-    let v: Vec<f32> = s
+/// La grabación de `--reproducir`: en escritorio, un archivo; en web, una dirección.
+async fn leer_grabacion(donde: &str) -> Result<Grabacion, String> {
+    #[cfg(target_arch = "wasm32")]
+    let bytes = {
+        use std::io::Read;
+        let mut js = platform::web::fetch_disc(donde).await?;
+        let mut v = Vec::new();
+        js.read_to_end(&mut v).map_err(|e| e.to_string())?;
+        v
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let bytes = std::fs::read(donde).map_err(|e| e.to_string())?;
+    Grabacion::from_bytes(&bytes)
+}
+
+/// `x,y,z,guiñada,cabeceo` (ángulos en grados) en unidades del mundo y de 4096 por vuelta.
+fn parse_vista(s: &str) -> Option<[i32; 5]> {
+    let v: Vec<f64> = s
         .split(',')
         .map(|x| x.trim().parse().ok())
         .collect::<Option<_>>()?;
     let [x, y, z, yaw, pitch] = v.as_slice() else {
         return None;
     };
-    Some(Camera {
-        pos: Vec3::new(*x, *y, *z),
-        yaw: yaw.to_radians(),
-        pitch: pitch.to_radians(),
+    let ang = |g: f64| (g * 4096.0 / 360.0).round() as i32;
+    Some([
+        x.round() as i32,
+        y.round() as i32,
+        z.round() as i32,
+        ang(*yaw),
+        ang(*pitch),
+    ])
+}
+
+/// El arranque de los parámetros de la línea de órdenes (o de la dirección).
+fn arranque_de_parametros() -> Arranque {
+    Arranque {
+        nivel: platform::arg("nivel")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "1_1".into()),
+        semilla: platform::arg("semilla")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(1),
+        jugadores: 1,
+        animacion: platform::arg("animacion").and_then(|a| a.parse().ok()),
+        vista: platform::arg("vista").as_deref().and_then(parse_vista),
+    }
+}
+
+/// La cámara en el ojo del jugador 0.
+fn camara(m: &Mundo) -> Camera {
+    let (Some(e), Some(j)) = (m.entidad_jugador(0), m.jugadores.first()) else {
+        return Camera::default();
+    };
+    let [x, y, z] = e.pos.to_f32();
+    Camera {
+        pos: Vec3::new(x, y + f32::from(nivel::EYE_HEIGHT), z),
+        yaw: e.rot[1].radianes(),
+        pitch: j.cabeceo.radianes(),
         ..Default::default()
-    })
+    }
+}
+
+/// Escribe un archivo (escritorio) y lo anota en el registro.
+#[cfg(not(target_arch = "wasm32"))]
+fn escribir(path: &str, que: &str, bytes: &[u8]) {
+    match std::fs::write(path, bytes) {
+        Ok(()) => log::info!("{que}: {path}"),
+        Err(e) => log::error!("no se pudo guardar {path}: {e}"),
+    }
+}
+
+/// Los personajes de las entidades con modelo y animación de `mundo`; cuenta en `sin_malla` los que no
+/// se pueden dibujar.
+fn personajes_de(
+    gpu: &mut render::Gpu,
+    nivel: &Nivel,
+    mundo: &Mundo,
+    sin_malla: &mut usize,
+) -> personajes::Personajes {
+    let mut p = personajes::Personajes::default();
+    for (h, e) in mundo.entidades.iter() {
+        let (Some(id), Some(anim)) = (e.modelo, &e.anim) else {
+            continue;
+        };
+        let Some(def) = nivel.bsd.obj_def(id) else {
+            continue;
+        };
+        let pos = [e.pos.x, e.pos.y, e.pos.z].map(|c| c.entero() as i16);
+        let rot = e.rot.map(|r| r.unidades() as i16);
+        let model = render::escena::obj_matrix(pos, rot, def.scale);
+        if !p.add(
+            gpu,
+            &nivel.bsd,
+            def,
+            h,
+            model,
+            (anim.numero(), anim.fotograma),
+        ) {
+            *sin_malla += 1;
+        }
+    }
+    p
 }
 
 impl Visor {
-    fn cargar(&mut self, id: &str) {
+    /// Carga el nivel de `arranque` y crea su partida.
+    fn cargar(&mut self, arranque: &Arranque) {
+        let id = arranque.nivel.as_str();
         let t0 = platform::time::Instant::now();
         let nivel = match nivel::cargar(&mut self.disc, id) {
             Ok(n) => n,
@@ -111,6 +226,7 @@ impl Visor {
                 return;
             }
         };
+        let mundo = game::partida::crear(&nivel, arranque);
         let gpu = self.renderer.gpu();
         if let Some(old) = self.escena.take() {
             for id in old
@@ -132,24 +248,21 @@ impl Visor {
             tris += data.triangles();
             meshes.push(gpu.create_mesh(&data));
         }
-        // Objetos del escenario: una malla por ObjDef.
+        // Objetos del escenario: una malla por ObjDef. Los que tienen esqueleto son entidades de la
+        // simulación.
         let mut por_def = std::collections::HashMap::new();
         let mut model_meshes = Vec::new();
         let mut objetos = Vec::new();
-        let mut personajes = personajes::Personajes::default();
         let (mut sin_def, mut sin_malla) = (0, 0);
         for o in nivel.objetos() {
             let Some(def) = nivel.bsd.obj_def(o.def) else {
                 sin_def += 1;
                 continue;
             };
-            let model = render::escena::obj_matrix(o.pos, o.rot, def.scale);
-            if personajes::tiene_esqueleto(def) {
-                if !personajes.add(gpu, &nivel.bsd, def, model) {
-                    sin_malla += 1;
-                }
+            if nivel::tiene_esqueleto(def) {
                 continue;
             }
+            let model = render::escena::obj_matrix(o.pos, o.rot, def.scale);
             let mesh = *por_def.entry(o.def).or_insert_with(|| {
                 render::escena::objdef_mesh(def).map(|m| {
                     let id = gpu.create_mesh(&m);
@@ -163,12 +276,12 @@ impl Visor {
             };
             objetos.push(Draw { mesh, model });
         }
+        let personajes = personajes_de(gpu, &nivel, &mundo, &mut sin_malla);
         log::info!(
             "objetos: {} rígidos, {} con esqueleto, {sin_malla} sin malla, {sin_def} sin ObjDef",
             objetos.len(),
             personajes.len()
         );
-        let anim = cielo::AnimColors::new(&nivel.bsd.scene);
         let sky = cielo::SkyMeshes::new(gpu, &nivel.bsd.scene);
         let s = &nivel.bsd.scene;
         log::info!(
@@ -180,38 +293,24 @@ impl Visor {
             s.sky_color,
             t0.elapsed().as_secs_f64() * 1000.0
         );
+        if let Some(e) = mundo.entidad_jugador(0) {
+            log::info!(
+                "inicio: {:?}, guiñada {}",
+                [e.pos.x.entero(), e.pos.y.entero(), e.pos.z.entero()],
+                e.rot[1].unidades()
+            );
+        }
+        self.camera = camara(&mundo);
+        self.prev = self.camera;
         self.escena = Some(Escena {
             nivel,
+            mundo,
             meshes,
             model_meshes,
             objetos,
             personajes,
-            anim,
             sky,
         });
-        self.al_inicio();
-    }
-
-    fn al_inicio(&mut self) {
-        let Some(e) = &self.escena else { return };
-        let (pos, yaw) = match e.nivel.inicio(0) {
-            Some((p, rot)) => (p, f32::from(rot) * TAU / 4096.0),
-            None => {
-                log::warn!("el nivel no tiene punto de inicio: al centro");
-                (e.nivel.centro(), 0.0)
-            }
-        };
-        log::info!("inicio: {pos:?}, guiñada {:.0}°", yaw.to_degrees());
-        self.camera = Camera {
-            pos: Vec3::new(
-                f32::from(pos[0]),
-                f32::from(pos[1]) + f32::from(nivel::EYE_HEIGHT),
-                f32::from(pos[2]),
-            ),
-            yaw,
-            ..Default::default()
-        };
-        self.prev = self.camera;
     }
 
     fn cambiar_nivel(&mut self, delta: isize) {
@@ -225,7 +324,108 @@ impl Visor {
             .unwrap_or(0) as isize;
         let n = self.ids.len() as isize;
         let id = self.ids[(cur + delta).rem_euclid(n) as usize].clone();
-        self.cargar(&id);
+        // La sesión es de un nivel: la grabación se guarda aquí y no sigue en el otro.
+        self.terminar_sesion();
+        let arranque = Arranque {
+            nivel: id,
+            vista: None,
+            animacion: None,
+            ..self.sesion.grabacion.arranque.clone()
+        };
+        self.sesion.grabacion = Grabacion::new(arranque.clone());
+        self.cargar(&arranque);
+    }
+
+    /// Guarda lo que haya que guardar de la sesión y sigue sin grabar ni reproducir.
+    fn terminar_sesion(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let grabar = platform::arg("grabar").filter(|p| !p.is_empty());
+            if let (Modo::Grabando, Some(path)) = (&self.sesion.modo, grabar) {
+                escribir(
+                    &path,
+                    &format!(
+                        "grabación de {} pasos",
+                        self.sesion.grabacion.comandos.len()
+                    ),
+                    &self.sesion.grabacion.to_bytes(),
+                );
+            }
+            if let (Some(t), Some(path)) = (
+                &self.sesion.traza,
+                platform::arg("traza").filter(|p| !p.is_empty()),
+            ) {
+                escribir(&path, "traza", t.texto().as_bytes());
+            }
+        }
+        if let Some(t) = &self.sesion.traza {
+            log::info!("último paso: {}", t.ultima().unwrap_or("-"));
+        }
+        self.sesion.modo = Modo::Libre;
+        self.sesion.traza = None;
+    }
+
+    /// El comando del jugador 0 desde el teclado y el ratón. R y M cuentan aunque se suelten antes
+    /// del paso.
+    fn comando(&mut self, input: &Input) -> Comando {
+        let mut c = Comando::default();
+        let eje =
+            |pos: Key, neg: Key| 127 * (i8::from(input.held(pos)) - i8::from(input.held(neg)));
+        c.andar = eje(Key::KeyW, Key::KeyS);
+        c.lateral = eje(Key::KeyD, Key::KeyA);
+        for (k, a) in [
+            (Key::KeyE, accion::SUBIR),
+            (Key::KeyQ, accion::BAJAR),
+            (Key::ShiftLeft, accion::RAPIDO),
+            (Key::ShiftRight, accion::RAPIDO),
+            (Key::KeyR, accion::REINICIAR),
+            (Key::KeyM, accion::SIGUIENTE_ANIMACION),
+        ] {
+            if input.held(k) || input.pressed(k) {
+                c.acciones |= a;
+            }
+        }
+        if self.window.grabbed() {
+            let (dx, dy) = input.mouse_delta();
+            // Mover el ratón hacia abajo baja la mirada.
+            self.raton.0 += dx * MOUSE_ANGULO;
+            self.raton.1 -= dy * MOUSE_ANGULO;
+            let (g, p) = (self.raton.0.trunc(), self.raton.1.trunc());
+            self.raton.0 -= g;
+            self.raton.1 -= p;
+            c.guinada = g as i32;
+            c.cabeceo = p as i32;
+        }
+        c
+    }
+
+    /// Un paso de la simulación con el comando `c`, y lo que cambia en la GPU.
+    fn avanzar(&mut self, c: Comando) {
+        let Some(e) = &mut self.escena else { return };
+        let antes = e
+            .mundo
+            .entidades
+            .iter()
+            .find_map(|(_, e)| e.anim.as_ref().map(|a| a.actual));
+        e.mundo.paso(&[c]);
+        if let Some(t) = &mut self.sesion.traza {
+            t.anotar(&e.mundo);
+        }
+        let ahora = e.mundo.entidades.iter().find_map(|(_, e)| e.anim.as_ref());
+        if let Some(a) = ahora.filter(|a| Some(a.actual) != antes) {
+            log::info!(
+                "animación {} de {} (el primero: número {})",
+                a.actual + 1,
+                a.animaciones.len(),
+                a.numero()
+            );
+        }
+        let gpu = self.renderer.gpu();
+        e.personajes.sync(gpu, &e.nivel.bsd, &e.mundo);
+        if let Some(s) = &mut e.sky {
+            s.tick(gpu);
+        }
+        self.camera = camara(&e.mundo);
     }
 
     /// Lo que se dibuja con la cámara `camera`; `anim` guarda los colores animados para el fotograma.
@@ -254,7 +454,8 @@ impl Visor {
                 s.back_color
             },
         });
-        *anim = e.anim.as_ref().map(|a| a.current()).unwrap_or_default();
+        let colores = e.mundo.colores.as_ref();
+        *anim = colores.map(|c| c.actuales()).unwrap_or_default();
         Frame {
             camera,
             clear: if s.no_back_color != 0 {
@@ -265,7 +466,7 @@ impl Visor {
             sky: (s.sky_color != [0; 3])
                 .then(|| render::cielo::sky_bands(s.sky_color, camera.pitch)),
             fog,
-            anim_colors: e.anim.as_ref().map(|_| anim.as_slice()),
+            anim_colors: colores.map(|_| anim.as_slice()),
             draws,
         }
     }
@@ -288,24 +489,6 @@ impl Visor {
         .collect()
     }
 
-    /// Un paso de lo que se anima en la escena; con `otra`, los personajes pasan a su siguiente
-    /// animación.
-    fn avanzar(&mut self, otra: bool) {
-        let Some(e) = &mut self.escena else { return };
-        let gpu = self.renderer.gpu();
-        if let Some(a) = &mut e.anim {
-            a.tick();
-        }
-        if let Some(s) = &mut e.sky {
-            s.tick(gpu);
-        }
-        if otra {
-            e.personajes.siguiente(gpu, &e.nivel.bsd);
-        } else {
-            e.personajes.tick(gpu, &e.nivel.bsd);
-        }
-    }
-
     /// `--captura`: dibuja un fotograma en un PNG y sale.
     #[cfg(not(target_arch = "wasm32"))]
     fn capturar(&mut self, path: &str) {
@@ -313,7 +496,7 @@ impl Visor {
             .and_then(|p| p.parse().ok())
             .unwrap_or(0);
         for _ in 0..pasos {
-            self.avanzar(false);
+            self.avanzar(Comando::default());
         }
         let camera = self.camera;
         let draws = self.draws(camera.pos);
@@ -351,36 +534,64 @@ impl App for Visor {
         };
         let ids = nivel::ids(&disc);
         log::info!("niveles: {}", ids.join(" "));
+
+        let sesion = match platform::arg("reproducir").filter(|p| !p.is_empty()) {
+            Some(donde) => match leer_grabacion(&donde).await {
+                Ok(g) => {
+                    log::info!(
+                        "reproduciendo {donde}: nivel {}, {} pasos, semilla {}",
+                        g.arranque.nivel,
+                        g.comandos.len(),
+                        g.arranque.semilla
+                    );
+                    Sesion {
+                        modo: Modo::Reproduciendo { siguiente: 0 },
+                        grabacion: g,
+                        traza: Some(Traza::default()),
+                    }
+                }
+                Err(e) => panic!("{donde}: {e}"),
+            },
+            None => {
+                let pedido = |nombre: &str| {
+                    cfg!(not(target_arch = "wasm32"))
+                        && platform::arg(nombre).is_some_and(|p| !p.is_empty())
+                };
+                Sesion {
+                    modo: if pedido("grabar") {
+                        Modo::Grabando
+                    } else {
+                        Modo::Libre
+                    },
+                    grabacion: Grabacion::new(arranque_de_parametros()),
+                    traza: pedido("traza").then(Traza::default),
+                }
+            }
+        };
+        let arranque = sesion.grabacion.arranque.clone();
         let mut visor = Self {
             window,
             renderer,
             disc,
             ids,
             escena: None,
+            sesion,
             prev: Camera::default(),
             camera: Camera::default(),
+            raton: (0.0, 0.0),
             fog: true,
             #[cfg(not(target_arch = "wasm32"))]
             captura: platform::arg("captura").filter(|p| !p.is_empty()),
         };
-        let id = platform::arg("nivel")
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "1_1".into());
-        visor.cargar(&id);
-        let animacion = platform::arg("animacion").and_then(|a| a.parse().ok());
-        if let (Some(n), Some(e)) = (animacion, &mut visor.escena) {
-            e.personajes.poner(visor.renderer.gpu(), &e.nivel.bsd, n);
-        }
-        if let Some(cam) = platform::arg("vista").as_deref().and_then(parse_vista) {
-            visor.camera = cam;
-            visor.prev = cam;
+        visor.cargar(&arranque);
+        if let (Some(t), Some(e)) = (&mut visor.sesion.traza, &visor.escena) {
+            t.anotar(&e.mundo);
         }
         visor
     }
 
     fn tick(&mut self, input: &Input) {
         self.prev = self.camera;
-        self.avanzar(input.pressed(Key::KeyM));
 
         if input.clicked(MouseButton::Left) && !self.window.grabbed() {
             self.window.set_grab(true);
@@ -394,35 +605,32 @@ impl App for Visor {
         if input.pressed(Key::KeyB) {
             self.cambiar_nivel(-1);
         }
-        if input.pressed(Key::KeyR) {
-            self.al_inicio();
-        }
         if input.pressed(Key::KeyF) {
             self.fog = !self.fog;
             log::info!("niebla: {}", if self.fog { "sí" } else { "no" });
         }
 
-        let cam = &mut self.camera;
-        if self.window.grabbed() {
-            let (dx, dy) = input.mouse_delta();
-            cam.yaw = (cam.yaw + dx as f32 * MOUSE).rem_euclid(TAU);
-            cam.pitch = (cam.pitch - dy as f32 * MOUSE).clamp(-FRAC_PI_2 + 0.01, FRAC_PI_2 - 0.01);
+        let mut entrada = self.comando(input);
+        match &mut self.sesion.modo {
+            Modo::Libre => {}
+            Modo::Grabando => self.sesion.grabacion.comandos.push(vec![entrada]),
+            Modo::Reproduciendo { siguiente } => {
+                match self.sesion.grabacion.comandos.get(*siguiente) {
+                    Some(c) => {
+                        entrada = c.first().copied().unwrap_or_default();
+                        *siguiente += 1;
+                    }
+                    None => {
+                        log::info!("reproducción terminada: {} pasos", *siguiente);
+                        self.terminar_sesion();
+                    }
+                }
+            }
         }
-        let axis = |pos: Key, neg: Key| {
-            f32::from(u8::from(input.held(pos))) - f32::from(u8::from(input.held(neg)))
-        };
-        let fwd = axis(Key::KeyW, Key::KeyS);
-        let side = axis(Key::KeyD, Key::KeyA);
-        // Subir es −Y en la PS1.
-        let up = axis(Key::KeyE, Key::KeyQ);
-        let mut dir = cam.forward() * fwd + cam.right() * side + Vec3::NEG_Y * up;
-        if dir != Vec3::ZERO {
-            dir = dir.normalize();
-            let fast = input.held(Key::ShiftLeft) || input.held(Key::ShiftRight);
-            cam.pos += dir * SPEED * if fast { 4.0 } else { 1.0 };
-        }
+        self.avanzar(entrada);
+
         // Al girar no se interpola la guiñada a través de la vuelta completa.
-        if (self.camera.yaw - self.prev.yaw).abs() > std::f32::consts::PI {
+        if (self.camera.yaw - self.prev.yaw).abs() > PI {
             self.prev.yaw = self.camera.yaw;
         }
     }
@@ -434,7 +642,7 @@ impl App for Visor {
         }
         let camera = Camera {
             pos: self.prev.pos.lerp(self.camera.pos, alpha),
-            yaw: self.prev.yaw + (self.camera.yaw - self.prev.yaw) * alpha,
+            yaw: (self.prev.yaw + (self.camera.yaw - self.prev.yaw) * alpha).rem_euclid(TAU),
             pitch: self.prev.pitch + (self.camera.pitch - self.prev.pitch) * alpha,
             ..self.camera
         };
@@ -450,18 +658,35 @@ impl App for Visor {
     }
 }
 
+impl Drop for Visor {
+    /// Al salir se guardan la grabación y la traza de la sesión.
+    fn drop(&mut self) {
+        self.terminar_sesion();
+    }
+}
+
 /// Punto de entrada común a escritorio y web.
 pub fn run() {
     platform::run::<Visor>(Options::from_env("openpatterson"));
 }
 
-/// Con `OPENPATTERSON_DISC`, carga cada nivel de la misión 1 y lo dibuja sin ventana desde el punto de
-/// inicio. Sin la variable, se salta: el repositorio no contiene datos del disco.
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use render::Gpu;
 
+    #[test]
+    fn vista_en_unidades() {
+        assert_eq!(
+            parse_vista("-7662, 150,15418.4,90,-45"),
+            Some([-7662, 150, 15418, 1024, -512])
+        );
+        assert_eq!(parse_vista("1,2,3"), None);
+    }
+
+    /// Con `OPENPATTERSON_DISC`, carga cada nivel de la misión 1, avanza su partida y lo dibuja sin
+    /// ventana desde el punto de inicio. Sin la variable, se salta: el repositorio no contiene datos
+    /// del disco.
     #[test]
     fn mision_1_se_dibuja() {
         let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
@@ -483,6 +708,14 @@ mod tests {
         assert_eq!(ids, ["1_1", "1_2", "1_3"]);
         for id in &ids {
             let nivel = nivel::cargar(&mut disc, id).expect("cargar el nivel");
+            let mut mundo = game::partida::crear(
+                &nivel,
+                &Arranque {
+                    nivel: id.clone(),
+                    jugadores: 1,
+                    ..Default::default()
+                },
+            );
             gpu.upload_vram(0, 0, 1024, 512, &nivel.vram.data);
             let mut meshes = Vec::new();
             let mut draws = Vec::new();
@@ -494,35 +727,31 @@ mod tests {
                     model: Mat4::IDENTITY,
                 });
             }
-            let mut personajes = personajes::Personajes::default();
             for o in nivel.objetos() {
                 let Some(def) = nivel.bsd.obj_def(o.def) else {
                     continue;
                 };
-                let model = render::escena::obj_matrix(o.pos, o.rot, def.scale);
-                if personajes::tiene_esqueleto(def) {
-                    personajes.add(&mut gpu, &nivel.bsd, def, model);
-                } else if let Some(m) = render::escena::objdef_mesh(def) {
+                if nivel::tiene_esqueleto(def) {
+                    continue;
+                }
+                if let Some(m) = render::escena::objdef_mesh(def) {
                     let id = gpu.create_mesh(&m);
                     meshes.push(id);
+                    let model = render::escena::obj_matrix(o.pos, o.rot, def.scale);
                     draws.push(Draw { mesh: id, model });
                 }
             }
+            let mut sin_malla = 0;
+            let mut personajes = personajes_de(&mut gpu, &nivel, &mundo, &mut sin_malla);
             assert!(personajes.len() > 0, "{id}: sin personajes");
             for _ in 0..30 {
-                personajes.tick(&mut gpu, &nivel.bsd);
+                mundo.paso(&[]);
+                personajes.sync(&mut gpu, &nivel.bsd, &mundo);
             }
             draws.extend(personajes.draws());
-            let (pos, rot) = nivel.inicio(0).expect("punto de inicio");
-            let camera = Camera {
-                pos: Vec3::new(
-                    f32::from(pos[0]),
-                    f32::from(pos[1]) + f32::from(nivel::EYE_HEIGHT),
-                    f32::from(pos[2]),
-                ),
-                yaw: f32::from(rot) * TAU / 4096.0,
-                ..Default::default()
-            };
+            let camera = camara(&mundo);
+            let (inicio, _) = nivel.inicio(0).expect("punto de inicio");
+            assert_eq!(camera.pos.x, f32::from(inicio[0]));
             // Magenta: 255 y 0 salen iguales con cualquier conversión.
             let clear = [255, 0, 255];
             let img = gpu.capture(
