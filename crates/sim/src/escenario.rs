@@ -145,18 +145,43 @@ pub struct Escenario {
     pub nivel: i32,
 }
 
+/// Las articulaciones de un personaje que mira la simulación: el ojo (0xD, `AiBlock.eyeJoint`), las
+/// de los acoples (arma en 0x15, casco en 0xD y granada en 0x11: `Enemy_Create`) y las que les dan
+/// sus programas (3, 8 y 9).
+pub const JUNTAS: [u16; 6] = [3, 8, 9, 0xD, 0x11, 0x15];
+
+/// Una articulación en un fotograma: dónde queda y su giro (4.12, `inl_QuatToMatrix` de su cuaternión).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Junta {
+    pub pos: [i16; 3],
+    pub m: [[i16; 3]; 3],
+}
+
 /// Un fotograma de un personaje, en el espacio del objeto: lo que avanza (`PoseFrame.motion`) y gira
-/// (`PoseFrame.rot`), y dónde quedan las articulaciones que usa la simulación.
+/// (`PoseFrame.rot`), y sus [`JUNTAS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Foto {
     pub avance: [i16; 3],
     pub giro: [i16; 3],
-    /// La articulación del ojo (0xD) y el punto (−100, 0, 15) en sus ejes (`Ai_CanSee`).
-    pub ojo: [i16; 3],
-    pub delante: [i16; 3],
-    /// La mano del arma (0x15), con el arma en ella, y la de la granada (0x11).
-    pub mano: [i16; 3],
-    pub granada: [i16; 3],
+    pub juntas: [Junta; JUNTAS.len()],
+}
+
+impl Foto {
+    /// La articulación `j`, si es una de las [`JUNTAS`].
+    pub fn junta(&self, j: i32) -> Option<&Junta> {
+        let k = JUNTAS.iter().position(|&x| i32::from(x) == j)?;
+        Some(&self.juntas[k])
+    }
+
+    /// El punto `v` en los ejes de la articulación `j` (`rtv` con desplazamiento: su giro por `v` más
+    /// su posición), en el espacio del objeto.
+    pub fn punto(&self, j: i32, v: [i16; 3]) -> Option<[i32; 3]> {
+        let a = self.junta(j)?;
+        Some(std::array::from_fn(|k| {
+            let s: i32 = (0..3).map(|q| i32::from(a.m[k][q]) * i32::from(v[q])).sum();
+            i32::from((((i32::from(a.pos[k])) << 12).wrapping_add(s) >> 12) as i16)
+        }))
+    }
 }
 
 /// Un personaje con programa de animación (soldado o perro).
@@ -232,6 +257,8 @@ pub struct ArmaEnemigo {
 pub struct Suelta {
     pub vida: i32,
     pub botes: i32,
+    /// Freno de la velocidad horizontal (`friction`).
+    pub roce: i32,
     pub gravedad: i32,
     pub rapidez: i32,
     pub vel_y: i32,
@@ -240,6 +267,8 @@ pub struct Suelta {
     pub sonido: i32,
     pub sonido_azar: i32,
     pub banco: i32,
+    /// El ángulo en el que se queda al pararse (`restRot`: x y z).
+    pub reposo: [i32; 3],
 }
 
 /// Un punto de la escena (`ScenePoint`).

@@ -86,3 +86,65 @@ fn soldados_deterministas() {
     };
     assert_eq!(correr(), correr());
 }
+
+/// Ningún soldado de la misión 1 lleva granada en su entidad, y la sacan los programas (35, 37) que
+/// eligen las variables que ponen los guiones. Con una y las órdenes de esos programas (`EVAR_ATTACH`
+/// = 4 con `ATTC_SHOW` y luego con `ATTC_THROW`), el primero de 1_1 la lanza delante de él, cae,
+/// estalla y quita vida al jugador que tiene a 700.
+#[test]
+fn un_soldado_lanza_su_granada() {
+    use sim::acople::{MODELO_GRANADA, att, orden};
+    use sim::enemigo::evar;
+    let Some(nivel) = nivel("1_1") else {
+        return;
+    };
+    let esc = escenario::escenario(&nivel);
+    assert!(esc.soldados.iter().all(|d| !d.granada));
+    let mut m = partida::crear(&nivel, &arranque("1_1"));
+    m.enemigos.truncate(1);
+    m.enemigos[0].c.acoples[2].modelo = MODELO_GRANADA;
+    m.paso(&esc, &[Comando::default()]);
+    delante(&mut m, 0, 700);
+    let pos = m.enemigos[0].c.pos;
+    m.enemigos[0]
+        .anim
+        .poner_var(evar::ACOPLE, 4 | orden::MOSTRAR);
+    m.paso(&esc, &[Comando::default()]);
+    assert!(m.enemigos[0].c.acoples[2].puesto());
+    let n = m.proyectiles.len();
+    m.enemigos[0]
+        .anim
+        .poner_var(evar::ACOPLE, 4 | orden::LANZAR);
+    m.paso(&esc, &[Comando::default()]);
+    assert_ne!(m.enemigos[0].c.acoples[2].flags & att::USADO, 0);
+    let g = m.proyectiles[n..]
+        .iter()
+        .find(|p| p.clase == sim::proyectil::Clase::Granada)
+        .expect("la granada")
+        .clone();
+    assert!(matches!(g.tirador, sim::proyectil::Tirador::Enemigo(_)));
+    // Sube al salir y va hacia delante del soldado.
+    assert!(g.vel.y.0 < 0);
+    let gy = m.enemigos[0].c.rot[1] >> 16;
+    let frente = i64::from(g.vel.x.0 >> 8) * i64::from(rsin(gy))
+        + i64::from(g.vel.z.0 >> 8) * i64::from(rcos(gy));
+    assert!(frente > 0);
+    let mut estallo = None;
+    for t in 0..150 {
+        m.paso(&esc, &[Comando::default()]);
+        if estallo.is_none()
+            && let Some(x) = m.explosiones.first()
+        {
+            let d = ((x.pos.x.0 - pos.x.0) >> 16)
+                .abs()
+                .max(((x.pos.z.0 - pos.z.0) >> 16).abs());
+            estallo = Some((t, d));
+        }
+    }
+    let (t, d) = estallo.expect("no ha estallado");
+    eprintln!(
+        "estalla en {t} a {d} del soldado; vida {}",
+        m.jugadores[0].vida >> 16
+    );
+    assert!((200..1200).contains(&d), "{d}");
+}

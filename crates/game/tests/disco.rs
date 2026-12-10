@@ -289,13 +289,24 @@ fn disparar_a_un_soldado_de_1_1() {
         m.paso(&esc, &[c]);
     }
     assert!(m.enemigos[0].muerto(), "{:?}", m.enemigos[0].c.vida);
-    // Suelta lo suyo a sus pies al morir.
+    // Al acabar de caer, el arma suelta su munición donde se queda, junto al cuerpo.
     let pos = m.enemigos[0].c.pos;
-    for _ in 0..30 {
+    let n = m.recogibles.len();
+    for _ in 0..300 {
+        if m.recogibles.len() > n {
+            break;
+        }
         m.paso(&esc, &[Comando::default()]);
     }
+    assert_eq!(m.recogibles.len(), n + 1, "el arma no ha soltado nada");
+    let a = &m.enemigos[0].c.acoples[0];
+    assert_eq!(a.flags & sim::acople::att::USADO, sim::acople::att::USADO);
     let suelto = m.recogibles.last().expect("lo que suelta").clone();
-    assert_eq!((suelto.pos.x, suelto.pos.z), (pos.x, pos.z));
+    let lejos = (suelto.pos.x.0 - pos.x.0)
+        .abs()
+        .max((suelto.pos.z.0 - pos.z.0).abs())
+        >> 16;
+    assert!(lejos < 400, "{lejos}");
     assert_eq!(
         esc.recogibles[usize::from(suelto.clase)].efecto,
         sim::recogible::Efecto::Municion(sim::armas::tipo::GARAND)

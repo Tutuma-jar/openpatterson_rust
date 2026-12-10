@@ -131,18 +131,8 @@ impl Mundo {
                 b.suelta = 0;
             }
         }
-        for en in &mut self.enemigos {
-            if en.muerto() && !en.c.soltado {
-                en.c.soltado = true;
-                if let Some(d) = esc.soldados.get(usize::from(en.def))
-                    && d.suelta != 0
-                {
-                    sueltos.push((d.suelta, en.c.pos, d.cantidad));
-                }
-            }
-        }
         for (tipo, pos, cantidad) in sueltos {
-            self.soltar(esc, tipo, pos, cantidad);
+            self.soltar(esc, tipo, pos, [Angulo(0); 3], cantidad);
         }
         self.recoger(esc);
         for e in self.entidades.iter_mut() {
@@ -218,7 +208,7 @@ impl Mundo {
                 let mut sal = Salida::default();
                 e.arrancar(esc, &vista, blanco, &mut sal, &mut self.rand);
                 self.enemigos.push(e);
-                self.aplicar(sal);
+                self.aplicar(esc, sal);
                 Some(h)
             }
             None => {
@@ -234,7 +224,7 @@ impl Mundo {
     }
 
     /// Lo que ven los personajes en este paso: los jugadores y los demás personajes.
-    fn vista(&self) -> Vista {
+    pub(crate) fn vista(&self) -> Vista {
         let mut otros = Vec::new();
         for (i, j) in self.jugadores.iter().enumerate() {
             let Some(e) = self.entidades.get(j.entidad) else {
@@ -337,7 +327,7 @@ impl Mundo {
             }
         }
         self.cerca = vista.cerca;
-        self.aplicar(sal);
+        self.aplicar(esc, sal);
         // Los que borró su programa.
         let mut k = 0;
         while k < self.enemigos.len() {
@@ -352,7 +342,7 @@ impl Mundo {
     }
 
     /// Lo que los personajes dejaron para los demás: bits de estado y petición, la alarma y sus tiros.
-    fn aplicar(&mut self, sal: Salida) {
+    fn aplicar(&mut self, esc: &Escenario, sal: Salida) {
         for (h, bits, estado) in sal.bits {
             if let Some(en) = self.enemigos.iter_mut().find(|e| e.entidad == h) {
                 if estado {
@@ -374,6 +364,10 @@ impl Mundo {
             }
         }
         self.proyectiles.extend(sal.proyectiles);
+        for (tipo, cantidad, pos, rot) in sal.sueltas {
+            let rot = rot.map(|r| Angulo::de_unidades(r >> 16));
+            self.soltar(esc, tipo, pos, rot, cantidad);
+        }
     }
 
     /// `Enemy_AlertStep`: el último compañero apuntado en la voz de alerta la oye si ve al que la da.

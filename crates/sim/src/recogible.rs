@@ -99,10 +99,17 @@ impl Mundo {
         });
     }
 
-    /// Lo que suelta un enemigo al morir (`Pickup_Drop`), a sus pies.
-    pub(crate) fn soltar(&mut self, esc: &Escenario, tipo: u32, pos: Vec3Fx, cantidad: u8) {
+    /// Lo que suelta un enemigo (`Pickup_Drop`).
+    pub(crate) fn soltar(
+        &mut self,
+        esc: &Escenario,
+        tipo: u32,
+        pos: Vec3Fx,
+        rot: [Angulo; 3],
+        cantidad: u8,
+    ) {
         if let Some(c) = esc.clase_recogible(tipo) {
-            self.poner_recogible(esc, c, pos, [Angulo(0); 3], cantidad);
+            self.poner_recogible(esc, c, pos, rot, cantidad);
         }
     }
 

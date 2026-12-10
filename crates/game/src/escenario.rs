@@ -6,8 +6,8 @@ use assets::tsp::{Axis, FloorNode, Zone};
 use sim::anim::{Modelo, Programa};
 use sim::armas::{DefArma, ParteJugador};
 use sim::escenario::{
-    ArmaEnemigo, Caja, Camino, ClaseActor, DefSoldado, Eje, Escalera, Escenario, Foto, ModeloActor,
-    ModeloGolpe, Nodo, Parte, PuntoEscena, Suelta, Tri, Zona,
+    ArmaEnemigo, Caja, Camino, ClaseActor, DefSoldado, Eje, Escalera, Escenario, Foto, JUNTAS,
+    Junta, ModeloActor, ModeloGolpe, Nodo, Parte, PuntoEscena, Suelta, Tri, Zona,
 };
 use sim::fijo::Vec3Fx;
 use sim::recogible::{ClaseRecogible, Efecto};
@@ -153,15 +153,6 @@ pub fn mision_nivel(id: &str) -> (i32, i32) {
 
 /// `ObjDef.type` del perro (`TYPE_DOG`).
 const TYPE_DOG: i32 = 0x1405;
-/// Las articulaciones que mira la simulación: el ojo (`AiBlock.eyeJoint`), la mano del arma y la de la
-/// granada (`Enemy_Create`).
-const OJO: u16 = 0xD;
-const MANO: u16 = 0x15;
-const MANO_GRANADA: u16 = 0x11;
-/// El arma en la mano de las ranuras 1 y 3 (`Enemy_Create`): la boca aproximada de los fusiles.
-const ARMA_EN_MANO: [i16; 3] = [5, 0, 0x19];
-/// El punto que da la cara del ojo (`Ai_CanSee`).
-const DELANTE_DEL_OJO: [i16; 3] = [-100, 0, 15];
 /// La clave que en la lista de equipo de un soldado no es una cabeza (`Enemy_Create`).
 const SIN_CABEZA: u32 = 0x4CBF_0BA5;
 
@@ -241,23 +232,16 @@ fn foto(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Foto {
         [k.root.x, k.root.y, k.root.z],
         set,
     );
-    let punto = |j: u16, o: [i16; 3]| -> [i16; 3] {
-        let Some(p) = s.joints.get(usize::from(j)).copied().flatten() else {
-            return [0; 3];
+    for (n, &j) in JUNTAS.iter().enumerate() {
+        let j = usize::from(j);
+        let (Some(p), Some(&q)) = (s.joints.get(j).copied().flatten(), pose.get(j)) else {
+            continue;
         };
-        let w = match pose.get(usize::from(j)) {
-            Some(&q) if o != [0; 3] => {
-                let m = quat_matrix(q);
-                m.map(|r| ((0..3).map(|k| r[k] * i32::from(o[k])).sum::<i32>() >> 12) as i16)
-            }
-            _ => [0; 3],
+        f.juntas[n] = Junta {
+            pos: p,
+            m: quat_matrix(q).map(|r| r.map(|x| x as i16)),
         };
-        std::array::from_fn(|k| p[k].wrapping_add(w[k]))
-    };
-    f.ojo = punto(OJO, [0; 3]);
-    f.delante = punto(OJO, DELANTE_DEL_OJO);
-    f.mano = punto(MANO, ARMA_EN_MANO);
-    f.granada = punto(MANO_GRANADA, [0; 3]);
+    }
     f
 }
 
@@ -363,6 +347,7 @@ pub fn sueltas(nivel: &Nivel) -> Vec<Suelta> {
         .map(|a| Suelta {
             vida: a.life,
             botes: a.max_bounces,
+            roce: a.friction,
             gravedad: a.gravity,
             rapidez: a.speed,
             vel_y: a.vel_y,
@@ -371,6 +356,7 @@ pub fn sueltas(nivel: &Nivel) -> Vec<Suelta> {
             sonido: a.sound,
             sonido_azar: a.sound_rnd,
             banco: a.sound_bank,
+            reposo: a.rest_rot,
         })
         .collect()
 }

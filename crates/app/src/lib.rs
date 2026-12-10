@@ -527,7 +527,7 @@ impl Visor {
             );
         }
         let gpu = self.renderer.gpu();
-        e.personajes.sync(gpu, &e.nivel.bsd, &e.mundo);
+        e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.arma
             .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
         if let Some(s) = &mut e.sky {
@@ -617,7 +617,7 @@ impl Visor {
             }
         }
         let gpu = self.renderer.gpu();
-        e.personajes.sync(gpu, &e.nivel.bsd, &e.mundo);
+        e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.arma
             .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
         e.cuerpos.sync(&e.mundo, self.yo);
@@ -1042,7 +1042,7 @@ mod tests {
             let escenario = game::escenario::escenario(&nivel);
             for _ in 0..30 {
                 mundo.paso(&escenario, &[]);
-                personajes.sync(&mut gpu, &nivel.bsd, &mundo);
+                personajes.sync(&mut gpu, &nivel.bsd, &escenario, &mundo);
             }
             draws.extend(personajes.draws(1.0));
             let camera = camara(&mundo, 0, (0, 0)).expect("jugador 0");

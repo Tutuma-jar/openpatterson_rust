@@ -203,6 +203,33 @@ fn mas(p: Vec3Fx, d: [i32; 3]) -> Vec3Fx {
 }
 
 /// Velocidad por paso (16.16) en la dirección `d` (4.12) con `rapidez` unidades por paso.
+/// Una granada de soldado (`Grenade_Create`): sale de `pos` con `rapidez` en planta hacia `guinada` y
+/// `vel_y` (16.16) en vertical.
+pub(crate) fn granada(
+    tirador: Tirador,
+    pos: Vec3Fx,
+    guinada: i32,
+    rapidez: i32,
+    vel_y: i32,
+) -> Proyectil {
+    let mut vel = velocidad(direccion(guinada, 0), rapidez);
+    vel.y = Fx(vel_y);
+    Proyectil {
+        clase: Clase::Granada,
+        tirador,
+        arma: tipo::GRANADA_ALEMANA,
+        pos,
+        previo: pos,
+        vel,
+        vida: VIDA_GRANADA,
+        dano: DANO_GRANADA,
+        sin_choque: 0,
+        espoleta: ESPOLETA,
+        gravedad: GRAVEDAD_GRANADA,
+        rodando: false,
+    }
+}
+
 pub(crate) fn velocidad(d: [i32; 3], rapidez: i32) -> Vec3Fx {
     let v = d.map(|c| ((i64::from(c) * i64::from(rapidez)) << 4) as i32);
     Vec3Fx::new(Fx(v[0]), Fx(v[1]), Fx(v[2]))
@@ -539,6 +566,7 @@ impl Mundo {
             }
             let dir = unitario(unidades_vel(p.vel)).map(i32::from);
             self.danar(
+                esc,
                 objetivos[k].quien,
                 Golpe {
                     pieza,
@@ -677,6 +705,7 @@ impl Mundo {
                             _ => pieza,
                         };
                         self.danar(
+                            esc,
                             o.quien,
                             Golpe {
                                 pieza: k,
@@ -700,20 +729,31 @@ impl Mundo {
     }
 
     /// El daño de un golpe (`Obj_DefaultOnDamage`, `Obj_Hurt` y el `onDamage` de cada uno).
-    fn danar(&mut self, quien: Quien, g: Golpe) {
+    fn danar(&mut self, esc: &Escenario, quien: Quien, g: Golpe) {
         match quien {
-            Quien::Enemigo(h) => self.danar_enemigo(h, g),
+            Quien::Enemigo(h) => self.danar_enemigo(esc, h, g),
             Quien::Jugador(i) => self.danar_jugador(i, g),
         }
     }
 
     /// `Enemy_OnDamage`: un tiro en la cabeza (pieza 0) que quite salud mata, salvo que la mitad de las
     /// veces salte el casco.
-    fn danar_enemigo(&mut self, h: Handle, g: Golpe) {
+    fn danar_enemigo(&mut self, esc: &Escenario, h: Handle, g: Golpe) {
         if let Some(k) = self.enemigos.iter().position(|e| e.entidad == h) {
             let centro = unidades(g.pos);
+            let vista = self.vista();
+            let blanco = crate::enemigo::blanco(&vista, self.enemigos[k].c.pos);
+            let frente = crate::enemigo::frente(&vista, blanco);
             let en = &mut self.enemigos[k];
-            en.danar(g.pieza, g.dano, g.tipo, g.previo, centro, &mut self.rand);
+            let herida = crate::enemigo::Herida {
+                pieza: g.pieza,
+                dano: g.dano,
+                tipo: g.tipo,
+                desde: g.previo,
+                centro,
+                frente,
+            };
+            en.danar(&herida, esc, &mut self.rand);
             return;
         }
         let Some(b) = self.entidades.get_mut(h).and_then(|e| e.blanco.as_mut()) else {

@@ -14,6 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::acople::{self, Acople, att, orden};
 use crate::anim::{self, Animador, Entorno, sys};
 use crate::entidad::Handle;
 use crate::escenario::{ClaseActor, Escenario, Foto, ModeloActor};
@@ -24,7 +25,7 @@ use crate::proyectil::{self, Clase, Proyectil, Tirador};
 use crate::rand::Rand;
 use crate::rayo;
 use crate::suelo::suelo;
-use crate::trig::ratan2;
+use crate::trig::{ratan2, rcos, rsin};
 
 /// Tipos de objeto (`TYPE_*`).
 pub mod tipo {
@@ -189,6 +190,48 @@ pub const META: i32 = 0x7F00_0001;
 pub const ALERTA: i32 = 0x7F00_0002;
 /// Cascos: un tiro en la cabeza los hace saltar y el soldado sobrevive (`MODEL_HELMET`).
 pub const CASCOS: [u32; 2] = [0x8A52_2920, 0xAA17_14FE];
+/// La articulación del ojo, el punto que da su cara (`Ai_CanSee`) y la mano del arma y la de la granada
+/// (`Enemy_Create`).
+const OJO: i32 = 0xD;
+const DELANTE_DEL_OJO: [i16; 3] = [-100, 0, 15];
+const MANO: i32 = 0x15;
+const MANO_GRANADA: i32 = 0x11;
+/// Los recogibles que un soldado suelta a sus pies y no donde cae su arma (`Pickup_Drop`): botiquines,
+/// cantimplora y mensajes.
+const A_LOS_PIES: [u32; 6] = [
+    0x37C8_2DE4,
+    0x08E3_4FAC,
+    0x25C5_0BD4,
+    0x933_987E0,
+    0x6C8F_8AA8,
+    0x9659_3A51,
+];
+
+/// Los acoples de un soldado (`Enemy_InitAttachments` y lo que sigue en `Enemy_Create`): el arma en la
+/// mano, desplazada según su ranura; lo de la cabeza, si lleva; y la granada, oculta hasta que la saque.
+fn acoples(esc: &Escenario, d: &crate::escenario::DefSoldado) -> Vec<Acople> {
+    let arma = esc.armas_enemigo.get(usize::from(d.arma));
+    let mut a = Acople::new(arma.map_or(0, |w| w.modelo));
+    a.flags = att::VISTO | att::SUELTA;
+    a.junta = MANO;
+    a.offset = match d.arma {
+        0 => [0xF, 0, 0xF],
+        2 => [0, 0, 0x32],
+        1 | 3 => [5, 0, 0x19],
+        _ => [0; 3],
+    };
+    let mut c = Acople::new(d.cabeza.unwrap_or(0));
+    c.junta = OJO;
+    c.offset = [-7, 1, 0x24];
+    c.flags = if d.cabeza.is_some() {
+        att::VISTO
+    } else {
+        att::USADO
+    };
+    let mut g = Acople::new(if d.granada { acople::MODELO_GRANADA } else { 0 });
+    g.junta = MANO_GRANADA;
+    vec![a, c, g]
+}
 /// Gravedad y caída máxima (`Obj_Move`).
 const GRAVEDAD: i32 = 0x2_0000;
 const CAIDA_MAX: i32 = 0x4B_0000;
@@ -353,11 +396,8 @@ pub struct Cuerpo {
     pub fuego: Fuego,
     /// Clase y radio en curso de cada pieza de golpe (`ObjPart.kind`, `radius`).
     pub piezas: Vec<[i32; 2]>,
-    /// Lleva algo en la cabeza que puede saltar, y si es un casco.
-    pub cabeza: bool,
-    pub casco: bool,
-    /// Ya soltó lo que lleva al morir.
-    pub soltado: bool,
+    /// Arma, cabeza y granada (`EnemyCtl.parts`); el perro no lleva.
+    pub acoples: Vec<Acople>,
 }
 
 /// Un soldado o un perro.
@@ -414,6 +454,28 @@ impl Vista {
     }
 }
 
+/// El eje z en planta del jugador `blanco` (`g_pPlayerObj->m.m[0][2]`, `m[2][2]`): hacia donde salen
+/// los acoples que hace saltar.
+pub fn frente(vista: &Vista, blanco: Option<usize>) -> [i32; 2] {
+    let g = blanco
+        .and_then(|b| vista.otros.get(b))
+        .map_or(0, |o| o.rot_y >> 16);
+    [rsin(g), rcos(g)]
+}
+
+/// Un golpe a un personaje ([`Enemigo::danar`]): la pieza, el daño (16.16), el tipo del causante,
+/// dónde estaba este al empezar su paso, el punto del golpe y el frente de quien hace saltar los
+/// acoples ([`frente`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Herida {
+    pub pieza: usize,
+    pub dano: i32,
+    pub tipo: i32,
+    pub desde: Vec3Fx,
+    pub centro: [i32; 3],
+    pub frente: [i32; 2],
+}
+
 /// Lo que un personaje hace a los demás en su paso: se aplica después.
 #[derive(Debug, Clone, Default)]
 pub struct Salida {
@@ -424,6 +486,9 @@ pub struct Salida {
     pub alarma: Option<(i32, Handle)>,
     /// El alcance cercano común, si lo fijó este.
     pub cerca: Option<i32>,
+    /// Lo que suelta al quedarse su arma en el suelo (`Pickup_Drop`): el tipo de recogible, su
+    /// cantidad, dónde y con qué giro (16.16).
+    pub sueltas: Vec<(u32, u8, Vec3Fx, [i32; 3])>,
 }
 
 /// Lo que mira un personaje de sí mismo para ver.
@@ -436,9 +501,9 @@ struct Ojo {
 fn ojo(c: &Cuerpo, f: Option<&Foto>) -> Ojo {
     let m = rot_yxz(angulos(c.rot));
     let p = unidades(c.pos);
-    let (o, d) = f.map_or(([0, -160, 0], [0, -160, 100]), |f| {
-        (f.ojo.map(i32::from), f.delante.map(i32::from))
-    });
+    let (o, d) = f
+        .and_then(|f| Some((f.punto(OJO, [0; 3])?, f.punto(OJO, DELANTE_DEL_OJO)?)))
+        .unwrap_or(([0, -160, 0], [0, -160, 100]));
     let a = girar(&m, o.map(|x| x as i16));
     let b = girar(&m, d.map(|x| x as i16));
     Ojo {
@@ -687,9 +752,7 @@ impl Enemigo {
                 },
                 fuego: Fuego::default(),
                 piezas,
-                cabeza: d.cabeza.is_some(),
-                casco: d.cabeza.is_some_and(|m| CASCOS.contains(&m)),
-                soltado: false,
+                acoples: if perro { Vec::new() } else { acoples(esc, d) },
             },
         })
     }
@@ -755,6 +818,16 @@ impl Enemigo {
             cx.disparar(anim, arma, f, rand);
             let estado = cx.c.fuego.estado;
             anim.poner_var_en(evar::FUEGO, estado, &mut cx);
+        }
+        if cx.clase == ClaseActor::Soldado {
+            let f = foto(actor, anim);
+            cx.colocar_acoples(anim, f);
+            cx.paso_acoples(anim);
+            let orden = anim.var(evar::ACOPLE, &cx);
+            if orden != 0 {
+                let arg = anim.var(evar::ACOPLE_ARG, &cx);
+                cx.ordenar_acoples(orden, arg, f, rand);
+            }
         }
         anim.disparadores(&actor.anim, &mut cx, rand);
         // El rumbo pasa por una variable para que el programa lo cambie (`DVAR_YAW` en el perro).
@@ -1151,15 +1224,15 @@ impl Enemigo {
     /// daño, el tiro en la cabeza (la mitad de las veces salta lo que lleva en ella: con casco sobrevive)
     /// y la salud en % para el programa, que por debajo del 10 % mata. `tipo` es el del causante y
     /// `desde` dónde estaba al empezar su paso. Devuelve si murió con este golpe.
-    pub fn danar(
-        &mut self,
-        pieza: usize,
-        dano: i32,
-        tipo: i32,
-        desde: Vec3Fx,
-        centro: [i32; 3],
-        rand: &mut Rand,
-    ) -> bool {
+    pub fn danar(&mut self, g: &Herida, esc: &Escenario, rand: &mut Rand) -> bool {
+        let Herida {
+            pieza,
+            dano,
+            tipo,
+            desde,
+            centro,
+            frente,
+        } = *g;
         let estaba = self.muerto();
         let antes = self.c.vida;
         let clase = self.c.piezas.get(pieza).map_or(1, |p| p[0]);
@@ -1185,9 +1258,24 @@ impl Enemigo {
             return !estaba && self.muerto();
         }
         if self.c.vida != antes && pieza == 0 {
-            if self.c.cabeza && rand.hasta(100) < 50 {
-                self.c.cabeza = false;
-                if !self.c.casco {
+            let fuera = att::CAYENDO | att::CAMBIO | att::EN_SUELO | att::POSADO;
+            let salta = self
+                .c
+                .acoples
+                .get(1)
+                .is_some_and(|a| a.flags & att::VISTO != 0 && a.flags & fuera == 0);
+            if salta && rand.hasta(100) < 50 {
+                let suelo = self.c.pos.y.0;
+                let a = &mut self.c.acoples[1];
+                let d = esc.sueltas.get(1).copied().unwrap_or_default();
+                if d.modelo != 0 {
+                    a.modelo = d.modelo;
+                }
+                a.lanzar(&d, frente, 0x4000_0000, rand);
+                a.junta = 0;
+                a.flags |= att::CAYENDO;
+                a.caer(esc, suelo);
+                if !CASCOS.contains(&a.modelo) {
                     let v = self.c.vida;
                     self.herir(v);
                 }
@@ -1679,7 +1767,10 @@ impl Ctx<'_> {
         dano: i32,
     ) -> Tiro {
         let m = rot_yxz(angulos(self.c.rot));
-        let mano = f.map_or([0, -0xA0, 0x30], |f| f.mano.map(i32::from));
+        let off = self.c.acoples.first().map_or([0; 3], |a| a.offset);
+        let mano = f
+            .and_then(|f| f.punto(MANO, off))
+            .unwrap_or([0, -0xA0, 0x30]);
         let w = girar(&m, mano.map(|x| x as i16));
         let p = unidades(self.c.pos);
         let boca: [i32; 3] = std::array::from_fn(|k| p[k] + w[k]);
@@ -1760,6 +1851,168 @@ fn rand_o0(r: &mut Rand, n: i32) -> i32 {
 /// `inl_JitterHalf`: [−s/2, s/2).
 fn media(r: &mut Rand, s: i32) -> i32 {
     if s == 0 { 0 } else { (-s >> 1) + r.hasta(s) }
+}
+
+/// Los acoples (`Enemy_Draw`, `Enemy_UpdateAttachments`, `Enemy_SetAttachments`).
+impl Ctx<'_> {
+    /// Coloca en su articulación los que lleva puestos mientras vive (`Enemy_Draw`).
+    fn colocar_acoples(&mut self, a: &Animador, f: Option<&Foto>) {
+        if a.var(evar::VIDA, self) == -1 {
+            return;
+        }
+        let (rot, pos) = (self.c.rot, self.c.pos);
+        for x in &mut self.c.acoples {
+            if x.puesto() {
+                x.colocar(rot, pos, f);
+            }
+        }
+    }
+
+    /// `Enemy_UpdateAttachments`: los que caen, los que se quedan donde estaban al morir y los que giran
+    /// en el suelo hasta su reposo; el arma, al pararse, suelta el recogible del soldado.
+    fn paso_acoples(&mut self, a: &Animador) {
+        let muerto = a.var(evar::VIDA, self) == -1;
+        let (suelta, cantidad) = self
+            .esc
+            .soldados
+            .get(usize::from(self.def))
+            .map_or((0, 0), |d| (d.suelta, d.cantidad));
+        let pies = self.c.pos;
+        let suelo = self.c.pos.y.0;
+        for (i, x) in self.c.acoples.iter_mut().enumerate() {
+            let d = self.esc.sueltas.get(i).copied().unwrap_or_default();
+            if x.flags & att::CAYENDO != 0 {
+                // El sonido del bote llega con los sucesos de sonido.
+                x.caer(self.esc, suelo);
+            } else if x.flags & att::VISTO != 0 && muerto {
+                if d.modelo != 0 {
+                    x.modelo = d.modelo;
+                }
+                x.flags |= att::CAMBIO;
+            }
+            if x.flags & att::EN_SUELO != 0 && x.reposar(&d) {
+                x.flags &= !att::EN_SUELO;
+                if x.flags & att::SUELTA != 0 && suelta != 0 {
+                    x.flags = (x.flags & !att::VISTO) | att::USADO;
+                    // Botiquines, cantimplora y mensajes caen a sus pies; las armas, donde quedó la suya.
+                    let (p, r) = if A_LOS_PIES.contains(&suelta) {
+                        (pies, [0; 3])
+                    } else {
+                        (Vec3Fx::new(Fx(x.pos[0]), Fx(x.pos[1]), Fx(x.pos[2])), x.rot)
+                    };
+                    self.sal.sueltas.push((suelta, cantidad, p, r));
+                }
+            }
+        }
+    }
+
+    /// `Obj_DistXZ` hasta un punto: |dx| + |dz| − la mayor / 2.
+    fn distancia_xz(&self, p: Vec3Fx) -> i32 {
+        let dx = p.x.0.wrapping_sub(self.c.pos.x.0).wrapping_abs();
+        let dz = p.z.0.wrapping_sub(self.c.pos.z.0).wrapping_abs();
+        (dx >> 16) + (dz >> 16) - (dx.max(dz) >> 17)
+    }
+
+    /// Una granada de la mano `junta` (`Grenade_Create` con el giro del soldado): `rapidez` en su
+    /// cabeceo, y luego la velocidad vertical si se da.
+    fn granada(
+        &mut self,
+        f: Option<&Foto>,
+        junta: i32,
+        guinada: i32,
+        rapidez: i32,
+        vel_y: Option<i32>,
+    ) {
+        let m = rot_yxz(angulos(self.c.rot));
+        let mano = f
+            .and_then(|f| f.punto(junta, [0; 3]))
+            .unwrap_or([0, -0xA0, 0]);
+        let w = girar(&m, mano.map(|x| x as i16));
+        let p = unidades(self.c.pos);
+        let pos = Vec3Fx::new(
+            Fx((p[0] + w[0]) << 16),
+            Fx((p[1] + w[1]) << 16),
+            Fx((p[2] + w[2]) << 16),
+        );
+        let cab = self.c.rot[0] >> 16;
+        let y = vel_y.unwrap_or(-((rsin(cab) * rapidez) >> 12) << 16);
+        let h = (rcos(cab) * rapidez) >> 12;
+        self.sal.proyectiles.push(proyectil::granada(
+            Tirador::Enemigo(self.yo),
+            pos,
+            guinada,
+            h,
+            y,
+        ));
+    }
+
+    /// `Enemy_SetAttachments`: la orden `orden` a los acoples que eligen sus bits bajos.
+    fn ordenar_acoples(&mut self, orden: i32, arg: i32, f: Option<&Foto>, rand: &mut Rand) {
+        let objetivo = self.jugador().map(|o| (o.pos, o.alto));
+        let frente = frente(self.vista, self.blanco);
+        for i in 0..self.c.acoples.len() {
+            let x = self.c.acoples[i];
+            if (orden >> i) & 1 == 0 || x.flags & (att::CAYENDO | att::POSADO) != 0 {
+                continue;
+            }
+            let granada = x.flags & att::VISTO != 0 && x.modelo == acople::MODELO_GRANADA;
+            if orden & orden::JUNTA != 0 {
+                self.c.acoples[i].junta = arg;
+            } else if orden & orden::OCULTAR != 0 {
+                self.c.acoples[i].flags = (x.flags & !att::VISTO) | att::USADO;
+            } else if orden & orden::MOSTRAR != 0 {
+                self.c.acoples[i].flags = (x.flags | att::VISTO) & !att::USADO;
+            } else if orden & orden::SOLTAR_GRANADA != 0 && i == 2 {
+                if x.flags & att::VISTO != 0 {
+                    let g = self.c.rot[1] >> 16;
+                    self.granada(f, x.junta, g, 0, Some(-0x1_0000));
+                    self.c.acoples[i].flags = (x.flags | att::USADO) & !att::VISTO;
+                }
+            } else if orden & orden::LANZAR != 0 {
+                if granada {
+                    // Más fuerte cuanto más lejos pasados 700 (de 30 a 100, +5 más allá de 1300) y, lejos,
+                    // más alta. El blanco solo da la distancia: sale con el giro del soldado.
+                    let (pos, _alto) = objetivo.unwrap_or((self.c.pos, 0));
+                    let d = (self.distancia_xz(pos) - 700).max(0);
+                    let mut rapidez = ((d >> 4) + 30).min(100);
+                    if d > 1300 {
+                        rapidez += 5;
+                    }
+                    let y = if d > 2000 { -0x23_0000 } else { -0x1E_0000 };
+                    let g = self.c.rot[1] >> 16;
+                    self.granada(f, x.junta, g, rapidez, Some(y));
+                    self.c.acoples[i].flags = (x.flags | att::USADO) & !att::VISTO;
+                }
+            } else if orden & orden::LANZAR_RECTO != 0 {
+                if granada {
+                    let (pos, _) = objetivo.unwrap_or((self.c.pos, 0));
+                    let (p, q) = (unidades(pos), unidades(self.c.pos));
+                    let g = ratan2(p[0] - q[0], p[2] - q[2]);
+                    let d = (self.distancia_xz(pos) - 700).max(0);
+                    let rapidez = ((d >> 4) + 50).min(150);
+                    self.granada(f, x.junta, g, rapidez, None);
+                    self.c.acoples[i].flags = (x.flags | att::USADO) & !att::VISTO;
+                }
+            } else if x.flags & att::USADO == 0 {
+                // La suelta: pasa al mundo con el giro de su matriz, cambia de modelo si toca y sale.
+                let d = self.esc.sueltas.get(i).copied().unwrap_or_default();
+                let y = &mut self.c.acoples[i];
+                if y.junta == 0 {
+                    // Sale de la pieza de golpe `arg` del objeto: aquí, de sus pies.
+                    let p = self.c.pos;
+                    y.pos = [p.x.0, p.y.0, p.z.0];
+                } else {
+                    y.rot = y.angulos_de_la_matriz();
+                    y.junta = 0;
+                }
+                if d.modelo != 0 {
+                    y.modelo = d.modelo;
+                }
+                y.lanzar(&d, frente, orden, rand);
+                y.flags |= att::VISTO | att::CAYENDO;
+            }
+        }
+    }
 }
 
 impl Entorno for Ctx<'_> {

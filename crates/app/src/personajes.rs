@@ -7,7 +7,9 @@ use std::f32::consts::{PI, TAU};
 use assets::bsd::pose::{frame_pose, skin};
 use assets::bsd::{Bsd, ClassExt, ObjDef};
 use game::Nivel;
-use render::glam::{Mat4, Vec3};
+use std::collections::HashMap;
+
+use render::glam::{Mat3, Mat4, Vec3};
 use render::{Draw, Gpu, MeshData, MeshId};
 use sim::Mundo;
 use sim::entidad::Handle;
@@ -24,6 +26,17 @@ struct Animado {
     /// Un soldado o perro: se mueve, y dónde estaba en el paso anterior y dónde está (pies y guiñada
     /// en radianes), con la escala de su modelo. `None` si ya no está (borrado).
     cuerpo: Option<Cuerpo>,
+    /// Sus acoples a la vista: la malla y dónde va.
+    piezas: Vec<(MeshId, Lugar)>,
+}
+
+/// Dónde se dibuja un acople.
+#[derive(Clone, Copy)]
+enum Lugar {
+    /// En los ejes del cuerpo (se mueve con él).
+    Cuerpo(Mat4),
+    /// En el mundo: suelto, o quieto con su dueño muerto.
+    Mundo(Mat4),
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +49,23 @@ struct Cuerpo {
 #[derive(Default)]
 pub struct Personajes {
     list: Vec<Animado>,
+    /// Las mallas rígidas de los acoples, por modelo (`None`, sin malla).
+    acoples: HashMap<u32, Option<MeshId>>,
+}
+
+/// Una matriz de giro de la GTE (4.12, `m · v`).
+fn mat3(m: [[i32; 3]; 3]) -> Mat3 {
+    let f = |r: usize, c: usize| m[r][c] as f32 / 4096.0;
+    Mat3::from_cols(
+        Vec3::new(f(0, 0), f(1, 0), f(2, 0)),
+        Vec3::new(f(0, 1), f(1, 1), f(2, 1)),
+        Vec3::new(f(0, 2), f(1, 2), f(2, 2)),
+    )
+}
+
+/// Una posición 16.16 en unidades.
+fn pos16(p: [i32; 3]) -> Vec3 {
+    Vec3::from(p.map(|x| (x >> 16) as f32))
 }
 
 /// La malla del modelo `def` en el fotograma `frame` de su animación número `anim`. La animación
@@ -92,6 +122,7 @@ impl Personajes {
             mesh: gpu.create_mesh(&data),
             model: model.unwrap_or(Mat4::IDENTITY),
             pose,
+            piezas: Vec::new(),
             cuerpo: model.is_none().then(|| Cuerpo {
                 escala: Vec3::from(def.scale.map(|v| v as f32 / 65536.0)),
                 antes: None,
@@ -107,7 +138,13 @@ impl Personajes {
 
     /// Tras un paso de lógica: dónde están los que se mueven, y la malla de los que la simulación ha
     /// cambiado de animación o de fotograma.
-    pub fn sync(&mut self, gpu: &mut Gpu, bsd: &Bsd, mundo: &Mundo) {
+    pub fn sync(
+        &mut self,
+        gpu: &mut Gpu,
+        bsd: &Bsd,
+        esc: &sim::escenario::Escenario,
+        mundo: &Mundo,
+    ) {
         for a in &mut self.list {
             if let Some(c) = &mut a.cuerpo {
                 let ahora = mundo
@@ -116,6 +153,55 @@ impl Personajes {
                     .map(|e| (Vec3::from(e.pos.to_f32()), e.rot[1].radianes()));
                 c.antes = c.ahora.or(ahora);
                 c.ahora = ahora;
+                a.piezas.clear();
+                if let Some(en) = mundo.enemigo(a.entidad) {
+                    let foto = esc
+                        .actor(en.modelo)
+                        .and_then(|ac| sim::enemigo::foto_de(ac, &en.anim));
+                    for x in &en.c.acoples {
+                        use sim::acople::att;
+                        if x.flags & att::VISTO == 0 || x.modelo == 0 {
+                            continue;
+                        }
+                        let mesh = *self.acoples.entry(x.modelo).or_insert_with(|| {
+                            let data = render::escena::objdef_mesh(bsd.obj_def(x.modelo)?)?;
+                            Some(gpu.create_mesh(&data))
+                        });
+                        let Some(mesh) = mesh else {
+                            continue;
+                        };
+                        // Puesto y vivo, en la pose que se dibuja; si no, donde lo deja la simulación.
+                        let en_pose = (x.junta != 0 && x.puesto() && !en.muerto())
+                            .then(|| {
+                                let f = foto?;
+                                let j = f.junta(x.junta)?;
+                                let p = f.punto(x.junta, x.offset)?;
+                                let m = j.m.map(|r| r.map(i32::from));
+                                Some(Lugar::Cuerpo(
+                                    Mat4::from_translation(Vec3::from(p.map(|v| v as f32)))
+                                        * Mat4::from_mat3(mat3(m)),
+                                ))
+                            })
+                            .flatten();
+                        let lugar = en_pose.unwrap_or_else(|| {
+                            if x.junta != 0 {
+                                Lugar::Mundo(
+                                    Mat4::from_translation(pos16(x.pos))
+                                        * Mat4::from_mat3(mat3(x.m))
+                                        * Mat4::from_scale(c.escala),
+                                )
+                            } else {
+                                let rot = x.rot.map(|r| (r >> 16) as i16);
+                                Lugar::Mundo(
+                                    Mat4::from_translation(pos16(x.pos))
+                                        * Mat4::from_mat3(render::escena::rot_yxz(rot))
+                                        * Mat4::from_scale(c.escala),
+                                )
+                            }
+                        });
+                        a.piezas.push((mesh, lugar));
+                    }
+                }
             }
             let Some(pose) = pose_de(mundo, a.entidad) else {
                 continue;
@@ -134,26 +220,39 @@ impl Personajes {
     }
 
     pub fn meshes(&self) -> impl Iterator<Item = MeshId> + '_ {
-        self.list.iter().map(|a| a.mesh)
+        self.list
+            .iter()
+            .map(|a| a.mesh)
+            .chain(self.acoples.values().flatten().copied())
     }
 
-    /// Un dibujo por modelo; los que se mueven, a `alpha` del paso anterior al actual.
+    /// Un dibujo por modelo y sus acoples; los que se mueven, a `alpha` del paso anterior al actual.
     pub fn draws(&self, alpha: f32) -> impl Iterator<Item = Draw> + '_ {
-        self.list.iter().filter_map(move |a| {
+        self.list.iter().flat_map(move |a| {
             let model = match &a.cuerpo {
-                None => a.model,
-                Some(c) => {
+                None => Some(a.model),
+                Some(c) => (|| {
                     let ((pb, gb), (pa, ga)) = (c.ahora?, c.antes?);
                     let d = (gb - ga + PI).rem_euclid(TAU) - PI;
-                    Mat4::from_translation(pa.lerp(pb, alpha))
-                        * Mat4::from_rotation_y(ga + d * alpha)
-                        * Mat4::from_scale(c.escala)
-                }
+                    Some(
+                        Mat4::from_translation(pa.lerp(pb, alpha))
+                            * Mat4::from_rotation_y(ga + d * alpha)
+                            * Mat4::from_scale(c.escala),
+                    )
+                })(),
             };
-            Some(Draw {
+            let cuerpo = model.map(|model| Draw {
                 mesh: a.mesh,
                 model,
-            })
+            });
+            let piezas = a.piezas.iter().filter_map(move |&(mesh, lugar)| {
+                let model = match lugar {
+                    Lugar::Cuerpo(m) => model? * m,
+                    Lugar::Mundo(m) => m,
+                };
+                Some(Draw { mesh, model })
+            });
+            cuerpo.into_iter().chain(piezas)
         })
     }
 }
