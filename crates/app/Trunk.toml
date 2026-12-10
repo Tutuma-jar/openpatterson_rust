@@ -1,0 +1,13 @@
+[build]
+target = "index.html"
+dist = "dist"
+
+[watch]
+# Recompila también si cambian los otros crates del workspace.
+watch = ["..", "../../Cargo.toml"]
+ignore = ["dist"]
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8080
+open = false

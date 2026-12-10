@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>openpatterson</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #050506;
+        color: #ddd;
+        font-family: system-ui, sans-serif;
+        overflow: hidden;
+      }
+      canvas#openpatterson {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+      }
+      #sin-webgpu {
+        display: none;
+        position: absolute;
+        inset: 0;
+        place-content: center;
+        text-align: center;
+        padding: 16px;
+      }
+    </style>
+    <link data-trunk rel="rust" data-bin="openpatterson" />
+  </head>
+  <body>
+    <canvas id="openpatterson" tabindex="0"></canvas>
+    <div id="sin-webgpu">
+      <p>Este navegador no tiene WebGPU. openpatterson necesita una versión reciente de Chrome o Firefox.</p>
+    </div>
+    <script>
+      if (!("gpu" in navigator)) {
+        document.getElementById("sin-webgpu").style.display = "grid";
+      }
+    </script>
+  </body>
+</html>
