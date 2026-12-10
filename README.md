@@ -177,7 +177,42 @@ Referencias al decomp como «decomp: NombreFunción (0x8001ABCD)» o
 - Ejemplos: `docs: Corrige el título del README`,
   `sim: Añade aritmética de punto fijo 16.16 (decomp: FixedMul)`.
 
-## 10. Decisiones abiertas
+## 10. Cómo compilar y ejecutar
+
+Requisitos: Rust estable (el `rust-toolchain.toml` instala el target `wasm32-unknown-unknown`, `clippy` y
+`rustfmt`) y, para la web, [Trunk](https://trunkrs.dev): `cargo install --locked trunk`.
+
+**Escritorio**
+
+```sh
+cargo run -p app                                   # ventana normal
+cargo run -p app -- --background --exit-after 10   # sin quitar el foco, sale a los 10 s (pruebas)
+```
+
+`--background` (o `OPENPATTERSON_BACKGROUND=1`) abre la ventana sin activarla y fuera de la pantalla; se
+sigue dibujando. Cada 5 s el registro muestra los pasos de lógica y los fotogramas por segundo
+(`RUST_LOG=debug` para más detalle).
+
+**Navegador** (WebGPU: Chrome o Firefox recientes)
+
+```sh
+cd crates/app
+trunk serve        # http://127.0.0.1:8080, recompila al cambiar cualquier crate
+trunk build --release
+```
+
+**Comprobaciones antes de cada commit**
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
+cargo test --workspace
+```
+
+Las pruebas no abren ventanas: el renderer se prueba dibujando sobre una textura sin ventana.
+
+## 11. Decisiones abiertas
 
 - Licencia del código.
 - Modelo de red para 8 jugadores: servidor con autoridad vs. rollback entre pares.
