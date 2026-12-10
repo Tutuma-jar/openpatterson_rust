@@ -8,8 +8,10 @@
 //! campo; en `docs/formatos.md` está el resumen.
 
 pub mod adpcm;
+pub mod gfx;
 pub mod reader;
 pub mod rsc;
+pub mod sst;
 pub mod taf;
 pub mod tim;
 pub mod tsp;
@@ -73,6 +75,8 @@ pub enum Format {
     Bsd,
     /// Guion de un menú.
     Sst,
+    /// Modelo de un menú.
+    Gfx,
     /// Vídeo.
     Str,
     /// Ejecutable o overlay.
@@ -95,6 +99,7 @@ impl Format {
             "TSP" => Format::Tsp,
             "BSD" => Format::Bsd,
             "SST" => Format::Sst,
+            "GFX" => Format::Gfx,
             "STR" => Format::Str,
             "BIN" | "EXE" => Format::Exe,
             _ if name.to_ascii_uppercase().starts_with("SLUS_") => Format::Exe,
@@ -112,6 +117,7 @@ impl Format {
             Format::Tsp => "TSP",
             Format::Bsd => "BSD",
             Format::Sst => "SST",
+            Format::Gfx => "GFX",
             Format::Str => "STR",
             Format::Exe => "EXE",
             Format::Other => "otro",
@@ -128,6 +134,7 @@ mod tests {
         assert_eq!(Format::from_path("DATA\\MSN1\\LVL1\\1_1.BSD"), Format::Bsd);
         assert_eq!(Format::from_path("global\\sound\\Shell.VAB"), Format::Vab);
         assert_eq!(Format::from_path("SLUS_009.74"), Format::Exe);
+        assert_eq!(Format::from_path("global2\\model\\clerkb.gfx"), Format::Gfx);
         assert_eq!(Format::from_path("SYSTEM.CNF"), Format::Other);
         assert_eq!(Format::from_path("SIN_EXTENSION"), Format::Other);
     }

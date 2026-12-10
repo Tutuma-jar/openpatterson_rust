@@ -3,7 +3,7 @@
 //! variable, la prueba se salta: el repositorio no contiene datos del disco.
 
 use assets::tsp::{NodeKind, Tsp};
-use assets::{Format, rsc::Rsc, taf::Taf, tim, vab::Vab, vb};
+use assets::{Format, gfx, rsc::Rsc, sst, taf::Taf, tim, vab::Vab, vb};
 
 /// Lee un archivo o entrada según su formato. Devuelve el error como texto.
 fn parse(path: &str, data: &[u8]) -> Result<(), String> {
@@ -39,6 +39,18 @@ fn parse(path: &str, data: &[u8]) -> Result<(), String> {
             vb::decode(data);
         }
         Format::Tsp => tsp(&Tsp::parse(data).map_err(e)?)?,
+        Format::Sst => {
+            let recs = sst::parse(data).map_err(e)?;
+            if recs.first().map(sst::Record::kind) != Some(1) {
+                return Err("el guion no empieza por una pantalla".into());
+            }
+        }
+        Format::Gfx => {
+            let m = gfx::Model::parse(data).map_err(e)?;
+            if m.anims.is_empty() || m.faces.is_empty() {
+                return Err("modelo sin animaciones o sin caras".into());
+            }
+        }
         _ => {}
     }
     Ok(())
