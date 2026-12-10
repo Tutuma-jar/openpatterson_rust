@@ -188,3 +188,86 @@ impl Cuerpos {
             })
     }
 }
+
+/// Distancia de proyección de las manos y el arma del jugador (`Obj_DefaultDraw`: `SetGeomScreen(0x85)`)
+/// y la del mundo (0x190).
+const PROYECCION_MANOS: f32 = 133.0;
+const PROYECCION: f32 = 400.0;
+
+/// El arma en primera persona del jugador que mira (`Player_Draw`): el modelo del arma de su ranura
+/// con la pose de su programa de animación, pegado a la vista.
+#[derive(Default)]
+pub struct ArmaFp {
+    mesh: Option<MeshId>,
+    /// El modelo y la pose (animación, fotograma) de la malla que tiene.
+    actual: Option<(u32, i16, i16)>,
+    /// La altura del ojo del jugador (negativa, +Y abajo) y si se dibuja.
+    ojo: f32,
+    visible: bool,
+}
+
+impl ArmaFp {
+    /// Rehace la malla si el arma o su pose han cambiado. Sin arma, muerto, apuntando con mira o en
+    /// vuelo, no se dibuja (`Player_Draw`: solo con el zum normal).
+    pub fn sync(
+        &mut self,
+        gpu: &mut Gpu,
+        bsd: &Bsd,
+        esc: &sim::escenario::Escenario,
+        mundo: &Mundo,
+        yo: usize,
+    ) {
+        self.visible = false;
+        let Some(j) = mundo.jugadores.get(yo) else {
+            return;
+        };
+        let Some(d) = j.armas.arma(&esc.armas) else {
+            return;
+        };
+        if j.muerte > 0 || j.vuelo || j.armas.zoom != sim::armas::ZOOM_NORMAL {
+            return;
+        }
+        let pose = j.armas.anim.pose;
+        if pose.anim < 0 {
+            return;
+        }
+        self.ojo = j.ojo as f32;
+        let clave = (d.modelo, pose.anim, pose.fotograma);
+        if self.actual != Some(clave) {
+            let Some(data) = bsd.obj_def(d.modelo).and_then(|def| {
+                malla(
+                    bsd,
+                    def,
+                    usize::try_from(pose.anim).ok()?,
+                    usize::try_from(pose.fotograma).ok()?,
+                )
+            }) else {
+                return;
+            };
+            match self.mesh {
+                Some(m) => gpu.update_mesh(m, &data),
+                None => self.mesh = Some(gpu.create_mesh(&data)),
+            }
+            self.actual = Some(clave);
+        }
+        self.visible = true;
+    }
+
+    pub fn mesh(&self) -> Option<MeshId> {
+        self.mesh
+    }
+
+    /// El arma vista desde `camera`: el modelo (pies en el origen, +Y abajo) con el ojo en la cámara, en
+    /// el espacio de la vista y con x e y escaladas a la proyección de las manos (lo mismo que
+    /// proyectarlo con 0x85 en vez de 0x190).
+    pub fn draw(&self, camera: &render::Camera) -> Option<Draw> {
+        let mesh = self.mesh.filter(|_| self.visible)?;
+        let k = PROYECCION_MANOS / PROYECCION;
+        let local = Mat4::from_scale(Vec3::new(k, -k, 1.0))
+            * Mat4::from_translation(Vec3::new(0.0, -self.ojo, 0.0));
+        Some(Draw {
+            mesh,
+            model: camera.view().inverse() * local,
+        })
+    }
+}

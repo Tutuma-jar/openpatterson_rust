@@ -59,6 +59,10 @@ struct Escena {
     personajes: personajes::Personajes,
     /// Los demás jugadores.
     cuerpos: personajes::Cuerpos,
+    /// El arma en primera persona.
+    arma: personajes::ArmaFp,
+    /// La malla del modelo de cada clase de recogible (índice de `Escenario::recogibles`) y su escala.
+    recogibles: Vec<Option<(MeshId, [i32; 3])>>,
     sky: Option<cielo::SkyMeshes>,
 }
 
@@ -274,6 +278,7 @@ impl Visor {
                 .copied()
                 .chain(old.personajes.meshes())
                 .chain(old.cuerpos.meshes())
+                .chain(old.arma.mesh())
                 .chain(old.sky.iter().flat_map(|s| s.meshes()))
             {
                 gpu.free_mesh(id);
@@ -315,7 +320,25 @@ impl Visor {
             };
             objetos.push(Draw { mesh, model });
         }
+        // Los recogibles: el modelo de su clase, que es rígido.
+        let recogibles = escenario
+            .recogibles
+            .iter()
+            .map(|c| {
+                let def = nivel.bsd.obj_def(c.modelo?)?;
+                let mesh = *por_def.entry(def.id).or_insert_with(|| {
+                    render::escena::objdef_mesh(def).map(|m| {
+                        let id = gpu.create_mesh(&m);
+                        model_meshes.push(id);
+                        id
+                    })
+                });
+                Some((mesh?, def.scale))
+            })
+            .collect();
         let personajes = personajes_de(gpu, &nivel, &mundo, &mut sin_malla);
+        let mut arma = personajes::ArmaFp::default();
+        arma.sync(gpu, &nivel.bsd, &escenario, &mundo, self.yo);
         let mut cuerpos = personajes::Cuerpos::new(gpu, &nivel);
         cuerpos.sync(&mundo, self.yo);
         log::info!(
@@ -352,6 +375,8 @@ impl Visor {
             objetos,
             personajes,
             cuerpos,
+            arma,
+            recogibles,
             sky,
         });
     }
@@ -486,6 +511,8 @@ impl Visor {
         }
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.mundo);
+        e.arma
+            .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
         if let Some(s) = &mut e.sky {
             s.tick(gpu);
         }
@@ -574,6 +601,8 @@ impl Visor {
         }
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.mundo);
+        e.arma
+            .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
         e.cuerpos.sync(&e.mundo, self.yo);
         e.cuerpos.sync(&e.mundo, self.yo);
         if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
@@ -631,11 +660,22 @@ impl Visor {
         }
     }
 
-    /// Los compartimentos, los objetos y, centrados en el ojo, las estrellas y la luna.
-    fn draws(&self, eye: Vec3, alpha: f32) -> Vec<Draw> {
+    /// Los compartimentos, los objetos, los recogibles, los personajes, centrados en el ojo las
+    /// estrellas y la luna, y al final el arma en primera persona.
+    fn draws(&self, camera: &Camera, alpha: f32) -> Vec<Draw> {
         let Some(e) = &self.escena else {
             return Vec::new();
         };
+        let eye = camera.pos;
+        let recogibles = e.mundo.recogibles.iter().filter_map(|r| {
+            let (mesh, scale) = (*e.recogibles.get(usize::from(r.clase))?)?;
+            let pos = [r.pos.x, r.pos.y, r.pos.z].map(|c| c.entero() as i16);
+            let rot = r.rot.map(|a| a.unidades() as i16);
+            Some(Draw {
+                mesh,
+                model: render::escena::obj_matrix(pos, rot, scale),
+            })
+        });
         let sky = e.sky.iter().flat_map(|s| s.meshes()).map(|mesh| Draw {
             mesh,
             model: Mat4::from_translation(eye),
@@ -647,6 +687,8 @@ impl Visor {
         .chain(e.objetos.iter().copied())
         .chain(e.personajes.draws())
         .chain(e.cuerpos.draws(alpha))
+        .chain(recogibles)
+        .chain(e.arma.draw(camera))
         .collect()
     }
 
@@ -672,7 +714,7 @@ impl Visor {
             self.fin_de_tick();
         }
         let camera = self.camera;
-        let draws = self.draws(camera.pos, 1.0);
+        let draws = self.draws(&camera, 1.0);
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);
         let img = self.renderer.capture(&frame);
@@ -873,7 +915,7 @@ impl App for Visor {
             pitch: self.prev.pitch + (self.camera.pitch - self.prev.pitch) * alpha,
             ..self.camera
         };
-        let draws = self.draws(camera.pos, alpha);
+        let draws = self.draws(&camera, alpha);
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);
         self.window.pre_present_notify();
