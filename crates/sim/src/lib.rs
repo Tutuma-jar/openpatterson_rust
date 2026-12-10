@@ -2,6 +2,7 @@
 //! y sin depender del orden de tablas hash. Las mismas entradas dan el mismo resultado en escritorio
 //! y en el navegador.
 
+pub mod bot;
 pub mod colores;
 pub mod comando;
 pub mod entidad;

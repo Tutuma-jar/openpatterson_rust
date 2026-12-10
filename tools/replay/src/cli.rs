@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use sim::rand::Rand;
-use sim::{Arranque, Comando, Grabacion, Traza, accion};
+use sim::{Arranque, Comando, Grabacion, Traza};
 
 type Disco = disc::Disc<std::io::BufReader<std::fs::File>>;
 
@@ -187,8 +187,8 @@ fn generar(args: &[String]) -> Result<(), String> {
             .iter_mut()
             .map(|(c, quedan)| {
                 if *quedan == 0 {
-                    *c = comando_al_azar(&mut r);
-                    *quedan = 5 + r.rand() % 40;
+                    *c = sim::bot::comando_al_azar(&mut r);
+                    *quedan = sim::bot::pasos_al_azar(&mut r);
                 }
                 *quedan -= 1;
                 *c
@@ -199,35 +199,4 @@ fn generar(args: &[String]) -> Result<(), String> {
     std::fs::write(salida, g.to_bytes()).map_err(|e| format!("{salida}: {e}"))?;
     println!("{salida}: nivel {}, {pasos} pasos", g.arranque.nivel);
     Ok(())
-}
-
-/// Un comando que se mantiene unos pasos: casi siempre avanzar, a veces de lado (con botón o con
-/// stick), girando con los ejes o el ratón, y con alguna acción de vez en cuando (las que se pulsan
-/// actúan una vez al empezar).
-fn comando_al_azar(r: &mut Rand) -> Comando {
-    let mut acciones = 0;
-    for (a, probabilidad) in [
-        (accion::SALTAR, 6),
-        (accion::AGACHARSE, 15),
-        (accion::SIGUIENTE_ANIMACION, 20),
-        (accion::REINICIAR, 60),
-    ] {
-        if r.hasta(probabilidad) == 0 {
-            acciones |= a;
-        }
-    }
-    let boton = |r: &mut Rand| [0, 127, -127][r.hasta(3) as usize];
-    Comando {
-        acciones,
-        andar: if r.hasta(4) == 0 { 0 } else { 127 },
-        lateral: if r.hasta(2) == 0 {
-            boton(r)
-        } else {
-            r.con_signo(128) as i8 / 2
-        },
-        girar: if r.hasta(3) == 0 { boton(r) } else { 0 },
-        mirar: if r.hasta(6) == 0 { boton(r) } else { 0 },
-        guinada: r.con_signo(0x10_0000 * 24),
-        cabeceo: r.con_signo(0x10_0000 * 4),
-    }
 }
