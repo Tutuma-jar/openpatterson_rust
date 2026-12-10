@@ -1,0 +1,16 @@
+[package]
+name = "sim"
+description = "Núcleo determinista: punto fijo, entidades, comandos por jugador y estado serializable"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+disc.workspace = true
+assets.workspace = true
+
+[lints]
+workspace = true
