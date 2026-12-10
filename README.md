@@ -201,6 +201,19 @@ trunk serve        # http://127.0.0.1:8080, recompila al cambiar cualquier crate
 trunk build --release
 ```
 
+**Extraer el disco** (hace falta la imagen propia del juego: `.cue`/`.bin` o `.iso`)
+
+```sh
+cargo run -p extract --release -- list   "<imagen>.cue"
+cargo run -p extract --release -- export "<imagen>.cue" salida   # --filtro MSN1, --sin-video, --sin-crudos
+```
+
+`export` deja en `salida/disco/` cada archivo tal cual y en `salida/convertido/` lo convertido: TIM a PNG,
+texturas y VRAM de cada nivel, sonidos a WAV, vídeos a fotogramas PNG y WAV, geometría a OBJ y escenas,
+menús y ejecutables a texto y JSON. `salida/informe.txt` cuenta lo exportado por formato y lista los
+fallos; si hay alguno, el código de salida es 1. Los formatos se describen en
+[`docs/formatos.md`](docs/formatos.md).
+
 **Comprobaciones antes de cada commit**
 
 ```sh
@@ -211,6 +224,10 @@ cargo test --workspace
 ```
 
 Las pruebas no abren ventanas: el renderer se prueba dibujando sobre una textura sin ventana.
+
+Con `OPENPATTERSON_DISC=<imagen>.cue`, `cargo test --release` también pasa todos los archivos del
+disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s). Sin la variable, esas pruebas se
+saltan: el repositorio no contiene datos del disco.
 
 ## 11. Decisiones abiertas
 

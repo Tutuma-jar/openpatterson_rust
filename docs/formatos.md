@@ -1,0 +1,74 @@
+# Formatos del disco
+
+Resumen de los formatos que lee `assets` y de dónde sale cada uno en la descompilación
+([moh_decomp](https://github.com/Tutuma-jar/moh_decomp)). El detalle campo a campo está en los
+comentarios de cada módulo. Todo es little-endian, con punteros de 4 bytes.
+
+## El disco
+
+Una sola pista MODE2/2352 sin audio CD-DA. El juego busca cada archivo por su ruta ISO9660 (no hay tabla
+propia ni posiciones fijas: `CdGetRootDir`, `CdFindInDir`, `CdSearchFile`). Casi todos los sectores son
+Mode 2 Form 1 (2048 bytes de datos). Los `.STR` mezclan sectores de vídeo Form 1 con audio XA en Form 2,
+así que solo se leen enteros desde una imagen `.bin` en bruto.
+
+Crate `disc`: `open_path` (`.cue`, `.bin` o `.iso`), `Disc::files`, `read_file`, `read_entry` y
+`read_file_raw`.
+
+## Formatos
+
+| Formato | Dónde está | Módulo | Fuente en el decomp |
+|---|---|---|---|
+| TIM | Imágenes sueltas (pantallas de fin), dentro de TAF y RSC | `tim` | `Tim_UploadList`, `TexList_Create` |
+| RSC | Recursos de los menús (`DATA\GLOBAL*.RSC`, `DATA\SCR*`) | `rsc` | `shell.h` `Rsc`/`RscEntry`, `Rsc_Load` |
+| VAB | Bancos de sonido (dentro de TAF y de `GLOBAL.RSC`) | `vab`, `adpcm` | `level.h` `VabHdr`/`VabTone`, `Sound_LoadBank` |
+| VB | Música de cada nivel | `vb`, `adpcm` | `Music_Start`, `docs/motor/sonido.md` |
+| TAF | Texturas y bancos de sonido de un nivel | `taf` | `LoadScene`, `SceneDef_LoadSoundBanks` |
+| TSP | Geometría de un compartimento y su zona de colisión | `tsp` | `level.h` `TspHeader`…`TexAnimDef`, `Zone_Init` |
+| BSD | Escena: objetos, esqueletos, animaciones, entidades, puntos, caminos, guiones | `bsd` | `level.h` `SceneDef`/`ObjDef`, `ObjDef_Relocate`, `CdLoadFileBestFit` |
+| SST | Guiones de los menús (en `GLOBAL.RSC`) | `sst` | `shell.h` `REC_*`, `Menu_Parse` |
+| GFX | Modelos de los menús (en `GLOBAL2.RSC`) | `gfx` | `shell.h` `ModelHdr`, `Model_Load` |
+| STR | Vídeos (MDEC versión 2 y audio XA) | `movie` | `shell.h` `StHEADER`, `Movie_Play` |
+| EXE | `SLUS_009.74` (PS-X EXE) y los overlays `SHELL`, `LEVEL`, `LEVEL2P` | `exe` | `LoadOverlayFile`, `g_Overlays` |
+
+No hay compresión general. Lo único empaquetado son los cuaterniones de las poses (12 bits por
+componente, `Pose_Unpack`), los índices de vértice de las mallas (10 bits) y el vídeo (VLC del MDEC).
+
+## Lo que no dice el decomp
+
+Hallazgos al leer el disco completo. Cada uno está comentado también junto a su campo.
+
+- **TIM:** cinco TIM de los menús (por ejemplo `mpostmis\redbox.tim`) declaran una longitud menor que
+  la de sus píxeles. La SHELL mide por el rectángulo (`GsGetTimInfo`), y aquí se hace igual.
+- **TSP:**
+  - No hay normales: `numNormals` vale 0 en los 220 archivos. Las únicas están en la zona de colisión.
+  - Los vértices son `SVECTOR` de 8 bytes; el cuarto valor siempre es 0x68.
+  - `CompPoly` (`comp_draw.h`) tiene los nombres desplazados. El orden real es el de `TspFace`: uv0,
+    clut, uv1, tpage, uv2.
+  - Las coordenadas de `ZoneFile` llevan signo aunque se declaren `u16`.
+- **BSD:**
+  - La palabra que sigue a `SceneDef` es el número de `ObjDef`, que siempre vale el número de partes
+    más 1.
+  - `MsgTable.unused4` es el número de guiones. Un desplazamiento 0 indica que ese guion falta.
+  - La palabra +0x4 de `EntityDef` es su tamaño.
+  - El color del cielo va en el orden r, b, g.
+  - Los `.BSD` de personajes de LEVEL2P traen una copia de las entidades del nivel de origen, que no
+    se usa. Su `animDataSize` se sale del archivo.
+  - Los bits 30–31 de los índices de `MeshTri` valen siempre 3.
+- **GFX:**
+  - El campo +0xC coincide con el número de fotogramas de la última animación.
+  - Cada cara empieza por 0x0013.
+- **SST:** ningún guion usa los registros Box (4), SubImage (6) ni Overlay (0xC); solo se han probado
+  con datos sintéticos.
+- **STR:**
+  - Todos los vídeos son de 320×240 y bitstream versión 2.
+  - El audio es XA estéreo de 4 bits a 37 800 Hz.
+  - `frameSize` no indica los bytes comprimidos del fotograma.
+- **Overlays:** sus ids son 5 (LEVEL), 6 (LEVEL2P) y 7 (SHELL).
+
+## Pendiente para fases posteriores
+
+- Los programas de animación (`AnimDef`) se guardan como palabras sin separar. El largo de cada orden
+  está en `k_AnimOpWords`, una tabla del overlay, y se leerá en la fase de animación.
+- El bytecode de los guiones de nivel se lee sin interpretar; se interpretará en la fase 8.
+- Las tablas de jugabilidad (`g_Weapons`, `g_EnemyWeapons`…) están en el `.data` de los overlays.
+  `exe::Image::offset` ya traduce sus direcciones; se leerán en las fases 6 y 7.
