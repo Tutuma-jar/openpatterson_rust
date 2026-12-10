@@ -1,7 +1,9 @@
 //! Dibuja triángulos sin ventana y comprueba los píxeles contra la VRAM de `assets`.
 
 use assets::tim::{Block, Vram, rgba5551};
-use render::{Camera, Draw, Fog, Frame, Gpu, Image, MeshData, Tri, TriTex};
+use render::{
+    Camera, Draw, Fog, Frame, Gpu, HudViewport, Image, MeshData, Prim2d, Tex2d, Tri, TriTex,
+};
 
 const W: u32 = 256;
 const H: u32 = 192;
@@ -338,4 +340,128 @@ fn niebla_hacia_el_color_lejano() {
         "{:?}",
         img.pixel(W / 2, H / 2)
     );
+}
+
+/// Solo el HUD sobre el color de fondo, en una ventana de `w` × `h`.
+fn draw_hud(gpu: &mut Gpu, hud: &[Prim2d], clear: [u8; 3], w: u32, h: u32) -> Image {
+    let camera = Camera::default();
+    gpu.capture_with_hud(
+        &Frame {
+            camera: &camera,
+            clear,
+            sky: None,
+            fog: None,
+            anim_colors: None,
+            draws: &[],
+        },
+        hud,
+        w,
+        h,
+    )
+}
+
+#[test]
+fn hud_cuadro_linea_y_sprite() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let (vram, pages) = vram_de_prueba();
+    upload(&gpu, &vram);
+    let (clut, tpage) = pages[0];
+    let clear = [10, 20, 30];
+    let hud = [
+        // POLY_F4 de 100 a 140 × 50 a 70.
+        Prim2d::F4 {
+            xy: [[100, 50], [140, 50], [100, 70], [140, 70]],
+            color: [200, 40, 40],
+            blend: None,
+        },
+        // LINE_F2 de (10, 100) a (20, 100), extremos incluidos.
+        Prim2d::LineF2 {
+            a: [10, 100],
+            b: [20, 100],
+            color: [40, 200, 40],
+            blend: None,
+        },
+        // SPRT de 32 × 16 con los téxeles desde (16, 0).
+        Prim2d::Sprt {
+            xy: [200, 100],
+            size: [32, 16],
+            uv: [16, 0],
+            tex: Tex2d { clut, tpage },
+            color: [128; 3],
+            blend: None,
+        },
+        // Suma sobre el fondo.
+        Prim2d::F3 {
+            xy: [[300, 10], [400, 10], [300, 60]],
+            color: [50, 50, 50],
+            blend: Some(1),
+        },
+    ];
+    // 640 × 480: un píxel del HUD es 1,25 × 2 de la imagen; se mira el centro de cada uno.
+    let img = draw_hud(&mut gpu, &hud, clear, 640, 480);
+    let vp = HudViewport::new(640, 480);
+    let px = |x: u32, y: u32| {
+        let (wx, wy) = vp.to_window(x as f32 + 0.5, y as f32 + 0.5);
+        img.pixel(wx as u32, wy as u32)
+    };
+    let fondo = [10, 20, 30, 255];
+    assert!(
+        near(px(100, 50), [200, 40, 40, 255], 1),
+        "{:?}",
+        px(100, 50)
+    );
+    assert!(
+        near(px(139, 69), [200, 40, 40, 255], 1),
+        "{:?}",
+        px(139, 69)
+    );
+    assert_eq!(px(140, 60), fondo);
+    assert_eq!(px(120, 70), fondo);
+    // La línea: sus 11 píxeles y nada por encima, por debajo ni más allá de los extremos.
+    for x in 10..=20 {
+        assert!(
+            near(px(x, 100), [40, 200, 40, 255], 1),
+            "x {x}: {:?}",
+            px(x, 100)
+        );
+    }
+    assert_eq!(px(9, 100), fondo);
+    assert_eq!(px(21, 100), fondo);
+    assert_eq!(px(15, 99), fondo);
+    assert_eq!(px(15, 101), fondo);
+    // El sprite, un téxel por píxel.
+    for (x, y) in [(200, 100), (204, 104), (231, 115)] {
+        let (u, v) = ((x - 200 + 16) as u8, (y - 100) as u8);
+        let want = rgba5551(vram.texel(tpage, clut, u, v));
+        assert!(
+            near(px(x, y), want, 2),
+            "({x}, {y}): {:?} ≠ {want:?}",
+            px(x, y)
+        );
+    }
+    assert_eq!(px(232, 104), fondo);
+    assert_eq!(px(204, 116), fondo);
+    // Suma: fondo + 50.
+    assert!(near(px(320, 20), [60, 70, 80, 255], 1), "{:?}", px(320, 20));
+}
+
+#[test]
+fn hud_en_el_4_3_central() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    // Toda la pantalla del HUD en una ventana de 16:9: solo se llena el 4:3 del centro.
+    let hud = [Prim2d::F4 {
+        xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
+        color: [255, 255, 0],
+        blend: None,
+    }];
+    let img = draw_hud(&mut gpu, &hud, [0, 0, 255], 640, 360);
+    // 4:3 de 480 × 360 desde x = 80.
+    assert_eq!(img.pixel(79, 180), [0, 0, 255, 255]);
+    assert_eq!(img.pixel(80, 0), [255, 255, 0, 255]);
+    assert_eq!(img.pixel(559, 359), [255, 255, 0, 255]);
+    assert_eq!(img.pixel(560, 180), [0, 0, 255, 255]);
 }

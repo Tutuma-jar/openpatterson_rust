@@ -21,6 +21,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   detrás de la cámara (en los modelos, `vz < 0`); aquí se recorta en el plano cercano.
 - **Pantalla ancha.** El campo de visión vertical es el del original (240 líneas con la proyección
   0x190); a más de 4:3 se ve más a los lados.
+- **El HUD, en el 4:3 central.** El HUD del original es una pantalla de 512 × 240
+  (`Panel_Create(0, 0, 0x200, 0xF0, …)`) que la tele muestra a 4:3. Aquí ese 4:3 se ajusta a la
+  ventana (todo el alto; todo el ancho si es más estrecha) y se centra (`render::HudViewport`): en
+  pantalla ancha el mundo llega a los bordes pero las esquinas del HUD se quedan donde caerían en una
+  tele 4:3, con la mira en el centro y sin estirar nada. Llevarlas a los bordes sería cambiar el
+  origen de las primitivas de cada esquina, no el pase 2D.
 
 ## Mundo
 

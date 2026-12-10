@@ -4,21 +4,27 @@
 //! [`Renderer`] lo hace sobre la ventana y [`Gpu::capture`] sobre una textura sin ventana (pruebas y
 //! capturas). Se dibuja en un formato sin sRGB y se escriben los colores de la PS1 tal cual: la mezcla
 //! semitransparente queda en el mismo espacio de color que en la consola.
+//!
+//! Encima del mundo va el HUD ([`hud`]): una lista de [`Prim2d`] por fotograma, que se pasa a
+//! [`Renderer::render_with_hud`] o a [`Gpu::capture_with_hud`].
 
 mod camara;
 pub mod cielo;
 pub mod escena;
+pub mod hud;
 mod mundo;
 
 use std::fmt;
 
 pub use camara::{Camera, TAN_HALF_FOV_Y};
 pub use glam;
+pub use hud::{HudViewport, Prim2d, Tex2d};
 pub use mundo::{
     Draw, FACE_MODEL, FACE_NO_ANIM, FACE_SEMI, FACE_SKY, FACE_UNTEXTURED, Fog, Frame, MeshData,
     MeshId, Tri, TriTex, Vertex,
 };
 
+use hud::Hud;
 use mundo::{DEPTH_FORMAT, World};
 
 /// Error al iniciar el renderer.
@@ -122,16 +128,19 @@ pub struct Gpu {
     queue: wgpu::Queue,
     format: wgpu::TextureFormat,
     world: World,
+    hud: Hud,
 }
 
 impl Gpu {
     fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let world = World::new(&device, format);
+        let hud = Hud::new(&device, format, world.vram());
         Self {
             device,
             queue,
             format,
             world,
+            hud,
         }
     }
 
@@ -159,6 +168,20 @@ impl Gpu {
         }
     }
 
+    /// El mundo y luego el HUD.
+    fn draw(
+        &mut self,
+        target: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        size: (u32, u32),
+        frame: &Frame,
+        hud: &[Prim2d],
+    ) {
+        self.world
+            .draw(&self.device, &self.queue, target, depth, size, frame);
+        self.hud.draw(&self.device, &self.queue, target, size, hud);
+    }
+
     pub fn create_mesh(&mut self, data: &MeshData) -> MeshId {
         self.world.create_mesh(&self.device, data)
     }
@@ -175,6 +198,17 @@ impl Gpu {
 
     /// Dibuja `frame` sobre una textura de `width` × `height` sin ventana y devuelve la imagen.
     pub fn capture(&mut self, frame: &Frame, width: u32, height: u32) -> Image {
+        self.capture_with_hud(frame, &[], width, height)
+    }
+
+    /// Como [`Gpu::capture`], con las primitivas del HUD encima.
+    pub fn capture_with_hud(
+        &mut self,
+        frame: &Frame,
+        hud: &[Prim2d],
+        width: u32,
+        height: u32,
+    ) -> Image {
         let (width, height) = (width.max(1), height.max(1));
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("captura"),
@@ -193,14 +227,7 @@ impl Gpu {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let depth = depth_view(&self.device, width, height);
-        self.world.draw(
-            &self.device,
-            &self.queue,
-            &view,
-            &depth,
-            (width, height),
-            frame,
-        );
+        self.draw(&view, &depth, (width, height), frame, hud);
 
         let row = width * 4;
         let padded =
@@ -353,6 +380,11 @@ impl Renderer {
     /// Dibuja un fotograma. Devuelve `false` si se ha saltado (ventana tapada, superficie
     /// reconfigurada…).
     pub fn render(&mut self, frame: &Frame) -> bool {
+        self.render_with_hud(frame, &[])
+    }
+
+    /// Como [`Renderer::render`], con las primitivas del HUD encima del mundo.
+    pub fn render_with_hud(&mut self, frame: &Frame, hud: &[Prim2d]) -> bool {
         let surface_frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) => f,
             wgpu::CurrentSurfaceTexture::Suboptimal(f) => {
@@ -373,21 +405,20 @@ impl Renderer {
                 format: Some(self.view_format),
                 ..Default::default()
             });
-        self.gpu.world.draw(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &view,
-            &self.depth,
-            (self.config.width, self.config.height),
-            frame,
-        );
+        let size = (self.config.width, self.config.height);
+        self.gpu.draw(&view, &self.depth, size, frame, hud);
         self.gpu.queue.present(surface_frame);
         true
     }
 
     /// Dibuja `frame` sin presentarlo y devuelve la imagen, al tamaño de la ventana.
     pub fn capture(&mut self, frame: &Frame) -> Image {
+        self.capture_with_hud(frame, &[])
+    }
+
+    /// Como [`Renderer::capture`], con las primitivas del HUD encima.
+    pub fn capture_with_hud(&mut self, frame: &Frame, hud: &[Prim2d]) -> Image {
         let (w, h) = self.size();
-        self.gpu.capture(frame, w, h)
+        self.gpu.capture_with_hud(frame, hud, w, h)
     }
 }

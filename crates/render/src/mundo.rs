@@ -202,6 +202,43 @@ struct SkyUniforms {
     size: [f32; 4],
 }
 
+/// Un módulo con `psx.wgsl` (VRAM, téxel y mezcla de la PS1) delante de `src`.
+pub(crate) fn psx_shader(device: &wgpu::Device, label: &str, src: &str) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl([include_str!("psx.wgsl"), src].concat().into()),
+    })
+}
+
+/// Mezcla del pipeline para el modo semitransparente `modo` (0–3) de la PS1; el shader da el alfa
+/// (`mezcla_alfa` en `psx.wgsl`).
+pub(crate) fn psx_blend(modo: u8) -> wgpu::BlendState {
+    use wgpu::BlendFactor as F;
+    use wgpu::BlendOperation as O;
+    let (src, dst, op) = match modo & 3 {
+        // fondo/2 + cara/2 (alfa 0,5)
+        0 => (F::SrcAlpha, F::OneMinusSrcAlpha, O::Add),
+        // fondo + cara
+        1 => (F::One, F::One, O::Add),
+        // fondo − cara
+        2 => (F::One, F::One, O::ReverseSubtract),
+        // fondo + cara/4 (alfa 0,25)
+        _ => (F::SrcAlpha, F::One, O::Add),
+    };
+    wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: src,
+            dst_factor: dst,
+            operation: op,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: F::Zero,
+            dst_factor: F::One,
+            operation: O::Add,
+        },
+    }
+}
+
 /// Pipelines, VRAM y mallas.
 pub(crate) struct World {
     sky: wgpu::RenderPipeline,
@@ -224,7 +261,7 @@ const OBJECTS_INITIAL: u64 = 256;
 
 impl World {
     pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("mundo.wgsl"));
+        let shader = psx_shader(device, "mundo", include_str!("mundo.wgsl"));
 
         let vram = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("vram"),
@@ -359,48 +396,16 @@ impl World {
             })
         };
 
-        let mix = |src, dst, op| {
-            Some(wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: src,
-                    dst_factor: dst,
-                    operation: op,
-                },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-            })
-        };
-        use wgpu::BlendFactor as F;
-        use wgpu::BlendOperation as O;
         let opaque = pipeline("mundo: opaco", 0, 0, None);
-        let blend = [
-            // fondo/2 + cara/2 (el shader da alfa 0,5)
-            pipeline(
-                "mundo: mezcla media",
-                1,
-                0,
-                mix(F::SrcAlpha, F::OneMinusSrcAlpha, O::Add),
-            ),
-            // fondo + cara
-            pipeline("mundo: suma", 1, 1, mix(F::One, F::One, O::Add)),
-            // fondo − cara
-            pipeline(
-                "mundo: resta",
-                1,
-                2,
-                mix(F::One, F::One, O::ReverseSubtract),
-            ),
-            // fondo + cara/4 (el shader da alfa 0,25)
-            pipeline(
-                "mundo: suma de un cuarto",
-                1,
-                3,
-                mix(F::SrcAlpha, F::One, O::Add),
-            ),
+        let labels = [
+            "mundo: mezcla media",
+            "mundo: suma",
+            "mundo: resta",
+            "mundo: suma de un cuarto",
         ];
+        let blend = std::array::from_fn(|modo| {
+            pipeline(labels[modo], 1, modo as u32, Some(psx_blend(modo as u8)))
+        });
 
         // El degradado del cielo: a pantalla completa, antes que nada y sin tocar la profundidad.
         let sky_shader = device.create_shader_module(wgpu::include_wgsl!("cielo.wgsl"));
@@ -483,6 +488,11 @@ impl World {
             object_stride,
             meshes: Vec::new(),
         }
+    }
+
+    /// La textura de la VRAM (1024 × 512, `R16Uint`).
+    pub(crate) fn vram(&self) -> &wgpu::Texture {
+        &self.vram
     }
 
     fn object_buffer(
