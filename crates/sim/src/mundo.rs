@@ -8,7 +8,9 @@ use crate::comando::{Comando, accion};
 use crate::entidad::{Entidad, Tabla};
 use crate::escenario::Escenario;
 use crate::fijo::Angulo;
+use crate::fijo::Vec3Fx;
 use crate::jugador::{Inicio, Jugador};
+use crate::objetos;
 use crate::rand::Rand;
 
 /// Todo el estado de la simulación.
@@ -56,16 +58,22 @@ impl Mundo {
     pub fn paso(&mut self, esc: &Escenario, comandos: &[Comando]) {
         self.paso = self.paso.wrapping_add(1);
         let mut siguiente = false;
+        let mut antes = Vec::with_capacity(self.jugadores.len());
         for (i, j) in self.jugadores.iter_mut().enumerate() {
             let c = comandos.get(i).copied().unwrap_or_default();
             let pulsadas = c.acciones & !j.previo.acciones;
             j.previo = c;
             siguiente |= pulsadas & accion::SIGUIENTE_ANIMACION != 0;
             let Some(e) = self.entidades.get_mut(j.entidad) else {
+                antes.push(Vec3Fx::CERO);
                 continue;
             };
+            antes.push(e.pos);
             j.paso(esc, e, &c, pulsadas);
+            // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
+            j.sobre = false;
         }
+        self.choques(esc, &antes);
         for e in self.entidades.iter_mut() {
             if let Some(a) = &mut e.anim {
                 if siguiente {
@@ -78,6 +86,47 @@ impl Mundo {
         if let Some(c) = &mut self.colores {
             c.paso();
         }
+    }
+
+    /// La pasada de choques después de mover a todos (`Obj_CollideAll`): cada jugador con los que le
+    /// siguen y con las cajas de los objetos. Los que vuelan no chocan.
+    fn choques(&mut self, esc: &Escenario, antes: &[Vec3Fx]) {
+        let datos: Vec<Option<([i16; 3], Vec3Fx)>> = self
+            .jugadores
+            .iter()
+            .map(|j| {
+                let e = self.entidades.get(j.entidad)?;
+                (!j.vuelo).then(|| (objetos::limites(j, e), e.pos))
+            })
+            .collect();
+        for i in 0..self.jugadores.len() {
+            let Some((centro, _)) = datos[i] else {
+                continue;
+            };
+            for k in i + 1..self.jugadores.len() {
+                let Some((otro, _)) = datos[k] else {
+                    continue;
+                };
+                if !objetos::se_tocan(centro, objetos::RADIO_LIMITES, otro, objetos::RADIO_LIMITES)
+                {
+                    continue;
+                }
+                let (pi, pk) = (self.pos_jugador(i), self.pos_jugador(k));
+                objetos::apartar(&mut self.jugadores[i], pi, pk);
+                objetos::apartar(&mut self.jugadores[k], pk, pi);
+            }
+            let j = &mut self.jugadores[i];
+            let Some(e) = self.entidades.get_mut(j.entidad) else {
+                continue;
+            };
+            for caja in &esc.cajas {
+                objetos::chocar(caja, j, e, centro, antes[i]);
+            }
+        }
+    }
+
+    fn pos_jugador(&self, i: usize) -> Vec3Fx {
+        self.entidad_jugador(i).map_or(Vec3Fx::CERO, |e| e.pos)
     }
 
     /// El estado serializado.
@@ -224,7 +273,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xBD6B_C578_5AD0_97D1);
+        assert_eq!(m.huella(), 0x40FD_7ABB_8FDD_8237);
     }
 
     #[test]

@@ -41,6 +41,15 @@ fn partidas_de_la_mision_1() {
         };
         assert_eq!(esc.escaleras.len(), escaleras, "{id}: escaleras");
         assert!(esc.escaleras.iter().all(|l| l.radio > 0 && l.alto > 0));
+        // Las cajas de los objetos: en 1_1, 13 objetos, 3 sólidos y 2 cajas sin modelo; en 1_2, 12
+        // objetos y 8 cajas; en 1_3, una caja (el resto se rompe y no choca).
+        let cajas = match id {
+            "1_1" => 18,
+            "1_2" => 20,
+            _ => 1,
+        };
+        assert_eq!(esc.cajas.len(), cajas, "{id}: cajas");
+        assert!(esc.cajas.iter().all(|c| c.radio > 15 && c.lo != c.hi));
         let suelo = sim::suelo::suelo(&esc, Vec3Fx::de_unidades(pos)).expect("suelo en el inicio");
         let d = i32::from(pos[1]) - suelo.altura;
         assert!(

@@ -165,6 +165,9 @@ pub struct Jugador {
     pub en_escalera: bool,
     /// Modo vuelo de desarrollo: sin gravedad ni choques, como la cámara libre del visor.
     pub vuelo: bool,
+    /// Apoyado encima de un objeto desde la última pasada de choques (`RIDE_ON` y `hParent`): no
+    /// busca el suelo del escenario ni cambia de altura al agacharse.
+    pub sobre: bool,
 }
 
 impl Jugador {
@@ -192,6 +195,7 @@ impl Jugador {
             dentro: None,
             en_escalera: false,
             vuelo: false,
+            sobre: false,
         }
     }
 
@@ -302,15 +306,18 @@ impl Jugador {
             if self.ojo == self.ojo_meta && self.agachado {
                 self.agacharse();
             }
-        } else if self.agachado {
+        } else if self.agachado && !self.sobre {
             self.altura = ALTURA_AGACHADO;
         }
     }
 
-    /// `Player_Crouch` (0x800798AC): altura de agachado y ejes de andar y de lado a la cuarta parte.
+    /// `Player_Crouch` (0x800798AC): altura de agachado (si no está encima de un objeto) y ejes de
+    /// andar y de lado a la cuarta parte.
     fn agacharse(&mut self) {
         self.agachado = true;
-        self.altura = ALTURA_AGACHADO;
+        if !self.sobre {
+            self.altura = ALTURA_AGACHADO;
+        }
         for k in [ANDAR, LATERAL] {
             self.ejes[k].max = BASE[k] >> 2;
         }
@@ -415,7 +422,13 @@ impl Jugador {
             self.vel.z = Fx::CERO;
         }
 
-        // Suelo: sin suelo debajo, vuelve atrás (un borde o fuera del mapa).
+        // Suelo: encima de un objeto no se busca; sin suelo debajo, vuelve atrás (un borde o fuera
+        // del mapa).
+        if self.sobre {
+            self.mov = Vec3Fx::CERO;
+            self.pos_segura = e.pos;
+            return;
+        }
         match suelo(esc, e.pos) {
             None => {
                 e.pos = self.pos_segura;

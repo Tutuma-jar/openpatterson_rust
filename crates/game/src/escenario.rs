@@ -1,16 +1,18 @@
 //! El escenario de la simulación desde un nivel: las zonas de colisión de sus compartimentos y lo
 //! que depende del nivel.
 
+use assets::bsd::ClassExt;
 use assets::tsp::{Axis, FloorNode, Zone};
-use sim::escenario::{Eje, Escalera, Escenario, Nodo, Tri, Zona};
+use sim::escenario::{Caja, Eje, Escalera, Escenario, Nodo, Tri, Zona};
+use sim::fijo::Vec3Fx;
 
 use crate::nivel::Nivel;
 
 /// El escenario del nivel: una zona por compartimento, en su orden (`g_Zones`; los que no tienen, con
-/// una vacía para no mover los índices), y el ojo agachado más alto de la misión 5, nivel 4
+/// una vacía para no mover los índices), las escaleras, las cajas de los objetos fijos y el ojo agachado más alto de la misión 5, nivel 4
 /// (`Player_Update`).
 pub fn escenario(nivel: &Nivel) -> Escenario {
-    Escenario {
+    let mut esc = Escenario {
         zonas: nivel
             .tsps
             .iter()
@@ -22,7 +24,62 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
         } else {
             sim::jugador::OJO_AGACHADO
         },
-    }
+        ..Default::default()
+    };
+    esc.cajas = cajas(nivel, &esc);
+    esc
+}
+
+/// Tipos de objeto (`ObjDef.type`) con caja de choque (decomp: TYPE_PROP, TYPE_SOLID_PROP, TYPE_BOX,
+/// TYPE_BOX2). TYPE_BREAKABLE y TYPE_BOX_GHOST no chocan.
+const TYPE_PROP: i32 = 0x1770;
+const TYPE_SOLID_PROP: i32 = 0x1776;
+const TYPE_BOX: i32 = 0x1777;
+const TYPE_BOX2: i32 = 0x177A;
+
+/// Las cajas de choque de los objetos fijos del nivel, con el escenario `esc` ya con sus zonas.
+///
+/// - Los objetos con modelo (`Prop_Create`, `SolidProp_Create`) usan las esquinas 0 y 7 de su
+///   definición; las cajas sin modelo (`BoxProp_Create`), el tamaño de la entidad centrado en ella.
+/// - Un `TYPE_PROP` a menos de 55 del suelo se pone en él: el original lo hace en la definición de la
+///   entidad al crearlo, así que vale desde que el objeto se vuelve a crear.
+/// - Se crean todas al empezar y no se borran fuera de la vista, y un `TYPE_SOLID_PROP` se queda en la
+///   pose inicial (no corre su programa de animación).
+pub fn cajas(nivel: &Nivel, esc: &Escenario) -> Vec<Caja> {
+    let Some(ents) = nivel.bsd.entities.as_ref() else {
+        return Vec::new();
+    };
+    ents.list
+        .iter()
+        .filter_map(|e| {
+            let d = &e.def;
+            let (ClassExt::Prop { obj_defs, .. } | ClassExt::Enemy { obj_defs, .. }) =
+                &d.script.as_ref()?.class
+            else {
+                return None;
+            };
+            let def = nivel.bsd.obj_def(*obj_defs.first()?)?;
+            let s = d.script.as_ref()?.size;
+            let mut pos = [d.pos[0], d.pos[1], d.pos[2]];
+            let rot = [d.rot[0], d.rot[1], d.rot[2]];
+            let esquina = |c: [i16; 4]| [c[0], c[1], c[2]];
+            let (a, b) = match def.kind {
+                TYPE_PROP | TYPE_SOLID_PROP => (esquina(def.corners[0]), esquina(def.corners[7])),
+                TYPE_BOX | TYPE_BOX2 => {
+                    let h = s.map(|t| (i32::from(t).abs() >> 1) as i16);
+                    (h.map(|t| -t), h)
+                }
+                _ => return None,
+            };
+            if def.kind == TYPE_PROP
+                && let Some(f) = sim::suelo::suelo(esc, Vec3Fx::de_unidades(pos))
+                && (i32::from(pos[1]) - f.altura).abs() < 0x37
+            {
+                pos[1] = f.altura as i16;
+            }
+            Some(Caja::new(pos, rot, a, b))
+        })
+        .collect()
 }
 
 /// `EntityDef.type` de una escalera de mano (decomp: ETYPE_LADDER).

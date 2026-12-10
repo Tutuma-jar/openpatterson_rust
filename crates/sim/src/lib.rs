@@ -12,6 +12,7 @@ mod gte;
 pub mod hash;
 pub mod jugador;
 pub mod mundo;
+pub mod objetos;
 pub mod paredes;
 pub mod rand;
 pub mod suelo;

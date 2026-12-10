@@ -16,3 +16,40 @@ pub(crate) fn punto(fila: [i32; 3], v: [i16; 3]) -> i32 {
         .map(|k| i64::from(fila[k] as i16) * i64::from(v[k]))
         .sum::<i64>() as i32
 }
+
+/// Una matriz de giro de la GTE: 3×3 en 4.12.
+pub(crate) type Matriz = [[i32; 3]; 3];
+
+/// `RotMatrixYXZ` de libgte: Y · X · Z con ángulos de 4096 por vuelta, en 4.12. Con un solo eje es exacta;
+/// el orden de los redondeos con varios sigue la forma habitual de libgte.
+pub(crate) fn rot_yxz(r: [i32; 3]) -> Matriz {
+    use crate::trig::{rcos, rsin};
+    let (sx, cx) = (rsin(r[0]), rcos(r[0]));
+    let (sy, cy) = (rsin(r[1]), rcos(r[1]));
+    let (sz, cz) = (rsin(r[2]), rcos(r[2]));
+    let t = (sy * sx) >> 12;
+    let u = (cy * sx) >> 12;
+    [
+        [
+            (cy * cz + t * sz) >> 12,
+            (t * cz - cy * sz) >> 12,
+            (sy * cx) >> 12,
+        ],
+        [(cx * sz) >> 12, (cx * cz) >> 12, -sx],
+        [
+            (u * sz - sy * cz) >> 12,
+            (sy * sz + u * cz) >> 12,
+            (cy * cx) >> 12,
+        ],
+    ]
+}
+
+/// `rtv0` (`MVMVA` con desplazamiento de 12, sin traslación): MAC1–3 leídos como 32 bits.
+pub(crate) fn girar(m: &Matriz, v: [i16; 3]) -> [i32; 3] {
+    m.map(|f| {
+        ((0..3)
+            .map(|k| i64::from(f[k]) * i64::from(v[k]))
+            .sum::<i64>()
+            >> 12) as i32
+    })
+}

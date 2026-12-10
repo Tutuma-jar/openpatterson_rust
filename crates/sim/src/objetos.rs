@@ -1,0 +1,392 @@
+//! El choque con los objetos fijos y entre jugadores (`src/level/obj_collide.c`). Después de mover a
+//! todos, cada pareja cuyas esferas de límites se tocan se prueba (`Obj_CollideAll`): contra la caja de
+//! seis planos de un objeto, el jugador se apoya en la cara de arriba o se le saca de los lados
+//! (`Obj_Collide`); contra otro jugador, se aparta como el original hace con los soldados
+//! (`Player_OnTouch`).
+//!
+//! Todo en enteros: puntos en unidades recortadas a 16 bits (`SVECTOR`), giros con matrices 4.12 de
+//! la GTE y productos de 32 bits.
+
+use crate::entidad::Entidad;
+use crate::fijo::{Fx, Vec3Fx};
+use crate::gte::{Matriz, girar, punto, rot_yxz};
+use crate::jugador::{ALTURA_AGACHADO, Jugador, RADIO};
+use crate::trig::isqrt;
+
+/// Radio de la esfera de límites del jugador (`boundRadius`, `Player_Init`).
+pub const RADIO_LIMITES: i32 = 200;
+/// Radio con el que el jugador choca con los lados de una caja (`wallRadius`).
+pub const RADIO_PARED: i32 = 0x80;
+/// El centro de la esfera de límites sobre los pies, de pie (`boundLocal.vy`); agachado, en los pies.
+pub const CENTRO_DE_PIE: i32 = -100;
+/// Lo que se aparta como mucho un jugador de otro en un paso (`Player_OnTouch`).
+pub const EMPUJE_MAX: i32 = 0x41;
+
+/// Un plano de una caja (`BoxPlane`): `n · p >> 15 = d` en el espacio del objeto, con la normal hacia
+/// fuera. Cuenta solo si el jugador está en su lado de la caja según los otros planos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plano {
+    /// La cara de arriba (`PLANE_FLOOR`): se puede estar encima. Si no, pared (`PLANE_WALL`).
+    pub suelo: bool,
+    pub n: [i16; 3],
+    pub d: i16,
+    /// Bits de los planos que tienen que tener el centro detrás (`insideMask`, `insideVal`).
+    pub dentro: (u8, u8),
+    /// Bits de los planos que tienen que estar cerca (`nearMask`, `nearVal`).
+    pub cerca: (u8, u8),
+}
+
+/// La caja de choque de un objeto fijo del escenario (`TYPE_PROP`, `TYPE_SOLID_PROP`, `TYPE_BOX`,
+/// `TYPE_BOX2`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caja {
+    /// Posición del objeto en unidades.
+    pub pos: [i16; 3],
+    /// Ángulos del objeto (4096 por vuelta).
+    pub rot: [i16; 3],
+    /// Las esquinas de la caja en el espacio del objeto (`boxLo`, `boxHi`).
+    pub lo: [i16; 3],
+    pub hi: [i16; 3],
+    /// La esfera de límites: centro en el mundo y radio.
+    pub centro: [i16; 3],
+    pub radio: i32,
+    pub planos: [Plano; 6],
+    /// Del objeto al mundo (`Obj.m`, sin la escala) y del mundo al objeto (los ángulos negados).
+    al_mundo: Matriz,
+    al_objeto: Matriz,
+}
+
+impl Caja {
+    /// La caja entre las esquinas `a` y `b` de un objeto en `pos` con ángulos `rot`
+    /// (`Obj_SetBoxFromPoints`, sin margen, y `Obj_UpdateBounds`).
+    pub fn new(pos: [i16; 3], rot: [i16; 3], a: [i16; 3], b: [i16; 3]) -> Self {
+        let d: [i32; 3] = std::array::from_fn(|k| (i32::from(b[k]) - i32::from(a[k])).abs());
+        let radio = (d[0].max(d[1]).max(d[2]) + 0x1E) >> 1;
+        let local: [i16; 3] = std::array::from_fn(|k| (i32::from(a[k]) + (d[k] >> 1)) as i16);
+        let m = 0x7FFF;
+        let plano = |suelo, n, d: i16, dentro, cerca| Plano {
+            suelo,
+            n,
+            d: d.wrapping_abs().wrapping_sub(1),
+            dentro,
+            cerca,
+        };
+        let planos = [
+            plano(true, [0, -m, 0], a[1], (0x3D, 0x3C), (0, 0)),
+            plano(false, [0, m, 0], b[1], (0, 0), (0x3E, 0x3C)),
+            plano(false, [-m, 0, 0], a[0], (0, 0), (0x33, 0x33)),
+            plano(false, [m, 0, 0], b[0], (0, 0), (0x33, 0x33)),
+            plano(false, [0, 0, -m], a[2], (0, 0), (0xF, 0xF)),
+            plano(false, [0, 0, m], b[2], (0, 0), (0xF, 0xF)),
+        ];
+        let al_mundo = rot_yxz(rot.map(i32::from));
+        let al_objeto = rot_yxz(rot.map(|r| -i32::from(r)));
+        let c = girar(&al_mundo, local);
+        Self {
+            pos,
+            rot,
+            lo: a,
+            hi: b,
+            centro: std::array::from_fn(|k| (i32::from(pos[k]) + c[k]) as i16),
+            radio,
+            planos,
+            al_mundo,
+            al_objeto,
+        }
+    }
+
+    /// Un punto del mundo en el espacio del objeto (`Obj_PointsToLocal`).
+    fn a_local(&self, p: [i16; 3]) -> [i16; 3] {
+        let r: [i16; 3] =
+            std::array::from_fn(|k| (i32::from(p[k]) - i32::from(self.pos[k])) as i16);
+        girar(&self.al_objeto, r).map(|c| c as i16)
+    }
+}
+
+/// Parte entera de una posición, recortada a 16 bits.
+fn unidades(p: Vec3Fx) -> [i16; 3] {
+    [p.x, p.y, p.z].map(|c| (c.0 >> 16) as i16)
+}
+
+/// El centro de la esfera de límites del jugador (`Obj_UpdateBounds`): sobre los pies de pie, en ellos
+/// agachado. Su giro no lo mueve: solo tiene altura.
+pub fn limites(j: &Jugador, e: &Entidad) -> [i16; 3] {
+    let mut c = unidades(e.pos);
+    if j.altura != ALTURA_AGACHADO {
+        c[1] = c[1].wrapping_add(CENTRO_DE_PIE as i16);
+    }
+    c
+}
+
+/// Si dos esferas se tocan (`Obj_BoundsTouch`), con los cuadrados de 16 bits de la GTE y su suma de 32.
+pub fn se_tocan(a: [i16; 3], ra: i32, b: [i16; 3], rb: i32) -> bool {
+    if ra == 0 || rb == 0 {
+        return false;
+    }
+    let s = (0..3)
+        .map(|k| {
+            let d = i64::from(b[k].wrapping_sub(a[k]));
+            (d * d) as i32
+        })
+        .fold(0i32, i32::wrapping_add);
+    let r = ra + rb;
+    r.wrapping_mul(r).wrapping_sub(s) > 0
+}
+
+/// Longitud aproximada (`inl_Dist`): el eje mayor más un cuarto de los otros dos.
+fn distancia(v: [i16; 3]) -> i32 {
+    let mut a = v.map(|c| i32::from(c).abs());
+    a.sort_unstable();
+    a[2] + ((a[0] + a[1]) >> 2)
+}
+
+/// El choque del jugador con una caja (`Obj_Collide`, 0x8004B6DC, sin forzar). `centro` es su esfera
+/// de límites del paso y `antes` su posición antes de moverse.
+pub fn chocar(caja: &Caja, j: &mut Jugador, e: &mut Entidad, centro: [i16; 3], antes: Vec3Fx) {
+    if !se_tocan(centro, RADIO_LIMITES, caja.centro, caja.radio) {
+        return;
+    }
+    let y = (e.pos.y.0 >> 16) as i16;
+    let pies = caja.a_local([centro[0], y, centro[2]]);
+    let cabeza = caja.a_local([centro[0], y.wrapping_sub(j.altura as i16), centro[2]]);
+    let c = caja.a_local(centro);
+    // La velocidad del paso (el avance cuenta dos veces: `speed + vel.z`, con `vel.z = speed`), girada
+    // con la guiñada; parado, lo que se ha movido.
+    let mut vel = [
+        j.vel.x.0 >> 16,
+        j.vel.y.0 >> 16,
+        j.avance.0.wrapping_add(j.vel.z.0) >> 16,
+    ]
+    .map(|v| v as i16);
+    if vel == [0; 3] {
+        let (p, q) = (unidades(e.pos), unidades(antes));
+        vel = std::array::from_fn(|k| p[k].wrapping_sub(q[k]));
+    } else {
+        let m = rot_yxz([0, e.rot[1].unidades(), e.rot[2].unidades()]);
+        vel = girar(&m, vel).map(|v| v.clamp(-0x8000, 0x7FFF) as i16);
+    }
+    let vel = girar(&caja.al_objeto, vel).map(|v| v as i16);
+    if j.sobre {
+        return;
+    }
+    let dist = |n: [i16; 3], p: [i16; 3], d: i16| (punto(n.map(i32::from), p) >> 15) - i32::from(d);
+    let mut dc = [0; 6];
+    let mut de = [0; 6];
+    let (mut cerca, mut detras, mut pegado) = (0u8, 0u8, 0u8);
+    let largo = distancia(vel);
+    for (i, p) in caja.planos.iter().enumerate() {
+        let bit = 1 << i;
+        dc[i] = dist(p.n, c, p.d);
+        de[i] = dist(p.n, if p.n[1] < 0 { pies } else { cabeza }, p.d);
+        if dc[i] < 0 {
+            cerca |= bit;
+            detras |= bit;
+        } else if RADIO_LIMITES >= dc[i] || dc[i] - largo <= 0 {
+            cerca |= bit;
+        }
+        if RADIO_PARED >= de[i] {
+            pegado |= bit;
+        }
+    }
+    for (i, p) in caja.planos.iter().enumerate() {
+        let bit = 1 << i;
+        let en_su_lado =
+            cerca & bit != 0 && detras & p.dentro.0 == p.dentro.1 && cerca & p.cerca.0 == p.cerca.1;
+        if p.suelo && j.vel.y.0 >= 0 && en_su_lado {
+            // Encima: a la altura del plano en (x, z), parado en vertical y apoyado en el objeto.
+            let [nx, ny, nz] = p.n.map(i32::from);
+            let num =
+                (i32::from(p.d) << 15).wrapping_sub(nx * i32::from(c[0]) + nz * i32::from(c[2]));
+            let h = num / ny;
+            e.pos.y = Fx((i32::from(caja.pos[1]) << 16).wrapping_add(h << 16));
+            j.vel.y = Fx::CERO;
+            j.sobre = true;
+            j.en_suelo = true;
+        }
+        if !p.suelo
+            && vel != [0; 3]
+            && en_su_lado
+            && dc[i] >= 0
+            && pegado & p.cerca.0 == cerca & p.cerca.0
+        {
+            let pen = RADIO_PARED - de[i];
+            if pen > 0 && c[1] >= caja.lo[1] {
+                // Se le saca lo que penetra por la normal, en el mundo.
+                let fuera = |n: i16| ((i32::from(n) * pen * 2 + 0x8000) >> 16) as i16;
+                let out = girar(&caja.al_mundo, [fuera(p.n[0]), 0, fuera(p.n[2])]);
+                e.pos.x += Fx(out[0] << 16);
+                e.pos.z += Fx(out[2] << 16);
+                // Si iba hacia el plano, se para.
+                if punto(vel.map(i32::from), p.n) >> 12 < 0 {
+                    if p.n[1] > 0 && j.vel.y.0 <= 0 {
+                        if !j.en_suelo {
+                            j.mov.y += Fx((i32::from(p.n[1]) * pen * 2 + 0x8000) & !0xFFFF);
+                        }
+                        j.vel.y = Fx::CERO;
+                    }
+                    j.avance = Fx::CERO;
+                    j.vel.x = Fx::CERO;
+                    j.vel.z = Fx::CERO;
+                }
+            }
+        }
+    }
+}
+
+/// Un vector de 16 bits a longitud 4096 (`VectorNormalSS`). La de libgte sale de una tabla; aquí, de la
+/// raíz entera.
+fn normalizar(v: [i16; 3]) -> [i32; 3] {
+    let l = v.map(i64::from);
+    let n = isqrt((l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) as u64) as i64;
+    if n == 0 {
+        return [0; 3];
+    }
+    l.map(|c| (c * 4096 / n) as i32)
+}
+
+/// El jugador `j` (en `pos`) se aparta del que está en `otro` lo que se meten el uno en el otro, 65
+/// como mucho, en el paso siguiente (`Player_OnTouch` con un soldado), y se para.
+pub fn apartar(j: &mut Jugador, pos: Vec3Fx, otro: Vec3Fx) {
+    let (a, b) = (unidades(pos), unidades(otro));
+    let d = [b[0].wrapping_sub(a[0]), 0, b[2].wrapping_sub(a[2])];
+    let pen = RADIO + RADIO - distancia(d);
+    if pen <= 0 {
+        return;
+    }
+    let n = normalizar(d);
+    let pen = pen.min(EMPUJE_MAX);
+    j.mov.x += Fx(((-n[0] * pen) >> 12) << 16);
+    j.mov.z += Fx(((-n[2] * pen) >> 12) << 16);
+    j.avance = Fx::CERO;
+    j.vel.x = Fx::CERO;
+    j.vel.z = Fx::CERO;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::comando::Comando;
+    use crate::escenario::Escenario;
+    use crate::fijo::Angulo;
+    use crate::jugador::Inicio;
+    use crate::mundo::Mundo;
+    use crate::suelo::pruebas::{suelo_plano, zona};
+
+    /// Suelo a 0 y una caja de 200 × `alto` × 200 centrada en (0, 0, 500).
+    fn con_caja(alto: i16) -> Escenario {
+        Escenario {
+            zonas: vec![zona(
+                [-3000, -3000, 3000, 3000],
+                &suelo_plano(-3000, -3000, 3000, 3000, 0),
+            )],
+            cajas: vec![Caja::new(
+                [0, 0, 500],
+                [0; 3],
+                [-100, -alto, -100],
+                [100, 0, 100],
+            )],
+            ..Default::default()
+        }
+    }
+
+    fn jugador(m: &mut Mundo, x: i32, y: i32, z: i32, guinada: i32) {
+        m.add_jugador(Inicio {
+            pos: Vec3Fx::new(Fx::ent(x), Fx::ent(y), Fx::ent(z)),
+            guinada: Angulo::de_unidades(guinada),
+            cabeceo: Angulo(0),
+        });
+    }
+
+    fn pos(m: &Mundo, i: usize) -> [i32; 3] {
+        let p = m.entidad_jugador(i).unwrap().pos;
+        [p.x, p.y, p.z].map(|c| c.0 >> 16)
+    }
+
+    fn andar(a: i8) -> Comando {
+        Comando {
+            andar: a,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn la_caja_lo_para() {
+        let esc = con_caja(120);
+        let mut m = Mundo::new(1);
+        jugador(&mut m, 0, 0, 0, 0);
+        for _ in 0..40 {
+            m.paso(&esc, &[andar(127)]);
+        }
+        // El lado está en z = 401: se queda a unos 128 (`wallRadius`) de él, sin subirse.
+        let p = pos(&m, 0);
+        assert!((250..=290).contains(&p[2]), "{p:?}");
+        assert_eq!(p[1], 0);
+    }
+
+    #[test]
+    fn sube_a_una_caja_baja_y_la_cruza() {
+        // Con la cara de arriba por debajo del centro (a 100 de los pies), los lados no lo paran y se
+        // apoya encima al entrar.
+        let esc = con_caja(60);
+        let mut m = Mundo::new(1);
+        jugador(&mut m, 0, 0, 0, 0);
+        let mut ys = vec![];
+        for _ in 0..40 {
+            m.paso(&esc, &[andar(127)]);
+            ys.push(pos(&m, 0)[1]);
+        }
+        assert!(ys.contains(&-59), "{ys:?}");
+        // Al salir por el otro lado cae al suelo.
+        assert_eq!(*ys.last().unwrap(), 0, "{ys:?}");
+        assert!(pos(&m, 0)[2] > 700);
+    }
+
+    #[test]
+    fn cae_encima_y_se_queda() {
+        let esc = con_caja(120);
+        let mut m = Mundo::new(1);
+        jugador(&mut m, 0, -400, 500, 0);
+        m.jugadores[0].en_suelo = false;
+        for _ in 0..30 {
+            m.paso(&esc, &[Comando::default()]);
+        }
+        assert_eq!(pos(&m, 0)[1], -119);
+        assert!(m.jugadores[0].en_suelo && m.jugadores[0].sobre);
+        // Y al andar fuera, baja al suelo.
+        for _ in 0..30 {
+            m.paso(&esc, &[andar(127)]);
+        }
+        assert_eq!(pos(&m, 0)[1], 0);
+        assert!(!m.jugadores[0].sobre);
+    }
+
+    #[test]
+    fn dos_jugadores_de_frente_no_se_atraviesan() {
+        let esc = con_caja(120);
+        let mut m = Mundo::new(1);
+        jugador(&mut m, -1000, 0, -1000, 0);
+        jugador(&mut m, -1000, 0, -400, 2048);
+        let mut minimo = i32::MAX;
+        for _ in 0..40 {
+            m.paso(&esc, &[andar(127), andar(127)]);
+            let (a, b) = (pos(&m, 0), pos(&m, 1));
+            assert!(a[2] < b[2], "{a:?} {b:?}");
+            minimo = minimo.min(b[2] - a[2]);
+        }
+        assert!(minimo > 60, "{minimo}");
+    }
+
+    #[test]
+    fn la_caja_girada_para_en_su_lado() {
+        // Girada un cuarto de vuelta, sus lados siguen alineados con los ejes: lo mismo que sin girar.
+        let mut esc = con_caja(120);
+        esc.cajas[0] = Caja::new([0, 0, 500], [0, 1024, 0], [-100, -120, -100], [100, 0, 100]);
+        let mut m = Mundo::new(1);
+        jugador(&mut m, 0, 0, 0, 0);
+        for _ in 0..40 {
+            m.paso(&esc, &[andar(127)]);
+        }
+        let p = pos(&m, 0);
+        assert!((250..=290).contains(&p[2]), "{p:?}");
+    }
+}

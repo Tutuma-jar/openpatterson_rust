@@ -1,6 +1,8 @@
 //! El escenario: lo que no cambia durante la partida y la simulación necesita para moverse por el
-//! nivel (las zonas de colisión de los compartimentos y las escaleras). No forma parte del estado: ni se guarda ni
+//! nivel (las zonas de colisión de los compartimentos, las escaleras y las cajas de los objetos fijos). No forma parte del estado: ni se guarda ni
 //! entra en la huella; cada equipo lo construye igual desde el disco.
+
+pub use crate::objetos::Caja;
 
 /// Eje por el que corta un nodo de la rejilla de una zona.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +114,8 @@ pub struct Escenario {
     pub zonas: Vec<Zona>,
     /// Las escaleras de mano, en el orden de las entidades.
     pub escaleras: Vec<Escalera>,
+    /// Las cajas de choque de los objetos fijos, en el orden de las entidades.
+    pub cajas: Vec<Caja>,
     /// La altura del ojo agachado: −80, o −150 en la misión 5, nivel 4 (`Player_Update`).
     pub ojo_agachado: i32,
 }
@@ -121,6 +125,7 @@ impl Default for Escenario {
         Self {
             zonas: Vec::new(),
             escaleras: Vec::new(),
+            cajas: Vec::new(),
             ojo_agachado: crate::jugador::OJO_AGACHADO,
         }
     }
