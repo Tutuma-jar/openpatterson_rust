@@ -57,6 +57,7 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
     esc.nivel = n;
     esc.cajas = cajas(nivel, &esc);
     esc.guion = guion(nivel, &esc);
+    esc.duraciones = duraciones(nivel);
     esc
 }
 
@@ -633,6 +634,9 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                 fogonazo_hueso: w.flash_joint,
                 fogonazo_pos: w.flash_pos,
                 anim: modelo(bsd, d),
+                banco: i32::from(d.sound_bank),
+                sonido_disparo: [w.fire_snd.snd, w.fire_snd.bank],
+                sonido_recarga: [w.reload_snd.snd, w.reload_snd.bank],
                 partes: d
                     .parts
                     .iter()
@@ -794,4 +798,27 @@ pub fn zona(z: &Zone) -> Zona {
             })
             .collect(),
     }
+}
+
+/// Lo que suena cada muestra de cada banco con el tono normal, en pasos de 30 Hz: sus muestras de
+/// PCM al tono de la SPU (0x1000, 44 100 Hz) de su nota. Las de menos de 13 bloques de 8 bytes no
+/// suenan (0).
+pub fn duraciones(nivel: &Nivel) -> Vec<Vec<u16>> {
+    nivel
+        .bancos
+        .iter()
+        .map(|b| {
+            (0..b.vags.len())
+                .map(|k| {
+                    let bytes = b.vags[k].len();
+                    if bytes / 8 < 13 {
+                        return 0;
+                    }
+                    let muestras = (bytes / 16 * 28) as u64;
+                    let tono = u64::from(b.tone_pitch(k, &nivel.tablas.vab_pitch).max(1));
+                    (muestras * 0x1000 * 30 / (44_100 * tono)).clamp(1, 0xFFFF) as u16
+                })
+                .collect()
+        })
+        .collect()
 }

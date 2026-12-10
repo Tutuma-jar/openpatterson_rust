@@ -230,6 +230,9 @@ fn disparar_a_un_soldado_de_1_1() {
     let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
     let esc = escenario::escenario(&nivel);
     assert!(!esc.golpes.is_empty());
+    // Los bancos del nivel suenan: casi todas sus muestras duran algo.
+    assert!(!esc.duraciones.is_empty());
+    assert!(esc.duraciones[0].iter().filter(|&&d| d > 0).count() > 30);
     for g in &esc.golpes {
         // La cabeza (pieza 0) queda por encima de los pies en el primer fotograma.
         let a = g
@@ -269,7 +272,9 @@ fn disparar_a_un_soldado_de_1_1() {
         acciones: accion::DISPARAR,
         ..Comando::default()
     };
+    let mut sonidos = Vec::new();
     for _ in 0..200 {
+        sonidos.extend(m.sonidos.iter().copied());
         if m.enemigos[0].muerto() {
             break;
         }
@@ -289,6 +294,15 @@ fn disparar_a_un_soldado_de_1_1() {
         m.paso(&esc, &[c]);
     }
     assert!(m.enemigos[0].muerto(), "{:?}", m.enemigos[0].c.vida);
+    // Los disparos suenan desde el jugador y las balas en la carne del soldado; el soldado lo oye.
+    use sim::sonido::snd0;
+    assert!(sonidos.iter().any(|s| s.emisor == Some(j)), "{sonidos:?}");
+    assert!(
+        sonidos
+            .iter()
+            .any(|s| s.banco == 0 && s.muestra == snd0::CARNE_A)
+    );
+    assert!(m.oidos.iter().any(|o| o.emisor == Some(j)));
     // Al acabar de caer, el arma suelta su munición donde se queda, junto al cuerpo.
     let pos = m.enemigos[0].c.pos;
     let n = m.recogibles.len();
@@ -320,6 +334,11 @@ fn disparar_a_un_soldado_de_1_1() {
     m.jugadores[0].pos_segura = suelto.pos;
     m.paso(&esc, &[Comando::default()]);
     assert!(!m.recogibles.contains(&suelto));
+    assert!(
+        m.sonidos
+            .iter()
+            .any(|s| s.muestra == snd0::MUNICION && s.emisor == Some(j))
+    );
     let ahora = m.jugadores[0].armas.municion[r] + m.jugadores[0].armas.cargador[r];
     assert_eq!(ahora, antes + i16::from(suelto.cantidad));
     assert_eq!(m.jugadores[0].aviso.map(|a| a.clase), Some(suelto.clase));

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::acople::{self, Acople, att, orden};
 use crate::anim::{self, Animador, Entorno, sys};
 use crate::entidad::Handle;
-use crate::escenario::{ClaseActor, Escenario, Foto, ModeloActor};
+use crate::escenario::{ArmaEnemigo, ClaseActor, Escenario, Foto, ModeloActor};
 use crate::fijo::{Fx, Vec3Fx};
 use crate::gte::{Matriz, girar, rot_yxz};
 use crate::paredes::{Choque, deslizar};
@@ -398,6 +398,9 @@ pub struct Cuerpo {
     pub piezas: Vec<[i32; 2]>,
     /// Arma, cabeza y granada (`EnemyCtl.parts`); el perro no lleva.
     pub acoples: Vec<Acople>,
+    /// Pasos que le quedan de voz: lo que sigue sonando el último sonido con posición de su programa
+    /// (`soundVoice`, `SYS_TALKING`), como mucho 0x78.
+    pub voz: u32,
 }
 
 /// Un soldado o un perro.
@@ -441,6 +444,8 @@ pub struct Otro {
 #[derive(Debug, Clone, Default)]
 pub struct Vista {
     pub otros: Vec<Otro>,
+    /// Los sonidos que se pueden oír.
+    pub oidos: Vec<crate::sonido::Oido>,
     /// El punto de la alarma en marcha (−1, ninguna) y dónde se dio la última voz de alerta.
     pub alarma: i32,
     pub alerta: [i32; 3],
@@ -489,6 +494,7 @@ pub struct Salida {
     /// Lo que suelta al quedarse su arma en el suelo (`Pickup_Drop`): el tipo de recogible, su
     /// cantidad, dónde y con qué giro (16.16).
     pub sueltas: Vec<(u32, u8, Vec3Fx, [i32; 3])>,
+    pub sonidos: Vec<crate::sonido::Sonido>,
 }
 
 /// Lo que mira un personaje de sí mismo para ver.
@@ -753,6 +759,7 @@ impl Enemigo {
                 fuego: Fuego::default(),
                 piezas,
                 acoples: if perro { Vec::new() } else { acoples(esc, d) },
+                voz: 0,
             },
         })
     }
@@ -889,6 +896,7 @@ impl Enemigo {
         self.anim.estado = 0;
         self.anim.peticion = 0;
         self.anim.guion = 0;
+        self.c.voz = self.c.voz.saturating_sub(1);
         if let Some(actor) = esc.actor(self.modelo) {
             self.mover(esc, actor);
         }
@@ -1224,7 +1232,14 @@ impl Enemigo {
     /// daño, el tiro en la cabeza (la mitad de las veces salta lo que lleva en ella: con casco sobrevive)
     /// y la salud en % para el programa, que por debajo del 10 % mata. `tipo` es el del causante y
     /// `desde` dónde estaba al empezar su paso. Devuelve si murió con este golpe.
-    pub fn danar(&mut self, g: &Herida, esc: &Escenario, rand: &mut Rand) -> bool {
+    /// En `sonidos`, el del casco que salta o el del tiro en la cabeza.
+    pub fn danar(
+        &mut self,
+        g: &Herida,
+        esc: &Escenario,
+        rand: &mut Rand,
+        sonidos: &mut Vec<crate::sonido::Sonido>,
+    ) -> bool {
         let Herida {
             pieza,
             dano,
@@ -1275,9 +1290,16 @@ impl Enemigo {
                 a.junta = 0;
                 a.flags |= att::CAYENDO;
                 a.caer(esc, suelo);
-                if !CASCOS.contains(&a.modelo) {
+                let casco = CASCOS.contains(&a.modelo);
+                if !casco {
                     let v = self.c.vida;
                     self.herir(v);
+                }
+                if tipo != tipo::EXPLOSION {
+                    use crate::sonido::{Sonido, snd0};
+                    let n = if casco { snd0::CASCO } else { snd0::CABEZA };
+                    let s = Sonido::new(0, n, Some(self.entidad), self.c.pos, 0x2_0000);
+                    sonidos.push(s.tono(0x1_0000, 0x1800));
                 }
             } else {
                 let v = self.c.vida;
@@ -1645,6 +1667,18 @@ impl Ctx<'_> {
         dist + 1
     }
 
+    /// El sonido del arma al disparar, de su banco o del del modelo, con la curva de distancia `alcance`.
+    fn sonido_arma(&mut self, w: &ArmaEnemigo, alcance: u8) {
+        let Ok(muestra) = i16::try_from(w.sonido) else {
+            return;
+        };
+        let banco = crate::sonido::banco(w.banco, self.actor.banco);
+        let s = crate::sonido::Sonido::new(banco, muestra, Some(self.yo), self.c.pos, 0x1_0000)
+            .tono(0x1_0000, 0x1800)
+            .alcance(alcance);
+        self.sal.sonidos.push(s);
+    }
+
     /// `Enemy_Fire`: ráfagas con pausas o un tiro apuntado al jugador.
     fn disparar(&mut self, a: &mut Animador, arma: i32, f: Option<Foto>, rand: &mut Rand) {
         let w = usize::try_from(arma)
@@ -1681,6 +1715,7 @@ impl Ctx<'_> {
                 let g = rand.con_signo(spread);
                 t.desviar(c, g);
                 self.sal.proyectiles.push(t.p);
+                self.sonido_arma(&w, 3);
             } else {
                 let rap = (rand.rand() % 70) as i32 + 0x258;
                 let mut t = self.tiro(f, Some(blanco), Clase::Bala, rap, dano);
@@ -1749,6 +1784,7 @@ impl Ctx<'_> {
             }
             self.sal.proyectiles.push(t.p);
         }
+        self.sonido_arma(&w, if w.cohete { 3 } else { 0 });
         let fu = &mut self.c.fuego;
         fu.rafaga -= 1;
         if fu.rafaga == 0 {
@@ -2031,6 +2067,7 @@ impl Entorno for Ctx<'_> {
             }),
             // Sin vista de cámara en la simulación: se da por dibujado.
             sys::DIBUJADO => 1,
+            sys::HABLANDO => i32::from(self.c.voz > 0),
             sys::ARMA_JUGADOR => j.map_or(0, |j| j.arma),
             sys::ANIM_JUGADOR => j.map_or(-1, |j| j.anim_arma),
             sys::PUNTO_ALARMA => self.vista.alarma,
@@ -2115,8 +2152,25 @@ impl Entorno for Ctx<'_> {
         let arg = |i: usize| w(i + 1) as i32;
         let ev = |a: &Animador, s: &Self, bit: u32, v: i32| a.arg(bit, mk, v, s);
         match op {
-            // PlaySound: los sonidos llegan con el paso de sonido.
-            2 => Some(5),
+            // `AnimCmd_PlaySound`: del banco dado o, con −1, del del modelo; con `b & 3`, del 0 (el original
+            // le pone luego un volumen fijo, que el siguiente cálculo por distancia deshace).
+            2 => {
+                let p = crate::anim::PideSonido::de(a, o, self);
+                if p.muestra >= 0 {
+                    let s = p.sonido(self.actor.banco, Some(self.yo), self.c.pos);
+                    // Los del banco 0 a volumen fijo no se apuntan como su voz.
+                    if p.b & 3 == 0 {
+                        self.c.voz = if s.bucle {
+                            0
+                        } else {
+                            let d = self.esc.duracion(s.banco, s.muestra, s.tono);
+                            d.min(crate::sonido::PASOS_VOZ)
+                        };
+                    }
+                    self.sal.sonidos.push(s);
+                }
+                Some(5)
+            }
             3 => {
                 self.c.acel = ev(a, self, 1, arg(0));
                 Some(1)
@@ -2510,8 +2564,15 @@ impl Ctx<'_> {
             qry::YO => Some(referencia(self.yo)),
             qry::ANIM => Some(i32::from(a.pose.anim)),
             qry::EN_LA_MIRA => Some(i32::from(self.en_la_mira())),
-            // Los sonidos que oye llegan con el paso de sonido.
-            qry::OYE => Some(0),
+            // Un sonido con posición de los últimos 60 pasos que no es suyo, dentro de su alcance de
+            // detección.
+            qry::OYE => {
+                let yo = unidades(self.c.pos);
+                let r = i32::from(self.c.ia.alcance_oido as i16);
+                Some(i32::from(self.vista.oidos.iter().any(|o| {
+                    o.emisor != Some(self.yo) && aprox(resta(yo, o.pos)) & 0xFFFF < r
+                })))
+            }
             _ => None,
         };
         if let Some(v) = v {

@@ -1,0 +1,199 @@
+//! Los sucesos de sonido (`Sound_Play`; `sound.c`, `docs/motor/sonido.md` del decomp).
+//!
+//! La simulación no suena: deja en [`crate::Mundo::sonidos`] lo que pide sonar en cada paso, con su
+//! banco, su muestra, quién lo emite y dónde, y quien dibuja el mundo lo mezcla. Lo único del sonido
+//! que cambia la partida es que los soldados oyen (`QRY_HEARS`): para eso la simulación guarda los
+//! sonidos con posición de los últimos pasos ([`Oido`]), sin depender de las voces de nadie.
+//!
+//! Divergencias: aquí siempre hay voz libre (el original tiene 23 y, sin ninguna, el sonido no
+//! suena ni se oye), y el azar del tono y del volumen lo pone quien suena con el suyo (el original lo
+//! saca del mismo `rand` que la partida).
+
+use serde::{Deserialize, Serialize};
+
+use crate::entidad::Handle;
+use crate::escenario::Escenario;
+use crate::fijo::Vec3Fx;
+
+/// Muestras del banco 0 con número fijo (`SND0_*`).
+pub mod snd0 {
+    pub const REBOTE: i16 = 0x0;
+    pub const EXPLOSION_A: i16 = 0x9;
+    pub const EXPLOSION_B: i16 = 0xA;
+    pub const CARNE_A: i16 = 0xC;
+    pub const CASQUILLO_A: i16 = 0x10;
+    pub const DOLOR_A: i16 = 0x1B;
+    pub const MUNICION: i16 = 0x20;
+    pub const CULATAZO: i16 = 0x22;
+    pub const CASCO: i16 = 0x23;
+    pub const CABEZA: i16 = 0x25;
+}
+
+/// Banderas de una voz (`VOICE_*`).
+pub mod voz {
+    /// Sin posición: ni cambia con la distancia ni la oyen.
+    pub const PLANO: u8 = 0x1;
+    /// No la oyen los soldados.
+    pub const CALLADO: u8 = 0x2;
+}
+
+/// Pasos que un sonido se puede oír (`voice->age < 0x3C`) y que se tiene por voz de quien lo
+/// emite (`SYS_TALKING`: `age < 0x78`).
+pub const PASOS_OIDO: u8 = 0x3C;
+pub const PASOS_VOZ: u32 = 0x78;
+
+/// Un sonido que empieza en este paso (los argumentos de `Sound_Play`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Sonido {
+    /// Banco (0–7) y muestra.
+    pub banco: i16,
+    pub muestra: i16,
+    /// Quién suena: la voz le sigue mientras suena.
+    pub emisor: Option<Handle>,
+    /// Dónde, en unidades del mundo.
+    pub pos: [i32; 3],
+    /// Volumen y su azar (16.16: `0x20000` es el máximo de la voz), tono y su azar (16.16).
+    pub volumen: i32,
+    pub volumen_azar: i32,
+    pub tono: i32,
+    pub tono_azar: i32,
+    pub bucle: bool,
+    /// Curva de la distancia (0–3).
+    pub alcance: u8,
+    /// [`voz`].
+    pub banderas: u8,
+}
+
+impl Sonido {
+    /// Un sonido de `emisor` en `pos` con el tono normal y sin azar.
+    pub fn new(
+        banco: i16,
+        muestra: i16,
+        emisor: Option<Handle>,
+        pos: Vec3Fx,
+        volumen: i32,
+    ) -> Self {
+        Self {
+            banco,
+            muestra,
+            emisor,
+            pos: [pos.x.0 >> 16, pos.y.0 >> 16, pos.z.0 >> 16],
+            volumen,
+            volumen_azar: 0,
+            tono: 0x1_0000,
+            tono_azar: 0,
+            bucle: false,
+            alcance: 0,
+            banderas: 0,
+        }
+    }
+
+    pub fn tono(self, tono: i32, azar: i32) -> Self {
+        Self {
+            tono,
+            tono_azar: azar,
+            ..self
+        }
+    }
+
+    pub fn alcance(self, alcance: u8) -> Self {
+        Self { alcance, ..self }
+    }
+
+    pub fn banderas(self, banderas: u8) -> Self {
+        Self { banderas, ..self }
+    }
+}
+
+/// Un sonido que los soldados pueden oír: de quién, dónde y cuántos pasos lleva.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Oido {
+    pub emisor: Option<Handle>,
+    pub pos: [i32; 3],
+    pub edad: u8,
+    /// Hasta cuándo se oye: 60 pasos o lo que suena la muestra si es menos.
+    pub vida: u8,
+}
+
+/// El banco de un sonido: el suyo o, negativo, el del modelo.
+pub fn banco(banco: i32, del_modelo: i32) -> i16 {
+    if banco < 0 { del_modelo } else { banco }.clamp(-1, 0x7FFF) as i16
+}
+
+impl crate::Mundo {
+    /// Empieza un sonido; si tiene posición y no es callado ni en bucle, los soldados lo pueden oír.
+    pub(crate) fn sonar(&mut self, esc: &Escenario, s: Sonido) {
+        let pasos = esc.duracion(s.banco, s.muestra, s.tono);
+        if pasos == 0 {
+            return;
+        }
+        if !s.bucle && s.banderas & (voz::PLANO | voz::CALLADO) == 0 {
+            self.oidos.push(Oido {
+                emisor: s.emisor,
+                pos: s.pos,
+                edad: 0,
+                vida: pasos.min(u32::from(PASOS_OIDO)) as u8,
+            });
+        }
+        self.sonidos.push(s);
+    }
+
+    /// Al empezar el paso: fuera los sonidos del anterior; los que se oyen siguen a quien los emite y
+    /// envejecen; y los casquillos que tocan (`DelayedSound_Update`).
+    pub(crate) fn paso_sonidos(&mut self, esc: &Escenario) {
+        self.sonidos.clear();
+        for o in &mut self.oidos {
+            o.edad = o.edad.saturating_add(1);
+            if let Some(e) = o.emisor.and_then(|h| self.entidades.get(h)) {
+                o.pos = [e.pos.x.0 >> 16, e.pos.y.0 >> 16, e.pos.z.0 >> 16];
+            }
+        }
+        self.oidos.retain(|o| o.edad < o.vida);
+        let mut k = 0;
+        while k < self.casquillos.len() {
+            let c = &mut self.casquillos[k];
+            c.0 = c.0.saturating_sub(1);
+            if c.0 > 0 {
+                k += 1;
+                continue;
+            }
+            // Suena desde su propio objeto, quieto donde se disparó.
+            let (_, pos, tono) = self.casquillos.remove(k);
+            let muestra = snd0::CASQUILLO_A | (self.rand.rand() & 1) as i16;
+            self.sonar(
+                esc,
+                Sonido::new(0, muestra, None, pos, 0xCCCC).tono(tono, 0x199B),
+            );
+        }
+    }
+
+    /// `DelayedSound_Create`: el casquillo suena de 8 a 23 pasos después (como mucho 5 a la vez).
+    pub(crate) fn casquillo(&mut self, pos: Vec3Fx, tono: i32) {
+        if self.casquillos.len() >= 5 {
+            return;
+        }
+        let pasos = 8 + (self.rand.rand() & 0xF) as u8;
+        self.casquillos.push((pasos, pos, tono));
+    }
+}
+
+impl Escenario {
+    /// Pasos que suena la muestra `muestra` del banco `banco` con el tono `tono` (16.16); 0, no suena
+    /// (banco fuera de 0–7 o sin cargar, muestra que no existe o demasiado corta).
+    pub fn duracion(&self, banco: i16, muestra: i16, tono: i32) -> u32 {
+        let (Ok(b), Ok(m)) = (usize::try_from(banco), usize::try_from(muestra)) else {
+            return 0;
+        };
+        if b >= 8 {
+            return 0;
+        }
+        let Some(&d) = self.duraciones.get(b).and_then(|v| v.get(m)) else {
+            return 0;
+        };
+        if d == 0 {
+            return 0;
+        }
+        let tono = i64::from(tono.max(1));
+        ((i64::from(d) << 16) / tono).clamp(1, 0xFFFF) as u32
+    }
+}

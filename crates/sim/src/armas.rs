@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::anim::{Animador, Modelo, Sistema, pvar, req, st};
+use crate::anim::{Animador, ConSonidos, Modelo, Sistema, pvar, req, st};
 use crate::rand::Rand;
 
 /// Las armas de la tabla `g_Weapons` (`WPN_*`).
@@ -90,6 +90,11 @@ pub struct DefArma {
     pub fogonazo_hueso: u16,
     pub fogonazo_pos: [i16; 3],
     pub anim: Modelo,
+    /// El banco de sonidos de su modelo y los sonidos de disparar y recargar: muestra (negativa,
+    /// ninguno) y banco (negativo, el del modelo).
+    pub banco: i32,
+    pub sonido_disparo: [i16; 2],
+    pub sonido_recarga: [i16; 2],
     /// Las piezas de golpe del jugador con esta arma en la mano (las del modelo del arma).
     pub partes: Vec<ParteJugador>,
 }
@@ -175,6 +180,8 @@ pub struct Armas {
     pub fogonazo: bool,
     /// El objeto del arma: su animación, sus variables y sus disparadores.
     pub anim: Animador,
+    /// Lo que la animación del arma pidió sonar en este paso.
+    pub sonidos: Vec<crate::anim::PideSonido>,
 }
 
 impl Default for Armas {
@@ -201,6 +208,7 @@ impl Default for Armas {
             zoom_paso: 1,
             fogonazo: false,
             anim: Animador::new(&Modelo::default(), DISPARADORES),
+            sonidos: Vec::new(),
         }
     }
 }
@@ -279,8 +287,13 @@ impl Armas {
         a.guion = 0;
         a.estado |= st::REINICIADO;
         let m = self.modelo(defs);
-        self.anim.disparadores(m, &mut s.clone(), rand);
-        self.anim.avanzar(m, &mut s.clone(), rand);
+        let mut e = ConSonidos {
+            s: *s,
+            sonidos: Vec::new(),
+        };
+        self.anim.disparadores(m, &mut e, rand);
+        self.anim.avanzar(m, &mut e, rand);
+        self.sonidos.append(&mut e.sonidos);
         self.seleccionar(defs, s, rand);
     }
 
@@ -299,7 +312,12 @@ impl Armas {
         let m = &d.anim;
         self.anim.cambiar_modelo(m);
         self.anim.poner(m, ANIM_SACAR, true, 0);
-        self.anim.avanzar(m, &mut s.clone(), rand);
+        let mut e = ConSonidos {
+            s: *s,
+            sonidos: Vec::new(),
+        };
+        self.anim.avanzar(m, &mut e, rand);
+        self.sonidos.append(&mut e.sonidos);
         let r = usize::from(self.ranura);
         let vacio = self.cargador[r] == 0 && !d.sin_cargador();
         self.anim
@@ -513,8 +531,13 @@ impl Armas {
     /// Disparadores y un paso de la animación; después se borran el estado y las peticiones del paso.
     pub fn animar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand) {
         let m = self.modelo(defs);
-        self.anim.disparadores(m, &mut s.clone(), rand);
-        self.anim.avanzar(m, &mut s.clone(), rand);
+        let mut e = ConSonidos {
+            s: *s,
+            sonidos: Vec::new(),
+        };
+        self.anim.disparadores(m, &mut e, rand);
+        self.anim.avanzar(m, &mut e, rand);
+        self.sonidos.append(&mut e.sonidos);
         self.anim.estado = 0;
         self.anim.peticion = 0;
         self.anim.guion = 0;
@@ -685,6 +708,9 @@ pub(crate) mod pruebas {
             fogonazo_hueso: 0,
             fogonazo_pos: [0; 3],
             anim: modelo(),
+            banco: 0,
+            sonido_disparo: [-1, -1],
+            sonido_recarga: [-1, -1],
             partes: vec![
                 ParteJugador {
                     clase: 7,

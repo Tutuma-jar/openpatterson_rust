@@ -4,6 +4,7 @@
 //! [`App`] y la plataforma la llama: pasos de lógica a ritmo fijo ([`time::FixedStep`]) y un dibujo por
 //! fotograma de pantalla.
 
+pub mod audio;
 pub mod input;
 pub mod log;
 pub mod red;

@@ -13,6 +13,7 @@ raw-window-handle.workspace = true
 web-time.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cpal.workspace = true
 env_logger.workspace = true
 pollster.workspace = true
 tungstenite.workspace = true
@@ -42,6 +43,15 @@ web-sys = { workspace = true, features = [
     "BinaryType",
     "CloseEvent",
     "Event",
+    "EventTarget",
+    "AudioContext",
+    "AudioContextState",
+    "BaseAudioContext",
+    "AudioBuffer",
+    "AudioBufferSourceNode",
+    "AudioScheduledSourceNode",
+    "AudioDestinationNode",
+    "AudioNode",
 ] }
 
 [lints]

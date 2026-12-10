@@ -507,6 +507,45 @@ impl Mundo {
             }
             self.proyectiles.push(p);
         }
+        self.sonido_disparo(esc, i, d.tipo);
+    }
+
+    /// El sonido del arma al disparar (`Player_Fire`; el de lanzar la granada, `Player_ThrowGrenade`),
+    /// más fuerte en las armas grandes, y la mitad de las veces el de los casquillos.
+    fn sonido_disparo(&mut self, esc: &Escenario, i: usize, tipo: u8) {
+        let Some(j) = self.jugadores.get(i) else {
+            return;
+        };
+        let Some(e) = self.entidades.get(j.entidad) else {
+            return;
+        };
+        let (h, pos) = (j.entidad, e.pos);
+        let Some(d) = j.armas.arma(&esc.armas) else {
+            return;
+        };
+        let [muestra, banco] = d.sonido_disparo;
+        let granada = d.es_granada();
+        let callada = d.banderas & crate::armas::banderas::SILENCIOSA != 0;
+        let banco = crate::sonido::banco(i32::from(banco), d.banco);
+        let volumen = match tipo {
+            _ if granada => 0x2_0000,
+            tipo::FRANCOTIRADOR | tipo::BAR => 0x2_0000,
+            _ => 0x1_7FFF,
+        };
+        let banderas = if callada && !granada {
+            crate::sonido::voz::CALLADO
+        } else {
+            0
+        };
+        self.sonar(
+            esc,
+            crate::sonido::Sonido::new(banco, muestra, Some(h), pos, volumen)
+                .tono(0x1_0000, 0x1800)
+                .banderas(banderas),
+        );
+        if !granada && tipo != tipo::SALUDO && !callada && self.rand.hasta(100) > 0x32 {
+            self.casquillo(pos, 0x1_4000);
+        }
     }
 
     /// Un paso de los proyectiles y las explosiones, después de mover a los jugadores.
@@ -536,7 +575,7 @@ impl Mundo {
             p.espoleta -= 1;
             if p.espoleta == 0 {
                 let pos = p.pos;
-                self.estallar(pos, DISPERSION_ESPOLETA);
+                self.estallar(esc, pos, DISPERSION_ESPOLETA, false);
                 return false;
             }
         }
@@ -561,7 +600,7 @@ impl Mundo {
             let p = self.proyectiles[i].clone();
             let punto = objetivos[k].piezas[pieza].pos;
             if clase == Clase::Cohete {
-                self.estallar(p.pos, DISPERSION_OBJETO);
+                self.estallar(esc, p.pos, DISPERSION_OBJETO, true);
                 return false;
             }
             let dir = unitario(unidades_vel(p.vel)).map(i32::from);
@@ -586,8 +625,22 @@ impl Mundo {
         }
         if let Some(c) = pared {
             if clase == Clase::Cohete {
-                self.estallar(Vec3Fx::de_unidades(c.punto), DISPERSION_ESCENARIO);
+                self.estallar(
+                    esc,
+                    Vec3Fx::de_unidades(c.punto),
+                    DISPERSION_ESCENARIO,
+                    true,
+                );
             } else {
+                // `Projectile_Sparks`: un rebote al azar.
+                let n = crate::sonido::snd0::REBOTE + self.rand.hasta(7) as i16;
+                let pos = Vec3Fx::de_unidades(c.punto);
+                self.sonar(
+                    esc,
+                    crate::sonido::Sonido::new(0, n, None, pos, 0x3_0000)
+                        .tono(0x1_0000, 0x7FFF)
+                        .alcance(3),
+                );
                 self.marcas.poner(c.punto, c.normal);
             }
             return false;
@@ -606,7 +659,7 @@ impl Mundo {
         p.pos += p.vel;
         let (previo, pos, tirador) = (p.previo, p.pos, p.tirador);
         if trazar(objetivos, previo, pos, tirador, Clase::Granada).is_some() {
-            self.estallar(pos, DISPERSION_OBJETO);
+            self.estallar(esc, pos, DISPERSION_OBJETO, false);
             return false;
         }
         let p = &mut self.proyectiles[i];
@@ -626,6 +679,14 @@ impl Mundo {
             });
             p.vel = Vec3Fx::new(Fx(r[0]), Fx(r[1]), Fx(r[2]));
             p.gravedad = GRAVEDAD_REBOTE;
+            // El golpe de la granada contra el escenario: la muestra 7 u 8 del banco 1.
+            let pos = p.pos;
+            let m = 7 + self.rand.hasta(2) as i16;
+            self.sonar(
+                esc,
+                crate::sonido::Sonido::new(1, m, None, pos, 0x4_0000).tono(0x1_0000, 0x40AC),
+            );
+            let p = &mut self.proyectiles[i];
             p.vel.y = Fx(p.vel.y.0 >> 2);
             // En un suelo y bajando poco, rueda.
             if n[1] < -0xB00 && p.vel.y.0.abs() < 0x8_0000 {
@@ -657,8 +718,21 @@ impl Mundo {
         true
     }
 
-    /// Una explosión en `pos` con la dispersión `dispersion` (`Explosion_Create`).
-    pub(crate) fn estallar(&mut self, pos: Vec3Fx, dispersion: i32) {
+    /// Una explosión en `pos` con la dispersión `dispersion` (`Explosion_Create`), de un cohete o de
+    /// una granada, y su sonido (`Explosion_PlaySound`: una de las dos muestras tres veces; la segunda
+    /// del cohete, más grave).
+    pub(crate) fn estallar(&mut self, esc: &Escenario, pos: Vec3Fx, dispersion: i32, cohete: bool) {
+        use crate::sonido::{Sonido, snd0};
+        for k in 0..3 {
+            let n = snd0::EXPLOSION_A + self.rand.hasta(2) as i16;
+            let tono = if cohete && k == 1 { 0x7FFF } else { 0x1_0000 };
+            self.sonar(
+                esc,
+                Sonido::new(0, n, None, pos, 0x4_0000)
+                    .tono(tono, 0x40AC)
+                    .alcance(3),
+            );
+        }
         self.explosiones.push(Explosion {
             pos,
             radio: dispersion * RADIO_EXPLOSION,
@@ -732,7 +806,7 @@ impl Mundo {
     fn danar(&mut self, esc: &Escenario, quien: Quien, g: Golpe) {
         match quien {
             Quien::Enemigo(h) => self.danar_enemigo(esc, h, g),
-            Quien::Jugador(i) => self.danar_jugador(i, g),
+            Quien::Jugador(i) => self.danar_jugador(esc, i, g),
         }
     }
 
@@ -753,7 +827,23 @@ impl Mundo {
                 centro,
                 frente,
             };
-            en.danar(&herida, esc, &mut self.rand);
+            let mut sonidos = Vec::new();
+            en.danar(&herida, esc, &mut self.rand, &mut sonidos);
+            // La carne (`rand() >> 15` siempre es 0: solo la primera muestra).
+            if g.tipo != crate::enemigo::tipo::EXPLOSION {
+                let _ = self.rand.rand();
+                let s = crate::sonido::Sonido::new(
+                    0,
+                    crate::sonido::snd0::CARNE_A,
+                    None,
+                    g.pos,
+                    0x2_0000,
+                );
+                self.sonar(esc, s.tono(0x1_0000, 0x4CCD));
+            }
+            for s in sonidos {
+                self.sonar(esc, s);
+            }
             // `Msg_SendMessageDirectly(obj, 0, MSG_HURT)`: le ha dado un proyectil.
             self.mensaje_directo(esc, Some(h), None, crate::guion::msg::HURT);
             return;
@@ -778,7 +868,7 @@ impl Mundo {
 
     /// `Player_OnDamage`: daño (a menos de 300 de una explosión con fuego, 1000), empujón, temblor y la
     /// flecha del lado del golpe.
-    fn danar_jugador(&mut self, i: usize, g: Golpe) {
+    fn danar_jugador(&mut self, esc: &Escenario, i: usize, g: Golpe) {
         let Some(e) = self
             .jugadores
             .get(i)
@@ -804,6 +894,22 @@ impl Mundo {
         j.empuje = Vec3Fx::new(Fx(g.dir[0] * 96), Fx(g.dir[1] * 96), Fx(g.dir[2] * 96));
         j.empuje_pasos = PASOS_EMPUJE;
         j.sacudir(SACUDIDA.0, SACUDIDA.1);
+        // Un quejido el 30 % de las veces y el golpe.
+        let h = j.entidad;
+        use crate::sonido::{Sonido, snd0};
+        if self.rand.hasta(100) < 30 {
+            let n = snd0::DOLOR_A + i16::from(self.rand.hasta(100) < 51);
+            self.sonar(
+                esc,
+                Sonido::new(0, n, Some(h), pos, 0x2_0000).tono(0x8000, 0x1000),
+            );
+        }
+        let n = snd0::CARNE_A + i16::from(self.rand.hasta(100) >= 50);
+        self.sonar(
+            esc,
+            Sonido::new(0, n, Some(h), pos, 0x2_0000).tono(0x1_0000, 0x7FFF),
+        );
+        let j = &mut self.jugadores[i];
         // `HitIndicator_Show`: de dónde venía el causante, en el espacio de la vista.
         let m = rot_yxz([0, -guinada, 0]);
         let v = unidades(g.previo).map(|c| c as i16);
@@ -1000,7 +1106,12 @@ mod tests {
         m.add_jugador(inicio(0, 0));
         m.add_jugador(inicio(2000, 0));
         m.paso(&esc, &[Comando::default(); 2]);
-        m.estallar(Vec3Fx::de_unidades([0, -20, 100]), DISPERSION_ESPOLETA);
+        m.estallar(
+            &Escenario::default(),
+            Vec3Fx::de_unidades([0, -20, 100]),
+            DISPERSION_ESPOLETA,
+            false,
+        );
         m.paso(&esc, &[Comando::default(); 2]);
         assert!(m.jugadores[0].muerte > 0);
         assert_eq!(m.jugadores[1].vida, crate::armas::VIDA_MAX);

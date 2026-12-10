@@ -170,6 +170,91 @@ pub trait Entorno {
     fn fotograma(&mut self, _a: &Animador) {}
 }
 
+/// Lo que pide sonar la orden 2 (`AnimCmd_PlaySound`), con sus argumentos ya evaluados: muestra
+/// (negativa, ninguna), tono y su azar, volumen y su azar, banco (−1, el del modelo) y el byte `b`
+/// de la cabecera (`& 3`, del banco 0; `& 0x20`, en bucle).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PideSonido {
+    pub muestra: i32,
+    pub tono: i32,
+    pub tono_azar: i32,
+    pub volumen: i32,
+    pub volumen_azar: i32,
+    pub banco: i32,
+    pub b: i32,
+}
+
+impl PideSonido {
+    /// Los argumentos de la orden `o` (empieza en su cabecera).
+    pub fn de<E: Entorno + ?Sized>(a: &Animador, o: &[u32], s: &E) -> Self {
+        let w = |i: usize| o.get(i).copied().unwrap_or(0);
+        let h = w(0);
+        let mk = (h >> 16) & 0xFF;
+        let ev = |bit, v: u32| a.arg(bit, mk, v as i32, s);
+        Self {
+            muestra: ev(1, h & 0xFF),
+            tono: ev(2, w(1)),
+            tono_azar: ev(3, w(2)),
+            volumen: ev(4, w(3)),
+            volumen_azar: ev(5, w(4)),
+            banco: ev(6, w(5)),
+            b: ((h >> 8) & 0xFF) as i32,
+        }
+    }
+
+    /// El sonido, emitido por `emisor` en `pos`; `banco_modelo`, el de su modelo.
+    pub fn sonido(
+        &self,
+        banco_modelo: i32,
+        emisor: Option<crate::entidad::Handle>,
+        pos: crate::fijo::Vec3Fx,
+    ) -> crate::sonido::Sonido {
+        let banco = if self.b & 3 != 0 {
+            0
+        } else if self.banco == -1 {
+            banco_modelo
+        } else {
+            self.banco
+        };
+        crate::sonido::Sonido {
+            volumen_azar: self.volumen_azar,
+            bucle: self.b & 0x20 != 0,
+            ..crate::sonido::Sonido::new(
+                banco.clamp(-1, 0x7FFF) as i16,
+                self.muestra.clamp(-1, 0x7FFF) as i16,
+                emisor,
+                pos,
+                self.volumen,
+            )
+            .tono(self.tono, self.tono_azar)
+        }
+    }
+}
+
+/// Un entorno de sistema que además recoge lo que la animación pide sonar.
+#[derive(Debug, Clone, Default)]
+pub struct ConSonidos {
+    pub s: Sistema,
+    pub sonidos: Vec<PideSonido>,
+}
+
+impl Entorno for ConSonidos {
+    fn sistema(&self, n: i32) -> i32 {
+        self.s.sistema(n)
+    }
+
+    fn orden(&mut self, a: &mut Animador, o: &[u32], _rand: &mut Rand) -> Option<u32> {
+        if o.first().is_some_and(|h| h >> 24 == 2) {
+            let p = PideSonido::de(a, o, self);
+            if p.muestra >= 0 {
+                self.sonidos.push(p);
+            }
+            return Some(5);
+        }
+        None
+    }
+}
+
 /// Las variables de sistema que lee el arma del jugador (`Obj_GetVar` de `VAR_SYSTEM`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sistema {

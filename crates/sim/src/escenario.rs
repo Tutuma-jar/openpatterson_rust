@@ -145,6 +145,9 @@ pub struct Escenario {
     pub nivel: i32,
     /// Los guiones, las entidades y los volúmenes por celda.
     pub guion: crate::guion::Datos,
+    /// Lo que suena cada muestra de cada banco con el tono normal, en pasos (0, no suena: las de
+    /// menos de 13 bloques, `Sound_StartVoice`).
+    pub duraciones: Vec<Vec<u16>>,
 }
 
 /// Las articulaciones de un personaje que mira la simulación: el ojo (0xD, `AiBlock.eyeJoint`), las
@@ -356,6 +359,7 @@ impl Default for Escenario {
             mision: 0,
             nivel: 0,
             guion: crate::guion::Datos::default(),
+            duraciones: Vec::new(),
         }
     }
 }

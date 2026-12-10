@@ -24,6 +24,7 @@ pub mod proyectil;
 pub mod rand;
 pub mod rayo;
 pub mod recogible;
+pub mod sonido;
 pub mod suelo;
 pub mod trig;
 

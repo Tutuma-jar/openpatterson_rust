@@ -63,6 +63,10 @@ const ATTACHMENT_SIZE: u32 = 0x3C;
 /// `g_ScriptTexts` en LEVEL.
 pub const G_SCRIPT_TEXTS: u32 = 0x8009_8188;
 pub const NUM_SCRIPT_TEXTS: usize = 294;
+/// `k_VabPitch` en LEVEL: el tono de la SPU de cada nota (`SoundBank_TonePitch` la lee en la nota
+/// central + 4).
+pub const K_VAB_PITCH: u32 = 0x8009_0FD0;
+pub const NUM_VAB_PITCH: usize = 132;
 /// Longitud máxima que se lee de un texto.
 const MAX_TEXT: usize = 64;
 
@@ -225,6 +229,8 @@ pub struct Tables {
     pub attachments: Vec<AttachmentDef>,
     /// Los textos de los guiones por número (vacío donde el puntero no apunta a la imagen).
     pub script_texts: Vec<String>,
+    /// El tono de la SPU de cada nota ([`K_VAB_PITCH`]; 0x1000 donde no se puede leer).
+    pub vab_pitch: Vec<u16>,
 }
 
 impl Tables {
@@ -255,6 +261,9 @@ impl Tables {
                 .collect::<Result<_, _>>()?,
             script_texts: (0..NUM_SCRIPT_TEXTS as u32)
                 .map(|i| text(img, G_SCRIPT_TEXTS + 4 * i).unwrap_or_default())
+                .collect(),
+            vab_pitch: (0..NUM_VAB_PITCH as u32)
+                .map(|i| h16(img, K_VAB_PITCH + 2 * i).map_or(0x1000, |v| v as u16))
                 .collect(),
         })
     }

@@ -38,6 +38,11 @@ pub struct Mundo {
     pub cerca: Option<i32>,
     /// Los guiones del nivel.
     pub guiones: crate::guion::Guiones,
+    /// Los sonidos que empiezan en este paso, los que los soldados aún pueden oír y los casquillos que
+    /// van a sonar (`DelayedSound`: pasos que faltan, dónde y su tono).
+    pub sonidos: Vec<crate::sonido::Sonido>,
+    pub oidos: Vec<crate::sonido::Oido>,
+    pub casquillos: Vec<(u8, Vec3Fx, i32)>,
 }
 
 /// La voz de alerta (`g_AlertQueue`): quién la da, los compañeros que aún pueden oírla (el último
@@ -67,6 +72,9 @@ impl Mundo {
             alarma: -1,
             cerca: None,
             guiones: crate::guion::Guiones::default(),
+            sonidos: Vec::new(),
+            oidos: Vec::new(),
+            casquillos: Vec::new(),
         }
     }
 
@@ -98,10 +106,12 @@ impl Mundo {
             self.add_jugador(esc.inicio(j));
         }
         self.paso = self.paso.wrapping_add(1);
+        self.paso_sonidos(esc);
         let mut siguiente = false;
         let mut antes = Vec::with_capacity(self.jugadores.len());
         let mut disparos = Vec::new();
         let mut actua = Vec::new();
+        let mut sonidos = Vec::new();
         for (i, j) in self.jugadores.iter_mut().enumerate() {
             let c = comandos.get(i).copied().unwrap_or_default();
             let pulsadas = c.acciones & !j.previo.acciones;
@@ -115,11 +125,19 @@ impl Mundo {
             if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
                 disparos.push((i, d));
             }
+            // Lo que pidió sonar la animación del arma, con el banco del modelo del arma.
+            let banco = j.armas.arma(&esc.armas).map_or(0, |d| d.banco);
+            for p in j.armas.sonidos.drain(..) {
+                sonidos.push(p.sonido(banco, Some(j.entidad), e.pos));
+            }
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
             j.sobre = false;
             if !j.vuelo {
                 actua.push((j.entidad, e.pos, pulsadas & accion::USAR != 0));
             }
+        }
+        for s in sonidos {
+            self.sonar(esc, s);
         }
         // Los volúmenes en los que entra o sale cada jugador y la acción dentro de ellos
         // (`Obj_UpdateTriggers`, `Obj_NotifyTriggers`).
@@ -283,6 +301,7 @@ impl Mundo {
         }
         Vista {
             otros,
+            oidos: self.oidos.clone(),
             alarma: self.alarma,
             alerta: self.alerta.pos,
             cerca: self.cerca,
@@ -364,6 +383,9 @@ impl Mundo {
 
     /// Lo que los personajes dejaron para los demás: bits de estado y petición, la alarma y sus tiros.
     fn aplicar(&mut self, esc: &Escenario, sal: Salida) {
+        for s in sal.sonidos {
+            self.sonar(esc, s);
+        }
         for (h, bits, estado) in sal.bits {
             if let Some(en) = self.enemigos.iter_mut().find(|e| e.entidad == h) {
                 if estado {
@@ -564,7 +586,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x9015_D613_E4E9_BE6D);
+        assert_eq!(m.huella(), 0x84D3_4F55_9788_276F);
     }
 
     #[test]

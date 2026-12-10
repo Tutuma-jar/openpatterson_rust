@@ -146,6 +146,23 @@ impl Vab {
         adpcm::decode(&self.vags[index], true)
     }
 
+    /// El tono de la SPU de la onda `index` (`SoundBank_TonePitch`): el de la nota central + 4 del
+    /// primer tono que la usa en `notas` (`k_VabPitch`), como mucho 0x1000; si ninguno la usa, 0x800.
+    pub fn tone_pitch(&self, index: usize, notas: &[u16]) -> u16 {
+        let vag = index as i16 + 1;
+        self.programs
+            .iter()
+            .flat_map(|p| &p.tones)
+            .find(|t| t.vag == vag)
+            .map_or(0x800, |t| {
+                notas
+                    .get(usize::from(t.center) + 4)
+                    .copied()
+                    .unwrap_or(0x1000)
+                    .min(0x1000)
+            })
+    }
+
     /// Frecuencia de muestreo aproximada de una onda: la que la hace sonar a su nota central cuando se
     /// toca la nota 60 a 44 100 Hz. Si ningún tono la usa, 22 050 Hz.
     pub fn sample_rate(&self, index: usize) -> u32 {

@@ -25,6 +25,7 @@
 mod cielo;
 mod hud;
 mod personajes;
+mod sonido;
 
 use std::f32::consts::{PI, TAU};
 
@@ -112,6 +113,7 @@ pub struct Visor {
     /// Lo que queda del movimiento del ratón por debajo de una unidad de ángulo.
     raton: (f64, f64),
     fog: bool,
+    sonidos: sonido::Sonidos,
     #[cfg(not(target_arch = "wasm32"))]
     captura: Option<String>,
 }
@@ -272,6 +274,7 @@ impl Visor {
             }
         };
         let mundo = game::partida::crear(&nivel, arranque);
+        self.sonidos.nivel(&nivel);
         let escenario = game::escenario::escenario(&nivel);
         let gpu = self.renderer.gpu();
         if let Some(old) = self.escena.take() {
@@ -537,6 +540,7 @@ impl Visor {
         if let Some(c) = camara(&e.mundo, self.yo, giro) {
             self.camera = c;
         }
+        self.sonidos.paso(&e.nivel, &e.mundo, self.yo, &self.camera);
         self.pasar_si_ganado();
     }
 
@@ -801,6 +805,7 @@ impl Visor {
     /// Lo que se hace al final de cada paso de lógica: los cuerpos de los demás pasan al estado nuevo y
     /// la guiñada no se interpola a través de la vuelta completa.
     fn fin_de_tick(&mut self) {
+        self.sonidos.bombear();
         if let Some(e) = &mut self.escena {
             e.cuerpos.sync(&e.mundo, self.yo);
         }
@@ -887,6 +892,7 @@ impl App for Visor {
             camera: Camera::default(),
             raton: (0.0, 0.0),
             fog: true,
+            sonidos: sonido::Sonidos::new(),
             #[cfg(not(target_arch = "wasm32"))]
             captura: platform::arg("captura").filter(|p| !p.is_empty()),
         };

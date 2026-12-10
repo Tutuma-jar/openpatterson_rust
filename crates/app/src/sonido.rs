@@ -1,0 +1,406 @@
+//! Lo que suena: las voces de los sonidos que pide el mundo, como la SPU del original (`sound.c`,
+//! `docs/motor/sonido.md` del decomp).
+//!
+//! Cada paso, los sonidos nuevos del mundo ([`sim::Mundo::sonidos`]) toman una de las 23 voces libres
+//! (sin ninguna, no suenan) con su muestra decodificada del banco del nivel y su tono, y todas las
+//! voces ajustan su volumen por lado según dónde están respecto al jugador propio
+//! (`Sound_CalcVolume`). El hilo de audio mezcla las voces con esos volúmenes. El azar del tono y del
+//! volumen es cosmético: lo pone aquí un generador propio, fuera de la simulación.
+
+use std::sync::{Arc, Mutex};
+
+use game::nivel::Nivel;
+use render::Camera;
+use sim::entidad::Handle;
+use sim::rand::Rand;
+use sim::sonido::{Sonido, voz};
+
+/// Voces de la SPU que usan los sonidos (la 0 queda fuera).
+const VOCES: usize = 23;
+/// Pasos que suena como mucho una voz que no está en bucle.
+const PASOS_MAX: u32 = 351;
+/// Volumen de efectos de las opciones (`g_LevelParams.sound = sfxVolume · 0x2A`, al máximo, 3).
+const VOLUMEN_EFECTOS: i32 = 3 * 0x2A;
+/// Volumen máximo de una voz de la SPU.
+const VOL_SPU: f32 = 0x3FFF as f32;
+/// Frecuencia de una muestra a tono 0x1000.
+const HZ_SPU: f64 = 44_100.0;
+
+/// Una voz tal como la mezcla el hilo de audio.
+#[derive(Clone)]
+struct VozAudio {
+    pcm: Arc<[i16]>,
+    /// Por dónde va (en muestras) y cuánto avanza por muestra de salida.
+    cursor: f64,
+    avance: f64,
+    bucle: bool,
+    /// Volumen por lado (0–1) al que se llega y el que lleva, que se acerca poco a poco.
+    meta: [f32; 2],
+    actual: [f32; 2],
+    /// La muestra se acabó: la voz queda libre.
+    acabada: bool,
+}
+
+/// Lo que comparte el hilo de audio.
+#[derive(Default)]
+struct Mezcla {
+    voces: Vec<Option<VozAudio>>,
+}
+
+impl Mezcla {
+    fn rellenar(&mut self, salida: &mut [f32]) {
+        salida.fill(0.0);
+        let n = salida.len() / 2;
+        for v in self.voces.iter_mut().flatten() {
+            if v.acabada || v.pcm.is_empty() {
+                continue;
+            }
+            let largo = v.pcm.len() as f64;
+            for k in 0..n {
+                if v.cursor >= largo {
+                    if v.bucle {
+                        v.cursor %= largo;
+                    } else {
+                        v.acabada = true;
+                        break;
+                    }
+                }
+                let i = v.cursor as usize;
+                let f = (v.cursor - i as f64) as f32;
+                let a = f32::from(v.pcm[i]);
+                let b = f32::from(*v.pcm.get(i + 1).unwrap_or(&v.pcm[i]));
+                let m = (a + (b - a) * f) / 32768.0;
+                for c in 0..2 {
+                    v.actual[c] += (v.meta[c] - v.actual[c]) * 0.002;
+                    salida[2 * k + c] += m * v.actual[c];
+                }
+                v.cursor += v.avance;
+            }
+        }
+        for s in salida.iter_mut() {
+            *s = s.clamp(-1.0, 1.0);
+        }
+    }
+}
+
+/// Una voz vista desde el juego: lo que hace falta para su volumen.
+#[derive(Clone, Copy)]
+struct Voz {
+    emisor: Option<Handle>,
+    pos: [i32; 3],
+    /// Volumen 8.16 (hasta 0xFF0000), curva de distancia y banderas.
+    volumen: i32,
+    alcance: u8,
+    banderas: u8,
+    bucle: bool,
+    edad: u32,
+}
+
+/// Las muestras de un banco: decodificadas la primera vez que suenan, y su tono.
+#[derive(Default)]
+struct Banco {
+    pcm: Vec<Option<Arc<[i16]>>>,
+    tonos: Vec<u16>,
+}
+
+/// La salida de sonido de la aplicación.
+pub struct Sonidos {
+    audio: Option<platform::audio::Audio>,
+    mezcla: Arc<Mutex<Mezcla>>,
+    voces: Vec<Option<Voz>>,
+    bancos: Vec<Banco>,
+    rand: Rand,
+}
+
+impl Sonidos {
+    /// Abre la salida de audio; sin ella, todo sigue igual en silencio.
+    pub fn new() -> Self {
+        let mezcla = Arc::new(Mutex::new(Mezcla {
+            voces: vec![None; VOCES],
+        }));
+        let m = Arc::clone(&mezcla);
+        let audio = platform::audio::Audio::abrir(Box::new(move |s| match m.lock() {
+            Ok(mut m) => m.rellenar(s),
+            Err(_) => s.fill(0.0),
+        }));
+        if audio.is_none() {
+            log::warn!("sin salida de audio: el juego sigue en silencio");
+        }
+        Self {
+            audio,
+            mezcla,
+            voces: vec![None; VOCES],
+            bancos: Vec::new(),
+            rand: Rand::new(0x50_4E44),
+        }
+    }
+
+    /// Calla todo y toma los bancos de `nivel`.
+    pub fn nivel(&mut self, nivel: &Nivel) {
+        self.voces.fill(None);
+        if let Ok(mut m) = self.mezcla.lock() {
+            m.voces.fill(None);
+        }
+        self.bancos = nivel
+            .bancos
+            .iter()
+            .map(|b| Banco {
+                pcm: vec![None; b.vags.len()],
+                tonos: (0..b.vags.len())
+                    .map(|k| b.tone_pitch(k, &nivel.tablas.vab_pitch))
+                    .collect(),
+            })
+            .collect();
+    }
+
+    /// En el navegador, encola lo que va a sonar.
+    pub fn bombear(&mut self) {
+        if let Some(a) = &mut self.audio {
+            a.bombear();
+        }
+    }
+
+    /// Tras un paso del mundo: arrancan sus sonidos nuevos y cada voz ajusta su volumen según dónde
+    /// está respecto al jugador `yo` (sus pies) y la mirada de `camara`.
+    pub fn paso(&mut self, nivel: &Nivel, mundo: &sim::Mundo, yo: usize, camara: &Camera) {
+        let Some(audio) = &self.audio else { return };
+        let hz = f64::from(audio.frecuencia());
+        let oyente = mundo
+            .entidad_jugador(yo)
+            .map(|e| [e.pos.x.0 >> 16, e.pos.y.0 >> 16, e.pos.z.0 >> 16]);
+        let compartida = Arc::clone(&self.mezcla);
+        let Ok(mut mezcla) = compartida.lock() else {
+            return;
+        };
+        // Las voces que acabaron, las que pasan de su tiempo y las de bucle cuyo emisor ya no está.
+        for (k, v) in self.voces.iter_mut().enumerate() {
+            let Some(voz) = v else { continue };
+            voz.edad += 1;
+            let sin_emisor = voz.emisor.is_some_and(|h| mundo.entidades.get(h).is_none());
+            let acabada = mezcla.voces[k].as_ref().is_none_or(|a| a.acabada);
+            if acabada || (!voz.bucle && voz.edad >= PASOS_MAX) || (voz.bucle && sin_emisor) {
+                *v = None;
+                mezcla.voces[k] = None;
+                continue;
+            }
+            // Sigue a su objeto mientras exista.
+            if let Some(e) = voz.emisor.and_then(|h| mundo.entidades.get(h)) {
+                voz.pos = [e.pos.x.0 >> 16, e.pos.y.0 >> 16, e.pos.z.0 >> 16];
+            }
+        }
+        for s in &mundo.sonidos {
+            let Some(k) = self.voces.iter().position(Option::is_none) else {
+                break;
+            };
+            let Some(pcm) = self.muestra(nivel, s) else {
+                continue;
+            };
+            let tono = self.tono(s);
+            let voz = self.voz(s);
+            log::debug!(
+                "voz {k}: banco {} muestra {} tono {tono:#X} ({} muestras)",
+                s.banco,
+                s.muestra,
+                pcm.len()
+            );
+            self.voces[k] = Some(voz);
+            mezcla.voces[k] = Some(VozAudio {
+                pcm,
+                cursor: 0.0,
+                avance: HZ_SPU * f64::from(tono) / 4096.0 / hz,
+                bucle: s.bucle,
+                meta: [0.0; 2],
+                actual: [-1.0; 2],
+                acabada: false,
+            });
+        }
+        for (k, v) in self.voces.iter().enumerate() {
+            let (Some(voz), Some(a)) = (v, &mut mezcla.voces[k]) else {
+                continue;
+            };
+            let [l, r] = match oyente {
+                Some(o) if voz.banderas & voz::PLANO == 0 => volumen_3d(voz, o, camara),
+                _ => {
+                    let v = ((voz.volumen >> 10) * VOLUMEN_EFECTOS) >> 8;
+                    [v, v]
+                }
+            };
+            a.meta = [l as f32 / VOL_SPU, r as f32 / VOL_SPU];
+            // Al arrancar, directamente a su volumen.
+            if a.actual[0] < 0.0 {
+                a.actual = a.meta;
+            }
+        }
+    }
+
+    /// La muestra de un sonido, decodificada la primera vez. `None` si el banco o la muestra no
+    /// existen o es demasiado corta para sonar (menos de 13 bloques, `Sound_StartVoice`).
+    fn muestra(&mut self, nivel: &Nivel, s: &Sonido) -> Option<Arc<[i16]>> {
+        let (b, m) = (
+            usize::try_from(s.banco).ok()?,
+            usize::try_from(s.muestra).ok()?,
+        );
+        let vab = nivel.bancos.get(b)?;
+        if vab.vags.get(m)?.len() / 8 < 13 {
+            return None;
+        }
+        let banco = self.bancos.get_mut(b)?;
+        let hueco = banco.pcm.get_mut(m)?;
+        Some(Arc::clone(
+            hueco.get_or_insert_with(|| Arc::from(vab.decode(m))),
+        ))
+    }
+
+    /// El tono de la SPU del sonido: el de su muestra por el pedido, con su azar
+    /// (`Sound_StartVoice`).
+    fn tono(&mut self, s: &Sonido) -> u16 {
+        let base = usize::try_from(s.banco)
+            .ok()
+            .and_then(|b| self.bancos.get(b))
+            .and_then(|b| b.tonos.get(usize::try_from(s.muestra).ok()?))
+            .copied()
+            .unwrap_or(0x1000);
+        let mut p = (i64::from(base) * i64::from(s.tono)) >> 16;
+        let var = i64::from(s.tono_azar);
+        let k = (p * var) >> 15;
+        if k != 0 {
+            p += ((p * var) >> 16) - i64::from(self.rand.rand()) % k;
+        }
+        (p & 0xFFFF).clamp(1, 0x3FFF) as u16
+    }
+
+    /// La voz de un sonido: su volumen con su azar (`Sound_Play`).
+    fn voz(&mut self, s: &Sonido) -> Voz {
+        let mut v = (i64::from(s.volumen) << 7).min(0xFF_0000);
+        let azar = i64::from(s.volumen_azar);
+        if azar != 0 {
+            let x = v * azar;
+            if x > 0 {
+                v += x - i64::from(self.rand.rand()) % (2 * x);
+            }
+        }
+        Voz {
+            emisor: s.emisor,
+            pos: s.pos,
+            volumen: v.clamp(0, 0xFF_0000) as i32,
+            alcance: s.alcance,
+            banderas: s.banderas,
+            bucle: s.bucle,
+            edad: 0,
+        }
+    }
+}
+
+/// `Sound_DistVolume`: entero hasta 256 de distancia y en línea recta hasta 0 a 256 + 6912 (curva
+/// 0), 7936, 8960 o 9984, por el volumen de efectos.
+pub fn volumen_distancia(dist: i32, alcance: u8) -> i32 {
+    let dist = dist.max(0x100);
+    let tramo = match alcance {
+        1 => 7936,
+        2 => 8960,
+        3 => 9984,
+        _ => 6912,
+    };
+    let r = ((dist - 0x100) << 0xC) / tramo;
+    ((0x1000 - r).max(0) * VOLUMEN_EFECTOS) >> 7
+}
+
+/// `Sound_CalcVolume`: el volumen izquierdo y derecho (0–0x3FFF) de una voz con posición vista
+/// desde `oyente` mirando como `camara`.
+fn volumen_3d(voz: &Voz, oyente: [i32; 3], camara: &Camera) -> [i32; 2] {
+    let d: [f32; 3] = std::array::from_fn(|k| (voz.pos[k] - oyente[k]) as f32);
+    let f = camara.forward();
+    let derecha = camara.right();
+    let mut x = (d[0] * derecha.x + d[2] * derecha.z) as i32;
+    let z = (d[0] * f.x + d[1] * f.y + d[2] * f.z) as i32;
+    let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as i32;
+    let vol = volumen_distancia(dist, voz.alcance);
+    if z > 400 {
+        x /= z.abs() - 400;
+    }
+    let a = x.abs();
+    let (l, r) = if a > 0x400 {
+        if x > 0 { (0, vol) } else { (vol, 0) }
+    } else {
+        let mas = ((a * 2 + 0x800) * vol) / 4096;
+        let menos = ((0x800 - a * 2) * vol) / 4096;
+        if x >= 0 { (menos, mas) } else { (mas, menos) }
+    };
+    let s = voz.volumen >> 16;
+    [((l * s) / 4096) << 6, ((r * s) / 4096) << 6].map(|v| v.min(0x3FFF))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distancia() {
+        let lleno = (0x1000 * VOLUMEN_EFECTOS) >> 7;
+        assert_eq!(volumen_distancia(0, 0), lleno);
+        assert_eq!(volumen_distancia(256, 3), lleno);
+        assert_eq!(volumen_distancia(256 + 6912, 0), 0);
+        assert_eq!(volumen_distancia(256 + 9984, 3), 0);
+        assert_eq!(
+            volumen_distancia(256 + 3456, 0),
+            (0x800 * VOLUMEN_EFECTOS) >> 7
+        );
+        assert_eq!(volumen_distancia(100_000, 1), 0);
+    }
+
+    fn voz(pos: [i32; 3]) -> Voz {
+        Voz {
+            emisor: None,
+            pos,
+            volumen: 0x10000 << 7,
+            alcance: 0,
+            banderas: 0,
+            bucle: false,
+            edad: 0,
+        }
+    }
+
+    #[test]
+    fn paneo() {
+        let c = Camera::default();
+        // Delante y cerca: igual por los dos lados.
+        let [l, r] = volumen_3d(&voz([0, 0, 200]), [0; 3], &c);
+        assert_eq!(l, r);
+        assert!(l > 0);
+        // Muy a la derecha y cerca: solo por la derecha.
+        let [l, r] = volumen_3d(&voz([2000, 0, 0]), [0; 3], &c);
+        assert_eq!(l, 0);
+        assert!(r > 0);
+        let [l, r] = volumen_3d(&voz([-2000, 0, 0]), [0; 3], &c);
+        assert!(l > 0);
+        assert_eq!(r, 0);
+        // Mirando a la derecha (+X), lo que está en +X queda delante.
+        let c = Camera {
+            yaw: std::f32::consts::FRAC_PI_2,
+            ..Camera::default()
+        };
+        let [l, r] = volumen_3d(&voz([2000, 0, 0]), [0; 3], &c);
+        assert!((l - r).abs() <= 1 << 6);
+    }
+
+    #[test]
+    fn mezcla() {
+        let mut m = Mezcla {
+            voces: vec![Some(VozAudio {
+                pcm: Arc::from(vec![16384i16; 4]),
+                cursor: 0.0,
+                avance: 1.0,
+                bucle: false,
+                meta: [1.0, 0.5],
+                actual: [1.0, 0.5],
+                acabada: false,
+            })],
+        };
+        let mut s = vec![0.0; 12];
+        m.rellenar(&mut s);
+        assert!((s[0] - 0.5).abs() < 1e-3);
+        assert!((s[1] - 0.25).abs() < 1e-3);
+        assert_eq!(s[8], 0.0);
+        assert!(m.voces[0].as_ref().unwrap().acabada);
+    }
+}

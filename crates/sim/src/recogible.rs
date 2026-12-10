@@ -144,6 +144,20 @@ impl Mundo {
                 let s = i64::from(RADIO_LIMITES + c.radio);
                 if d < s * s && coger(&mut self.jugadores[i], esc, r.clase, c.efecto, r.cantidad) {
                     let r = self.recogibles.remove(k);
+                    // La cantimplora y los botiquines (`HealthPickup_OnTouch`) y la munición
+                    // (`Pickup_OnTouch`) suenan desde el jugador.
+                    let sonido = match c.efecto {
+                        Efecto::Salud(v) if v == SALUD[0] => Some((0x1F, 0x2_0000)),
+                        Efecto::Salud(_) => Some((0x1E, 0x2_0000)),
+                        Efecto::Municion(_) => Some((crate::sonido::snd0::MUNICION, 0x1_0000)),
+                        Efecto::Mensaje => None,
+                    };
+                    if let Some((n, v)) = sonido {
+                        let h = self.jugadores[i].entidad;
+                        let pos = self.entidades.get(h).map_or(r.pos, |e| e.pos);
+                        let s = crate::sonido::Sonido::new(0, n, Some(h), pos, v);
+                        self.sonar(esc, s.tono(0x1_0000, 0x3333));
+                    }
                     // `MsgPickup_OnTouch`: los de las clases 15 a 19 mandan su mensaje. Divergencia:
                     // el emisor es su entidad, no el objeto del recogible, que aquí no existe.
                     if c.efecto == Efecto::Mensaje
