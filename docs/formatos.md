@@ -54,6 +54,19 @@ Hallazgos al leer el disco completo. Cada uno está comentado también junto a s
   - Los `.BSD` de personajes de LEVEL2P traen una copia de las entidades del nivel de origen, que no
     se usa. Su `animDataSize` se sale del archivo.
   - Los bits 30–31 de los índices de `MeshTri` valen siempre 3.
+  - Las listas de `ObjDef` de las entidades (`EntityDefProp` +0x60, `EntityDefEnemy` +0x74) son listas
+    contadas sin el número delante: el primer id es el modelo que se crea. En los enemigos, los
+    siguientes son su equipo.
+  - Muchos `ObjDef` traen a 0 lo que heredan de `parentId`: la geometría, la escala, los huesos, la
+    piel… `LoadScene` (`load_scene.c:690`) lo copia del padre al cargar, en el orden de la tabla, y los
+    vértices se heredan siempre que el modelo no tiene archivo de vértices propio.
+    `Bsd::inherit` lo repite.
+  - Hay `ObjDef` sin geometría ninguna que se colocan como objetos (en 2_1, 47 copias de `5151A6DA`):
+    no se dibujan.
+  - La matriz de `Quat_ToMatrix` es la traspuesta de la habitual de un cuaternión (gira con el
+    conjugado). La rotación de cada hueso no se compone con la del padre: el cuaternión ya la da
+    respecto al modelo.
+  - `k_SlerpLinear` y `k_SlerpEps` (LEVEL.BIN 0x8009EAAC y 0x8009EAB0) valen 140 y 8.
 - **GFX:**
   - El campo +0xC coincide con el número de fotogramas de la última animación.
   - Cada cara empieza por 0x0013.
@@ -68,7 +81,8 @@ Hallazgos al leer el disco completo. Cada uno está comentado también junto a s
 ## Pendiente para fases posteriores
 
 - Los programas de animación (`AnimDef`) se guardan como palabras sin separar. El largo de cada orden
-  está en `k_AnimOpWords`, una tabla del overlay, y se leerá en la fase de animación.
+  está en `k_AnimOpWords`, una tabla del overlay, y se leerá cuando se interpreten, con los enemigos
+  (fase 7). La fase 2 solo reproduce las poses.
 - El bytecode de los guiones de nivel se lee sin interpretar; se interpretará en la fase 8.
 - Las tablas de jugabilidad (`g_Weapons`, `g_EnemyWeapons`…) están en el `.data` de los overlays.
   `exe::Image::offset` ya traduce sus direcciones; se leerán en las fases 6 y 7.

@@ -182,11 +182,16 @@ Referencias al decomp como «decomp: NombreFunción (0x8001ABCD)» o
 Requisitos: Rust estable (el `rust-toolchain.toml` instala el target `wasm32-unknown-unknown`, `clippy` y
 `rustfmt`) y, para la web, [Trunk](https://trunkrs.dev): `cargo install --locked trunk`.
 
+La aplicación es por ahora un **visor de niveles**: dibuja el nivel con sus objetos y sus personajes
+animados, y se recorre con la cámara libre. Necesita la imagen propia del disco.
+
 **Escritorio**
 
 ```sh
-cargo run -p app                                   # ventana normal
-cargo run -p app -- --background --exit-after 10   # sin quitar el foco, sale a los 10 s (pruebas)
+cargo run -p app --release -- --disco "<imagen>.cue"                # o OPENPATTERSON_DISC=<imagen>.cue
+cargo run -p app --release -- --disco "<imagen>.cue" --nivel 1_2
+cargo run -p app --release -- --background --exit-after 10 ...      # sin quitar el foco, sale a los 10 s
+cargo run -p app --release -- --background --disco "<imagen>.cue" --nivel 1_1     --vista "-7662,150,15418,0,-5" --animacion 10 --pasos 8 --captura salida.png
 ```
 
 `--background` (o `OPENPATTERSON_BACKGROUND=1`) abre la ventana sin activarla y fuera de la pantalla; se
@@ -200,6 +205,29 @@ cd crates/app
 trunk serve        # http://127.0.0.1:8080, recompila al cambiar cualquier crate
 trunk build --release
 ```
+
+La página pide el `.bin` (2352 bytes por sector) o el `.iso` del disco; el `.cue` no sirve en el
+navegador. El archivo no sale del equipo: se lee en el navegador y solo se copian a la memoria de
+WebAssembly los trozos que se piden. Para desarrollo, `?disco=<dirección>` lo descarga de un servidor
+local (con CORS) en vez de pedirlo.
+
+**Parámetros del visor** (`--nombre valor` en escritorio, `?nombre=valor` en el navegador):
+
+| parámetro | qué hace |
+|---|---|
+| `nivel` | nivel con el que empieza, `misión_nivel` (`1_1` por defecto); el registro lista los que hay |
+| `disco` | escritorio: la imagen (`.cue`, `.bin` o `.iso`); navegador: una dirección de donde descargarla |
+| `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados) |
+| `animacion` | número de la animación de pose con la que arrancan los personajes que la tienen |
+| `captura` | solo escritorio: dibuja un fotograma en ese PNG y sale |
+| `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes |
+
+**Controles:** clic para capturar el ratón (Esc lo suelta), ratón para mirar, WASD para moverse, E y Q
+para subir y bajar, Mayús para ir 4 veces más rápido, N y B para el nivel siguiente y el anterior, R
+para volver al punto de inicio, F para quitar o poner la niebla y M para pasar los personajes a su
+siguiente animación.
+
+Lo que el visor hace distinto del original está en [`docs/divergencias.md`](docs/divergencias.md).
 
 **Extraer el disco** (hace falta la imagen propia del juego: `.cue`/`.bin` o `.iso`)
 
@@ -226,8 +254,10 @@ cargo test --workspace
 Las pruebas no abren ventanas: el renderer se prueba dibujando sobre una textura sin ventana.
 
 Con `OPENPATTERSON_DISC=<imagen>.cue`, `cargo test --release` también pasa todos los archivos del
-disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s). Sin la variable, esas pruebas se
-saltan: el repositorio no contiene datos del disco.
+disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s) y dibuja sin ventana cada nivel de la
+misión 1 desde su punto de inicio (`crates/app`). La ruta tiene que ser absoluta: las pruebas se
+ejecutan desde la carpeta de cada crate. Sin la variable, esas pruebas se saltan: el repositorio no
+contiene datos del disco.
 
 ## 11. Decisiones abiertas
 
