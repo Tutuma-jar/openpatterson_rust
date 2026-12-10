@@ -53,6 +53,7 @@ pub fn convertir(ruta: &str, data: &[u8], dir: &Path, opts: &Opciones) -> Res<us
             Ok(1)
         }
         Format::Tsp => tsp(data, dir),
+        Format::Bsd => bsd(data, dir),
         Format::Sst => {
             let recs = assets::sst::parse(data).map_err(e)?;
             salida::texto(
@@ -144,6 +145,84 @@ fn tsp(data: &[u8], dir: &Path) -> Res<usize> {
                 "nodos": z.nodes.len(),
                 "triangulos": z.tris.len(),
             })),
+        }),
+    )?;
+    Ok(n + 1)
+}
+
+fn bsd(data: &[u8], dir: &Path) -> Res<usize> {
+    let bsd = assets::bsd::Bsd::parse(data).map_err(|e| e.to_string())?;
+    let mut n = 0;
+    // Las secciones legibles, como texto (los campos de cada estructura, con sus nombres).
+    let secciones: [(&str, String); 6] = [
+        ("escena.txt", format!("{:#?}", bsd.scene)),
+        ("entidades.txt", format!("{:#?}", bsd.entities)),
+        ("puntos.txt", format!("{:#?}", bsd.points)),
+        ("propiedades.txt", format!("{:#?}", bsd.property_sets)),
+        ("guiones.txt", format!("{:#?}", bsd.msg_table)),
+        ("caminos.txt", format!("{:#?}", bsd.paths)),
+    ];
+    for (nombre, texto) in &secciones {
+        salida::texto(&dir.join(nombre), texto)?;
+        n += 1;
+    }
+    let mut modelos = Vec::new();
+    for (i, def) in bsd.obj_defs.iter().enumerate() {
+        let nombre = format!("{i:03}_{:08X}", def.id);
+        if let Some(mesh) = def.mesh() {
+            if !mesh.faces.is_empty() {
+                let mut obj = salida::Obj {
+                    positions: mesh
+                        .positions
+                        .iter()
+                        .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+                        .collect(),
+                    ..Default::default()
+                };
+                if mesh.colors.len() == mesh.positions.len() {
+                    obj.colors = mesh
+                        .colors
+                        .iter()
+                        .map(|c| {
+                            let b = c.to_le_bytes();
+                            [
+                                b[0] as f32 / 255.0,
+                                b[1] as f32 / 255.0,
+                                b[2] as f32 / 255.0,
+                            ]
+                        })
+                        .collect();
+                }
+                for f in &mesh.faces {
+                    let t0 = obj.uvs.len();
+                    obj.uvs.extend(f.uv.iter().map(|&t| uv(t)));
+                    obj.faces
+                        .push((f.verts.map(|i| i as usize), Some([t0, t0 + 1, t0 + 2])));
+                }
+                obj.write(&dir.join("modelos").join(format!("{nombre}.obj")))?;
+                n += 1;
+            }
+        }
+        modelos.push(json!({
+            "indice": i,
+            "id": format!("0x{:08X}", def.id),
+            "tipo": def.kind,
+            "padre": def.parent_id,
+            "animaciones": def.anim.as_ref().map(Vec::len),
+        }));
+    }
+    salida::json(
+        &dir.join("resumen.json"),
+        &json!({
+            "escena": bsd.scene.name,
+            "partes": bsd.parts,
+            "modelos": modelos,
+            "animaciones": bsd.anims.len(),
+            "fotogramas": bsd.anim_keys.len(),
+            "huesos": bsd.bones.len(),
+            "mallas_con_esqueleto": bsd.skin_meshes.len(),
+            "entidades": bsd.entities.as_ref().map(|e| e.list.len()),
+            "caminos": bsd.paths.len(),
         }),
     )?;
     Ok(n + 1)
