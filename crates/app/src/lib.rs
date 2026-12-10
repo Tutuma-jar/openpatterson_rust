@@ -4,8 +4,9 @@
 //! Controles: clic para capturar el ratón (Esc lo suelta), WASD para andar y moverse de lado, las
 //! flechas para girar y mirar arriba y abajo, Espacio para saltar, C o Ctrl para agacharse o
 //! levantarse, V para el modo vuelo (sin gravedad ni choques: ahí E y Q suben y bajan y Mayús va
-//! rápido), R para volver al inicio, N y B para el nivel siguiente y el anterior, F para quitar o poner
-//! la niebla y M para pasar los personajes a su siguiente animación.
+//! rápido), Retroceso para volver al inicio, N y B para el nivel siguiente y el anterior, F para quitar
+//! o poner la niebla y M para pasar los personajes a su siguiente animación. Con el ratón capturado, el
+//! botón izquierdo dispara y el derecho (o X) apunta; R recarga y Tab cambia de arma.
 //!
 //! Parámetros (`--nombre valor` en escritorio, `?nombre=valor` en web): `nivel` (`1_1`), `disco`
 //! (escritorio: la imagen, o `OPENPATTERSON_DISC`; web: una dirección de donde descargarla, para
@@ -22,6 +23,7 @@
 //! demás se dibujan con el modelo de un enemigo del nivel.
 
 mod cielo;
+mod hud;
 mod personajes;
 
 use std::f32::consts::{PI, TAU};
@@ -459,11 +461,24 @@ impl Visor {
             (Key::KeyQ, accion::BAJAR),
             (Key::ShiftLeft, accion::RAPIDO),
             (Key::ShiftRight, accion::RAPIDO),
-            (Key::KeyR, accion::REINICIAR),
+            (Key::Backspace, accion::REINICIAR),
             (Key::KeyM, accion::SIGUIENTE_ANIMACION),
+            (Key::KeyR, accion::USAR),
+            (Key::Tab, accion::ENFUNDAR),
+            (Key::KeyX, accion::APUNTAR),
         ] {
             if input.held(k) || input.pressed(k) {
                 c.acciones |= a;
+            }
+        }
+        // Con el ratón capturado: el izquierdo dispara y el derecho apunta (el clic que lo captura no
+        // dispara: aún no estaba capturado).
+        if self.window.grabbed() {
+            if input.button(MouseButton::Left) || input.clicked(MouseButton::Left) {
+                c.acciones |= accion::DISPARAR;
+            }
+            if input.button(MouseButton::Right) || input.clicked(MouseButton::Right) {
+                c.acciones |= accion::APUNTAR;
             }
         }
         if self.window.grabbed() {
@@ -660,6 +675,13 @@ impl Visor {
         }
     }
 
+    /// El HUD del jugador propio.
+    fn hud(&self) -> Vec<render::Prim2d> {
+        self.escena.as_ref().map_or_else(Vec::new, |e| {
+            hud::primitivas(&e.mundo, &e.escenario, &e.nivel.tablas, self.yo)
+        })
+    }
+
     /// Los compartimentos, los objetos, los recogibles, los personajes, centrados en el ojo las
     /// estrellas y la luna, y al final el arma en primera persona.
     fn draws(&self, camera: &Camera, alpha: f32) -> Vec<Draw> {
@@ -717,7 +739,8 @@ impl Visor {
         let draws = self.draws(&camera, 1.0);
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);
-        let img = self.renderer.capture(&frame);
+        let prims = self.hud();
+        let img = self.renderer.capture_with_hud(&frame, &prims);
         let res = std::fs::File::create(path)
             .map_err(|e| e.to_string())
             .and_then(|f| {
@@ -919,7 +942,8 @@ impl App for Visor {
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);
         self.window.pre_present_notify();
-        self.renderer.render(&frame);
+        let prims = self.hud();
+        self.renderer.render_with_hud(&frame, &prims);
     }
 
     fn resize(&mut self, width: u32, height: u32) {

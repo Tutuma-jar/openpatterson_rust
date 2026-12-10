@@ -1,0 +1,362 @@
+//! El HUD del jugador que mira (`docs/motor/hud.md` del decomp): el anillo de salud con las flechas de
+//! golpe y la aguja (`hit_indicator.c`), el icono del arma con las balas del cargador y la reserva
+//! (`Player_InitHud`, `Player_SetHudIcon`, `Player_UpdateAmmoText`), el aviso de lo recogido y la mira
+//! al apuntar (`Player_DrawCrosshair`). Todo sale del estado de la simulación; las imágenes, de la VRAM
+//! del nivel (páginas de x 0x3C0).
+
+use assets::armas::Tables;
+use render::{Prim2d, Tex2d};
+use sim::Mundo;
+use sim::armas::tipo;
+use sim::escenario::Escenario;
+use sim::trig::{rcos, rsin};
+
+/// `getClut(x, y)`.
+const fn clut(x: u16, y: u16) -> u16 {
+    (y << 6) | (x >> 4)
+}
+
+/// `getTPage(0, abr, x, 0)`: página de 4 bits.
+const fn tpage(abr: u16, x: u16) -> u16 {
+    ((abr & 3) << 5) | ((x & 0x3FF) >> 6)
+}
+
+/// Centro del anillo de salud y sus radios (`HealthRing_Init`); la X se dobla.
+const ANILLO: (i32, i32) = (0x3C, 0x2C);
+const RADIO_FUERA: i32 = 0x14;
+const RADIO_DENTRO: i32 = 0xE;
+/// Pasos finales de una flecha de golpe en los que es semitransparente.
+const FLECHA_SEMI: u8 = 25;
+/// Dónde cae el origen de la aguja: el centro de la pantalla (256, 120) menos (197, 76).
+const AGUJA: (i32, i32) = (256 - 197, 120 - 76);
+/// La aguja se gira, se aleja 201 y se proyecta a 400 (`HitIndicator_SetQuad`).
+const AGUJA_Z: i32 = 201;
+const PROYECCION: i32 = 400;
+/// Textos de munición: cargador y reserva (`Player_InitHud`), gris 100.
+const CARGADOR: [i16; 2] = [380, 18];
+const RESERVA: [i16; 2] = [453, 18];
+const GRIS: [u8; 3] = [100; 3];
+/// Aviso de lo recogido (`Text_AddFading(…, 10, 0x46, 0, 0, 0, 1, …, 0xB, 10, 8, 4)`).
+const AVISO: [i16; 2] = [10, 0x46];
+const AVISO_PASOS: u16 = 0xB;
+const AVISO_COLOR: [u8; 3] = [10, 8, 4];
+/// Centro de la mira (`crossX`, `crossY`) y su color.
+const MIRA: (i16, i16) = (0x100, 0x83);
+const MIRA_COLOR: [u8; 3] = [0x80, 0x20, 0x20];
+
+/// Las primitivas del HUD del jugador `yo`, de la de debajo a la de encima.
+pub fn primitivas(mundo: &Mundo, esc: &Escenario, tablas: &Tables, yo: usize) -> Vec<Prim2d> {
+    let mut out = Vec::new();
+    let Some(j) = mundo.jugadores.get(yo) else {
+        return out;
+    };
+    let Some(e) = mundo.entidad_jugador(yo) else {
+        return out;
+    };
+    // La mira (entrada 1 de la tabla de orden: debajo de lo demás).
+    if j.armas.apuntando && j.muerte == 0 {
+        mira(&mut out, j.armas.arma(&esc.armas).map(|d| d.tipo));
+    }
+    // Entrada 0: lo último que se enlaza se dibuja primero. El icono, la aguja, las flechas, el anillo
+    // y encima los textos.
+    let ranura = usize::from(j.armas.ranura);
+    if j.armas.arma(&esc.armas).is_some() {
+        icono(&mut out, ranura);
+    }
+    aguja(&mut out, tablas, e.rot[1].unidades());
+    flechas(&mut out, &j.golpes);
+    anillo(&mut out, j.vida);
+    let mut textos: Vec<([i16; 2], String, [u8; 3], bool)> = Vec::new();
+    if j.armas
+        .arma(&esc.armas)
+        .is_some_and(|d| d.tipo != tipo::SALUDO)
+    {
+        let cargador = j.armas.cargador.get(ranura).copied().unwrap_or(0);
+        let reserva = j.armas.municion.get(ranura).copied().unwrap_or(0);
+        textos.push((RESERVA, cifras(i32::from(reserva), 3), GRIS, false));
+        textos.push((CARGADOR, cifras(i32::from(cargador), 2), GRIS, false));
+    }
+    if let Some(a) = j.aviso
+        && let Some(c) = esc.recogibles.get(usize::from(a.clase))
+        && let Some(texto) = aviso(tablas, c.efecto)
+    {
+        let k = (a.pasos + 1).min(AVISO_PASOS) as u8;
+        let color = AVISO_COLOR.map(|s| s.saturating_mul(k));
+        textos.push((AVISO, texto, color, true));
+    }
+    for (xy, s, color, semi) in &textos {
+        texto(&mut out, tablas, *xy, s, *color, *semi);
+    }
+    out
+}
+
+/// El texto del aviso de un recogible: el de la munición de su arma o el de su clase de salud.
+fn aviso(tablas: &Tables, efecto: sim::recogible::Efecto) -> Option<String> {
+    use sim::recogible::Efecto;
+    match efecto {
+        Efecto::Municion(t) => tablas
+            .weapons
+            .get(usize::from(t))
+            .map(|w| w.ammo_text.clone()),
+        Efecto::Salud(s) => {
+            let i = sim::recogible::SALUD.iter().position(|&x| x == s)?;
+            tablas.health_texts.get(i).cloned()
+        }
+        Efecto::Mensaje => None,
+    }
+}
+
+/// `FormatNumber`: modo 2, dos cifras (sin cero delante); modo 3, tres cifras con espacio delante.
+pub fn cifras(mut valor: i32, modo: u8) -> String {
+    let mut buf = Vec::new();
+    if modo == 3 {
+        if valor >= 100 {
+            let d = valor / 100;
+            buf.push((d + i32::from(b'0')) as u8);
+            valor -= d * 100;
+        } else {
+            buf.push(b' ');
+        }
+    }
+    let antes = buf.last().copied();
+    if valor >= 10 {
+        let d = valor / 10;
+        buf.push((d + i32::from(b'0')) as u8);
+        valor -= d * 10;
+    } else if modo != 2 && antes.is_some_and(|c| c != b' ') {
+        buf.push(b'0');
+    } else {
+        buf.push(b' ');
+    }
+    buf.push((valor + i32::from(b'0')) as u8);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// Un texto con la fuente de 10 × 7 (`Text_Draw`): una letra cada 12 píxeles, sin los espacios.
+fn texto(
+    out: &mut Vec<Prim2d>,
+    tablas: &Tables,
+    xy: [i16; 2],
+    s: &str,
+    color: [u8; 3],
+    semi: bool,
+) {
+    let tex = Tex2d {
+        clut: clut(0x3F0, 0xFA),
+        tpage: tpage(1, 0x3F8),
+    };
+    for (i, c) in s.bytes().enumerate() {
+        if c == b' ' {
+            continue;
+        }
+        let k = usize::from(c.wrapping_sub(0x21));
+        let (Some(&u), Some(&v)) = (tablas.font_u.get(k), tablas.font_v.get(k)) else {
+            continue;
+        };
+        out.push(Prim2d::Sprt {
+            xy: [xy[0] + 12 * i as i16, xy[1]],
+            size: [10, 7],
+            uv: [u, v],
+            tex,
+            color,
+            blend: semi.then_some(1),
+        });
+    }
+}
+
+/// El icono del arma de la ranura (`Player_SetHudIcon`): 415–447 × 15–35.
+fn icono(out: &mut Vec<Prim2d>, ranura: usize) {
+    let (c, u, v) = match ranura {
+        1 => (clut(0x3F0, 0xF7), 0xA0, 0xA0),
+        2 => (clut(0x3F0, 0xFF), 0xC0, 0xA0),
+        3 => (clut(0x3F0, 0xF9), 0xA0, 0xC0),
+        _ => (clut(0x3E0, 0xF7), 0x80, 0xA0),
+    };
+    out.push(Prim2d::Ft4 {
+        xy: [[415, 15], [447, 15], [415, 35], [447, 35]],
+        uv: [[u, v], [u + 0x20, v], [u, v + 0x14], [u + 0x20, v + 0x14]],
+        tex: Tex2d {
+            clut: c,
+            tpage: tpage(0, 0x3C0),
+        },
+        color: [0x80; 3],
+        blend: None,
+    });
+}
+
+/// La aguja que gira con el rumbo (`HitIndicator_SetQuad`): los vértices de la tabla girados en Z al
+/// revés que la guiñada y proyectados; el cuadro, simétrico alrededor del primero y con la X doblada.
+fn aguja(out: &mut Vec<Prim2d>, tablas: &Tables, guinada: i32) {
+    let (s, c) = (rsin(-guinada), rcos(-guinada));
+    let proyectar = |v: [i16; 3]| {
+        let (x, y) = (i32::from(v[0]), i32::from(v[1]));
+        let rx = (c * x - s * y) >> 12;
+        let ry = (s * x + c * y) >> 12;
+        let z = i32::from(v[2]) + AGUJA_Z;
+        (rx * PROYECCION / z, ry * PROYECCION / z)
+    };
+    let [v0, v1, v2] = tablas.needle;
+    let p0 = proyectar(v0);
+    let (p1, p2) = (proyectar(v1), proyectar(v2));
+    let (dx1, dy1) = ((p1.0 - p0.0) * 2, p1.1 - p0.1);
+    let (dx2, dy2) = ((p2.0 - p0.0) * 2, p2.1 - p0.1);
+    let (x, y) = (AGUJA.0 + p0.0, AGUJA.1 + p0.1);
+    let xy = |dx: i32, dy: i32| [(x + dx) as i16, (y + dy) as i16];
+    out.push(Prim2d::Ft4 {
+        xy: [xy(dx1, dy1), xy(dx2, dy2), xy(-dx2, -dy2), xy(-dx1, -dy1)],
+        uv: [[0x80, 0x60], [0xBF, 0x60], [0x80, 0x9F], [0xBF, 0x9F]],
+        tex: Tex2d {
+            clut: clut(0x3E0, 0xF8),
+            tpage: tpage(0, 0x3C0),
+        },
+        color: [0x80; 3],
+        blend: Some(0),
+    });
+}
+
+/// Un punto del anillo a `radio` en el ángulo `a` (4096 por vuelta), con la X doblada.
+fn punto(a: i32, radio: i32, redondeo: i32) -> [i16; 2] {
+    [
+        (((rsin(a) * radio + redondeo) >> 12) * 2 + ANILLO.0) as i16,
+        (ANILLO.1 - ((rcos(a) * radio + redondeo) >> 12)) as i16,
+    ]
+}
+
+/// Las flechas de golpe encendidas (`HitIndicator_Draw`): rojas, opacas y semitransparentes en sus
+/// últimos 25 pasos. `golpes`: delante, detrás, izquierda y derecha; la flecha `i` apunta a
+/// `i · 90°` (0 derecha, 1 detrás, 2 izquierda, 3 delante).
+fn flechas(out: &mut Vec<Prim2d>, golpes: &[u8; 4]) {
+    // Se enlazan izquierda, derecha, delante y detrás: se dibujan al revés.
+    for (cuenta, i) in [
+        (golpes[1], 1),
+        (golpes[0], 3),
+        (golpes[3], 0),
+        (golpes[2], 2),
+    ] {
+        if cuenta == 0 {
+            continue;
+        }
+        let a = i * 0x400;
+        out.push(Prim2d::F3 {
+            xy: [
+                [ANILLO.0 as i16, ANILLO.1 as i16],
+                punto(a + 0x200, RADIO_FUERA, 0),
+                punto(a + 0x600, RADIO_FUERA, 0),
+            ],
+            color: [0x40, 0, 0],
+            blend: (cuenta < FLECHA_SEMI).then_some(0),
+        });
+    }
+}
+
+/// El anillo de salud (`HealthRing_Init`, `HitIndicator_Draw`): 32 segmentos, uno casi negro por cada 4
+/// de salud perdidos y el resto en degradado de verde a rojo.
+fn anillo(out: &mut Vec<Prim2d>, vida: i32) {
+    let quedan = ((vida.max(0) >> 16) >> 2) as usize;
+    let (mut r, mut g) = (0i8, 0x40i8);
+    let mut segmentos = Vec::with_capacity(32);
+    for i in 0..32usize {
+        let color = if i < 32usize.saturating_sub(quedan) {
+            [1, 1, 1]
+        } else {
+            [r as u8, g as u8, 0]
+        };
+        if i < 16 {
+            g = g.wrapping_add(1);
+            r = r.wrapping_add(5);
+        } else {
+            g = g.wrapping_sub(5);
+            r = r.wrapping_sub(1);
+        }
+        let a = i as i32 * 0x80;
+        segmentos.push(Prim2d::F4 {
+            xy: [
+                punto(a, RADIO_FUERA, 0x800),
+                punto(a, RADIO_DENTRO, 0x800),
+                punto(a + 0x80, RADIO_FUERA, 0x800),
+                punto(a + 0x80, RADIO_DENTRO, 0x800),
+            ],
+            color,
+            blend: None,
+        });
+    }
+    // Los pares se enlazan en orden y cada uno lleva el impar siguiente: se dibujan del último par al
+    // primero, y dentro de cada uno el par y luego el impar.
+    for k in (0..16).rev() {
+        out.push(segmentos[2 * k]);
+        out.push(segmentos[2 * k + 1]);
+    }
+}
+
+/// La mira al apuntar (`Player_DrawCrosshair`): cuatro trazos alrededor del centro; la del
+/// lanzacohetes, otra; con las granadas, ninguna.
+fn mira(out: &mut Vec<Prim2d>, arma: Option<u8>) {
+    let (x, y) = MIRA;
+    let linea = |a: [i16; 2], b: [i16; 2]| Prim2d::LineF2 {
+        a,
+        b,
+        color: MIRA_COLOR,
+        blend: None,
+    };
+    let trazos: Vec<([i16; 2], [i16; 2])> = match arma {
+        Some(tipo::GRANADA | tipo::GRANADA_ALEMANA) => Vec::new(),
+        Some(tipo::BAZOOKA) => vec![
+            ([x, y - 8], [x, y + 6]),
+            ([x - 0x18, y - 0x12], [x + 0x18, y - 0x12]),
+            ([x - 0x20, y - 0xC], [x - 8, y + 0x10]),
+            ([x + 0x20, y - 0xC], [x + 8, y + 0x10]),
+        ],
+        _ => vec![
+            ([x, y - 0xC], [x, y - 5]),
+            ([x, y + 0xC], [x, y + 5]),
+            ([x - 0x12, y], [x - 8, y]),
+            ([x + 0x12, y], [x + 8, y]),
+        ],
+    };
+    // Enlazados en orden a la misma entrada: se dibujan al revés.
+    out.extend(trazos.into_iter().rev().map(|(a, b)| linea(a, b)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cifras_como_format_number() {
+        assert_eq!(cifras(8, 2), " 8");
+        assert_eq!(cifras(12, 2), "12");
+        assert_eq!(cifras(7, 3), "  7");
+        assert_eq!(cifras(42, 3), " 42");
+        assert_eq!(cifras(105, 3), "105");
+        assert_eq!(cifras(100, 3), "100");
+    }
+
+    #[test]
+    fn anillo_lleno_y_vacio() {
+        let mut v = Vec::new();
+        anillo(&mut v, 0x80_0000);
+        assert_eq!(v.len(), 32);
+        assert!(v.iter().all(|p| !matches!(
+            p,
+            Prim2d::F4 {
+                color: [1, 1, 1],
+                ..
+            }
+        )));
+        v.clear();
+        anillo(&mut v, 0x40_0000);
+        let negros = v
+            .iter()
+            .filter(|p| {
+                matches!(
+                    p,
+                    Prim2d::F4 {
+                        color: [1, 1, 1],
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(negros, 16);
+    }
+}

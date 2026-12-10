@@ -40,6 +40,13 @@ const G_AMMO_TEXTS: [u32; NUM_WEAPONS] = [
 ];
 /// `g_CanteenText`, `g_FirstAidText`, `g_SurgeonPackText` (`HealthPickup_OnTouch`).
 const G_HEALTH_TEXTS: [u32; 3] = [0x8009_E864, 0x8009_E868, 0x8009_E86C];
+/// `g_FontU` y `g_FontV`: u y v de cada letra de la fuente del HUD, desde el carácter 0x21 (`Text_Draw`).
+const G_FONT_U: u32 = 0x8009_9ED4;
+const G_FONT_V: u32 = 0x8009_9F10;
+/// Letras de la fuente: de 0x21 (`!`) a 0x5C (`\`).
+pub const FONT_CHARS: usize = 60;
+/// `g_HitQuadV0`…`2`: los tres vértices (`SVECTOR`) de la aguja del HUD (`HitIndicator_SetQuad`).
+const G_HIT_QUAD_V: u32 = 0x8009_A5A0;
 /// Longitud máxima que se lee de un texto.
 const MAX_TEXT: usize = 64;
 
@@ -142,6 +149,11 @@ pub struct Tables {
     pub pickups: Vec<PickupKind>,
     /// Textos de la cantimplora, el botiquín y el botiquín grande.
     pub health_texts: [String; 3],
+    /// u y v de cada letra de la fuente del HUD, desde `!` ([`FONT_CHARS`]).
+    pub font_u: Vec<u8>,
+    pub font_v: Vec<u8>,
+    /// Los vértices de la aguja del HUD, que se giran con el rumbo y se proyectan a 400.
+    pub needle: [[i16; 3]; 3],
 }
 
 impl Tables {
@@ -158,6 +170,12 @@ impl Tables {
             weapons,
             pickups,
             health_texts: [text(img, a)?, text(img, b)?, text(img, c)?],
+            font_u: bytes(img, G_FONT_U, FONT_CHARS)?,
+            font_v: bytes(img, G_FONT_V, FONT_CHARS)?,
+            needle: [0, 1, 2].map(|i| {
+                let at = G_HIT_QUAD_V + 8 * i;
+                [h16(img, at), h16(img, at + 2), h16(img, at + 4)].map(|r| r.unwrap_or(0))
+            }),
         })
     }
 
@@ -179,6 +197,16 @@ fn h16(img: &Image, addr: u32) -> Result<i16, Error> {
     } else {
         w as i16
     })
+}
+
+/// `n` bytes desde `addr`.
+fn bytes(img: &Image, addr: u32, n: usize) -> Result<Vec<u8>, Error> {
+    (0..n as u32)
+        .map(|i| {
+            let a = addr + i;
+            img.u32_at(a & !3).map(|w| (w >> (8 * (a & 3))) as u8)
+        })
+        .collect()
 }
 
 fn sound(img: &Image, addr: u32) -> Result<WeaponSound, Error> {

@@ -39,8 +39,9 @@ pub struct ClaseRecogible {
 pub const SALUD: [i32; 3] = [0xD_0000, 0x20_0000, 0x40_0000];
 /// A menos de esto del suelo, el recogible se posa en él (`Pickup_Create`).
 const POSARSE: i32 = 55;
-/// Pasos que se ve el aviso de lo cogido (`Text_AddFading(…, 0x28, …)`: 40 quieto y 40 desvaneciéndose).
-pub const PASOS_AVISO: u16 = 80;
+/// Pasos que se ve el aviso de lo cogido (`Text_AddFading(…, 0x28, …)`: dura 40 pasos, en los que su color
+/// sube 11 pasos y se queda).
+pub const PASOS_AVISO: u16 = 40;
 
 /// Un recogible en el mundo.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
