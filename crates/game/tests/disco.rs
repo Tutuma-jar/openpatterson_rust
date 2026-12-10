@@ -27,11 +27,10 @@ fn partidas_de_la_mision_1() {
         assert_eq!(m.jugadores.len(), 2);
         let (pos, _) = nivel.inicio(0).expect("punto de inicio");
         assert_eq!(m.entidad_jugador(0).unwrap().pos, Vec3Fx::de_unidades(pos));
-        let animadas = m.entidades.iter().filter(|(_, e)| e.anim.is_some()).count();
-        assert!(
-            animadas + m.enemigos.len() > 0,
-            "{id}: sin entidades animadas"
-        );
+        // Los guiones arrancan: se registran para sus mensajes y ponen los objetivos.
+        let registros: usize = m.guiones.registros.iter().map(Vec::len).sum();
+        assert!(registros > 100, "{id}: {registros} registros");
+        assert!(!m.guiones.objetivos.is_empty(), "{id}: sin objetivos");
         assert!(m.colores.is_some(), "{id}: sin colores animados");
 
         // Bajo el punto de inicio hay suelo de la zona: el jugador cae a él en los primeros pasos si no
@@ -250,6 +249,7 @@ fn disparar_a_un_soldado_de_1_1() {
         municion_llena: false,
     };
     let mut m = partida::crear(&nivel, &a);
+    m.add_enemigo(&esc, 0);
     m.paso(&esc, &[Comando::default()]);
     // Solo el primero; los demás no estorban.
     m.enemigos.truncate(1);
@@ -299,8 +299,11 @@ fn disparar_a_un_soldado_de_1_1() {
         m.paso(&esc, &[Comando::default()]);
     }
     assert_eq!(m.recogibles.len(), n + 1, "el arma no ha soltado nada");
-    let a = &m.enemigos[0].c.acoples[0];
-    assert_eq!(a.flags & sim::acople::att::USADO, sim::acople::att::USADO);
+    // Su programa puede haber borrado ya el cuerpo (orden 0x17) al acabar de caer.
+    if let Some(en) = m.enemigo(h) {
+        let a = &en.c.acoples[0];
+        assert_eq!(a.flags & sim::acople::att::USADO, sim::acople::att::USADO);
+    }
     let suelto = m.recogibles.last().expect("lo que suelta").clone();
     let lejos = (suelto.pos.x.0 - pos.x.0)
         .abs()
@@ -313,12 +316,95 @@ fn disparar_a_un_soldado_de_1_1() {
     );
     // Encima de lo que ha soltado, lo coge: su munición y el aviso.
     let antes = m.jugadores[0].armas.municion[r] + m.jugadores[0].armas.cargador[r];
-    let n = m.recogibles.len();
     m.entidades.get_mut(j).unwrap().pos = suelto.pos;
     m.jugadores[0].pos_segura = suelto.pos;
     m.paso(&esc, &[Comando::default()]);
-    assert_eq!(m.recogibles.len(), n - 1);
+    assert!(!m.recogibles.contains(&suelto));
     let ahora = m.jugadores[0].armas.municion[r] + m.jugadores[0].armas.cargador[r];
     assert_eq!(ahora, antes + i16::from(suelto.cantidad));
     assert_eq!(m.jugadores[0].aviso.map(|a| a.clase), Some(suelto.clase));
+}
+
+/// Pone al jugador 0 de pie en el volumen de la entidad `e` (en el suelo que haya bajo su centro) como
+/// si llegara de fuera de toda celda: así entra en todos los volúmenes del sitio.
+fn entrar(m: &mut sim::Mundo, esc: &sim::escenario::Escenario, e: usize) -> bool {
+    let p = esc.guion.entidades[e].pos;
+    let Some(s) = (-6..6)
+        .find_map(|k| sim::suelo::suelo(esc, Vec3Fx::de_unidades([p[0], p[1] + k * 100, p[2]])))
+    else {
+        return false;
+    };
+    let h = m.jugadores[0].entidad;
+    let e = m.entidades.get_mut(h).unwrap();
+    e.pos = Vec3Fx::de_unidades([p[0], s.altura as i16, p[2]]);
+    m.jugadores[0].pos_segura = e.pos;
+    m.jugadores[0].vida = m.jugadores[0].vida_max;
+    m.guiones.dentro.clear();
+    true
+}
+
+/// Los guiones de la misión 1: al empezar no hay soldados; los crean los volúmenes que pisa el
+/// jugador. Cada nivel se gana en el volumen de su salida (el que manda el mensaje 141, con
+/// `SetLevelState(3)`), y la partida sigue en el nivel siguiente con los pasos contados.
+#[test]
+fn guiones_de_la_mision_1() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let ids = game::nivel::ids(&disc);
+    for id in ["1_1", "1_2", "1_3"] {
+        let nivel = game::nivel::cargar(&mut disc, id).expect("cargar el nivel");
+        let esc = escenario::escenario(&nivel);
+        let a = Arranque {
+            nivel: id.into(),
+            semilla: 1,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            municion_llena: false,
+        };
+        let mut m = partida::crear(&nivel, &a);
+        assert!(m.enemigos.is_empty(), "{id}: soldados al empezar");
+        let salida = esc
+            .guion
+            .entidades
+            .iter()
+            .position(|e| e.al_entrar_jugador.contains(&141))
+            .expect("la salida");
+        // Por los volúmenes del jugador, menos la salida.
+        let mut pisados = 0;
+        for e in 0..esc.guion.entidades.len() {
+            let d = &esc.guion.entidades[e];
+            // Los que están junto a la salida también la pisan.
+            let x = &esc.guion.entidades[salida];
+            let r = i32::from(x.tam[0]) + 400;
+            let (dx, dz) = (
+                i32::from(d.pos[0]) - i32::from(x.pos[0]),
+                i32::from(d.pos[2]) - i32::from(x.pos[2]),
+            );
+            let en_la_salida = dx * dx + dz * dz < r * r;
+            if d.al_entrar_jugador.is_empty() || en_la_salida || !entrar(&mut m, &esc, e) {
+                continue;
+            }
+            pisados += 1;
+            for _ in 0..3 {
+                m.paso(&esc, &[Comando::default()]);
+            }
+        }
+        assert!(!m.guiones.ganado, "{id}: ganado antes de la salida");
+        assert!(pisados > 20, "{id}: {pisados} volúmenes");
+        assert!(m.enemigos.len() > 10, "{id}: {} soldados", m.enemigos.len());
+        assert!(entrar(&mut m, &esc, salida));
+        m.paso(&esc, &[Comando::default()]);
+        assert!(m.guiones.ganado, "{id}: no se gana en la salida");
+        if let Some(sig) = partida::siguiente(&ids, id) {
+            let n = game::nivel::cargar(&mut disc, &sig).expect("el siguiente");
+            let otra = partida::pasar(&n, &a, &m);
+            assert_eq!(otra.paso, m.paso);
+            assert!(!otra.guiones.ganado && otra.enemigos.is_empty());
+        }
+        eprintln!("{id}: {pisados} volúmenes, {} soldados", m.enemigos.len());
+    }
 }

@@ -537,6 +537,37 @@ impl Visor {
         if let Some(c) = camara(&e.mundo, self.yo, giro) {
             self.camera = c;
         }
+        self.pasar_si_ganado();
+    }
+
+    /// Con el nivel ganado (`LVL_WON`), el siguiente del disco, con los mismos jugadores y sin cortar la
+    /// sesión: los pasos que siguen son ya del nivel nuevo, igual en cada máquina de la red y al
+    /// reproducir.
+    fn pasar_si_ganado(&mut self) {
+        let Some(e) = &self.escena else { return };
+        if !e.mundo.guiones.ganado {
+            return;
+        }
+        let Some(id) = game::partida::siguiente(&self.ids, &e.nivel.id) else {
+            return;
+        };
+        log::info!("nivel {} ganado: sigue el {id}", e.nivel.id);
+        let antes = e.mundo.clone();
+        let arranque = Arranque {
+            nivel: id,
+            ..self.sesion.grabacion.arranque.clone()
+        };
+        self.cargar(&arranque);
+        if let Some(e) = &mut self.escena {
+            e.mundo = game::partida::pasar(&e.nivel, &self.sesion.grabacion.arranque, &antes);
+            let gpu = self.renderer.gpu();
+            e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
+            e.cuerpos.sync(&e.mundo, self.yo);
+            if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
+                self.camera = c;
+                self.prev = c;
+            }
+        }
     }
 
     /// Un paso de lógica en red: lo que llega del servidor, el comando local hacia él y los pasos que
@@ -606,16 +637,21 @@ impl Visor {
     fn ponerse_al_dia(&mut self, g: Grabacion) {
         let t0 = platform::time::Instant::now();
         self.cargar(&g.arranque);
+        // Los niveles que siguen al ganar salen del arranque de la partida.
+        self.sesion.grabacion.arranque = g.arranque.clone();
         let Some(e) = &mut self.escena else { return };
         if let Some(t) = &mut self.sesion.traza {
             t.anotar(&e.mundo);
         }
         for c in &g.comandos {
+            let Some(e) = &mut self.escena else { return };
             e.mundo.paso(&e.escenario, c);
             if let Some(t) = &mut self.sesion.traza {
                 t.anotar(&e.mundo);
             }
+            self.pasar_si_ganado();
         }
+        let Some(e) = &mut self.escena else { return };
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.arma
@@ -1036,10 +1072,14 @@ mod tests {
                     draws.push(Draw { mesh: id, model });
                 }
             }
+            // Los soldados los crean los guiones según avanza el jugador: aquí, todos.
+            let escenario = game::escenario::escenario(&nivel);
+            for k in 0..escenario.soldados.len() {
+                mundo.add_enemigo(&escenario, k as u16);
+            }
             let mut sin_malla = 0;
             let mut personajes = personajes_de(&mut gpu, &nivel, &mundo, &mut sin_malla);
             assert!(personajes.len() > 0, "{id}: sin personajes");
-            let escenario = game::escenario::escenario(&nivel);
             for _ in 0..30 {
                 mundo.paso(&escenario, &[]);
                 personajes.sync(&mut gpu, &nivel.bsd, &escenario, &mundo);

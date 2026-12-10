@@ -754,6 +754,8 @@ impl Mundo {
                 frente,
             };
             en.danar(&herida, esc, &mut self.rand);
+            // `Msg_SendMessageDirectly(obj, 0, MSG_HURT)`: le ha dado un proyectil.
+            self.mensaje_directo(esc, Some(h), None, crate::guion::msg::HURT);
             return;
         }
         let Some(b) = self.entidades.get_mut(h).and_then(|e| e.blanco.as_mut()) else {

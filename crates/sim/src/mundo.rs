@@ -36,6 +36,8 @@ pub struct Mundo {
     pub alerta: Alerta,
     pub alarma: i32,
     pub cerca: Option<i32>,
+    /// Los guiones del nivel.
+    pub guiones: crate::guion::Guiones,
 }
 
 /// La voz de alerta (`g_AlertQueue`): quién la da, los compañeros que aún pueden oírla (el último
@@ -64,6 +66,7 @@ impl Mundo {
             alerta: Alerta::default(),
             alarma: -1,
             cerca: None,
+            guiones: crate::guion::Guiones::default(),
         }
     }
 
@@ -98,6 +101,7 @@ impl Mundo {
         let mut siguiente = false;
         let mut antes = Vec::with_capacity(self.jugadores.len());
         let mut disparos = Vec::new();
+        let mut actua = Vec::new();
         for (i, j) in self.jugadores.iter_mut().enumerate() {
             let c = comandos.get(i).copied().unwrap_or_default();
             let pulsadas = c.acciones & !j.previo.acciones;
@@ -113,6 +117,17 @@ impl Mundo {
             }
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
             j.sobre = false;
+            if !j.vuelo {
+                actua.push((j.entidad, e.pos, pulsadas & accion::USAR != 0));
+            }
+        }
+        // Los volúmenes en los que entra o sale cada jugador y la acción dentro de ellos
+        // (`Obj_UpdateTriggers`, `Obj_NotifyTriggers`).
+        for (h, pos, usar) in actua {
+            self.disparadores(esc, h, pos, true);
+            if usar {
+                self.actuar(esc, h);
+            }
         }
         self.paso_enemigos(esc);
         self.choques(esc, &antes);
@@ -151,6 +166,7 @@ impl Mundo {
         if let Some(c) = &mut self.colores {
             c.paso();
         }
+        self.paso_guiones(esc);
     }
 
     /// La pasada de choques después de mover a todos (`Obj_CollideAll`): cada jugador con los que le
@@ -319,6 +335,11 @@ impl Mundo {
                 e.pos = en.c.pos;
                 e.rot = en.c.rot.map(Angulo);
             }
+            let (h, pos) = (en.entidad, en.c.pos);
+            if !esc.guion.celdas.is_empty() {
+                self.disparadores(esc, h, pos, false);
+            }
+            let en = &self.enemigos[k];
             if let Some(o) = vista.otros.iter_mut().find(|o| o.h == en.entidad) {
                 o.pos = en.c.pos;
                 o.rot_y = en.c.rot[1];
@@ -543,7 +564,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x7FA7_EC72_A0DB_E672);
+        assert_eq!(m.huella(), 0x9015_D613_E4E9_BE6D);
     }
 
     #[test]

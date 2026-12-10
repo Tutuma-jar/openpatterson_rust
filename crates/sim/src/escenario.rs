@@ -143,6 +143,8 @@ pub struct Escenario {
     /// Misión y nivel (`g_LevelParams`).
     pub mision: i32,
     pub nivel: i32,
+    /// Los guiones, las entidades y los volúmenes por celda.
+    pub guion: crate::guion::Datos,
 }
 
 /// Las articulaciones de un personaje que mira la simulación: el ojo (0xD, `AiBlock.eyeJoint`), las
@@ -353,6 +355,7 @@ impl Default for Escenario {
             caminos: Vec::new(),
             mision: 0,
             nivel: 0,
+            guion: crate::guion::Datos::default(),
         }
     }
 }

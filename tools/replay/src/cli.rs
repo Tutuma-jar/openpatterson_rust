@@ -70,12 +70,26 @@ fn leer(path: &Path) -> Result<Grabacion, String> {
     Grabacion::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Reproduce `g` desde su arranque en el nivel del disco.
+/// Reproduce `g` desde su arranque en el nivel del disco; al ganar un nivel, sigue en el siguiente.
 fn reproducir(disco: &mut Disco, g: &Grabacion) -> Result<Traza, String> {
-    let nivel = game::nivel::cargar(disco, &g.arranque.nivel)?;
+    let ids = game::nivel::ids(disco);
+    let mut nivel = game::nivel::cargar(disco, &g.arranque.nivel)?;
     let mut mundo = game::partida::crear(&nivel, &g.arranque);
-    let escenario = game::escenario::escenario(&nivel);
-    Ok(sim::grabacion::reproducir(&mut mundo, &escenario, g))
+    let mut escenario = game::escenario::escenario(&nivel);
+    let mut t = Traza::default();
+    t.anotar(&mundo);
+    for c in &g.comandos {
+        mundo.paso(&escenario, c);
+        t.anotar(&mundo);
+        if mundo.guiones.ganado
+            && let Some(id) = game::partida::siguiente(&ids, &nivel.id)
+        {
+            nivel = game::nivel::cargar(disco, &id)?;
+            escenario = game::escenario::escenario(&nivel);
+            mundo = game::partida::pasar(&nivel, &g.arranque, &mundo);
+        }
+    }
+    Ok(t)
 }
 
 /// Compara `traza` con `esperada` y lo cuenta.

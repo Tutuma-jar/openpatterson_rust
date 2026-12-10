@@ -26,6 +26,15 @@ fn nivel(id: &str) -> Option<game::nivel::Nivel> {
     Some(game::nivel::cargar(&mut disc, id).expect("cargar el nivel"))
 }
 
+/// La partida de `id` con todos sus soldados y perros: los guiones los crean según avanza el jugador.
+fn con_soldados(nivel: &game::nivel::Nivel, esc: &sim::escenario::Escenario, id: &str) -> Mundo {
+    let mut m = partida::crear(nivel, &arranque(id));
+    for k in 0..esc.soldados.len() {
+        m.add_enemigo(esc, k as u16);
+    }
+    m
+}
+
 /// Pone al jugador 0 a `d` unidades delante del soldado `k`, a su altura.
 fn delante(m: &mut Mundo, k: usize, d: i32) {
     let c = &m.enemigos[k].c;
@@ -53,7 +62,7 @@ fn un_soldado_de_1_1_dispara_al_jugador() {
     assert!(esc.armas_enemigo[3].cohete);
     assert!(!esc.puntos.is_empty());
     assert_eq!((esc.mision, esc.nivel), (1, 1));
-    let mut m = partida::crear(&nivel, &arranque("1_1"));
+    let mut m = con_soldados(&nivel, &esc, "1_1");
     assert_eq!(m.enemigos.len(), 28);
     assert!(m.enemigos.iter().all(|e| e.anim.programa(0).is_some()));
     m.paso(&esc, &[Comando::default()]);
@@ -78,7 +87,7 @@ fn soldados_deterministas() {
     };
     let esc = escenario::escenario(&nivel);
     let correr = || {
-        let mut m = partida::crear(&nivel, &arranque("1_1"));
+        let mut m = con_soldados(&nivel, &esc, "1_1");
         for _ in 0..900 {
             m.paso(&esc, &[Comando::default()]);
         }
@@ -100,7 +109,7 @@ fn un_soldado_lanza_su_granada() {
     };
     let esc = escenario::escenario(&nivel);
     assert!(esc.soldados.iter().all(|d| !d.granada));
-    let mut m = partida::crear(&nivel, &arranque("1_1"));
+    let mut m = con_soldados(&nivel, &esc, "1_1");
     m.enemigos.truncate(1);
     m.enemigos[0].c.acoples[2].modelo = MODELO_GRANADA;
     m.paso(&esc, &[Comando::default()]);

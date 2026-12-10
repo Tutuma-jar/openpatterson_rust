@@ -16,6 +16,8 @@ use crate::nivel::{self, EYE_HEIGHT, Nivel};
 ///   vuelo, para que la cámara se quede donde se ha puesto;
 /// - una entidad por cada objeto con esqueleto y alguna animación con fotogramas, con la primera (o
 ///   `a.animacion` si la tiene);
+/// - el mensaje 0 a las entidades con guion, que crean los soldados y los recogibles (sin guiones,
+///   todos al empezar);
 /// - los colores animados de la escena.
 pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
     let esc = crate::escenario::escenario(nivel);
@@ -40,10 +42,13 @@ pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
             m.jugadores[i].vuelo = true;
         }
     }
-    // Los soldados y perros con programa de animación (`Enemy_Create`, `Dog_Create`). Divergencia: el
-    // original los crea cuando los pide el guion, con un máximo vivos a la vez; aquí, todos al empezar.
-    for k in 0..esc.soldados.len() {
-        m.add_enemigo(esc, k as u16);
+    // Con guiones, los soldados, perros y recogibles los crean ellos (`Scene_InitEntityScripts` y
+    // `Func_Spawn`); sin guiones, todos al empezar.
+    let guiones = !esc.guion.guiones.is_empty();
+    if !guiones {
+        for k in 0..esc.soldados.len() {
+            m.add_enemigo(esc, k as u16);
+        }
     }
     for o in nivel.objetos() {
         if o.blanco.is_some() && esc.actor(o.def).is_some() {
@@ -85,7 +90,7 @@ pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
         });
     }
     // Los recogibles de la escena (`Pickup_CreateForEntity`).
-    if let Some(ents) = &nivel.bsd.entities {
+    if let (false, Some(ents)) = (guiones, &nivel.bsd.entities) {
         for e in &ents.list {
             let d = &e.def;
             let Some(ClassExt::Pickup { amount, kind, .. }) = d.script.as_ref().map(|s| &s.class)
@@ -105,6 +110,9 @@ pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
         }
     }
     m.colores = colores(&nivel.bsd.scene);
+    if guiones {
+        m.arrancar_guiones(esc);
+    }
     m
 }
 
@@ -154,4 +162,24 @@ fn colores(scene: &SceneDef) -> Option<ColoresAnimados> {
         })
         .collect();
     Some(ColoresAnimados { lista })
+}
+
+/// El nivel que sigue a `id` en `ids` (el orden del disco), si lo hay (`Progress_NextLevel`).
+pub fn siguiente(ids: &[String], id: &str) -> Option<String> {
+    let i = ids.iter().position(|x| x == id)?;
+    ids.get(i + 1).cloned()
+}
+
+/// El mundo de `nivel` tras ganar el anterior, `antes`: una partida nueva con el arranque `a` y tantos
+/// jugadores como había, que sigue contando los pasos (las huellas de la red van por paso).
+pub fn pasar(nivel: &Nivel, a: &Arranque, antes: &Mundo) -> Mundo {
+    let a = Arranque {
+        nivel: nivel.id.clone(),
+        jugadores: u8::try_from(antes.jugadores.len()).unwrap_or(u8::MAX),
+        vista: None,
+        ..a.clone()
+    };
+    let mut m = crear(nivel, &a);
+    m.paso = antes.paso;
+    m
 }

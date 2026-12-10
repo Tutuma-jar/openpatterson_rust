@@ -52,6 +52,8 @@ pub struct Recogible {
     pub rot: [Angulo; 3],
     /// Munición que da (la de la entidad, `Pickup_InitAmount`).
     pub cantidad: u8,
+    /// La entidad de la escena de la que nació, si nació de una (`Obj.entity`).
+    pub entidad: Option<u16>,
 }
 
 /// Lo último que cogió un jugador, para el aviso del HUD.
@@ -96,6 +98,7 @@ impl Mundo {
             pos,
             rot,
             cantidad,
+            entidad: None,
         });
     }
 
@@ -140,7 +143,16 @@ impl Mundo {
                 let d: i64 = (0..3).map(|q| i64::from(p[q] - centro[q]).pow(2)).sum();
                 let s = i64::from(RADIO_LIMITES + c.radio);
                 if d < s * s && coger(&mut self.jugadores[i], esc, r.clase, c.efecto, r.cantidad) {
-                    self.recogibles.remove(k);
+                    let r = self.recogibles.remove(k);
+                    // `MsgPickup_OnTouch`: los de las clases 15 a 19 mandan su mensaje. Divergencia:
+                    // el emisor es su entidad, no el objeto del recogible, que aquí no existe.
+                    if c.efecto == Efecto::Mensaje
+                        && let Some(&m) = usize::from(r.clase)
+                            .checked_sub(15)
+                            .and_then(|n| crate::guion::msg::RECOGIBLES.get(n))
+                    {
+                        self.mandar(esc, m, None, r.entidad, None, None);
+                    }
                 } else {
                     k += 1;
                 }

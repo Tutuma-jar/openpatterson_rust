@@ -56,7 +56,185 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
     esc.mision = mision;
     esc.nivel = n;
     esc.cajas = cajas(nivel, &esc);
+    esc.guion = guion(nivel, &esc);
     esc
+}
+
+/// Las variables de clase (19 en adelante) que leen los guiones (`Script_PushVarClass2`…`6`): número,
+/// desplazamiento en la definición, bytes y si es sin signo.
+const VARS_CLASE: [&[(u8, usize, u8, bool)]; 7] = [
+    &[],
+    &[],
+    &[
+        (19, 0x58, 0, false),
+        (20, 0x5E, 2, false),
+        (21, 0x59, 1, false),
+        (23, 0x64, 4, true),
+        (24, 0x5A, 1, false),
+        (25, 0x5B, 1, false),
+        (26, 0x5C, 1, false),
+        (27, 0x68, 4, true),
+        (28, 0x5D, 1, false),
+    ],
+    &[
+        (19, 0x58, 0, false),
+        (20, 0x68, 2, false),
+        (21, 0x59, 1, false),
+        (23, 0x78, 4, true),
+        (24, 0x5F, 1, false),
+        (25, 0x60, 1, false),
+        (26, 0x61, 1, false),
+        (27, 0x7C, 4, true),
+        (28, 0x62, 1, false),
+        (29, 0x5A, 1, false),
+        (30, 0x63, 1, false),
+        (31, 0x5B, 1, false),
+        (32, 0x64, 1, false),
+        (33, 0x5C, 1, false),
+        (34, 0x6A, 2, false),
+        (35, 0x65, 1, false),
+        (36, 0x66, 1, false),
+        (37, 0x5D, 1, false),
+        (38, 0x6C, 2, false),
+        (39, 0x6E, 2, false),
+        (40, 0x5E, 1, false),
+        (41, 0x70, 2, false),
+    ],
+    &[
+        (19, 0x58, 0, false),
+        (20, 0x5E, 2, false),
+        (21, 0x59, 1, false),
+        (22, 0x60, 4, true),
+        (23, 0x64, 4, true),
+        (24, 0x5A, 1, false),
+        (25, 0x5B, 1, false),
+        (26, 0x5C, 1, false),
+    ],
+    &[(19, 0x58, 4, true)],
+    &[
+        (19, 0x58, 0, false),
+        (20, 0x5E, 2, false),
+        (21, 0x59, 1, false),
+        (23, 0x64, 4, true),
+        (24, 0x5A, 1, false),
+        (25, 0x5B, 1, false),
+        (26, 0x5C, 1, false),
+        (27, 0x68, 4, true),
+        (28, 0x5D, 1, false),
+        (29, 0x6C, 4, true),
+    ],
+];
+
+/// Los guiones del nivel (`SceneDef.msgTable`), sus entidades y los volúmenes de cada celda.
+pub fn guion(nivel: &Nivel, esc: &Escenario) -> sim::guion::Datos {
+    use sim::guion::{Crea, Datos, DefEntidad, DefGuion};
+    let bsd = &nivel.bsd;
+    let Some(t) = &bsd.msg_table else {
+        return Datos::default();
+    };
+    let entidades = bsd.entities.as_ref().map_or_else(Vec::new, |ents| {
+        ents.list
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let d = &e.def;
+                let mut x = DefEntidad {
+                    tipo: d.kind,
+                    clase: d.klass,
+                    pos: [d.pos[0], d.pos[1], d.pos[2]],
+                    rot: [d.rot[0], d.rot[1], d.rot[2]],
+                    guion: -1,
+                    guion_objeto: -1,
+                    ..DefEntidad::default()
+                };
+                let Some(s) = &d.script else {
+                    return x;
+                };
+                x.forma = s.var0;
+                x.tam = s.size;
+                x.var4 = s.var4;
+                x.var5 = s.var5;
+                x.var18 = s.var18;
+                x.bits = s.bits;
+                x.banderas = s.script_flags;
+                x.al_entrar_jugador = s.on_enter_player.clone();
+                x.al_salir_jugador = s.on_leave_player.clone();
+                x.al_entrar_otro = s.on_enter_other.clone();
+                x.al_salir_otro = s.on_leave_other.clone();
+                x.al_actuar = s.on_action.clone();
+                x.etiquetas = s.tags.clone();
+                x.guion = s.script;
+                let r = &d.raw;
+                let b = |o: usize| r.get(o).copied().unwrap_or(0);
+                x.vars = VARS_CLASE
+                    .get(d.klass.clamp(0, 6) as usize)
+                    .copied()
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|&(n, o, k, u)| {
+                        let v = match k {
+                            0 => i32::from(b(o) & 1),
+                            1 => i32::from(b(o)),
+                            2 => i32::from(i16::from_le_bytes([b(o), b(o + 1)])),
+                            _ => i32::from_le_bytes([b(o), b(o + 1), b(o + 2), b(o + 3)]),
+                        };
+                        (n, v, u)
+                    })
+                    .collect();
+                match &s.class {
+                    ClassExt::Enemy { script, .. } => {
+                        x.guion_objeto = *script;
+                        if let Some(k) = esc
+                            .soldados
+                            .iter()
+                            .position(|q| usize::from(q.entidad) == i)
+                        {
+                            x.crea = Crea::Soldado(k as u16);
+                        }
+                    }
+                    ClassExt::Pickup {
+                        script,
+                        amount,
+                        kind,
+                        ..
+                    } => {
+                        x.guion_objeto = *script;
+                        if let Some(c) = esc.clase_recogible(*kind) {
+                            x.crea = Crea::Recogible {
+                                clase: c,
+                                cantidad: *amount,
+                            };
+                        }
+                    }
+                    ClassExt::Prop { script, .. } => {
+                        x.guion_objeto = *script;
+                        x.crea = Crea::Objeto;
+                    }
+                    _ => {}
+                }
+                x
+            })
+            .collect()
+    });
+    let celdas = bsd
+        .property_sets
+        .as_ref()
+        .map_or_else(Vec::new, |p| p.iter().map(|s| s.ents.clone()).collect());
+    Datos {
+        mensajes: t.count,
+        guiones: t
+            .scripts
+            .iter()
+            .map(|g| {
+                g.as_ref().map(|g| DefGuion {
+                    manejadores: g.handlers.clone(),
+                    bytes: g.bytes.clone(),
+                })
+            })
+            .collect(),
+        entidades,
+        celdas,
+    }
 }
 
 /// Las clases de recogible (`g_PickupKinds`) con la esfera de límites de su modelo

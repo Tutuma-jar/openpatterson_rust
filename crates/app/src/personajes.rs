@@ -51,6 +51,8 @@ pub struct Personajes {
     list: Vec<Animado>,
     /// Las mallas rígidas de los acoples, por modelo (`None`, sin malla).
     acoples: HashMap<u32, Option<MeshId>>,
+    /// Los soldados y perros que no se pueden dibujar, para no volver a intentarlo.
+    sin_malla: Vec<Handle>,
 }
 
 /// Una matriz de giro de la GTE (4.12, `m · v`).
@@ -145,6 +147,26 @@ impl Personajes {
         esc: &sim::escenario::Escenario,
         mundo: &Mundo,
     ) {
+        // Los soldados y perros aparecen cuando los crean los guiones y se van cuando los borran.
+        self.list.retain(|a| {
+            let sigue = a.cuerpo.is_none() || mundo.entidades.get(a.entidad).is_some();
+            if !sigue {
+                gpu.free_mesh(a.mesh);
+            }
+            sigue
+        });
+        for en in &mundo.enemigos {
+            let h = en.entidad;
+            if self.list.iter().any(|a| a.entidad == h) || self.sin_malla.contains(&h) {
+                continue;
+            }
+            let (Some(def), Some(pose)) = (bsd.obj_def(en.modelo), pose_de(mundo, h)) else {
+                continue;
+            };
+            if !self.add(gpu, bsd, def, h, None, pose) {
+                self.sin_malla.push(h);
+            }
+        }
         for a in &mut self.list {
             if let Some(c) = &mut a.cuerpo {
                 let ahora = mundo

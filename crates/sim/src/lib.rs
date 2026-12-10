@@ -14,6 +14,7 @@ pub mod escenario;
 pub mod fijo;
 pub mod grabacion;
 mod gte;
+pub mod guion;
 pub mod hash;
 pub mod jugador;
 pub mod mundo;
