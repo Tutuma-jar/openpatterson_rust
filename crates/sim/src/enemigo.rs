@@ -403,7 +403,13 @@ pub struct Cuerpo {
     pub giro: [i32; 3],
     /// Desplazamiento forzado de este paso (`Obj.move`): el avance de la pose.
     pub mov: [i32; 3],
+    /// El avance de la pose del último fotograma, en sus ejes y escalado (`animStepX/Y/Z`): con su
+    /// velocidad, lo que `Obj_Collide` toma por su movimiento del paso.
+    pub paso_pose: [i32; 3],
     pub en_suelo: bool,
+    /// Va encima de un objeto (`RIDE_ON`): lo pone el choque con su caja y vale hasta acabar su
+    /// paso siguiente, en el que no busca suelo.
+    pub sobre: bool,
     pub suelo_y: i32,
     /// `velScale` (16.16).
     pub escala_vel: i32,
@@ -845,7 +851,9 @@ impl Enemigo {
                 rapidez_max: 0,
                 giro: [0; 3],
                 mov: [0; 3],
+                paso_pose: [0; 3],
                 en_suelo: true,
+                sobre: false,
                 suelo_y: pos.y.0,
                 escala_vel: 0x1_0000,
                 radio,
@@ -1046,6 +1054,96 @@ impl Enemigo {
             self.mover(esc, actor);
         }
         self.paso_ia(esc, vista);
+        // `Obj_UpdateAll`: lo de ir encima vale hasta aquí; el choque lo vuelve a poner.
+        self.c.sobre = false;
+    }
+
+    /// El centro de su esfera de límites en el mundo (`bound`).
+    pub fn centro(&self) -> [i16; 3] {
+        let mut c = crate::objetos::unidades(self.c.pos);
+        c[1] = c[1].wrapping_add(self.centro_limites());
+        c
+    }
+
+    /// `Enemy_OnTouch` con la caja de un objeto (`Obj_Collide` sin forzar): se posa encima o se le saca
+    /// de los lados; si se posa, se para y queda tocado (`ST_BUMPED`); si da contra un lado, se lo pide
+    /// a su programa (`REQ_HIT_WALL`). Con `AI_WALLS` se pone paralelo al lado, hacia donde está el
+    /// objeto (o al revés, si tiene pared por ese lado).
+    pub fn tocar_caja(&mut self, caja: &crate::objetos::Caja) {
+        use crate::objetos::{Movil, chocar_movil, choque};
+        let c = &self.c;
+        // La velocidad del paso (`animStep` más la suya; el avance dos veces, `speed + vel.z`), girada
+        // con su matriz; parado, lo que se ha movido.
+        let mut vel = [
+            c.paso_pose[0] + (c.vel[0] >> 16),
+            c.paso_pose[1] + (c.vel[1] >> 16),
+            c.paso_pose[2] + (c.rapidez.wrapping_add(c.vel[2]) >> 16),
+        ]
+        .map(|v| v as i16);
+        if vel == [0; 3] {
+            let (p, q) = (unidades(c.pos), unidades(c.previa));
+            vel = std::array::from_fn(|k| (p[k] - q[k]) as i16);
+        } else {
+            let m = rot_yxz(angulos(c.rot));
+            vel = girar(&m, vel).map(|v| v.clamp(-0x8000, 0x7FFF) as i16);
+        }
+        let mut m = Movil {
+            pos: c.pos,
+            centro: self.centro(),
+            radio_limites: c.radio_limites,
+            radio_pared: c.radio_pared,
+            altura: c.alto >> 16,
+            vel,
+            vel_y: c.vel[1],
+            en_suelo: c.en_suelo,
+            sobre: c.sobre,
+        };
+        let t = chocar_movil(caja, &mut m);
+        let c = &mut self.c;
+        c.pos = m.pos;
+        c.vel[1] = m.vel_y;
+        c.en_suelo = m.en_suelo;
+        c.sobre = m.sobre;
+        c.mov[1] = c.mov[1].wrapping_add(t.subida);
+        if t.bits & choque::PARED != 0 {
+            self.anim.estado |= st::PARED;
+            c.rapidez = 0;
+            c.vel[0] = 0;
+            c.vel[2] = 0;
+        }
+        if t.bits == 0 {
+            return;
+        }
+        if t.bits & choque::SUELO != 0 {
+            c.rapidez = 0;
+            self.anim.estado |= st::TOPA;
+        } else {
+            self.anim.peticion |= req::PARED;
+        }
+        if c.ia.modos & ai::PAREDES != 0 {
+            // El lado del objeto respecto a donde mira (`gte_op12` de su eje con el vector al objeto).
+            let m = rot_yxz(angulos(c.rot));
+            let a = [m[0][2], m[2][2]];
+            let p = unidades(c.pos);
+            let b = [i32::from(caja.pos[0]) - p[0], i32::from(caja.pos[2]) - p[2]];
+            let lado = (a[1] * b[0] - a[0] * b[1]) >> 12;
+            // Solo se posó: el original lee una normal sin escribir; aquí, la nula.
+            let n = t.normal.map(i32::from);
+            let ang = ratan2(n[0], n[2]);
+            let v = if lado < 0 {
+                if c.ia.estado & ais::PARED_LADO2 != 0 {
+                    ang + 0x400
+                } else {
+                    ang - 0x400
+                }
+            } else if c.ia.estado & ais::PARED_LADO1 != 0 {
+                ang - 0x400
+            } else {
+                ang + 0x400
+            };
+            c.rot[1] = v << 16;
+            c.ia.estado |= ais::GIRO_OBJETO;
+        }
     }
 
     /// `Obj_Move` de un personaje: giro propio y de la pose, velocidad girada al mundo con el avance
@@ -1103,9 +1201,10 @@ impl Enemigo {
             c.vel[2] = 0;
             self.anim.estado |= st::PARED;
         }
-        // Suelo: sin suelo debajo vuelve atrás (un borde).
-        match suelo(esc, c.pos) {
-            None => {
+        // Suelo: sin suelo debajo vuelve atrás (un borde). Encima de un objeto no lo busca.
+        match (!c.sobre).then(|| suelo(esc, c.pos)) {
+            None => {}
+            Some(None) => {
                 c.pos = c.segura;
                 if !antes_en_suelo {
                     c.pos.y = Fx(c.suelo_y);
@@ -1114,7 +1213,7 @@ impl Enemigo {
                 self.anim.estado |= st::PARED | st::BORDE;
                 choca = true;
             }
-            Some(s) => {
+            Some(Some(s)) => {
                 let h = s.altura;
                 let d = (c.pos.y.0 >> 16) - h;
                 c.suelo_y = h << 16;
@@ -2379,6 +2478,7 @@ impl Entorno for Ctx<'_> {
         if s != 0x1_0000 {
             v = v.map(|x| (x * s) >> 16);
         }
+        self.c.paso_pose = v;
         let m = rot_yxz(angulos(self.c.rot));
         let w = girar(&m, v.map(|x| x as i16));
         for k in 0..3 {

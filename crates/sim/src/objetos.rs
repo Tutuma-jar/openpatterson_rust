@@ -350,16 +350,133 @@ fn distancia(v: [i16; 3]) -> i32 {
     a[2] + ((a[0] + a[1]) >> 2)
 }
 
-/// El choque del jugador con una caja (`Obj_Collide`, 0x8004B6DC, sin forzar). `centro` es su esfera
-/// de límites del paso y `antes` su posición antes de moverse.
-pub fn chocar(caja: &Caja, j: &mut Jugador, e: &mut Entidad, centro: [i16; 3], antes: Vec3Fx) {
-    if !se_tocan(centro, RADIO_LIMITES, caja.centro, caja.radio) {
-        return;
+/// Bits de lo que devuelve `Obj_Collide` (`COLL_*`).
+pub mod choque {
+    /// Venía por el aire y se ha posado en la caja (`COLL_FLOOR`).
+    pub const SUELO: u8 = 0x1;
+    /// Ha dado contra un lado yendo hacia él (`COLL_WALL`).
+    pub const PARED: u8 = 0x2;
+}
+
+/// Lo que `Obj_Collide` lee y cambia de quien choca con una caja: el jugador o un personaje.
+#[derive(Debug, Clone, Copy)]
+pub struct Movil {
+    pub pos: Vec3Fx,
+    /// El centro de su esfera de límites (`bound`) y su radio.
+    pub centro: [i16; 3],
+    pub radio_limites: i32,
+    /// El radio con el que choca con los lados (`wallRadius`) y su altura (`height`), en unidades.
+    pub radio_pared: i32,
+    pub altura: i32,
+    /// Su velocidad del paso en el mundo, ya girada (o lo que se ha movido).
+    pub vel: [i16; 3],
+    /// `vel.y`, 16.16.
+    pub vel_y: i32,
+    pub en_suelo: bool,
+    /// Va encima de un objeto (`RIDE_ON`).
+    pub sobre: bool,
+}
+
+/// El resultado de un choque con una caja.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Toque {
+    /// [`choque`].
+    pub bits: u8,
+    /// Al dar contra un lado: la normal del lado en el mundo (1.15 girada).
+    pub normal: [i16; 3],
+    /// Lo que sube `move.y` (16.16) si chocó sin estar en el suelo con un lado inclinado.
+    pub subida: i32,
+}
+
+/// `Obj_Collide` (0x8004B6DC) sin forzar: si las esferas de límites se tocan, apoya a `m` en la cara
+/// de arriba de la caja o lo saca de un lado lo que penetra y, si iba hacia él, lo para (vale 0 su
+/// `vel.y` según el caso; el avance y `vel.x`, `vel.z` los para quien llama si el toque lleva
+/// [`choque::PARED`]).
+pub fn chocar_movil(caja: &Caja, m: &mut Movil) -> Toque {
+    let mut t = Toque::default();
+    if !se_tocan(m.centro, m.radio_limites, caja.centro, caja.radio) {
+        return t;
     }
-    let y = (e.pos.y.0 >> 16) as i16;
-    let pies = caja.a_local([centro[0], y, centro[2]]);
-    let cabeza = caja.a_local([centro[0], y.wrapping_sub(j.altura as i16), centro[2]]);
-    let c = caja.a_local(centro);
+    let y = (m.pos.y.0 >> 16) as i16;
+    let pies = caja.a_local([m.centro[0], y, m.centro[2]]);
+    let cabeza = caja.a_local([m.centro[0], y.wrapping_sub(m.altura as i16), m.centro[2]]);
+    let c = caja.a_local(m.centro);
+    let vel = girar(&caja.al_objeto, m.vel).map(|v| v as i16);
+    if m.sobre {
+        return t;
+    }
+    let dist = |n: [i16; 3], p: [i16; 3], d: i16| (punto(n.map(i32::from), p) >> 15) - i32::from(d);
+    let mut dc = [0; 6];
+    let mut de = [0; 6];
+    let (mut cerca, mut detras, mut pegado) = (0u8, 0u8, 0u8);
+    let largo = distancia(vel);
+    for (i, p) in caja.planos.iter().enumerate() {
+        let bit = 1 << i;
+        dc[i] = dist(p.n, c, p.d);
+        de[i] = dist(p.n, if p.n[1] < 0 { pies } else { cabeza }, p.d);
+        if dc[i] < 0 {
+            cerca |= bit;
+            detras |= bit;
+        } else if m.radio_limites >= dc[i] || dc[i] - largo <= 0 {
+            cerca |= bit;
+        }
+        if m.radio_pared >= de[i] {
+            pegado |= bit;
+        }
+    }
+    for (i, p) in caja.planos.iter().enumerate() {
+        let bit = 1 << i;
+        let en_su_lado =
+            cerca & bit != 0 && detras & p.dentro.0 == p.dentro.1 && cerca & p.cerca.0 == p.cerca.1;
+        if p.suelo && m.vel_y >= 0 && en_su_lado {
+            // Encima: a la altura del plano en (x, z), parado en vertical y apoyado en el objeto.
+            let [nx, ny, nz] = p.n.map(i32::from);
+            let num =
+                (i32::from(p.d) << 15).wrapping_sub(nx * i32::from(c[0]) + nz * i32::from(c[2]));
+            let h = num / ny;
+            m.pos.y = Fx((i32::from(caja.pos[1]) << 16).wrapping_add(h << 16));
+            m.vel_y = 0;
+            m.sobre = true;
+            if !m.en_suelo {
+                t.bits |= choque::SUELO;
+            }
+            m.en_suelo = true;
+        }
+        if !p.suelo
+            && vel != [0; 3]
+            && en_su_lado
+            && dc[i] >= 0
+            && pegado & p.cerca.0 == cerca & p.cerca.0
+        {
+            let pen = m.radio_pared - de[i];
+            if pen > 0 && c[1] >= caja.lo[1] {
+                // Se le saca lo que penetra por la normal, en el mundo.
+                let fuera = |n: i16| ((i32::from(n) * pen * 2 + 0x8000) >> 16) as i16;
+                let out = girar(&caja.al_mundo, [fuera(p.n[0]), 0, fuera(p.n[2])]);
+                m.pos.x += Fx(out[0] << 16);
+                m.pos.z += Fx(out[2] << 16);
+                // Si iba hacia el plano, se para.
+                if punto(vel.map(i32::from), p.n) >> 12 < 0 {
+                    if p.n[1] > 0 && m.vel_y <= 0 {
+                        if !m.en_suelo {
+                            t.subida = t
+                                .subida
+                                .wrapping_add((i32::from(p.n[1]) * pen * 2 + 0x8000) & !0xFFFF);
+                        }
+                        m.vel_y = 0;
+                    }
+                    t.bits |= choque::PARED;
+                    t.normal = girar(&caja.al_mundo, p.n).map(|v| v.clamp(-0x8000, 0x7FFF) as i16);
+                }
+            }
+        }
+    }
+    t
+}
+
+/// El choque del jugador con una caja (`Obj_Collide`, sin forzar). `centro` es su esfera de límites
+/// del paso y `antes` su posición antes de moverse.
+pub fn chocar(caja: &Caja, j: &mut Jugador, e: &mut Entidad, centro: [i16; 3], antes: Vec3Fx) {
     // La velocidad del paso (el avance cuenta dos veces: `speed + vel.z`, con `vel.z = speed`), girada
     // con la guiñada; parado, lo que se ha movido.
     let mut vel = [
@@ -375,71 +492,27 @@ pub fn chocar(caja: &Caja, j: &mut Jugador, e: &mut Entidad, centro: [i16; 3], a
         let m = rot_yxz([0, e.rot[1].unidades(), e.rot[2].unidades()]);
         vel = girar(&m, vel).map(|v| v.clamp(-0x8000, 0x7FFF) as i16);
     }
-    let vel = girar(&caja.al_objeto, vel).map(|v| v as i16);
-    if j.sobre {
-        return;
-    }
-    let dist = |n: [i16; 3], p: [i16; 3], d: i16| (punto(n.map(i32::from), p) >> 15) - i32::from(d);
-    let mut dc = [0; 6];
-    let mut de = [0; 6];
-    let (mut cerca, mut detras, mut pegado) = (0u8, 0u8, 0u8);
-    let largo = distancia(vel);
-    for (i, p) in caja.planos.iter().enumerate() {
-        let bit = 1 << i;
-        dc[i] = dist(p.n, c, p.d);
-        de[i] = dist(p.n, if p.n[1] < 0 { pies } else { cabeza }, p.d);
-        if dc[i] < 0 {
-            cerca |= bit;
-            detras |= bit;
-        } else if RADIO_LIMITES >= dc[i] || dc[i] - largo <= 0 {
-            cerca |= bit;
-        }
-        if RADIO_PARED >= de[i] {
-            pegado |= bit;
-        }
-    }
-    for (i, p) in caja.planos.iter().enumerate() {
-        let bit = 1 << i;
-        let en_su_lado =
-            cerca & bit != 0 && detras & p.dentro.0 == p.dentro.1 && cerca & p.cerca.0 == p.cerca.1;
-        if p.suelo && j.vel.y.0 >= 0 && en_su_lado {
-            // Encima: a la altura del plano en (x, z), parado en vertical y apoyado en el objeto.
-            let [nx, ny, nz] = p.n.map(i32::from);
-            let num =
-                (i32::from(p.d) << 15).wrapping_sub(nx * i32::from(c[0]) + nz * i32::from(c[2]));
-            let h = num / ny;
-            e.pos.y = Fx((i32::from(caja.pos[1]) << 16).wrapping_add(h << 16));
-            j.vel.y = Fx::CERO;
-            j.sobre = true;
-            j.en_suelo = true;
-        }
-        if !p.suelo
-            && vel != [0; 3]
-            && en_su_lado
-            && dc[i] >= 0
-            && pegado & p.cerca.0 == cerca & p.cerca.0
-        {
-            let pen = RADIO_PARED - de[i];
-            if pen > 0 && c[1] >= caja.lo[1] {
-                // Se le saca lo que penetra por la normal, en el mundo.
-                let fuera = |n: i16| ((i32::from(n) * pen * 2 + 0x8000) >> 16) as i16;
-                let out = girar(&caja.al_mundo, [fuera(p.n[0]), 0, fuera(p.n[2])]);
-                e.pos.x += Fx(out[0] << 16);
-                e.pos.z += Fx(out[2] << 16);
-                // Si iba hacia el plano, se para.
-                if punto(vel.map(i32::from), p.n) >> 12 < 0 {
-                    if p.n[1] > 0 && j.vel.y.0 <= 0 {
-                        if !j.en_suelo {
-                            j.mov.y += Fx((i32::from(p.n[1]) * pen * 2 + 0x8000) & !0xFFFF);
-                        }
-                        j.vel.y = Fx::CERO;
-                    }
-                    j.avance = Fx::CERO;
-                    j.vel.x = Fx::CERO;
-                    j.vel.z = Fx::CERO;
-                }
-            }
-        }
+    let mut m = Movil {
+        pos: e.pos,
+        centro,
+        radio_limites: RADIO_LIMITES,
+        radio_pared: RADIO_PARED,
+        altura: j.altura,
+        vel,
+        vel_y: j.vel.y.0,
+        en_suelo: j.en_suelo,
+        sobre: j.sobre,
+    };
+    let t = chocar_movil(caja, &mut m);
+    e.pos = m.pos;
+    j.vel.y = Fx(m.vel_y);
+    j.en_suelo = m.en_suelo;
+    j.sobre = m.sobre;
+    j.mov.y += Fx(t.subida);
+    if t.bits & choque::PARED != 0 {
+        j.avance = Fx::CERO;
+        j.vel.x = Fx::CERO;
+        j.vel.z = Fx::CERO;
     }
 }
 
@@ -517,6 +590,38 @@ mod tests {
             andar: a,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn un_soldado_no_atraviesa_la_caja() {
+        // Un personaje (radios del soldado) que avanza 20 por paso hacia el lado z = 401 de la caja: se
+        // le saca hasta quedar a `wallRadius` del lado y el choque dice que dio contra él.
+        let esc = con_caja(120);
+        let caja = &esc.cajas[0];
+        let mut z = 300;
+        let mut paredes = 0;
+        for _ in 0..10 {
+            z += 20;
+            let mut m = Movil {
+                pos: Vec3Fx::new(Fx::CERO, Fx::CERO, Fx::ent(z)),
+                centro: [0, -0x78, z as i16],
+                radio_limites: 0x96,
+                radio_pared: 0x3C,
+                altura: 0xC8,
+                vel: [0, 0, 20],
+                vel_y: 0,
+                en_suelo: true,
+                sobre: false,
+            };
+            let t = chocar_movil(caja, &mut m);
+            z = m.pos.z.0 >> 16;
+            if t.bits & choque::PARED != 0 {
+                paredes += 1;
+                assert_eq!(t.normal[2], -0x7FFF);
+            }
+        }
+        assert!(paredes > 0);
+        assert!((330..=345).contains(&z), "{z}");
     }
 
     #[test]

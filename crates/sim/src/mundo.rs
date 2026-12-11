@@ -304,9 +304,9 @@ impl Mundo {
     }
 
     /// La pasada de choques después de mover a todos (`Obj_CollideAll`): cada jugador con los que le
-    /// siguen, con los soldados y los perros y con las cajas de los objetos. Los que vuelan no chocan.
-    /// Los soldados no chocan entre sí ni empujan al jugador: no tienen planos de choque, así que su
-    /// `Enemy_OnTouch` no hace nada con un personaje.
+    /// siguen, con los soldados y los perros y con las cajas de los objetos, y los soldados y los
+    /// perros con las cajas. Los que vuelan no chocan. Los soldados no chocan entre sí ni empujan al
+    /// jugador: no tienen planos de choque, así que su `Enemy_OnTouch` no hace nada con un personaje.
     fn choques(&mut self, esc: &Escenario, antes: &[Vec3Fx]) {
         let cajas = self.cajas_vivas(esc);
         let datos: Vec<Option<([i16; 3], Vec3Fx)>> = self
@@ -352,6 +352,16 @@ impl Mundo {
             };
             for caja in &cajas {
                 objetos::chocar(caja, j, e, centro, antes[i]);
+            }
+        }
+        // `Enemy_OnTouch` de los soldados y los perros con las cajas de los objetos.
+        for en in &mut self.enemigos {
+            for caja in &cajas {
+                en.tocar_caja(caja);
+            }
+            if let Some(e) = self.entidades.get_mut(en.entidad) {
+                e.pos = en.c.pos;
+                e.rot = en.c.rot.map(Angulo);
             }
         }
     }
