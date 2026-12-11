@@ -39,6 +39,7 @@ use platform::{App, Input, Key, MouseButton, Options, Window};
 use render::glam::{Mat4, Vec3};
 use render::{Camera, Draw, Fog, Frame, MeshId, Renderer};
 use sim::fijo::Angulo;
+use sim::proyectil::Clase;
 use sim::{Arranque, Comando, Escenario, Grabacion, Mundo, Traza, accion};
 
 use platform::red::{Conexion, Estado};
@@ -71,6 +72,8 @@ struct Escena {
     arma: personajes::ArmaFp,
     /// La malla del modelo de cada clase de recogible (índice de `Escenario::recogibles`) y su escala.
     recogibles: Vec<Option<(MeshId, [i32; 3])>>,
+    /// Las mallas de la granada, la granada alemana y el cohete en vuelo, con su escala.
+    proyectiles: [Option<(MeshId, [i32; 3])>; 3],
     sky: Option<cielo::SkyMeshes>,
     efectos: efectos::Efectos,
 }
@@ -271,6 +274,31 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
     })
 }
 
+/// Los modelos de la granada, la granada alemana (`Player_ThrowGrenade`: MODEL_GRENADE,
+/// MODEL_GERMAN_GRENADE) y el cohete (`Rocket_Create`).
+const MODELOS_PROYECTIL: [u32; 3] = [0x55A5_1DAB, 0x6128_2777, 0x9EED_43D5];
+
+/// El giro con que se ve una granada en vuelo. El original le da un giro al azar al lanzarla
+/// (`spinVel`), que no está en la simulación: aquí da vueltas a ritmo fijo mientras vuela y se queda
+/// quieta al rodar.
+fn giro_granada(p: &sim::proyectil::Proyectil) -> [i16; 3] {
+    let x = if p.rodando {
+        0
+    } else {
+        (p.vida as i32 * 400) & 0xFFF
+    };
+    [x as i16, 0, 0]
+}
+
+/// El rumbo de una velocidad (`Vec_AnglesTo`): guiñada y cabeceo, en unidades de 4096 por vuelta.
+fn rumbo(v: sim::fijo::Vec3Fx) -> [i16; 3] {
+    let [x, y, z] = v.to_f32();
+    let tau = std::f32::consts::TAU;
+    let guinada = x.atan2(z) / tau * 4096.0;
+    let cabeceo = -y.atan2(x.hypot(z)) / tau * 4096.0;
+    [cabeceo as i16, guinada as i16, 0]
+}
+
 /// Escribe un archivo (escritorio) y lo anota en el registro.
 #[cfg(not(target_arch = "wasm32"))]
 fn escribir(path: &str, que: &str, bytes: &[u8]) {
@@ -382,22 +410,28 @@ impl Visor {
             };
             objetos.push((o.del_escenario.then_some(o.entidad), Draw { mesh, model }));
         }
-        // Los recogibles: el modelo de su clase, que es rígido.
+        // Los recogibles y los proyectiles con modelo: rígidos.
+        let mut rigido = |id: u32| {
+            let def = nivel.bsd.obj_def(id)?;
+            let mesh = *por_def.entry(def.id).or_insert_with(|| {
+                render::escena::objdef_mesh(def).map(|m| {
+                    let id = gpu.create_mesh(&m);
+                    model_meshes.push(id);
+                    id
+                })
+            });
+            Some((mesh?, def.scale))
+        };
         let recogibles = escenario
             .recogibles
             .iter()
-            .map(|c| {
-                let def = nivel.bsd.obj_def(c.modelo?)?;
-                let mesh = *por_def.entry(def.id).or_insert_with(|| {
-                    render::escena::objdef_mesh(def).map(|m| {
-                        let id = gpu.create_mesh(&m);
-                        model_meshes.push(id);
-                        id
-                    })
-                });
-                Some((mesh?, def.scale))
-            })
+            .map(|c| rigido(c.modelo?))
             .collect();
+        let proyectiles = MODELOS_PROYECTIL.map(&mut rigido);
+        log::debug!(
+            "modelos de granada, granada alemana y cohete: {:?}",
+            proyectiles.map(|p| p.is_some())
+        );
         let personajes = personajes_de(gpu, &nivel, &mundo, &mut sin_malla);
         let mut arma = personajes::ArmaFp::default();
         arma.sync(gpu, &nivel.bsd, &escenario, &mundo, self.yo);
@@ -440,6 +474,7 @@ impl Visor {
             cuerpos,
             arma,
             recogibles,
+            proyectiles,
             sky,
             efectos,
         });
@@ -999,6 +1034,22 @@ impl Visor {
                 model: render::escena::obj_matrix(pos, rot, scale),
             })
         });
+        let proyectiles = e.mundo.proyectiles.iter().filter_map(|p| {
+            let (i, rot) = match p.clase {
+                Clase::Granada if p.arma == sim::armas::tipo::GRANADA_ALEMANA => {
+                    (1, giro_granada(p))
+                }
+                Clase::Granada => (0, giro_granada(p)),
+                Clase::Cohete => (2, rumbo(p.vel)),
+                Clase::Bala | Clase::Perdigon => return None,
+            };
+            let (mesh, scale) = e.proyectiles[i]?;
+            let pos = [p.pos.x, p.pos.y, p.pos.z].map(|c| c.entero() as i16);
+            Some(Draw {
+                mesh,
+                model: render::escena::obj_matrix(pos, rot, scale),
+            })
+        });
         let sky = e.sky.iter().flat_map(|s| s.meshes()).map(|mesh| Draw {
             mesh,
             model: Mat4::from_translation(eye),
@@ -1014,6 +1065,7 @@ impl Visor {
         .chain(e.personajes.draws(alpha))
         .chain(e.cuerpos.draws(alpha))
         .chain(recogibles)
+        .chain(proyectiles)
         .chain(std::iter::once(e.efectos.draw()))
         .chain(e.arma.draw(camera))
         .collect()

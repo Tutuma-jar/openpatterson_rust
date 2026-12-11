@@ -1,11 +1,12 @@
 //! Los efectos de los disparos en el mundo: el fuego de las explosiones, los fogonazos de los
-//! soldados y las marcas de bala en el escenario. Son cuadros de color en el espacio del mundo (con
+//! soldados, las trazadoras de las balas y las marcas de bala en el escenario. Son cuadros de color en el espacio del mundo (con
 //! profundidad), semitransparentes como en la PS1: el fuego y los fogonazos suman y las marcas restan.
 //! No copian las partículas del original: solo dicen dónde y cuándo pasa algo.
 
 use render::glam::Vec3;
 use render::{Camera, Draw, Gpu, MeshData, MeshId, Tri};
 use sim::Mundo;
+use sim::proyectil::Clase;
 
 /// Mezcla de la PS1 que suma (B + F) y que resta (B − F).
 const SUMA: u8 = 1;
@@ -15,6 +16,9 @@ const PASOS_FUEGO: f32 = 25.0;
 /// Lado de una marca de bala y de un fogonazo, en unidades del mundo.
 const LADO_MARCA: f32 = 10.0;
 const LADO_FOGONAZO: f32 = 40.0;
+/// Colores de la trazadora en la punta y en la cola (`Bullet_Create`, `Pellet_Create`:
+/// `Projectile_SetTracer`).
+const TRAZADORA: [[u8; 3]; 2] = [[0xE6, 0xB4, 0x46], [0x28, 0x14, 0x0A]];
 
 pub struct Efectos {
     mesh: MeshId,
@@ -65,6 +69,15 @@ impl Efectos {
             let r = LADO_FOGONAZO / 2.0;
             cuadro(&mut m, p, derecha * r, arriba * r, [0xC0, 0xA0, 0x40], SUMA);
         }
+        // Las trazadoras: una línea de un punto de la pantalla de 240 de la posición anterior a la de
+        // ahora (`Projectile_DrawTracer`).
+        for p in &mundo.proyectiles {
+            if matches!(p.clase, Clase::Bala | Clase::Perdigon) {
+                let punta = Vec3::from(p.pos.to_f32());
+                let cola = Vec3::from(p.previo.to_f32());
+                linea(&mut m, camara, punta, cola, TRAZADORA);
+            }
+        }
         for marca in &mundo.marcas.lista {
             let n = Vec3::from(marca.normal.map(f32::from)).normalize_or_zero();
             if n == Vec3::ZERO {
@@ -87,15 +100,44 @@ impl Efectos {
     }
 }
 
+/// Una línea de `a` a `b` de un punto de la pantalla del original de ancho, con degradado, opaca: una
+/// cinta de cara a la cámara.
+fn linea(m: &mut MeshData, camara: &Camera, a: Vec3, b: Vec3, color: [[u8; 3]; 2]) {
+    let lado = (b - a).cross(a - camara.pos).normalize_or_zero();
+    if lado == Vec3::ZERO {
+        return;
+    }
+    // Medio punto: la pantalla de 240 líneas abarca 2 · tan · distancia.
+    let ancho = |p: Vec3| lado * (p - camara.pos).length() * camara.tan_half_fov_y / 240.0;
+    let (wa, wb) = (ancho(a), ancho(b));
+    let q = [a - wa, a + wa, b + wb, b - wb].map(a_i16);
+    let [ca, cb] = color;
+    for (pos, color) in [
+        ([q[0], q[1], q[2]], [ca, ca, cb]),
+        ([q[0], q[2], q[3]], [ca, cb, cb]),
+        ([q[2], q[1], q[0]], [cb, ca, ca]),
+        ([q[3], q[2], q[0]], [cb, cb, ca]),
+    ] {
+        m.push(&Tri {
+            pos,
+            color,
+            tex: None,
+            blend: None,
+        });
+    }
+}
+
+fn a_i16(p: Vec3) -> [i16; 3] {
+    [
+        p.x.clamp(-32768.0, 32767.0) as i16,
+        p.y.clamp(-32768.0, 32767.0) as i16,
+        p.z.clamp(-32768.0, 32767.0) as i16,
+    ]
+}
+
 /// Un cuadro de color plano con centro `c` y semiejes `u` y `v`, por las dos caras.
 fn cuadro(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, color: [u8; 3], blend: u8) {
-    let q = [c - u - v, c + u - v, c + u + v, c - u + v].map(|p| {
-        [
-            p.x.clamp(-32768.0, 32767.0) as i16,
-            p.y.clamp(-32768.0, 32767.0) as i16,
-            p.z.clamp(-32768.0, 32767.0) as i16,
-        ]
-    });
+    let q = [c - u - v, c + u - v, c + u + v, c - u + v].map(a_i16);
     for pos in [
         [q[0], q[1], q[2]],
         [q[0], q[2], q[3]],
@@ -115,7 +157,7 @@ fn cuadro(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, color: [u8; 3], blend: u8
 mod tests {
     use super::*;
     use sim::fijo::Vec3Fx;
-    use sim::proyectil::{Explosion, Marca};
+    use sim::proyectil::{Explosion, Marca, Proyectil, Tirador};
 
     /// Una explosión delante a la izquierda aclara el fondo gris y una marca de bala a la derecha, en
     /// una pared que mira a la cámara, lo oscurece.
@@ -176,6 +218,53 @@ mod tests {
             .unwrap();
         assert!(fuego > fondo[0].saturating_add(60), "{fuego} {fondo:?}");
         assert!(marca + 30 < fondo[0], "{marca} {fondo:?}");
+        gpu.free_mesh(efectos.mesh());
+    }
+
+    /// Una bala que cruza delante de la cámara deja una línea anaranjada.
+    #[test]
+    fn la_trazadora_se_ve() {
+        let mut gpu = match pollster::block_on(Gpu::headless()) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("prueba saltada: {e}");
+                return;
+            }
+        };
+        let mut m = Mundo::new(1);
+        m.proyectiles.push(Proyectil {
+            clase: Clase::Bala,
+            tirador: Tirador::Jugador(1),
+            arma: 0,
+            pos: Vec3Fx::de_unidades([200, 0, 1000]),
+            previo: Vec3Fx::de_unidades([-200, 0, 1000]),
+            vel: Vec3Fx::de_unidades([400, 0, 0]),
+            vida: 10,
+            dano: 0,
+            sin_choque: 0,
+            espoleta: 0,
+            gravedad: 0,
+            rodando: false,
+        });
+        let efectos = Efectos::new(&mut gpu);
+        let camara = Camera::default();
+        efectos.actualizar(&mut gpu, &m, &[], &camara, 0.0);
+        let img = gpu.capture(
+            &render::Frame {
+                camera: &camara,
+                clear: [0; 3],
+                sky: None,
+                fog: None,
+                anim_colors: None,
+                draws: &[efectos.draw()],
+            },
+            320,
+            240,
+        );
+        // La punta (a la derecha) es más clara que la cola.
+        let fila = |x: usize| (0..240).map(|y| img.rgba[(y * 320 + x) * 4]).max().unwrap();
+        assert!(fila(200) > 100, "{}", fila(200));
+        assert!(fila(200) > fila(120), "{} {}", fila(200), fila(120));
         gpu.free_mesh(efectos.mesh());
     }
 }
