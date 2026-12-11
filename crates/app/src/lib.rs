@@ -249,7 +249,8 @@ fn arranque_de_parametros() -> Arranque {
 /// La cámara en el ojo del jugador `yo`, con los giros `giro` (guiñada, cabeceo; los del ratón que aún
 /// no han entrado en el mundo, en red) sumados. Mira a un punto 200 por delante y 2 por debajo del ojo,
 /// subido o bajado según el cabeceo (`Camera_ResetOffsets`: lookHeight −238 con el ojo a −240;
-/// `Player_AimCamera`): con el cabeceo a 0, la vista baja 0,57°. `None` si el jugador no existe.
+/// `Player_AimCamera`): con el cabeceo a 0, la vista baja 0,57°. Con el zum de apuntar. `None` si el
+/// jugador no existe.
 fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
     let (e, j) = (m.entidad_jugador(yo)?, m.jugadores.get(yo)?);
     let [x, y, z] = e.pos.to_f32();
@@ -264,7 +265,9 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
         pos: Vec3::new(x, y + j.ojo as f32, z),
         yaw: e.rot[1].envuelto(giro.0).radianes(),
         pitch: subida.atan2(200.0),
-        ..Default::default()
+        // El zum es la distancia de proyección (`SetGeomScreen(zoom)`, 0x190 sin apuntar).
+        tan_half_fov_y: render::TAN_HALF_FOV_Y * sim::armas::ZOOM_NORMAL as f32
+            / j.armas.zoom.max(1) as f32,
     })
 }
 
