@@ -394,7 +394,7 @@ pub struct Ia {
     pub pos_guardada: Vec3Fx,
 }
 
-/// El control de fuego (`EnemyCtl`).
+/// El control de fuego (`EnemyCtl`): en el original, bytes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Fuego {
     pub estado: i32,
@@ -999,7 +999,7 @@ impl Enemigo {
         // El perro (`Dog_Update`) ni mira los alcances ni dispara.
         if cx.clase == ClaseActor::Soldado {
             cx.alcances(anim);
-            cx.c.fuego.estado = anim.var(evar::FUEGO, &cx);
+            cx.c.fuego.estado = anim.var(evar::FUEGO, &cx) & 0xFF;
             let arma = anim.var(evar::ARMA, &cx);
             let f = foto(actor, anim).copied();
             cx.disparar(anim, arma, f, rand);
@@ -2223,8 +2223,8 @@ impl Ctx<'_> {
         let fu = self.c.fuego;
         if fu.pausa == 0 {
             let fu = &mut self.c.fuego;
-            fu.pausa = w.pausa + rand_o0(rand, w.pausa_azar);
-            fu.rafaga = w.rafaga + rand_o0(rand, w.rafaga_azar);
+            fu.pausa = (w.pausa + rand_o0(rand, w.pausa_azar)) & 0xFF;
+            fu.rafaga = (w.rafaga + rand_o0(rand, w.rafaga_azar)) & 0xFF;
             fu.espera = 0;
             return;
         }
@@ -2236,7 +2236,7 @@ impl Ctx<'_> {
             self.c.fuego.pausa -= 1;
             return;
         }
-        self.c.fuego.espera = w.espera + rand_o0(rand, w.espera_azar);
+        self.c.fuego.espera = (w.espera + rand_o0(rand, w.espera_azar)) & 0xFF;
         let ang = angulo_a(self.c.pos, self.c.rot[1], j.pos).abs();
         if ang >= 0x15E && estado != efire::CUALQUIER_ANGULO && estado != efire::DELANTE {
             return;
