@@ -641,6 +641,7 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                 banco: i32::from(d.sound_bank),
                 sonido_disparo: [w.fire_snd.snd, w.fire_snd.bank],
                 sonido_recarga: [w.reload_snd.snd, w.reload_snd.bank],
+                sonido_sacar: [w.draw_snd.snd, w.draw_snd.bank],
                 partes: d
                     .parts
                     .iter()

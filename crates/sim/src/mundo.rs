@@ -142,6 +142,18 @@ impl Mundo {
             for p in j.armas.sonidos.drain(..) {
                 sonidos.push(p.sonido(banco, Some(j.entidad), e.pos));
             }
+            // Y la de sacar el arma nueva, de su banco o del de su modelo; callada con las armas
+            // silenciosas.
+            if std::mem::take(&mut j.armas.sacada)
+                && let Some(d) = j.armas.arma(&esc.armas)
+                && d.sonido_sacar[0] >= 0
+            {
+                let [n, b] = d.sonido_sacar;
+                let b = crate::sonido::banco(i32::from(b), d.banco);
+                let banderas = ((d.banderas >> 3) & 2) as u8;
+                let s = crate::sonido::Sonido::new(b, n, Some(j.entidad), e.pos, 0x1_0000);
+                sonidos.push(s.tono(0x8000, 0x3334).banderas(banderas));
+            }
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
             j.sobre = false;
             if !j.vuelo {

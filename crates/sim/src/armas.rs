@@ -99,6 +99,8 @@ pub struct DefArma {
     pub banco: i32,
     pub sonido_disparo: [i16; 2],
     pub sonido_recarga: [i16; 2],
+    /// El de sacarla (`drawSnd`, `drawBank`).
+    pub sonido_sacar: [i16; 2],
     /// Las piezas de golpe del jugador con esta arma en la mano (las del modelo del arma).
     pub partes: Vec<ParteJugador>,
 }
@@ -189,6 +191,9 @@ pub struct Armas {
     pub anim: Animador,
     /// Lo que la animación del arma pidió sonar en este paso.
     pub sonidos: Vec<crate::anim::PideSonido>,
+    /// Ha sacado un arma en este paso: suena la de sacarla (`Player_SelectWeapon`).
+    #[serde(skip)]
+    pub sacada: bool,
 }
 
 impl Default for Armas {
@@ -216,6 +221,7 @@ impl Default for Armas {
             fogonazo: false,
             anim: Animador::new(&Modelo::default(), DISPARADORES),
             sonidos: Vec::new(),
+            sacada: false,
         }
     }
 }
@@ -356,6 +362,7 @@ impl Armas {
             .poner_var(i32::from(pvar::VACIO), i32::from(vacio));
         self.anim.poner_var(i32::from(pvar::SIGUIENTE_ARMA), 0);
         self.cambiando = false;
+        self.sacada = true;
     }
 
     /// La siguiente ranura con el arma después de la actual, dando la vuelta (`Player_NextSlot`).
@@ -743,6 +750,7 @@ pub(crate) mod pruebas {
             banco: 0,
             sonido_disparo: [-1, -1],
             sonido_recarga: [-1, -1],
+            sonido_sacar: [-1, -1],
             partes: vec![
                 ParteJugador {
                     clase: 7,

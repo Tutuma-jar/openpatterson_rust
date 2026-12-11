@@ -165,7 +165,7 @@ impl Mundo {
                         && d.sonido_recarga[0] >= 0
                     {
                         let [n, banco] = d.sonido_recarga;
-                        let banco = if banco < 0 { d.banco as i16 } else { banco };
+                        let banco = crate::sonido::banco(i32::from(banco), d.banco);
                         let actual = self.jugadores[i].armas.arma(&esc.armas);
                         let banderas = actual.map_or(0, |a| ((a.banderas >> 3) & 2) as u8);
                         let s = crate::sonido::Sonido::new(banco, n, Some(h), pos, 0x1_0000);
