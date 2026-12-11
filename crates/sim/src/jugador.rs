@@ -30,9 +30,14 @@ pub const ACEL_GIRO: i32 = 0x2_0000;
 pub const CABECEO_MAX: i32 = 0x02AA_0000;
 /// Velocidad vertical del salto (`Player_Update`): −26 por paso; sube 156 en 12 pasos.
 pub const SALTO: i32 = -0x1A_0000;
+/// La velocidad del salto con el truco (`PL_CHEAT_JUMP`).
+pub const SALTO_TRUCO: i32 = -0x6_8000;
 /// Gravedad por paso y velocidad máxima de caída (`Obj_Move`).
 pub const GRAVEDAD: i32 = 0x2_0000;
 pub const CAIDA_MAX: i32 = 0x4B_0000;
+/// La gravedad y la caída máxima con el truco del salto (`Obj_Move`: `PL_CHEAT_JUMP`).
+const GRAVEDAD_TRUCO: i32 = 0x2000;
+const CAIDA_MAX_TRUCO: i32 = 0x4_B000;
 /// Radio del jugador para las paredes (`Player_Reset`).
 pub const RADIO: i32 = 100;
 /// Altura de colisión de pie y agachado (`Player_Create`, `Player_Crouch`).
@@ -242,6 +247,10 @@ pub struct Jugador {
     pub fundido: u16,
     /// La animación de muerte del arma ha acabado (`PL_DEATH_FADE_OUT`): ya no se dibuja.
     pub arma_caida: bool,
+    /// El truco del salto (`PL_CHEAT_JUMP`): salta y cae despacio.
+    pub truco_salto: bool,
+    /// El truco del daño (`PL_CHEAT_DAMAGE`): sus balas y sus golpes quitan cuatro veces más.
+    pub truco_dano: bool,
     /// Empujón del último golpe, que se suma al movimiento `empuje_pasos` pasos (`PlayerCtl.knock`).
     pub empuje: Vec3Fx,
     pub empuje_pasos: u8,
@@ -307,6 +316,8 @@ impl Jugador {
             camara: None,
             fundido: 0,
             arma_caida: false,
+            truco_salto: false,
+            truco_dano: false,
             empuje: Vec3Fx::CERO,
             empuje_pasos: 0,
             sacudida: 0,
@@ -374,6 +385,9 @@ impl Jugador {
             vuelo,
             municion_llena: self.municion_llena,
             dotacion,
+            // `Player_Init` guarda los trucos.
+            truco_salto: self.truco_salto,
+            truco_dano: self.truco_dano,
             ..Self::new(self.entidad, self.inicio)
         };
         e.pos = self.inicio.pos;
@@ -546,7 +560,7 @@ impl Jugador {
             && !self.agachado
         {
             self.en_suelo = false;
-            self.vel.y = Fx(SALTO);
+            self.vel.y = Fx(if self.truco_salto { SALTO_TRUCO } else { SALTO });
         }
         // CTL_CROUCH alterna: al agacharse solo cambia la meta del ojo; al llegar, Player_Crouch.
         if pulsadas & accion::AGACHARSE != 0 {
@@ -819,7 +833,11 @@ impl Jugador {
         let antes_en_suelo = self.en_suelo;
         self.vel.z = self.avance;
         if !self.en_suelo && self.gravedad {
-            self.vel.y = Fx((self.vel.y.0 + GRAVEDAD).min(CAIDA_MAX));
+            self.vel.y = Fx(if self.truco_salto {
+                (self.vel.y.0 + GRAVEDAD_TRUCO).min(CAIDA_MAX_TRUCO)
+            } else {
+                (self.vel.y.0 + GRAVEDAD).min(CAIDA_MAX)
+            });
         }
         // La velocidad en 1/16 de unidad, girada con la matriz de la guiñada como `rtv0`.
         let v = [self.vel.x, self.vel.y, self.vel.z].map(|c| i64::from((c.0 >> 12) as i16));
@@ -1170,6 +1188,31 @@ mod tests {
         assert!(m.jugadores[0].en_suelo);
         // Mantener el botón no vuelve a saltar.
         assert_eq!(ys[30], 0);
+    }
+
+    #[test]
+    fn el_truco_del_salto_sube_y_cae_despacio() {
+        let esc = plano();
+        let mut m = mundo(0, 0, 0);
+        m.paso(&esc, &[accion(accion::SALTAR | accion::TRUCO_SALTO)]);
+        assert!(m.jugadores[0].truco_salto);
+        assert_eq!(m.jugadores[0].vel.y.0, SALTO_TRUCO + GRAVEDAD_TRUCO);
+        let mut ys = vec![pos(&m)[1]];
+        while !m.jugadores[0].en_suelo && ys.len() < 200 {
+            m.paso(&esc, &[Comando::default()]);
+            ys.push(pos(&m)[1]);
+        }
+        // Sube 52 pasos (0x68000 / 0x2000) y baja otros tantos.
+        let alto = ys
+            .iter()
+            .enumerate()
+            .min_by_key(|&(_, y)| *y)
+            .map(|(k, _)| k);
+        assert!(matches!(alto, Some(50..=52)), "{alto:?}");
+        assert!((100..=106).contains(&ys.len()), "{}", ys.len());
+        // Volver al inicio no lo quita.
+        m.paso(&esc, &[accion(accion::REINICIAR)]);
+        assert!(m.jugadores[0].truco_salto);
     }
 
     #[test]

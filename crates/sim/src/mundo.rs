@@ -153,6 +153,9 @@ impl Mundo {
             let pulsadas = c.acciones & !j.previo.acciones;
             j.previo = c;
             j.desmontado = false;
+            // Los trucos se quedan puestos con su combinación mantenida (`PlayerApplyOptions`).
+            j.truco_salto |= c.acciones & accion::TRUCO_SALTO != 0;
+            j.truco_dano |= c.acciones & accion::TRUCO_DANO != 0;
             usar.push(pulsadas & accion::USAR != 0);
             siguiente |= pulsadas & accion::SIGUIENTE_ANIMACION != 0;
             // Al morir (`Player_Die`) o volver al inicio se baja de la ametralladora fija.
@@ -1010,7 +1013,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xBAB9_8FF2_BA77_DDA1);
+        assert_eq!(m.huella(), 0xDF97_B652_DDA5_779C);
     }
 
     #[test]

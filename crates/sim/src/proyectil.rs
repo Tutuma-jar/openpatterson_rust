@@ -665,6 +665,7 @@ impl Mundo {
         });
         let (pos_jugador, suelo) = (e.pos, j.suelo_y);
         let ojo_alto = j.ojo;
+        let truco_dano = j.truco_dano;
         let tirador = Tirador::Jugador(i as u8);
         let r = &mut self.rand;
         let mut nuevos = Vec::new();
@@ -753,6 +754,10 @@ impl Mundo {
             colocar_granada(esc, &objetivos, p, pos_jugador, suelo, guinada, cabeceo);
         }
         for mut p in nuevos {
+            // `Projectile_Create`: con el truco del daño, el del proyectil por cuatro.
+            if truco_dano {
+                p.dano = p.dano.wrapping_mul(4);
+            }
             if p.clase != Clase::Granada && p.clase != Clase::Cohete {
                 let rapidez = largo(unidades_vel(p.vel)).max(1);
                 p.sin_choque = (hasta / rapidez + 1) as u16;
@@ -1549,13 +1554,19 @@ impl Mundo {
                 }
                 if s.dano != 0 {
                     let punto = |p: [i32; 3]| Vec3Fx::de_unidades(p.map(|c| c as i16));
+                    // `Obj_Hurt`: el golpe de un jugador con el truco del daño, por cuatro.
+                    let dano = if self.jugadores[i].truco_dano {
+                        s.dano.wrapping_mul(4)
+                    } else {
+                        s.dano
+                    };
                     self.danar_enemigo(
                         esc,
                         self.enemigos[k].entidad,
                         Golpe {
                             pieza: ib,
                             clase: h_clase,
-                            dano: s.dano,
+                            dano,
                             tipo: obj_tipo::JUGADOR,
                             explosion: None,
                             previo: punto(pa),
@@ -1924,6 +1935,21 @@ mod tests {
         assert!(herido.sacudida_pasos > 0 || herido.temblor != 0);
         // A sí mismo no se da.
         assert_eq!(m.jugadores[0].vida, crate::armas::VIDA_MAX);
+    }
+
+    #[test]
+    fn el_truco_del_dano_cuadruplica_las_balas() {
+        let esc = escenario();
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.add_jugador(inicio(1500, 2048));
+        let mut c = vec![Comando::default(); 2];
+        c[0].acciones = accion::TRUCO_DANO;
+        m.paso(&esc, &c);
+        assert!(m.jugadores[0].truco_dano);
+        disparar(&mut m, &esc, 30);
+        let perdida = crate::armas::VIDA_MAX - m.jugadores[1].vida;
+        assert!(perdida > 0 && perdida % 0x8_0000 == 0, "{perdida:#x}");
     }
 
     #[test]

@@ -25,6 +25,12 @@ pub mod accion {
     pub const APUNTAR_LIBRE: u16 = 1 << 7;
     /// `CTL_AIM`.
     pub const APUNTAR: u16 = 1 << 8;
+    /// El truco del salto (`PlayerApplyOptions`: L1, L2, R1, R2, triángulo y arriba mantenidos):
+    /// `PL_CHEAT_JUMP`.
+    pub const TRUCO_SALTO: u16 = 1 << 4;
+    /// El truco del daño (`PlayerApplyOptions`: L1, L2, R1, R2, equis y abajo mantenidos):
+    /// `PL_CHEAT_DAMAGE`.
+    pub const TRUCO_DANO: u16 = 1 << 9;
 
     // De desarrollo.
 

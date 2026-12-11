@@ -93,6 +93,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Ejes analógicos lineales.** Un stick a medias da una velocidad proporcional, sin la curva ni la
   zona muerta del mando del original (eso es de la traducción del mando, fuera de la simulación). Con
   el eje al máximo, la rampa de `CtlDigitalUpdate` es la del original.
+- **Los trucos de salto y de daño se ponen en cualquier momento.** `PlayerApplyOptions` mira la
+  combinación (L1, L2, R1, R2 y triángulo con arriba, o equis con abajo) solo cuando aplica las
+  opciones: al crear al jugador o al cambiar el mando de digital a analógico. Aquí llega como dos
+  acciones y basta mantenerla en cualquier paso; como en el original, dura hasta acabar el nivel.
 - **El vaivén del ojo agachado** mira si el jugador giró en el paso anterior, en vez de la velocidad de
   giro (`spin.y`) del cuerpo, que aquí no existe.
 - **Escaleras de mano sin el sistema de volúmenes.** El original crea el objeto de la escalera cuando
