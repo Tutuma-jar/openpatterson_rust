@@ -142,6 +142,8 @@ pub struct DefObjeto {
     /// Gira según sus variables 3 a 5 y se borra cuando la 6 baja de la 2 (`AnimSpinProp_Update`,
     /// tipo 0x1771).
     pub gira: bool,
+    /// La ametralladora fija (`TYPE_FIXED_GUN`): su pieza y su cañón.
+    pub arma_fija: Option<crate::arma_fija::DefArmaFija>,
 }
 
 /// Todo lo fijo del nivel que usa la simulación.

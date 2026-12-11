@@ -47,6 +47,9 @@ pub struct Objeto {
     pub giro: [i32; 3],
     pub vel: [i32; 3],
     pub rapidez: i32,
+    /// La clase de sus piezas (`ObjPart.kind`, `PART_*`), que cambia su orden 12: la de la
+    /// ametralladora fija dice si se puede subir a ella (no con `PART_OFF`).
+    pub piezas: i32,
 }
 
 /// Lo que la animación de un objeto del escenario pide al mundo: sus variables de sistema, los
@@ -62,6 +65,10 @@ pub struct EntornoObjeto {
     pub giro: [i32; 3],
     pub vel: [i32; 3],
     pub rapidez: i32,
+    /// La clase de sus piezas, sus zonas y la de partida (orden 12, `AnimCmd_SetPartKinds`).
+    pub piezas: i32,
+    pub zonas: i32,
+    pub piezas_base: i32,
 }
 
 impl crate::anim::Entorno for EntornoObjeto {
@@ -122,6 +129,25 @@ impl crate::anim::Entorno for EntornoObjeto {
                     };
                 }
                 Some(3)
+            }
+            // `AnimCmd_SetPartKinds` (`Obj_SetPartKinds`): la clase de las piezas de las zonas del
+            // primer argumento; el radio y el daño no se usan.
+            0xC => {
+                let clase = if banderas & 0x2 != 0 {
+                    -1
+                } else if banderas & 0x1 != 0 {
+                    a.arg(2, mk, w(2), self)
+                } else {
+                    0
+                };
+                if self.zonas & a.arg(1, mk, w(1), self) != 0 {
+                    if clase > 0 {
+                        self.piezas = clase;
+                    } else if clase < 0 {
+                        self.piezas = self.piezas_base;
+                    }
+                }
+                Some(4)
             }
             2 => {
                 let p = crate::anim::PideSonido::de(a, o, self);

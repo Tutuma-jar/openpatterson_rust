@@ -31,7 +31,7 @@ pub mod parte {
 }
 
 /// Vida de las balas y los perdigones, en pasos (`Bullet_Create`, `Pellet_Create`).
-const VIDA_BALA: u16 = 15;
+pub(crate) const VIDA_BALA: u16 = 15;
 /// Vida del cohete y de la granada.
 const VIDA_COHETE: u16 = 30;
 const VIDA_GRANADA: u16 = 150;
@@ -73,6 +73,10 @@ pub const PASOS_FLECHA: u8 = 40;
 /// Marcas de impacto como mucho (`g_Decals`), y a qué distancia de la anterior no se pone otra.
 pub const MARCAS: usize = 100;
 const CERCA_MARCA: i32 = 16;
+
+/// El [`Proyectil::arma`] de las balas de la ametralladora fija que lleva un jugador: no son de
+/// ninguna de sus armas (`TYPE_ENEMY_BULLET` con `OBJ_PLAYER_SHOT`).
+pub const ARMA_FIJA: u8 = 0xFF;
 
 /// Qué es un proyectil.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -835,7 +839,7 @@ impl Mundo {
             hasta = punto;
         }
         let p = &self.proyectiles[i];
-        if let Some((k, pieza)) = trazar(objetivos, previo, hasta, p.tirador, clase) {
+        if let Some((k, pieza)) = trazar(objetivos, previo, hasta, p.tirador, p.arma, clase) {
             let p = self.proyectiles[i].clone();
             let punto = objetivos[k].piezas[pieza].pos;
             if clase == Clase::Cohete {
@@ -916,7 +920,7 @@ impl Mundo {
         p.previo = p.pos;
         p.pos += p.vel;
         let (previo, pos, tirador) = (p.previo, p.pos, p.tirador);
-        if let Some((k, pieza)) = trazar(objetivos, previo, pos, tirador, Clase::Granada) {
+        if let Some((k, pieza)) = trazar(objetivos, previo, pos, tirador, 0, Clase::Granada) {
             // Estalla al tocarlo y además le da con su propio daño (`Grenade_OnDamage`).
             let p = self.proyectiles[i].clone();
             self.estallar(esc, pos, DISPERSION_OBJETO, false);
@@ -1567,9 +1571,10 @@ fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
         previo: p.previo,
         pos: Vec3Fx::de_unidades(punto.map(|c| c as i16)),
         dir: unitario(unidades_vel(p.vel)).map(i32::from),
+        // Las de la ametralladora fija no cuentan como aciertos ni dan arma a la baja (`shotWeapon`).
         arma: match p.tirador {
-            Tirador::Jugador(_) => Some(p.arma),
-            Tirador::Enemigo(_) => None,
+            Tirador::Jugador(_) if p.arma != ARMA_FIJA => Some(p.arma),
+            _ => None,
         },
         de_actor: matches!(p.tirador, Tirador::Enemigo(_)),
         carne: matches!(p.clase, Clase::Bala | Clase::Perdigon),
@@ -1588,6 +1593,7 @@ fn tipo_de(p: &Proyectil) -> i32 {
         (Clase::Granada, _) => tipo::GRANADA,
         (Clase::Cohete, _) => tipo::COHETE,
         (_, Tirador::Enemigo(_)) => tipo::BALA_ENEMIGA,
+        _ if p.arma == ARMA_FIJA => tipo::BALA_ENEMIGA,
         (Clase::Perdigon, _) => tipo::PERDIGON,
         _ if matches!(p.arma, arma::SUBFUSIL | arma::THOMPSON | arma::BAR) => tipo::PERDIGON,
         _ => tipo::BALA,
@@ -1630,7 +1636,7 @@ fn colocar_granada(
         bajo_suelo(p);
     }
     p.previo = atras;
-    if trazar(objetivos, atras, p.pos, p.tirador, Clase::Granada).is_some() {
+    if trazar(objetivos, atras, p.pos, p.tirador, 0, Clase::Granada).is_some() {
         p.pos = atras;
     }
 }
@@ -1655,6 +1661,7 @@ fn trazar(
     desde: Vec3Fx,
     hasta: Vec3Fx,
     tirador: Tirador,
+    arma: u8,
     clase: Clase,
 ) -> Option<(usize, usize)> {
     let a = unidades(desde);
@@ -1667,7 +1674,8 @@ fn trazar(
     let mut mejor: Option<(usize, usize, i64)> = None;
     for (k, o) in objetivos.iter().enumerate() {
         let salta = match (tirador, o.quien) {
-            (Tirador::Jugador(i), Quien::Jugador(j)) => usize::from(i) == j,
+            // Las de la ametralladora fija no dan a ningún jugador (su `collideMask`).
+            (Tirador::Jugador(i), Quien::Jugador(j)) => usize::from(i) == j || arma == ARMA_FIJA,
             (Tirador::Enemigo(h), Quien::Enemigo(k)) => clase != Clase::Cohete || h == k,
             _ => false,
         };

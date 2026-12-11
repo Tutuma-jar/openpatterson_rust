@@ -147,16 +147,45 @@ impl Mundo {
         let mut disparos = Vec::new();
         let mut actua = Vec::new();
         let mut sonidos = Vec::new();
+        let mut usar = Vec::with_capacity(self.jugadores.len());
         for (i, j) in self.jugadores.iter_mut().enumerate() {
             let c = comandos.get(i).copied().unwrap_or_default();
             let pulsadas = c.acciones & !j.previo.acciones;
             j.previo = c;
+            j.desmontado = false;
+            usar.push(pulsadas & accion::USAR != 0);
             siguiente |= pulsadas & accion::SIGUIENTE_ANIMACION != 0;
+            // Al morir (`Player_Die`) o volver al inicio se baja de la ametralladora fija.
+            if j.montado.is_some() && (j.muerte > 0 || pulsadas & accion::REINICIAR != 0) {
+                j.montado = None;
+                j.gravedad = true;
+            }
+            let arma = j
+                .montado
+                .and_then(|m| m.arma)
+                .and_then(|h| Some((h, self.entidades.get(h)?)))
+                .map(|(h, g)| (h, g.pos, g.rot));
             let Some(e) = self.entidades.get_mut(j.entidad) else {
                 antes.push(Vec3Fx::CERO);
                 continue;
             };
             antes.push(e.pos);
+            // Subido a una ametralladora fija (`Player_UpdateMounted`): ni se mueve ni usa sus armas.
+            if j.montado.is_some() && !j.vuelo {
+                let pide =
+                    crate::arma_fija::paso_montado(j, e, arma.map(|(_, p, r)| (p, r)), pulsadas);
+                if let Some((h, ..)) = arma
+                    && let Some(a) = self
+                        .objetos
+                        .iter_mut()
+                        .find(|o| o.entidad == h)
+                        .and_then(|o| o.anim.as_mut())
+                {
+                    a.peticion |= pide;
+                }
+                j.sobre = false;
+                continue;
+            }
             if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
                 disparos.push((i, d));
             }
@@ -224,6 +253,7 @@ impl Mundo {
         self.paso_enemigos(esc);
         self.paso_objetos(esc);
         self.choques(esc, &antes);
+        self.montar(esc, &usar);
         self.cuerpo_a_cuerpo(esc);
         for (i, d) in disparos {
             self.disparar(esc, i, d);
@@ -353,6 +383,7 @@ impl Mundo {
             giro: [0; 3],
             vel: [0; 3],
             rapidez: 0,
+            piezas: d.arma_fija.map_or(0, |f| f.clase),
         });
         if self.objetos.last().is_some_and(|o| o.anim.is_some()) {
             self.animar_objeto(esc, self.objetos.len() - 1, false);
@@ -394,6 +425,12 @@ impl Mundo {
                     if let Some(o) = self.objetos.iter_mut().find(|o| o.entidad == h) {
                         o.giro = [3, 4, 5].map(|n| var(o, n).wrapping_shl(16));
                     }
+                } else if esc
+                    .objetos
+                    .get(usize::from(self.objetos[k].def))
+                    .is_some_and(|d| d.arma_fija.is_some())
+                {
+                    self.paso_arma_fija(esc, k);
                 } else {
                     self.mover_v2(esc, k);
                     self.animar_objeto(esc, k, true);
@@ -528,7 +565,7 @@ impl Mundo {
     /// Un paso del programa de animación del objeto `k` (con sus disparadores antes si `disparadores`):
     /// lo que pide sonar suena desde él y los mensajes que manda (orden 67, `AnimCmd_SendMsgSelf`) salen
     /// con él como emisor.
-    fn animar_objeto(&mut self, esc: &Escenario, k: usize, disparadores: bool) {
+    pub(crate) fn animar_objeto(&mut self, esc: &Escenario, k: usize, disparadores: bool) {
         let Some(o) = self.objetos.get_mut(k) else {
             return;
         };
@@ -545,11 +582,15 @@ impl Mundo {
         };
         let rot = self.entidades.get(h).map_or([0; 3], |e| e.rot.map(|r| r.0));
         let o = &self.objetos[k];
+        let fija = esc.objetos[usize::from(def)].arma_fija;
         let mut env = objetos::EntornoObjeto {
             rot,
             giro: o.giro,
             vel: o.vel,
             rapidez: o.rapidez,
+            piezas: o.piezas,
+            zonas: fija.map_or(0, |f| f.zonas),
+            piezas_base: fija.map_or(0, |f| f.clase),
             s: crate::anim::Sistema {
                 mision: esc.mision,
                 nivel: esc.nivel,
@@ -569,6 +610,7 @@ impl Mundo {
             o.giro = env.giro;
             o.vel = env.vel;
             o.rapidez = env.rapidez;
+            o.piezas = env.piezas;
         }
         if let Some(e) = self.entidades.get_mut(h) {
             e.rot = env.rot.map(Angulo);
@@ -965,7 +1007,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x77E0_23C6_AB39_3163);
+        assert_eq!(m.huella(), 0x25F0_A182_115B_0AEB);
     }
 
     #[test]

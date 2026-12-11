@@ -893,10 +893,30 @@ pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
                 ),
                 mueve: matches!(def.kind, TYPE_ANIM_PROP | TYPE_SOLID_PROP | TYPE_SPIN_PROP),
                 gira: def.kind == TYPE_SPIN_PROP,
+                arma_fija: (def.kind == TYPE_FIXED_GUN)
+                    .then(|| arma_fija(def))
+                    .flatten(),
             });
         }
     }
     (cajas, objetos)
+}
+
+/// La pieza y el cañón de una ametralladora fija, que no tiene esqueleto: el centro de su primera
+/// pieza es el punto medio de los dos vértices que nombra (`Obj_CalcHitPoints`), y la culata y la boca
+/// son los vértices 0x94 y 0x38 (`FixedGun_Update`: `Bullet_Create(obj, 0x94, 0x38, …)`).
+fn arma_fija(def: &ObjDef) -> Option<sim::arma_fija::DefArmaFija> {
+    let p = def.parts.first()?;
+    let v = |i: usize| def.verts.get(i).map(|v| [v[0], v[1], v[2]]);
+    let (a, b) = (v(usize::from(p.joint0))?, v(usize::from(p.joint1))?);
+    Some(sim::arma_fija::DefArmaFija {
+        pieza: std::array::from_fn(|k| ((i32::from(a[k]) + i32::from(b[k])) >> 1) as i16),
+        radio: p.radius,
+        zonas: p.zone_mask,
+        clase: p.kind,
+        culata: v(0x94)?,
+        boca: v(0x38)?,
+    })
 }
 
 /// `EntityDef.type` de una escalera de mano (decomp: ETYPE_LADDER).

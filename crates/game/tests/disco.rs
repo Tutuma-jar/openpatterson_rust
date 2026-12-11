@@ -1215,3 +1215,149 @@ fn el_objeto_giratorio_de_1_1() {
     }
     assert_ne!(giro(&m), antes);
 }
+
+/// En 1_1 el jugador se pone a una ametralladora fija desde detrás con la acción: la cámara baja a
+/// su altura, gira con el mando sin pasar de sus límites, dispara balas suyas cada tres pasos y con la
+/// acción se baja donde estaba.
+#[test]
+fn la_ametralladora_fija_de_1_1() {
+    use sim::arma_fija::gvar;
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: false,
+    };
+    let mut m = partida::crear(&nivel, &a);
+    let def = esc
+        .objetos
+        .iter()
+        .position(|d| d.arma_fija.is_some())
+        .expect("1_1 tiene ametralladoras fijas") as u16;
+    let h = match m.objetos.iter().find(|o| o.def == def) {
+        Some(o) => o.entidad,
+        None => m.add_objeto(&esc, def).expect("crear el arma"),
+    };
+    let d = &esc.objetos[usize::from(def)];
+    let home = i32::from(d.rot[1]);
+    // El jugador, 150 detrás del arma, cae al suelo mientras el arma enciende su pieza (15 pasos).
+    let (s, c) = (sim::trig::rsin(home) as i64, sim::trig::rcos(home) as i64);
+    let g = m.entidades.get(h).unwrap().pos;
+    let detras = Vec3Fx::new(
+        sim::fijo::Fx(g.x.0 - ((s * 150 / 4096) << 16) as i32),
+        g.y,
+        sim::fijo::Fx(g.z.0 - ((c * 150 / 4096) << 16) as i32),
+    );
+    let yo = m.jugadores[0].entidad;
+    m.entidades.get_mut(yo).unwrap().pos = detras;
+    m.entidades.get_mut(yo).unwrap().rot[1] = sim::fijo::Angulo::de_unidades(home);
+    for _ in 0..30 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    let antes = m.entidades.get(yo).unwrap().pos;
+    let usar = Comando {
+        acciones: accion::USAR,
+        ..Default::default()
+    };
+    m.paso(&esc, &[usar]);
+    let mt = m.jugadores[0].montado.expect("se sube");
+    assert_eq!(mt.arma, Some(h));
+    assert_eq!(mt.guardada, antes);
+    m.paso(&esc, &[Comando::default()]);
+    let vars = |m: &sim::Mundo| {
+        m.objetos
+            .iter()
+            .find(|o| o.entidad == h)
+            .and_then(|o| o.anim.as_ref())
+            .map(|a| a.vars.clone())
+            .unwrap()
+    };
+    assert_eq!(vars(&m)[gvar::LLEVADA], 1, "la lleva");
+    let j = &m.jugadores[0];
+    let base = (g.y.0 >> 16) - ((j.suelo_y.0 >> 16) + 0x5F);
+    assert_eq!(j.ojo, base, "la cámara a su altura");
+    assert_eq!(j.mira_montado(), Some(0));
+    // Detrás del arma y mirando hacia donde mira.
+    let p = m.entidades.get(yo).unwrap().pos;
+    let dist = isqrt(
+        ((i64::from(p.x.0 - g.x.0) >> 16).pow(2) + (i64::from(p.z.0 - g.z.0) >> 16).pow(2)) as u64,
+    );
+    assert!((140..=160).contains(&dist), "{dist}");
+    // Girando a la derecha no pasa de 0x294 de su rumbo.
+    let girar = Comando {
+        girar: 127,
+        ..Default::default()
+    };
+    for _ in 0..90 {
+        m.paso(&esc, &[girar]);
+    }
+    let rumbo = m.entidades.get(h).unwrap().rot[1].unidades();
+    let dif = (rumbo - home).rem_euclid(4096);
+    assert_eq!(dif, 0x294, "rumbo {rumbo}, entidad {home}");
+    assert_eq!(
+        m.entidades.get(yo).unwrap().rot[1].unidades(),
+        rumbo.rem_euclid(4096),
+        "el jugador mira con ella"
+    );
+    // Mirando arriba, el arma cabecea hacia arriba.
+    let arriba = Comando {
+        mirar: 127,
+        ..Default::default()
+    };
+    for _ in 0..30 {
+        m.paso(&esc, &[arriba]);
+    }
+    assert!(m.entidades.get(h).unwrap().rot[0].0 > 0, "cabecea");
+    assert!(m.jugadores[0].mira_montado().unwrap() > 0);
+    // Disparando: una bala suya cada tres pasos, que no cuenta como arma del jugador.
+    let disparos = m.estadisticas.disparos;
+    let fuego = Comando {
+        acciones: accion::DISPARAR,
+        ..Default::default()
+    };
+    let mut balas = 0;
+    for _ in 0..30 {
+        m.paso(&esc, &[fuego]);
+        if vars(&m)[gvar::ESPERA] == 2 {
+            balas += 1;
+            assert!(
+                m.proyectiles
+                    .iter()
+                    .any(|p| p.arma == sim::proyectil::ARMA_FIJA),
+                "sin bala"
+            );
+        }
+    }
+    assert_eq!(balas, 10);
+    assert_eq!(m.estadisticas.disparos, disparos + 10);
+    assert_eq!(m.jugadores[0].armas.cargador, {
+        let mut n = partida::crear(&nivel, &a);
+        n.paso(&esc, &[Comando::default()]);
+        n.jugadores[0].armas.cargador.clone()
+    });
+    // Con la acción se baja donde estaba y vuelve a andar.
+    m.paso(&esc, &[Comando::default()]);
+    m.paso(&esc, &[usar]);
+    assert_eq!(m.entidades.get(yo).unwrap().pos, antes);
+    m.paso(&esc, &[Comando::default()]);
+    assert!(m.jugadores[0].montado.is_none());
+    assert_eq!(m.jugadores[0].ojo, sim::jugador::OJO);
+    assert_eq!(vars(&m)[gvar::LLEVADA], 0, "la suelta");
+    let andar = Comando {
+        andar: -127,
+        ..Default::default()
+    };
+    for _ in 0..10 {
+        m.paso(&esc, &[andar]);
+    }
+    assert_ne!(m.entidades.get(yo).unwrap().pos, antes, "vuelve a andar");
+}

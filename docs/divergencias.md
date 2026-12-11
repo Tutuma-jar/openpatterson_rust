@@ -166,10 +166,22 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   del recogible, que es el emisor en el original, aquí no existe.
 - **Los objetos del escenario** (`PROP`, `ANIM_PROP`, `SOLID_PROP`, `V2`, `FIXED_GUN`…) los crean los
   guiones, como en el original, salvo en un nivel sin guiones, donde se crean todos al cargar. De sus
-  programas de animación solo corren los sonidos y los mensajes (`SendMsgSelf`); el `FIXED_GUN` no
-  dispara ni se monta. El objeto que gira (tipo 0x1771) corre su programa en el modo del `var5` de su
+  programas de animación solo corren los sonidos, los mensajes (`SendMsgSelf`) y la clase de sus
+  piezas (orden 12). El objeto que gira (tipo 0x1771) corre su programa en el modo del `var5` de su
   entidad, gira con sus variables 3 a 5 y se borra cuando la 6 baja de la 2, como en el original. Las balas que dan en un objeto se paran en su caja (el original mira el segmento contra la
   caja del objeto en `Obj_Move`) y las explosiones lo dañan si su esfera toca la caja.
+- **La ametralladora fija** (`FIXED_GUN`) se monta, gira, cabecea y dispara como en el original
+  (`Player_OnDamage`, `Player_UpdateMounted`, `FixedGun_Update`), con estas diferencias:
+  - nadie más la maneja: las peticiones de los soldados (orden 63) solo llegan a los personajes, así
+    que nunca pasa a sus programas 2 y 3 ni dispara sola al jugador;
+  - no va encima de otro objeto (`RIDE_ON`): ni se borra cuando se va lo de debajo (`ST_GOT_OFF`) ni
+    le quita y le devuelve `OBJ2_BLOCKS_SIGHT`, que la vista no mira;
+  - si la lleva y no encuentra a nadie subido, la petición de soltarla vale para el paso siguiente y
+    no dispara (en el original la petición se pierde al acabar `onUpdate` y el disparo leería un
+    jinete nulo);
+  - la cámara montada se pone de golpe en la altura del ojo y del punto al que mira, sin el
+    acercamiento de `Camera_StepOffsets`; el cabeceo del ratón sube ese punto lo que sube el ángulo a
+    200 en planta. Sin vibración del mando.
 - **El V2 cae en línea recta** hacia su meta (`V2_StartDive`), a 300 unidades por paso desde el punto
   15000 por encima al otro lado de ella, sin el bamboleo ni el giro de `V2_Update`.
 - **Al pasar de nivel y en la vida nueva** el paso sigue contando desde el anterior (el original empieza

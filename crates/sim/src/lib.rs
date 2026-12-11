@@ -5,6 +5,7 @@
 pub mod acople;
 pub mod alarma;
 pub mod anim;
+pub mod arma_fija;
 pub mod armas;
 pub mod bot;
 pub mod camara;

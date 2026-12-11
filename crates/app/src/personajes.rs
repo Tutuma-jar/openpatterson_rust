@@ -55,6 +55,8 @@ pub struct Personajes {
     sin_malla: Vec<Handle>,
     /// Dónde están los fogonazos de los que han disparado en este paso: delante de su arma.
     pub fogonazos: Vec<Vec3>,
+    /// Y los de las ametralladoras fijas, en la boca del cañón, que llevan la imagen del fogonazo.
+    pub fijas: Vec<Vec3>,
 }
 
 /// Una matriz de giro de la GTE (4.12, `m · v`).
@@ -181,6 +183,31 @@ impl Personajes {
             }
         }
         self.fogonazos.clear();
+        self.fijas.clear();
+        // El de las ametralladoras fijas que han disparado en este paso (`Flash_Draw`), en la boca del
+        // cañón (el vértice 0x38) con su giro sin el retroceso.
+        for o in &mundo.objetos {
+            let (Some(f), Some(a), Some(g)) = (
+                esc.objetos
+                    .get(usize::from(o.def))
+                    .and_then(|d| d.arma_fija),
+                &o.anim,
+                mundo.entidades.get(o.entidad),
+            ) else {
+                continue;
+            };
+            use sim::arma_fija::gvar;
+            if a.vars[gvar::DISPARA] == 0 || a.vars[gvar::ESPERA] != 2 {
+                continue;
+            }
+            let m = render::escena::obj_matrix(
+                g.pos.to_f32().map(|v| v as i16),
+                g.rot.map(|r| r.unidades() as i16),
+                [0x1_0000; 3],
+            );
+            self.fijas
+                .push(m.transform_point3(Vec3::from(f.boca.map(f32::from))));
+        }
         for a in &mut self.list {
             if let Some(c) = &mut a.cuerpo {
                 let ahora = mundo
@@ -407,8 +434,9 @@ pub struct ArmaFp {
 }
 
 impl ArmaFp {
-    /// Rehace la malla si el arma o su pose han cambiado. Sin arma, muerto, apuntando con mira o en
-    /// vuelo, no se dibuja (`Player_Draw`: solo con el zum normal).
+    /// Rehace la malla si el arma o su pose han cambiado. Sin arma, muerto, apuntando con mira, en
+    /// vuelo o subido a una ametralladora fija, no se dibuja (`Player_Draw`: solo con el zum normal y
+    /// sin `PL_MOUNTED`).
     pub fn sync(
         &mut self,
         gpu: &mut Gpu,
@@ -425,7 +453,8 @@ impl ArmaFp {
         let Some(d) = j.armas.arma(&esc.armas) else {
             return;
         };
-        if j.muerte > 0 || j.vuelo || j.armas.zoom != sim::armas::ZOOM_NORMAL {
+        if j.muerte > 0 || j.vuelo || j.montado.is_some() || j.armas.zoom != sim::armas::ZOOM_NORMAL
+        {
             return;
         }
         let pose = j.armas.anim.pose;

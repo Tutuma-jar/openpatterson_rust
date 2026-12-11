@@ -310,6 +310,16 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
         });
     }
     let [x, y, z] = e.pos.to_f32();
+    // En una ametralladora fija, el ojo a su altura y mirando a la altura que mueve el cabeceo, a 200
+    // en planta (`FixedGun_Update`), sin el giro del ratón por dibujar.
+    if let Some(subida) = j.mira_montado() {
+        return Some(Camera {
+            pos: Vec3::new(x, y + j.ojo as f32 + f32::from(j.temblor), z),
+            yaw: e.rot[1].radianes(),
+            pitch: (subida as f32).atan2(sim::arma_fija::MIRA_LEJOS as f32),
+            tan_half_fov_y: fov,
+        });
+    }
     let cabeceo = Angulo(
         j.cabeceo
             .0
@@ -1144,8 +1154,30 @@ impl Visor {
             let Some(en) = e.mundo.entidades.get(h) else {
                 return Some(d);
             };
-            let pos = [en.pos.x, en.pos.y, en.pos.z].map(|c| c.entero() as i16);
-            let rot = en.rot.map(|r| r.unidades() as i16);
+            let mut pos = [en.pos.x, en.pos.y, en.pos.z].map(|c| c.entero() as i16);
+            let mut rot = en.rot.map(|r| r.unidades() as i16);
+            // La ametralladora fija, con el retroceso del disparo (`FixedGun_Draw`): hacia atrás en
+            // su eje y torcida en los dos giros.
+            if let Some(a) = e
+                .mundo
+                .objetos
+                .iter()
+                .find(|o| o.entidad == h)
+                .and_then(|o| {
+                    e.escenario
+                        .objetos
+                        .get(usize::from(o.def))?
+                        .arma_fija
+                        .and(o.anim.as_ref())
+                })
+            {
+                use sim::arma_fija::gvar;
+                let atras = render::escena::obj_matrix(pos, rot, [0x1_0000; 3])
+                    .transform_point3(Vec3::new(0.0, 0.0, a.vars[gvar::RETROCESO_Z] as f32));
+                pos = atras.to_array().map(|c| c.round() as i16);
+                rot[0] = rot[0].wrapping_add(a.vars[gvar::RETROCESO_X] as i16);
+                rot[1] = rot[1].wrapping_add(a.vars[gvar::RETROCESO_Y] as i16);
+            }
             Some(Draw {
                 model: render::escena::obj_matrix(pos, rot, scale),
                 ..d
@@ -1201,12 +1233,17 @@ impl Visor {
         let camera = self.camera;
         if let Some(e) = &self.escena {
             let fogonazos = &e.personajes.fogonazos;
-            let propio = e.arma.fogonazo(&camera);
+            let propios: Vec<Vec3> = e
+                .arma
+                .fogonazo(&camera)
+                .into_iter()
+                .chain(e.personajes.fijas.iter().copied())
+                .collect();
             e.efectos.actualizar(
                 self.renderer.gpu(),
                 &e.mundo,
                 fogonazos,
-                propio,
+                &propios,
                 &camera,
                 1.0,
             );
@@ -1561,12 +1598,17 @@ impl App for Visor {
         };
         if let Some(e) = &self.escena {
             let fogonazos = &e.personajes.fogonazos;
-            let propio = e.arma.fogonazo(&camera);
+            let propios: Vec<Vec3> = e
+                .arma
+                .fogonazo(&camera)
+                .into_iter()
+                .chain(e.personajes.fijas.iter().copied())
+                .collect();
             e.efectos.actualizar(
                 self.renderer.gpu(),
                 &e.mundo,
                 fogonazos,
-                propio,
+                &propios,
                 &camera,
                 alpha,
             );

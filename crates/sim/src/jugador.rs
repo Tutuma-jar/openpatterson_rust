@@ -135,7 +135,7 @@ impl EjeDigital {
     /// El valor del eje para la entrada `e` de un [`Comando`]: ±127 es un botón (el control digital,
     /// con su aceleración); lo de en medio, un stick (`CtlAxisValue`, que solo se mira con el digital
     /// a 0), proporcional y sin la curva del mando, que es cosa de cada equipo.
-    fn leer(&mut self, e: i8, acel: i32) -> i32 {
+    pub(crate) fn leer(&mut self, e: i8, acel: i32) -> i32 {
         let dir = match e {
             127 => 1,
             -128 | -127 => -1,
@@ -153,8 +153,8 @@ impl EjeDigital {
 /// Los ejes del jugador: andar, de lado, guiñada y cabeceo.
 const ANDAR: usize = 0;
 const LATERAL: usize = 1;
-const GUINADA: usize = 2;
-const CABECEO: usize = 3;
+pub(crate) const GUINADA: usize = 2;
+pub(crate) const CABECEO: usize = 3;
 const BASE: [i32; 4] = [VELOCIDAD, VELOCIDAD, GIRO, GIRO];
 
 /// Un jugador: su entidad y lo que es solo suyo.
@@ -247,6 +247,10 @@ pub struct Jugador {
     /// La munición con la que empieza cada arma de `g_Weapons` (vacía: la del escenario), la que
     /// dejó el nivel anterior de la misión ([`crate::armas::Armas::dotacion`]).
     pub dotacion: Vec<i16>,
+    /// Subido a una ametralladora fija (`PL_MOUNTED`, `hMount`).
+    pub montado: Option<crate::arma_fija::Montado>,
+    /// Se ha bajado de ella en este paso (`dismountStamp`): no se vuelve a subir hasta el siguiente.
+    pub desmontado: bool,
 }
 
 impl Jugador {
@@ -297,6 +301,8 @@ impl Jugador {
             aviso: None,
             municion_llena: false,
             dotacion: Vec::new(),
+            montado: None,
+            desmontado: false,
         }
     }
 

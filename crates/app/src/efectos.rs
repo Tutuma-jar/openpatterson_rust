@@ -135,7 +135,7 @@ impl Efectos {
         gpu: &mut Gpu,
         mundo: &Mundo,
         fogonazos: &[Vec3],
-        propio: Option<Vec3>,
+        propios: &[Vec3],
         camara: &Camera,
         alpha: f32,
     ) {
@@ -155,9 +155,9 @@ impl Efectos {
             let r = LADO_FOGONAZO / 2.0;
             cuadro(&mut m, p, derecha * r, arriba * r, [0xC0, 0xA0, 0x40], SUMA);
         }
-        // El del arma del jugador: su imagen, de cara a la cámara y girada en la pantalla un ángulo que
-        // cambia con el paso.
-        if let Some(p) = propio {
+        // El del arma del jugador y los de las ametralladoras fijas (`Flash_Draw`): su imagen, de cara a
+        // la cámara y girada en la pantalla un ángulo que cambia con el paso.
+        for &p in propios {
             let ang = (((mundo.paso & 7) << 9) + 0x80) as f32 * std::f32::consts::TAU / 4096.0;
             let (s, c) = ang.sin_cos();
             let u = (derecha * c + arriba * s) * FOGONAZO_MEDIO;
@@ -426,7 +426,7 @@ mod tests {
         });
         let efectos = Efectos::new(&mut gpu);
         let camara = Camera::default();
-        efectos.actualizar(&mut gpu, &m, &[], None, &camara, 0.0);
+        efectos.actualizar(&mut gpu, &m, &[], &[], &camara, 0.0);
         let img = gpu.capture(
             &render::Frame {
                 camera: &camara,
@@ -462,7 +462,7 @@ mod tests {
         efectos.paso(&m);
         assert_eq!(efectos.chispas.len(), CHISPAS);
         let camara = Camera::default();
-        efectos.actualizar(&mut gpu, &m, &[], None, &camara, 0.0);
+        efectos.actualizar(&mut gpu, &m, &[], &[], &camara, 0.0);
         let img = gpu.capture(
             &render::Frame {
                 camera: &camara,
