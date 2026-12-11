@@ -127,13 +127,15 @@ impl Mundo {
         }
     }
 
-    /// Los recogibles que tocan los jugadores vivos, en el orden de los jugadores.
+    /// Los recogibles que tocan los jugadores, en el orden de los jugadores. Muerto, solo los de
+    /// mensaje, que no miran quién los toca (`MsgPickup_OnTouch`).
     pub(crate) fn recoger(&mut self, esc: &Escenario) {
         for i in 0..self.jugadores.len() {
             let j = &self.jugadores[i];
-            if j.vuelo || j.muerte > 0 {
+            if j.vuelo {
                 continue;
             }
+            let muerto = j.muerte > 0;
             let Some(e) = self.entidades.get(j.entidad) else {
                 continue;
             };
@@ -142,7 +144,11 @@ impl Mundo {
             let mut k = 0;
             while k < self.recogibles.len() {
                 let r = &self.recogibles[k];
-                let Some(c) = esc.recogibles.get(usize::from(r.clase)) else {
+                let Some(c) = esc
+                    .recogibles
+                    .get(usize::from(r.clase))
+                    .filter(|c| !muerto || c.efecto == Efecto::Mensaje)
+                else {
                     k += 1;
                     continue;
                 };
