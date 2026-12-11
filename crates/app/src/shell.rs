@@ -160,6 +160,18 @@ impl ShellApp {
         }
     }
 
+    /// El volumen de los efectos con las opciones (`Snd_ApplyOptions`): el del banco es
+    /// `sfxVolume · 21` (de 127), por el maestro (`SsSetMVol(0x6E)`, que aquí es 0,8). Con
+    /// `sfxStatus` 2 la SPU calla (`SsSetMute(1)`); en mono (1) los efectos suenan igual, porque la
+    /// shell los pone en el centro.
+    fn volumen(&self) -> f32 {
+        let o = &self.shell.progreso;
+        if o.sonido_mono == 2 {
+            return 0.0;
+        }
+        f32::from(o.volumen_efectos) * 21.0 / 127.0 * 0.8
+    }
+
     /// Suena el efecto `id` con `tono` (0x10000, el suyo) al volumen de las opciones.
     pub fn sonar(&self, sonidos: &mut crate::sonido::Sonidos, id: u16, tono: u32) {
         let Some((pcm, tonos)) = &self.efectos else {
@@ -169,9 +181,18 @@ impl ShellApp {
             return;
         };
         let t = f64::from(tonos[usize::from(id)]) * f64::from(tono) / 65536.0;
-        // `Snd_ApplyOptions`: el volumen del banco es `sfxVolume · 21` (de 127).
-        let v = f32::from(self.shell.progreso.volumen_efectos) * 21.0 / 127.0;
-        sonidos.efecto(Arc::clone(p), t, v * 0.8);
+        sonidos.efecto(Arc::clone(p), t, self.volumen());
+    }
+
+    /// Aplica las opciones de sonido a lo que ya suena (`Snd_ApplyOptions`: `SsUtSetVVol` en las
+    /// voces y `SsSetMute`).
+    pub fn aplicar_opciones(&self, sonidos: &mut crate::sonido::Sonidos) {
+        sonidos.volumen_voces(self.volumen());
+    }
+
+    /// El audio de los vídeos va en mono con `sfxStatus` 1 (`MovieMenu_OnDraw`, `Snd_SetCdMix`).
+    pub fn cd_en_mono(&self) -> bool {
+        self.shell.progreso.sonido_mono == 1
     }
 
     /// Lo que se ve: las imágenes en su orden y el fundido (un cuadro que resta, `Fade_Draw`).

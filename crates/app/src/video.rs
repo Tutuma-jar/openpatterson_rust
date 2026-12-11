@@ -1,6 +1,7 @@
 //! El reproductor de vídeos `.STR` (`Movie_Play`, `docs/motor/video.md` del decomp): lee los sectores
 //! en bruto del disco al ritmo del lector de CD, descomprime con el MDEC el último fotograma completo
-//! y manda el audio XA a la mezcla. Termina en `lastFrame`, al acabarse el archivo o al saltarlo.
+//! y manda el audio XA a la mezcla. Termina en `lastFrame`, al acabarse el archivo, al saltarlo o con
+//! un fotograma fuera de orden o de otro tamaño (`Movie_NextFrame`).
 //!
 //! El ritmo sale del audio: el lector entrega el XA a su frecuencia, así que los sectores por segundo
 //! son los de audio por segundo por cada cuántos sectores viene uno de audio. Sin audio, 150 (300 a
@@ -13,6 +14,8 @@ use disc::Disc;
 
 /// Sectores por segundo del lector a velocidad normal.
 const SECTORES_POR_SEGUNDO: f64 = 150.0;
+/// El tamaño de los fotogramas (`frameW`, `frameH` de `MovieMenu_OnDraw`).
+const TAMANO: (u16, u16) = (320, 240);
 
 /// Un vídeo en marcha.
 pub struct Video {
@@ -29,6 +32,8 @@ pub struct Video {
     ultimo_audio: Option<u32>,
     /// El último fotograma (`lastFrame`): al pasarlo, se acaba.
     ultimo: u32,
+    /// Los fotogramas leídos (`g_Movie.frameCount`).
+    leidos: u32,
     /// El fotograma descomprimido más reciente, si es nuevo desde la última vez que se pidió.
     imagen: Option<render::Image>,
     pub acabado: bool,
@@ -61,6 +66,7 @@ impl Video {
             audio: None,
             ultimo_audio: None,
             ultimo,
+            leidos: 0,
             imagen: None,
             acabado: false,
         })
@@ -99,7 +105,13 @@ impl Video {
             }
             match self.demux.push(&buf) {
                 Ok(Some(Piece::Frame(f))) => {
-                    if f.number > self.ultimo {
+                    // Pasado el último, anterior a los ya leídos (el `.STR` volvió a empezar) o de
+                    // otro tamaño, se acaba.
+                    self.leidos += 1;
+                    if f.number > self.ultimo
+                        || f.number < self.leidos
+                        || (f.width, f.height) != TAMANO
+                    {
                         self.acabado = true;
                         break;
                     }

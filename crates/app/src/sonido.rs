@@ -18,6 +18,8 @@ use sim::sonido::{Sonido, voz};
 
 /// Voces de la SPU que usan los sonidos (la 0 queda fuera).
 const VOCES: usize = 23;
+/// Las voces de los efectos de la shell: las 12 últimas, de la 12 a la 23 de la SPU (`Sfx_AllocVoice`).
+const VOCES_SHELL: usize = 12;
 /// Pasos que suena como mucho una voz que no está en bucle.
 const PASOS_MAX: u32 = 351;
 /// Volumen de efectos de las opciones (`g_LevelParams.sound = sfxVolume · 0x2A`; por defecto, 4:
@@ -242,6 +244,17 @@ impl Sonidos {
         }
     }
 
+    /// Pone `volumen` (0–1) a los dos lados de las voces que suenan (`SsUtSetVVol` de
+    /// `Snd_ApplyOptions`).
+    pub fn volumen_voces(&mut self, volumen: f32) {
+        if let Ok(mut m) = self.mezcla.lock() {
+            for v in m.voces.iter_mut().flatten() {
+                v.meta = [volumen; 2];
+                v.actual = [volumen; 2];
+            }
+        }
+    }
+
     /// Calla o vuelve a sonar todo sin perder por dónde iba (la pausa).
     pub fn pausar(&mut self, pausa: bool) {
         if let Ok(mut m) = self.mezcla.lock() {
@@ -281,18 +294,19 @@ impl Sonidos {
             .collect();
     }
 
-    /// Un efecto suelto (los de la shell, `Sfx_KeyOn`): `pcm` a `tono` de la SPU (0x1000, 44 100 Hz)
-    /// con `volumen` (0–1) a los dos lados, en la primera voz libre.
     /// Pide un sonido que no viene del mundo; suena en el paso siguiente.
     pub fn pedir(&mut self, s: sim::sonido::Sonido) {
         self.pendientes.push(s);
     }
 
+    /// Un efecto suelto (los de la shell, `Sfx_KeyOn`): `pcm` a `tono` de la SPU (0x1000, 44 100 Hz)
+    /// con `volumen` (0–1) a los dos lados, en la primera voz libre de las de la shell
+    /// (`Sfx_AllocVoice`); sin ninguna, no suena.
     pub fn efecto(&mut self, pcm: Arc<[i16]>, tono: f64, volumen: f32) {
         let Some(audio) = &self.audio else { return };
         let avance = tono / f64::from(0x1000) * HZ_SPU / f64::from(audio.frecuencia());
         if let Ok(mut m) = self.mezcla.lock() {
-            let libre = (0..VOCES).find(|&k| {
+            let libre = (VOCES - VOCES_SHELL..VOCES).find(|&k| {
                 self.voces[k].is_none() && m.voces[k].as_ref().is_none_or(|v| v.acabada)
             });
             if let Some(k) = libre {
@@ -573,6 +587,17 @@ fn volumen_3d(voz: &Voz, oyente: [i32; 3], camara: &Camera) -> [i32; 2] {
     [((l * s) / 4096) << 6, ((r * s) / 4096) << 6].map(|v| v.min(0x3FFF))
 }
 
+/// El audio del CD en mono (`Snd_SetCdMix(0x7F, 1)`, `DsMix`): cada lado lleva los dos canales a
+/// 0x7F (de 0x80), con tope.
+pub fn cd_en_mono(pcm: &mut [i16]) {
+    for par in pcm.chunks_exact_mut(2) {
+        let m = (i32::from(par[0]) + i32::from(par[1])) * 0x7F / 0x80;
+        let m = m.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+        par[0] = m;
+        par[1] = m;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,5 +681,12 @@ mod tests {
         assert!((s[1] - 0.25).abs() < 1e-3);
         assert_eq!(s[8], 0.0);
         assert!(m.voces[0].as_ref().unwrap().acabada);
+    }
+
+    #[test]
+    fn el_cd_en_mono_suma_los_dos_lados_con_tope() {
+        let mut pcm = [1000, -200, 30000, 30000, -128, 0];
+        cd_en_mono(&mut pcm);
+        assert_eq!(pcm, [793, 793, 32767, 32767, -127, -127]);
     }
 }

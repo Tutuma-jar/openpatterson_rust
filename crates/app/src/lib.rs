@@ -26,6 +26,7 @@
 mod cielo;
 mod efectos;
 mod estallidos;
+mod fija;
 mod hud;
 mod pausa;
 mod personajes;
@@ -186,6 +187,18 @@ enum Pantalla {
     Video(Box<video::Video>),
     /// Los menús.
     Shell,
+    /// Una imagen fija de carga de la shell y lo que viene al acabar.
+    Fija(Box<fija::Fija>, Tras),
+}
+
+/// Lo que sigue a una imagen fija de la shell.
+enum Tras {
+    /// Los menús (tras el aviso legal).
+    Shell,
+    /// El nivel con la munición de lo lanzado (tras la de misión nueva o fase siguiente).
+    Nivel(Box<Arranque>, Option<Vec<i16>>),
+    /// La shell al volver de un nivel, con el resultado si se ganó.
+    Volver(Option<game::partida::ResultadoNivel>),
 }
 
 /// Pasos que se ve la imagen de fin de nivel (en el original, lo que tarda en cargarse el siguiente).
@@ -1318,6 +1331,34 @@ impl Visor {
         self.pantalla = Pantalla::Shell;
     }
 
+    /// Lanza el nivel `a` desde la shell, con la munición `dotacion` (`None`: la de partida nueva).
+    fn jugar(&mut self, a: &Arranque, dotacion: Option<Vec<i16>>) {
+        log::info!("shell: al nivel {}", a.nivel);
+        self.sesion = Sesion {
+            modo: Modo::Libre,
+            grabacion: Grabacion::new(a.clone()),
+            traza: None,
+        };
+        self.pantalla = Pantalla::Nivel;
+        self.cargar(a);
+        if let (Some(e), Some(d)) = (&mut self.escena, dotacion)
+            && let Some(j) = e.mundo.jugadores.first_mut()
+        {
+            j.dotacion = d;
+        }
+        self.window.set_grab(true);
+    }
+
+    /// Pone a pantalla completa una imagen fija de la shell ([`game::shell::FIJA`]).
+    fn mostrar_fija(&mut self, rgba: Vec<u8>) {
+        let (width, height) = game::shell::FIJA;
+        self.renderer.gpu().set_image(Some(&render::Image {
+            width,
+            height,
+            rgba,
+        }));
+    }
+
     /// Lo que pide la shell en el último paso.
     fn atender_shell(&mut self) {
         use game::shell::flujo::Salida;
@@ -1351,20 +1392,26 @@ impl Visor {
                             nivel: l.id(),
                             ..self.sesion.grabacion.arranque.clone()
                         };
-                        log::info!("shell: al nivel {}", a.nivel);
-                        self.sesion = Sesion {
-                            modo: Modo::Libre,
-                            grabacion: Grabacion::new(a.clone()),
-                            traza: None,
-                        };
-                        self.pantalla = Pantalla::Nivel;
-                        self.cargar(&a);
-                        if let (Some(e), Some(d)) = (&mut self.escena, dotacion)
-                            && let Some(j) = e.mundo.jugadores.first_mut()
-                        {
-                            j.dotacion = d;
+                        // `Shell_Exit`: la imagen de misión nueva o fase siguiente con su barra
+                        // mientras carga el nivel.
+                        let p = &sh.shell.progreso;
+                        let color = fija::Fija::color_hacia_nivel(p.nivel == 0);
+                        match game::shell::imagen_fija(
+                            &mut self.disc,
+                            game::shell::Fija::de_salida(p),
+                        ) {
+                            Ok(rgba) => {
+                                self.mostrar_fija(rgba);
+                                self.pantalla = Pantalla::Fija(
+                                    Box::new(fija::Fija::hacia_nivel(color)),
+                                    Tras::Nivel(Box::new(a), dotacion),
+                                );
+                            }
+                            Err(e) => {
+                                log::warn!("sin imagen de carga: {e}");
+                                self.jugar(&a, dotacion);
+                            }
                         }
-                        self.window.set_grab(true);
                     }
                     Salida::Guardar => {
                         let datos = sh.shell.progreso.guardar();
@@ -1381,7 +1428,7 @@ impl Visor {
                         }
                         sh.shell.cargado(p);
                     }
-                    Salida::Opciones => {}
+                    Salida::Opciones => sh.aplicar_opciones(&mut self.sonidos),
                 }
             }
         }
@@ -1526,6 +1573,17 @@ impl Visor {
         let pasos: u32 = platform::arg("pasos")
             .and_then(|p| p.parse().ok())
             .unwrap_or(0);
+        if let Pantalla::Fija(f, _) = &mut self.pantalla {
+            for _ in 0..pasos {
+                if f.paso(false) {
+                    break;
+                }
+            }
+            let prims = f.primitivas();
+            let img = self.renderer.capture_2d([0; 3], &prims);
+            guardar_png(path, &img);
+            std::process::exit(0);
+        }
         if let Pantalla::Shell = self.pantalla {
             let vacio = Input::default();
             for _ in 0..pasos {
@@ -1708,10 +1766,8 @@ impl App for Visor {
         if visor.red.is_none() && !pedido_nivel {
             match shell::ShellApp::new(&mut visor.disc) {
                 Ok(mut sh) => {
-                    match platform::arg("pantalla")
-                        .filter(|p| !p.is_empty())
-                        .as_deref()
-                    {
+                    let pantalla = platform::arg("pantalla").filter(|p| !p.is_empty());
+                    match pantalla.as_deref() {
                         // La evaluación tras ganar el 1_1 con unas estadísticas de ejemplo.
                         Some(p @ ("m_pmeval" | "m_postmis")) => {
                             sh.shell.de_campana = true;
@@ -1741,6 +1797,18 @@ impl App for Visor {
                     }
                     visor.shell = Some(sh);
                     visor.pantalla = Pantalla::Shell;
+                    // Al encender, el aviso legal (`Shell_ShowStill(0)` con `g_ShowLegal`); no al
+                    // empezar en otra pantalla.
+                    if pantalla.is_none() {
+                        match game::shell::imagen_fija(&mut visor.disc, game::shell::Fija::Legal) {
+                            Ok(rgba) => {
+                                visor.mostrar_fija(rgba);
+                                visor.pantalla =
+                                    Pantalla::Fija(Box::new(fija::Fija::legal()), Tras::Shell);
+                            }
+                            Err(e) => log::warn!("sin aviso legal: {e}"),
+                        }
+                    }
                 }
                 Err(e) => log::warn!("sin shell: {e}"),
             }
@@ -1771,12 +1839,19 @@ impl App for Visor {
                 .any(|&k| input.pressed(k))
                 || input.pulsado_mando(boton::CRUZ | boton::START);
             let sonidos = &mut self.sonidos;
+            let mono = self.shell.as_ref().is_some_and(shell::ShellApp::cd_en_mono);
             v.avanzar(
                 &mut self.disc,
                 1.0 / platform::time::TICKS_PER_SECOND,
                 |hz, pcm| {
                     sonidos.empezar_flujo(hz);
-                    sonidos.meter(pcm);
+                    if mono {
+                        let mut pcm = pcm.to_vec();
+                        sonido::cd_en_mono(&mut pcm);
+                        sonidos.meter(&pcm);
+                    } else {
+                        sonidos.meter(pcm);
+                    }
                 },
             );
             if let Some(img) = v.imagen() {
@@ -1814,7 +1889,8 @@ impl App for Visor {
             self.sonidos.bombear();
             return;
         }
-        if let Pantalla::Fin { pasos, .. } = &mut self.pantalla {
+        if let Pantalla::Fin { pasos, color } = &mut self.pantalla {
+            let color = *color;
             let saltar = [Key::Enter, Key::Space, Key::Escape]
                 .iter()
                 .any(|&k| input.pressed(k))
@@ -1825,8 +1901,10 @@ impl App for Visor {
                 .as_ref()
                 .is_some_and(|e| game::campana::siguiente(&e.nivel.id).is_some());
             if *pasos == 0 && self.shell.is_some() {
+                // `Shell_Init`: la imagen de fin se apaga (`Shell_ShowStill(1)`) antes de los menús.
                 let r = self.ganado.take();
-                self.volver_a_shell(r);
+                self.pantalla =
+                    Pantalla::Fija(Box::new(fija::Fija::hacia_shell(color)), Tras::Volver(r));
                 self.sonidos.bombear();
                 return;
             }
@@ -1835,6 +1913,28 @@ impl App for Visor {
                 self.pantalla = Pantalla::Nivel;
                 self.renderer.gpu().set_image(None);
                 self.pasar_nivel();
+            }
+            self.sonidos.bombear();
+            return;
+        }
+
+        if let Pantalla::Fija(f, _) = &mut self.pantalla {
+            let saltar = [Key::Enter, Key::Space, Key::Escape]
+                .iter()
+                .any(|&k| input.pressed(k))
+                || input.pulsado_mando(boton::CRUZ | boton::START);
+            if f.paso(saltar) {
+                let Pantalla::Fija(_, tras) =
+                    std::mem::replace(&mut self.pantalla, Pantalla::Shell)
+                else {
+                    unreachable!()
+                };
+                self.renderer.gpu().set_image(None);
+                match tras {
+                    Tras::Shell => {}
+                    Tras::Nivel(a, dotacion) => self.jugar(&a, dotacion),
+                    Tras::Volver(r) => self.volver_a_shell(r),
+                }
             }
             self.sonidos.bombear();
             return;
@@ -1994,6 +2094,12 @@ impl App for Visor {
         if let Pantalla::Video(_) = self.pantalla {
             self.window.pre_present_notify();
             self.renderer.render_2d([0; 3], &[]);
+            return;
+        }
+        if let Pantalla::Fija(f, _) = &self.pantalla {
+            let prims = f.primitivas();
+            self.window.pre_present_notify();
+            self.renderer.render_2d([0; 3], &prims);
             return;
         }
         if let (Pantalla::Shell, Some(sh)) = (&self.pantalla, &self.shell) {
