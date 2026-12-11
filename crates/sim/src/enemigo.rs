@@ -1957,6 +1957,7 @@ impl Ctx<'_> {
                 espoleta: 0,
                 gravedad: 0,
                 rodando: false,
+                choco: false,
             },
             guinada: g,
             cabeceo: c,

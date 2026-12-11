@@ -40,6 +40,11 @@ const ESPOLETA: u16 = 0x5A;
 /// (`Projectile_OnCollide`).
 const GRAVEDAD_GRANADA: i32 = 0x3_0000;
 const GRAVEDAD_REBOTE: i32 = 0xA_0000;
+/// La gravedad de `Obj_Move` para lo que no está en el suelo, y su tope.
+const GRAVEDAD_OBJETO: i32 = 0x2_0000;
+const CAIDA_MAX: i32 = 0x4B_0000;
+/// Lo menos que rueda la granada al empezar a rodar (`Projectile_OnCollide`).
+const RODAR_MIN: i32 = 0x1E_0000;
 /// Daño del perdigón, del cohete y de la granada que da de lleno.
 const DANO_PERDIGON: i32 = 0x2_0000;
 const DANO_COHETE: i32 = 0x1E_0000;
@@ -111,6 +116,8 @@ pub struct Proyectil {
     pub gravedad: i32,
     /// Rueda por el suelo (`PROJ_ROLLING`).
     pub rodando: bool,
+    /// Chocó en el paso anterior (`PROJ_HIT_NOW`): en este no gana su `gravedad`.
+    pub choco: bool,
 }
 
 /// Una explosión: su pieza de daño mientras le queda fuego.
@@ -227,6 +234,7 @@ pub(crate) fn granada(
         espoleta: ESPOLETA,
         gravedad: GRAVEDAD_GRANADA,
         rodando: false,
+        choco: false,
     }
 }
 
@@ -460,6 +468,7 @@ impl Mundo {
                 espoleta: 0,
                 gravedad: 0,
                 rodando: false,
+                choco: false,
             }
         };
         match d.tipo {
@@ -680,8 +689,14 @@ impl Mundo {
     /// el suelo y estalla si toca a alguien.
     fn mover_granada(&mut self, esc: &Escenario, i: usize, objetivos: &[Objetivo]) -> bool {
         let p = &mut self.proyectiles[i];
-        if !p.rodando {
+        // `Projectile_Update` suma su gravedad propia (no tras chocar) y luego `Obj_Move` la de
+        // todo objeto que no está en el suelo, con su tope.
+        if !p.choco {
             p.vel.y = Fx(p.vel.y.0.saturating_add(p.gravedad));
+        }
+        p.choco = false;
+        if !p.rodando {
+            p.vel.y = Fx((p.vel.y.0 + GRAVEDAD_OBJETO).min(CAIDA_MAX));
         }
         p.previo = p.pos;
         p.pos += p.vel;
@@ -708,6 +723,19 @@ impl Mundo {
                 let c = v[k] - ((i64::from(2 * vn) * i64::from(n[k])) >> 12) as i32;
                 c - c / 3
             });
+            p.choco = true;
+            if p.rodando {
+                // Rodando contra una pared: sale reflejada a media velocidad, por el suelo, y
+                // suena el golpe de rodar.
+                p.vel = Vec3Fx::new(Fx(r[0] - r[0] / 4), Fx::CERO, Fx(r[2] - r[2] / 4));
+                let pos = p.pos;
+                let m = 7 + self.rand.hasta(2) as i16;
+                self.sonar(
+                    esc,
+                    crate::sonido::Sonido::new(1, m, None, pos, 0x4_0000).tono(0x1_0000, 0x40AC),
+                );
+                return true;
+            }
             p.vel = Vec3Fx::new(Fx(r[0]), Fx(r[1]), Fx(r[2]));
             p.gravedad = GRAVEDAD_REBOTE;
             // El golpe de la granada contra el escenario: la muestra 7 u 8 del banco 1.
@@ -720,9 +748,18 @@ impl Mundo {
             let p = &mut self.proyectiles[i];
             p.vel.y = Fx(p.vel.y.0 >> 2);
             // En un suelo y bajando poco, rueda.
+            // Pierde su gravedad propia y rueda al menos a 30 por paso.
             if n[1] < -0xB00 && p.vel.y.0.abs() < 0x8_0000 {
                 p.rodando = true;
+                p.gravedad = 0;
                 p.vel.y = Fx::CERO;
+                let h = largo([p.vel.x.0 >> 4, 0, p.vel.z.0 >> 4]) << 4;
+                if h > 0 && h < RODAR_MIN {
+                    p.vel.x =
+                        Fx((i64::from(p.vel.x.0) * i64::from(RODAR_MIN) / i64::from(h)) as i32);
+                    p.vel.z =
+                        Fx((i64::from(p.vel.z.0) * i64::from(RODAR_MIN) / i64::from(h)) as i32);
+                }
             }
         } else if p.rodando {
             // Frena 3 por paso deprisa y 1 despacio hasta pararse, siguiendo el suelo.
@@ -1388,6 +1425,24 @@ mod tests {
         m.paso_proyectiles(&esc);
         assert!(m.proyectiles.is_empty());
         assert_eq!(m.explosiones.len(), 1);
+    }
+
+    /// Una granada de soldado lanzada a −30 por paso cae con 5 por paso² (`accelY` 3 y la gravedad
+    /// de `Obj_Move` 2): de 100 por encima del suelo, toca a los 14 pasos (con 3, a los 22).
+    #[test]
+    fn la_granada_cae_con_la_gravedad_del_original() {
+        let esc = escenario();
+        let mut m = Mundo::new(1);
+        let pos = Vec3Fx::new(Fx::CERO, Fx::ent(-100), Fx::CERO);
+        m.proyectiles
+            .push(granada(Tirador::Jugador(0), pos, 0, 0, -30 << 16));
+        let mut pasos = 0;
+        while !m.proyectiles[0].choco {
+            m.paso_proyectiles(&esc);
+            pasos += 1;
+            assert!(pasos < 40);
+        }
+        assert_eq!(pasos, 14);
     }
 
     #[test]

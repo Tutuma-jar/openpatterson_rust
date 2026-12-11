@@ -114,9 +114,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   queda lejos y del ojo cuando queda cerca; aquí sale siempre del ojo hacia la mira, sin el punto de
   mira contra las esferas de los objetos. El recorrido hasta la mira no choca con el escenario
   (`noCollide`), como en el original.
-- **La granada**, con física simplificada: cae, rebota en el triángulo que toca perdiendo un tercio y
-  rueda frenando por el suelo, sin el reparto de `Obj_Move` entre paredes y suelo. Estalla a los 90
-  pasos (`Player_ThrowGrenade`) o si toca a alguien.
+- **La granada**, con física simplificada: cae con la gravedad del original (la suya, 3 por paso² y 10
+  tras rebotar, más los 2 de `Obj_Move`, hasta 75 por paso), rebota en el triángulo que toca perdiendo
+  un tercio y rueda (al menos a 30 por paso al empezar, a la mitad si choca rodando) frenando por el
+  suelo, pero en línea recta con su velocidad, sin el rumbo y el reparto de `Obj_Move` entre paredes y
+  suelo. Estalla a los 90 pasos (`Player_ThrowGrenade`) o si toca a alguien.
 - **Los soldados no ven las granadas.** Una granada que rueda avisa en el original a los soldados y
   perros a menos de 1200 (`REQ_GRENADE_NEAR`) y pide al más cercano tirarse al suelo o cogerla; sus
   programas de animación la cogen, la devuelven o la sueltan (`Grenade_HandleRequests`). Aquí la

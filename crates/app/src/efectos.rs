@@ -389,6 +389,7 @@ mod tests {
             espoleta: 0,
             gravedad: 0,
             rodando: false,
+            choco: false,
         });
         let efectos = Efectos::new(&mut gpu);
         let camara = Camera::default();
