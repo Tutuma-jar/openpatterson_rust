@@ -353,6 +353,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   lo que acumula cada búfer, como si los cuadros de `Still_DrawFrame` (con la página y la CLUT 0 de un
   `g_Still` recién creado) no dibujaran nada, y antes no hay los pasos de barra de `Shell_StepBar`.
   Con `--pantalla` no sale el aviso legal.
+- **La voz de la película de la misión** (opción 3 del título): el fundido empieza cuando calla o en
+  la 42.ª vuelta, como en el original, pero «calla» es que el mezclador acabó la muestra. Sin salida de
+  audio (o sin voz libre) cuenta como callada y el fundido empieza al paso siguiente.
 - **Un enlace roto** de una pantalla de la shell lleva al título; en el original deja la pantalla nula.
   Con los guiones del disco no pasa.
 - **El azar de la shell** (los sonidos de ambiente del título y sus esperas, las frases de las
@@ -379,7 +382,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Partidas guardadas**: una sola ranura con el progreso (`GameOpts` sin la parte de los mandos) en
   postcard con firma y versión propias, en vez de los bloques de 8 KB de la tarjeta de memoria; no se
   leen partidas de tarjeta reales. `m_save` y `m_load` guardan o cargan al aceptar, sin la lista de
-  bloques de la tarjeta.
+  bloques de la tarjeta. Si no se puede escribir o leer, suena atrás y todo sigue igual (la partida,
+  sin guardar), como en el original, pero sin el aviso de la tarjeta ni la espera de 0x3C pasos.
 - **Opciones de sonido**: se guardan y en la shell se aplican: el volumen de efectos, el silencio de
   `sfxStatus` 2 (también a lo que ya suena, `Snd_ApplyOptions`) y la mezcla en mono del audio de los
   vídeos con `sfxStatus` 1 (`Snd_SetCdMix`). Los efectos de la shell van al centro, así que en mono
@@ -393,7 +397,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   en vez de la de SHELL (`g_ToneRateTbl`, 0x8007C110): comprobado en el disco, sus 140 valores son los
   mismos.
 - **Las imágenes a pantalla completa** (pantallas fijas y vídeos) se dibujan como una textura RGBA
-  ajustada al área 4:3, con filtro bilineal, en vez de copiarse al búfer de pantalla.
+  ajustada al área 4:3, con filtro bilineal, en vez de copiarse al búfer de pantalla. El marco de los
+  vídeos de informe y de medalla (`Movie_DrawBorder`) se pinta en esa textura, sobre cada fotograma,
+  con los mismos cuatro trozos.
 
 ## Sonido
 
