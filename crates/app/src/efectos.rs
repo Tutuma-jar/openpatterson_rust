@@ -83,7 +83,7 @@ impl Efectos {
 
     /// Un paso de los efectos que viven más de un paso: las chispas de los impactos de este paso.
     pub fn paso(&mut self, mundo: &Mundo) {
-        self.estallidos.paso(&mundo.explosiones);
+        self.estallidos.paso(&mundo.explosiones, &mundo.restos);
         // `Sparks_Update`: en sus tres últimos pasos el color baja a la mitad en cada uno.
         self.chispas.retain_mut(|c| {
             c.vida -= 1;
@@ -164,6 +164,29 @@ impl Efectos {
                 FOGONAZO_CLUT,
                 gris,
             );
+        }
+        // Los trozos de los restos: opacos, por las dos caras.
+        for t in self.estallidos.trozos() {
+            let [u0, v0] = t.textura.uv;
+            let (u1, v1) = (u0 + t.textura.lado, v0 + t.textura.lado);
+            let uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
+            let q: Vec<[i16; 3]> = t.esquinas.iter().map(|&p| a_i16(p)).collect();
+            let mut caras = vec![[0, 1, 2], [2, 1, 0]];
+            if q.len() == 4 {
+                caras.extend([[1, 3, 2], [2, 3, 1]]);
+            }
+            for c in caras {
+                m.push(&Tri {
+                    pos: c.map(|i| q[i]),
+                    color: [[t.gris; 3]; 3],
+                    tex: Some(TriTex {
+                        uv: c.map(|i| uv[i]),
+                        clut: t.textura.clut,
+                        tpage: 0x3C0 >> 6,
+                    }),
+                    blend: None,
+                });
+            }
         }
         // Las nubes de polvo de los personajes, giradas en el plano de la pantalla.
         for n in mundo.enemigos.iter().flat_map(|en| &en.c.polvo) {

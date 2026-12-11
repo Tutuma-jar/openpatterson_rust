@@ -873,6 +873,15 @@ impl Mundo {
                 None => return,
             },
         };
+        use crate::proyectil::Restos;
+        match clase {
+            0 | 5 => self
+                .restos
+                .push((pos, Restos::Explosion { escala: 0x1_7FFF })),
+            1 | 6 | 7 | 8 => self.restos.push((pos, Restos::Esquirlas)),
+            3 => self.restos.push((pos, Restos::Trozos)),
+            _ => {}
+        }
         // Suenan la 0, la 4 y la 7 (sin objeto, sin posición), y la 1 la mitad de las veces con un
         // rebote.
         let plano = obj.is_none();

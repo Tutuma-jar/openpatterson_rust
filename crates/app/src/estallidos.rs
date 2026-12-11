@@ -2,9 +2,11 @@
 //! `Explosion_Draw`; `explosion.c`). Solo se ven: la simulación lleva la explosión (su sitio, su daño y
 //! cuánto dura) y aquí, con un generador aparte, salen sus imágenes como en el original. Cada una crece
 //! en brillo, se mantiene y se apaga; el fuego se hincha y, al apagarse, sube y tira a rojo, y el humo
-//! sale después, más grande y más despacio.
+//! sale después, más grande y más despacio. Y los restos (`Debris_Create`, `Debris_UpdateParts`,
+//! `Debris_Draw`): trozos que saltan, caen y giran, y las nubecillas de humo de las esquirlas.
 
-use render::glam::Vec3;
+use render::glam::{EulerRot, Mat3, Vec3};
+use sim::proyectil::Restos;
 
 /// Estados de una imagen (`SPR_*`).
 const CRECE: u8 = 3;
@@ -102,9 +104,78 @@ fn clase(dispersion: i32) -> (usize, usize, i32) {
     }
 }
 
+/// Un trozo o una nube de unos restos (`DebrisPart`).
+#[derive(Debug, Clone)]
+struct Trozo {
+    /// Posición y velocidad, 16.16; giro en los tres ejes, de 4096 por vuelta.
+    pos: [i32; 3],
+    vel: [i32; 3],
+    ang: [i32; 3],
+    vida: i32,
+    espera: i32,
+    muerto: bool,
+    gris: u8,
+    /// Un triángulo (las tres primeras esquinas) en vez de un cuadrado.
+    tri: bool,
+    /// Medio ancho y medio alto.
+    ancho: i32,
+    alto: i32,
+}
+
+/// Unos trozos o unas nubes (`DebrisGroup`).
+#[derive(Debug, Clone)]
+struct GrupoRestos {
+    trozos: Vec<Trozo>,
+    escala: i32,
+    roce: i32,
+    gravedad: i32,
+    caida_max: i32,
+    giro: [i32; 3],
+    textura: Textura,
+    vivo: bool,
+}
+
+/// Unos restos: los trozos y, con las esquirlas, su humo.
+#[derive(Debug, Clone)]
+struct Restos3 {
+    trozos: GrupoRestos,
+    humo: Option<GrupoRestos>,
+}
+
+/// Un trozo para dibujar: sus esquinas (tres o cuatro) en el mundo, su gris y su textura.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DibujoTrozo {
+    pub esquinas: Vec<Vec3>,
+    pub gris: u8,
+    pub textura: Textura,
+}
+
+/// Los trozos de las explosiones: 2×2 en (0x3FF, 0x3F) con la CLUT del fuego; los de las esquirlas y
+/// del efecto 3: 16×16 en (0x3F4, 0xE0), CLUT en (0x3E0, 0xFE). Opacos.
+pub const TEXTURA_TROZO: Textura = Textura {
+    uv: [((0x3FFu16 & 0x3F) << 2) as u8, 0x3F],
+    lado: 1,
+    clut: (0x3E0 >> 4) | (0xFF << 6),
+};
+pub const TEXTURA_ESQUIRLA: Textura = Textura {
+    uv: [((0x3F4u16 & 0x3F) << 2) as u8, 0xE0],
+    lado: 0xF,
+    clut: (0x3E0 >> 4) | (0xFE << 6),
+};
+
+/// `BRAKE_TO_0`: acerca `x` a 0 en `f`.
+fn frenar(x: i32, f: i32) -> i32 {
+    if x.abs() > f {
+        if x > 0 { x - f } else { x + f }
+    } else {
+        0
+    }
+}
+
 #[derive(Default)]
 pub struct Estallidos {
     lista: Vec<Estallido>,
+    restos: Vec<Restos3>,
     /// Las explosiones de la simulación del paso anterior.
     vistas: Vec<([i32; 3], i32)>,
     azar: u32,
@@ -129,8 +200,30 @@ impl Estallidos {
         a + ((self.rand() * n) >> 15)
     }
 
-    /// Un paso: crea las de las explosiones nuevas de la simulación y avanza las imágenes.
-    pub fn paso(&mut self, explosiones: &[sim::proyectil::Explosion]) {
+    /// Un paso: crea las de las explosiones y los restos nuevos de la simulación y avanza las imágenes
+    /// y los trozos.
+    pub fn paso(
+        &mut self,
+        explosiones: &[sim::proyectil::Explosion],
+        restos: &[(sim::fijo::Vec3Fx, Restos)],
+    ) {
+        for &(pos, r) in restos {
+            let r = self.crear_restos([pos.x.0, pos.y.0, pos.z.0], r);
+            self.restos.push(r);
+        }
+        let mut lista = std::mem::take(&mut self.restos);
+        for r in &mut lista {
+            if r.trozos.vivo {
+                avanzar_restos(&mut r.trozos);
+            }
+            if let Some(h) = &mut r.humo
+                && h.vivo
+            {
+                avanzar_restos(h);
+            }
+        }
+        lista.retain(|r| r.trozos.vivo || r.humo.as_ref().is_some_and(|h| h.vivo));
+        self.restos = lista;
         let ahora: Vec<([i32; 3], i32)> = explosiones
             .iter()
             .map(|e| ([e.pos.x.0, e.pos.y.0, e.pos.z.0], e.dispersion))
@@ -153,6 +246,144 @@ impl Estallidos {
         }
         lista.retain(|e| e.fuego.vivo || e.humo.vivo);
         self.lista = lista;
+    }
+
+    /// `Debris_Create` con los argumentos de cada caso: los trozos salen de ±`spread` con velocidad de
+    /// −`speed` a −`speed` + 2 · `speedRnd` en cada eje (casi siempre hacia −x, arriba y −z, así en el
+    /// original), viven de 25 a 34 pasos y casi la mitad son triángulos; las esquirlas echan además de
+    /// 6 a 9 nubecillas, una por paso, que suben.
+    fn crear_restos(&mut self, pos: [i32; 3], clase: Restos) -> Restos3 {
+        // (spread, cuántos, speed, speedRnd, gris, su azar, textura, escala, nubes)
+        let (spread, n, speed, azar_v, gris, azar_gris, textura, escala, nubes) = match clase {
+            Restos::Explosion { escala } => {
+                let n = ((self.rand() * 5) >> 15) + 0xF;
+                (5, n, 0x28, 0x19, 0x50, 0x1E, TEXTURA_TROZO, escala, 0)
+            }
+            Restos::Esquirlas => {
+                let n = ((self.rand() * 3) >> 15) + 2;
+                let nubes = ((self.rand() * 4) >> 15) + 6;
+                (
+                    1,
+                    n,
+                    0x1E,
+                    0x19,
+                    0xF,
+                    0x64,
+                    TEXTURA_ESQUIRLA,
+                    0x1_0000,
+                    nubes,
+                )
+            }
+            Restos::Trozos => {
+                let n = ((self.rand() * 5) >> 15) + 0xF;
+                (5, n, 0x28, 0x19, 0xF, 0x64, TEXTURA_ESQUIRLA, 0x1_7FFF, 0)
+            }
+        };
+        let mut trozos = Vec::with_capacity(n as usize);
+        for _ in 0..n {
+            let vida = ((self.rand() * 10) >> 15) + 0x19;
+            let p: [i32; 3] = std::array::from_fn(|k| {
+                pos[k].wrapping_add(self.rango(-spread, spread << 1) << 16)
+            });
+            let vel: [i32; 3] = std::array::from_fn(|_| self.rango(-speed, azar_v << 1) << 16);
+            let ang: [i32; 3] = std::array::from_fn(|_| self.rand() >> 3);
+            let g = gris + ((self.rand() * azar_gris) >> 15) as u8;
+            let tri = ((self.rand() * 100) >> 15) >= 0x33;
+            let ancho = ((self.rand() * 7) >> 15) + 5;
+            let alto = ((self.rand() * 7) >> 15) + 5;
+            trozos.push(Trozo {
+                pos: p,
+                vel,
+                ang,
+                vida,
+                espera: 0,
+                muerto: false,
+                gris: g,
+                tri,
+                ancho,
+                alto,
+            });
+        }
+        let humo = (nubes > 0).then(|| {
+            let mut v = Vec::new();
+            for j in 0..nubes {
+                let vida = ((self.rand() * 2) >> 15) + 0x14;
+                let sube = (-((self.rand() * 2) >> 15) - 2) << 16;
+                v.push(Trozo {
+                    pos,
+                    vel: [0, sube, 0],
+                    ang: [0; 3],
+                    vida,
+                    espera: j,
+                    muerto: false,
+                    gris: 0,
+                    tri: false,
+                    ancho: 5,
+                    alto: 6,
+                });
+            }
+            GrupoRestos {
+                trozos: v,
+                escala: 0x1_0000,
+                roce: 2,
+                gravedad: -4,
+                caida_max: 0x96_0000,
+                giro: [0; 3],
+                textura: TEXTURA_HUMO,
+                vivo: true,
+            }
+        });
+        Restos3 {
+            trozos: GrupoRestos {
+                trozos,
+                escala,
+                roce: 0x2_0000,
+                gravedad: 0x2_0000,
+                caida_max: 0x4B_0000,
+                giro: [0x96, 0x64, 0xC8],
+                textura,
+                vivo: true,
+            },
+            humo,
+        }
+    }
+
+    /// Los trozos que se ven (`Debris_Draw`): un cuadrado (o triángulo) de ±ancho × ±alto girado con su
+    /// ángulo (`RotMatrixYXZ`) y a la escala del grupo, con su gris.
+    pub fn trozos(&self) -> Vec<DibujoTrozo> {
+        let mut out = Vec::new();
+        for r in &self.restos {
+            let g = &r.trozos;
+            if !g.vivo {
+                continue;
+            }
+            let s = (g.escala >> 4) as f32 / 4096.0;
+            for t in &g.trozos {
+                if t.muerto || t.espera != 0 {
+                    continue;
+                }
+                let a = t
+                    .ang
+                    .map(|k| (k & 0xFFF) as f32 * std::f32::consts::TAU / 4096.0);
+                let m = Mat3::from_euler(EulerRot::YXZ, a[1], a[0], a[2]);
+                let c = Vec3::from(t.pos.map(|k| k as f32 / 65536.0));
+                let (w, h) = (t.ancho as f32 * s, t.alto as f32 * s);
+                let mut esquinas = vec![
+                    c + m * Vec3::new(-w, -h, 0.0),
+                    c + m * Vec3::new(w, -h, 0.0),
+                    c + m * Vec3::new(-w, h, 0.0),
+                ];
+                if !t.tri {
+                    esquinas.push(c + m * Vec3::new(w, h, 0.0));
+                }
+                out.push(DibujoTrozo {
+                    esquinas,
+                    gris: t.gris,
+                    textura: g.textura,
+                });
+            }
+        }
+        out
     }
 
     /// `Explosion_Create`: las imágenes de fuego, todas a la vez, y las de humo, que salen de 8 a 27
@@ -302,6 +533,29 @@ impl Estallidos {
     /// que va del paso al siguiente, para que suban suaves.
     pub fn dibujos(&self, alpha: f32) -> Vec<Dibujo> {
         let mut out = Vec::new();
+        // Las nubecillas de las esquirlas, con el doble de lo que les queda de vida de gris.
+        for h in self.restos.iter().filter_map(|r| r.humo.as_ref()) {
+            if !h.vivo {
+                continue;
+            }
+            let escala = (h.escala >> 4) as f32 / 4096.0;
+            for t in &h.trozos {
+                if t.muerto || t.espera != 0 {
+                    continue;
+                }
+                out.push(Dibujo {
+                    pos: Vec3::from(t.pos.map(|c| c as f32 / 65536.0))
+                        + Vec3::Y * (t.vel[1] as f32 / 65536.0 * alpha),
+                    medio: [
+                        t.ancho as f32 * escala,
+                        t.alto as f32 * escala * 0x600 as f32 / 960.0,
+                    ],
+                    angulo: 0.0,
+                    color: [(t.vida << 1).clamp(0, 255) as u8; 3],
+                    textura: h.textura,
+                });
+            }
+        }
         for e in &self.lista {
             for (g, textura) in [(&e.fuego, TEXTURA_FUEGO), (&e.humo, TEXTURA_HUMO)] {
                 if !g.vivo {
@@ -340,6 +594,39 @@ impl Estallidos {
     }
 }
 
+/// `Debris_UpdateParts`: cuenta la vida de cada trozo, y los que ya salieron caen (hasta su tope),
+/// frenan en el plano y giran.
+fn avanzar_restos(g: &mut GrupoRestos) {
+    let mut vivo = false;
+    for t in &mut g.trozos {
+        if t.muerto {
+            continue;
+        }
+        if t.vida != 0 {
+            t.vida -= 1;
+        } else {
+            t.muerto = true;
+        }
+        if t.espera != 0 {
+            t.espera -= 1;
+        } else {
+            if t.vel[1].abs() < g.caida_max.abs() && g.gravedad != 0 {
+                t.vel[1] += g.gravedad;
+            }
+            for k in 0..3 {
+                t.pos[k] = t.pos[k].wrapping_add(t.vel[k]);
+            }
+            t.vel[2] = frenar(t.vel[2], g.roce);
+            t.vel[0] = frenar(t.vel[0], g.roce);
+            for k in 0..3 {
+                t.ang[k] += g.giro[k];
+            }
+        }
+        vivo = true;
+    }
+    g.vivo = vivo;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -361,10 +648,10 @@ mod tests {
     fn el_fuego_crece_se_apaga_y_luego_el_humo() {
         let mut e = Estallidos::new();
         let ex = [explosion(0x4B)];
-        e.paso(&ex);
+        e.paso(&ex, &[]);
         assert_eq!(e.lista.len(), 1);
         // La misma explosión en el paso siguiente no crea otra.
-        e.paso(&ex);
+        e.paso(&ex, &[]);
         assert_eq!(e.lista.len(), 1);
         // El fuego sale enseguida; el humo, a partir del paso 8.
         let fuego = e
@@ -378,7 +665,7 @@ mod tests {
         let mut humo_visto = false;
         let mut rojo = false;
         while !e.lista.is_empty() {
-            e.paso(&[]);
+            e.paso(&[], &[]);
             pasos += 1;
             let d = e.dibujos(0.0);
             humo_visto |= d.iter().any(|d| d.textura == TEXTURA_HUMO);
@@ -390,5 +677,43 @@ mod tests {
         assert!(humo_visto && rojo);
         // El humo: hasta 27 de espera, (0x1D / 5 → 6) para crecer, 45 quieto y 6 para apagarse.
         assert!((60..=90).contains(&pasos), "{pasos}");
+    }
+
+    #[test]
+    fn los_restos_saltan_caen_y_se_acaban() {
+        let mut e = Estallidos::new();
+        let pos = Vec3Fx::de_unidades([0, 0, 0]);
+        e.paso(&[], &[(pos, Restos::Explosion { escala: 0x1_7FFF })]);
+        let n = e.trozos().len();
+        assert!((15..=19).contains(&n), "{n}");
+        assert!(e.trozos().iter().all(|t| t.textura == TEXTURA_TROZO));
+        // Las esquirlas echan humo, una nube más por paso (ya han dado uno).
+        e.paso(&[], &[(pos, Restos::Esquirlas)]);
+        let humo = |e: &Estallidos| {
+            e.dibujos(0.0)
+                .iter()
+                .filter(|d| d.textura == TEXTURA_HUMO)
+                .count()
+        };
+        assert_eq!(humo(&e), 2);
+        e.paso(&[], &[]);
+        assert_eq!(humo(&e), 3);
+        // Al principio suben; luego caen.
+        let alto = |e: &Estallidos| {
+            e.trozos()
+                .iter()
+                .filter(|t| t.textura == TEXTURA_TROZO)
+                .map(|t| t.esquinas[0].y)
+                .sum::<f32>()
+        };
+        let antes = alto(&e);
+        for _ in 0..25 {
+            e.paso(&[], &[]);
+        }
+        assert!(alto(&e) > antes);
+        for _ in 0..20 {
+            e.paso(&[], &[]);
+        }
+        assert!(e.restos.is_empty());
     }
 }

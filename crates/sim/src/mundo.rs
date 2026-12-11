@@ -60,6 +60,10 @@ pub struct Mundo {
     /// (`Projectile_Sparks`): solo para dibujar las chispas, fuera del estado guardado.
     #[serde(skip)]
     pub impactos: Vec<([i16; 3], [i16; 3])>,
+    /// Los restos que salen en este paso (`Debris_Create`): solo para dibujarlos, fuera del estado
+    /// guardado.
+    #[serde(skip)]
+    pub restos: Vec<(Vec3Fx, crate::proyectil::Restos)>,
 }
 
 /// La voz de alerta (`g_AlertQueue`): quién la da, los compañeros que aún pueden oírla (el último
@@ -99,6 +103,7 @@ impl Mundo {
             siguiente_bucle: 1,
             puntos: Vec::new(),
             impactos: Vec::new(),
+            restos: Vec::new(),
         }
     }
 
@@ -131,6 +136,7 @@ impl Mundo {
         }
         self.paso = self.paso.wrapping_add(1);
         self.impactos.clear();
+        self.restos.clear();
         self.paso_sonidos(esc);
         let mut siguiente = false;
         let mut antes = Vec::with_capacity(self.jugadores.len());

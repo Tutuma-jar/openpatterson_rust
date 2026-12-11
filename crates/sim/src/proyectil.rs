@@ -136,6 +136,16 @@ pub struct Explosion {
     pub edad: u8,
 }
 
+/// Los restos de un impacto o de una explosión (`Debris_Create`), que solo se ven: los de una explosión
+/// (grises, a la escala que se da en 16.16), las esquirlas de un impacto en el escenario (con humo) y
+/// los trozos del efecto 3 de los guiones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Restos {
+    Explosion { escala: i32 },
+    Esquirlas,
+    Trozos,
+}
+
 /// Una marca de impacto en el escenario (`Decal`): punto y normal (1.15) del triángulo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Marca {
@@ -757,6 +767,7 @@ impl Mundo {
                 let p = &self.proyectiles[i];
                 if matches!(p.tirador, Tirador::Jugador(_)) || clase == Clase::Perdigon {
                     self.marcas.poner(c.punto, c.normal);
+                    self.restos.push((pos, Restos::Esquirlas));
                 }
                 self.impactos.push((c.punto, c.normal));
             }
@@ -904,6 +915,15 @@ impl Mundo {
     /// del cohete, más grave).
     pub(crate) fn estallar(&mut self, esc: &Escenario, pos: Vec3Fx, dispersion: i32, cohete: bool) {
         self.sonar_explosion(esc, pos, Some(cohete), false);
+        match dispersion {
+            DISPERSION_ESCENARIO => self
+                .restos
+                .push((pos, Restos::Explosion { escala: 0x1_7FFF })),
+            DISPERSION_ESPOLETA => self
+                .restos
+                .push((pos, Restos::Explosion { escala: 0x1_0000 })),
+            _ => {}
+        }
         self.explosiones.push(Explosion {
             pos,
             radio: dispersion * RADIO_EXPLOSION,
