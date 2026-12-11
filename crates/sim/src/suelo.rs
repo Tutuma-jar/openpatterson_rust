@@ -24,6 +24,18 @@ pub struct Suelo {
     pub normal: [i16; 3],
     /// La celda de la hoja de la rejilla (`Obj.cell`).
     pub celda: u16,
+    /// Es demasiado empinado, de unos 30° o más (`Zone_FloorAt` lo marca en `pad` de la normal; nadie
+    /// lo lee en el original).
+    pub empinado: bool,
+}
+
+/// `Zone_FloorAt`: un suelo que mira hacia arriba con `(−n.y << 4) / max(|n.x|, |n.z|) < 0x1C`.
+fn empinado(n: [i16; 3]) -> bool {
+    let y = i32::from(n[1]);
+    let m = i32::from(n[0]).abs().max(i32::from(n[2]).abs());
+    // `(s16) m`: con una normal de 16 bits, |n.x| y |n.z| caben salvo −32768, que da la vuelta.
+    let m = i32::from(m as i16);
+    y < 0 && m > 0 && (-y << 4) / m < 0x1C
 }
 
 /// Un punto en unidades, como el `SVECTOR` del original.
@@ -172,11 +184,23 @@ fn en_rejilla(
 /// así que con varias zonas gana el suelo más alto (por encima del origen) o la última zona; aquí se
 /// compara en unidades, que es lo que buscaba.
 pub fn suelo(esc: &Escenario, pos: Vec3Fx) -> Option<Suelo> {
+    buscar(esc, pos).0
+}
+
+/// La celda de `pos` (`Obj.cell` tras `Obj_FindFloor`): la de la hoja de la zona elegida por
+/// [`suelo`], aunque en ella no haya suelo bajo el punto (la primera zona se toma siempre); `0xFFFF`
+/// si ninguna zona lo contiene.
+pub fn celda(esc: &Escenario, pos: Vec3Fx) -> u16 {
+    buscar(esc, pos).1
+}
+
+fn buscar(esc: &Escenario, pos: Vec3Fx) -> (Option<Suelo>, u16) {
     let p = unidades(pos);
     let (px, pz) = (pos.x.0 >> 16, pos.z.0 >> 16);
     let y = p[1];
     let mut mejor = NINGUNO;
     let mut out = None;
+    let mut celda_out = 0xFFFF;
     for z in esc.zonas.iter().filter(|z| z.contiene(px, pz)) {
         let (r, celda, tri) = en_zona(z, p);
         let tomar = if mejor == NINGUNO {
@@ -192,14 +216,16 @@ pub fn suelo(esc: &Escenario, pos: Vec3Fx) -> Option<Suelo> {
         };
         if tomar {
             mejor = r;
+            celda_out = celda;
             out = tri.and_then(|t| z.tri(t)).map(|t| Suelo {
                 altura: r,
                 normal: t.n,
                 celda,
+                empinado: empinado(t.n),
             });
         }
     }
-    if mejor == NINGUNO { None } else { out }
+    (if mejor == NINGUNO { None } else { out }, celda_out)
 }
 
 /// El suelo bajo `pos` para el módulo de colisión (`Coll_WorldFloorAt`): en cada zona que lo
@@ -306,12 +332,26 @@ pub(crate) mod pruebas {
         // Hundido 100 en el de abajo: lo encuentra (el del módulo del suelo, no).
         assert_eq!(suelo_coll(&esc, pos(200, 100, 500), false), 0);
         assert_eq!(suelo(&esc, pos(200, 100, 500)), None);
+        // Sin suelo debajo, la celda sigue siendo la de la hoja (`World_FloorAt`).
+        assert_eq!(celda(&esc, pos(200, 100, 500)), 7);
+        assert_eq!(celda(&esc, pos(2000, 0, 500)), 0xFFFF);
         // El más cercano a 16 por encima, por arriba o por abajo; con `debajo`, solo por debajo.
         assert_eq!(suelo_coll(&esc, pos(200, -200, 500), false), -300);
         assert_eq!(suelo_coll(&esc, pos(200, -200, 500), true), 0);
         assert_eq!(suelo_coll(&esc, pos(200, 100, 500), true), NINGUNO);
         // Entre zonas, el más bajo.
         assert_eq!(suelo_coll(&esc, pos(700, -400, 500), false), 200);
+    }
+
+    #[test]
+    fn suelo_empinado() {
+        // Plano, y la rampa de 1 en 2 (unos 27°), no; a 45°, sí.
+        assert!(!empinado([0, i16::MIN, 0]));
+        assert!(!empinado([-14654, -29308, 0]));
+        assert!(empinado([-23170, -23170, 0]));
+        // Una pared o un techo, no.
+        assert!(!empinado([i16::MAX, 0, 0]));
+        assert!(!empinado([0, i16::MAX, 0]));
     }
 
     #[test]

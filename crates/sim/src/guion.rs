@@ -1628,7 +1628,7 @@ impl Mundo {
     /// los volúmenes de su celda en los que está, y las entradas y salidas respecto al paso anterior.
     pub(crate) fn disparadores(&mut self, esc: &Escenario, h: Handle, pos: Vec3Fx, jugador: bool) {
         let d = &esc.guion;
-        let celda = crate::suelo::suelo(esc, pos).map_or(SIN_CELDA, |s| s.celda);
+        let celda = crate::suelo::celda(esc, pos);
         let p = [pos.x.0 >> 16, pos.y.0 >> 16, pos.z.0 >> 16];
         let lista = |c: u16| d.celdas.get(usize::from(c)).map_or(&[][..], Vec::as_slice);
         let mut m = 0u32;

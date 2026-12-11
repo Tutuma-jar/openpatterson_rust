@@ -80,6 +80,14 @@ impl crate::anim::Entorno for EntornoObjeto {
         }
     }
 
+    /// Al arrancar otra animación en el canal 0, sus piezas vuelven a su clase de partida
+    /// (`Obj_SetPartKinds(obj, -1, -1, -1, -1)`).
+    fn arrancada(&mut self, canal: usize) {
+        if canal == 0 {
+            self.piezas = self.piezas_base;
+        }
+    }
+
     fn orden(
         &mut self,
         a: &mut crate::anim::Animador,
