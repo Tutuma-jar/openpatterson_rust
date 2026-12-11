@@ -77,6 +77,44 @@ struct Escena {
     proyectiles: [Option<(MeshId, [i32; 3])>; 3],
     sky: Option<cielo::SkyMeshes>,
     efectos: efectos::Efectos,
+    /// El fotograma de cada textura animada que tienen las mallas de los compartimentos
+    /// (`Escenario::texturas`, en su orden).
+    texturas: Vec<i32>,
+}
+
+impl Escena {
+    /// Rehace la malla de los compartimentos cuyas texturas animadas han cambiado de fotograma en
+    /// la simulación (`TexAnim_ApplyFrame`).
+    fn sync_texturas(&mut self, gpu: &mut render::Gpu) {
+        let ahora = &self.mundo.guiones.texturas;
+        let mut zonas = Vec::new();
+        for (k, d) in self.escenario.texturas.iter().enumerate() {
+            let f = ahora.get(k).map_or(0, |t| t[0]);
+            if self.texturas.get(k).is_some_and(|&v| v != f) {
+                self.texturas[k] = f;
+                if !zonas.contains(&d.zona) {
+                    zonas.push(d.zona);
+                }
+            }
+        }
+        for z in zonas {
+            let (Some(tsp), Some(&mesh)) = (
+                self.nivel.tsps.get(usize::from(z)),
+                self.meshes.get(usize::from(z)),
+            ) else {
+                continue;
+            };
+            let fotogramas: Vec<Option<i32>> = self
+                .escenario
+                .texturas
+                .iter()
+                .zip(&self.texturas)
+                .filter(|(d, _)| d.zona == z)
+                .map(|(_, &f)| Some(f))
+                .collect();
+            gpu.update_mesh(mesh, &render::escena::tsp_mesh_con(tsp, &fotogramas));
+        }
+    }
 }
 
 /// Qué se hace con los comandos de la sesión.
@@ -483,7 +521,12 @@ impl Visor {
             proyectiles,
             sky,
             efectos,
+            texturas: Vec::new(),
         });
+        if let Some(e) = &mut self.escena {
+            e.texturas = vec![0; e.escenario.texturas.len()];
+            e.sync_texturas(gpu);
+        }
     }
 
     fn cambiar_nivel(&mut self, delta: isize) {
@@ -630,6 +673,7 @@ impl Visor {
         e.efectos.paso(&e.mundo);
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
+        e.sync_texturas(gpu);
         e.arma
             .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
         if let Some(s) = &mut e.sky {
@@ -731,6 +775,7 @@ impl Visor {
             );
             let gpu = self.renderer.gpu();
             e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
+            e.sync_texturas(gpu);
             e.cuerpos.sync(&e.mundo, self.yo);
             if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
                 self.camera = c;
@@ -758,6 +803,7 @@ impl Visor {
         e.efectos.paso(&e.mundo);
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
+        e.sync_texturas(gpu);
         e.cuerpos.sync(&e.mundo, self.yo);
         if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
             self.camera = c;
@@ -851,6 +897,7 @@ impl Visor {
         e.efectos.paso(&e.mundo);
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
+        e.sync_texturas(gpu);
         e.arma
             .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
         e.cuerpos.sync(&e.mundo, self.yo);

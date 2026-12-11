@@ -183,6 +183,20 @@ pub struct Escenario {
     /// Lo que suena cada muestra de cada banco con el tono normal, en pasos (0, no suena: las de
     /// menos de 13 bloques, `Sound_StartVoice`).
     pub duraciones: Vec<Vec<u16>>,
+    /// Las texturas animadas de los compartimentos (`TexAnimDef`), por compartimento y en su orden.
+    pub texturas: Vec<AnimTextura>,
+}
+
+/// Una textura animada de un compartimento (`TexAnimDef`): la mueven los guiones por su `id`
+/// (`TexAnim_Step`, `TexAnim_SetFrame`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AnimTextura {
+    /// El compartimento.
+    pub zona: u16,
+    pub id: u32,
+    /// `TEXANIM_*`: 0, una vez; 1, salteada; 2, en bucle; 3, de ida y vuelta.
+    pub modo: i32,
+    pub fotogramas: u16,
 }
 
 /// Las articulaciones de un personaje que mira la simulación: el ojo (0xD, `AiBlock.eyeJoint`), las
@@ -400,6 +414,7 @@ impl Default for Escenario {
             nivel: 0,
             guion: crate::guion::Datos::default(),
             duraciones: Vec::new(),
+            texturas: Vec::new(),
         }
     }
 }

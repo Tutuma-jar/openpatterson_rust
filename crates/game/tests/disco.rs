@@ -890,3 +890,47 @@ fn las_puertas_de_1_1_se_abren() {
         "la puerta no se ha abierto: {giro}"
     );
 }
+
+/// Los cristales de la misión 1: al darles (mensaje 1), su guion (el 84) avanza la textura animada
+/// de su variable 29 (`TexAnim_Step`), que se queda rota en el último fotograma.
+#[test]
+fn los_cristales_se_rompen() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_2").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_2".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: false,
+    };
+    let mut m = partida::crear(&nivel, &a);
+    let defs: Vec<u16> = (0..esc.objetos.len() as u16)
+        .filter(|&k| {
+            let e = usize::from(esc.objetos[usize::from(k)].entidad);
+            esc.guion.entidades[e].guion_objeto == 84
+        })
+        .collect();
+    assert!(!defs.is_empty(), "sin cristales");
+    let mut hs = Vec::new();
+    for &d in &defs {
+        let h = match m.guiones.objetos[usize::from(esc.objetos[usize::from(d)].entidad)] {
+            Some(h) => h,
+            None => m.add_objeto(&esc, d).expect("crear el cristal"),
+        };
+        m.mensaje_directo(&esc, Some(h), None, 1);
+        hs.push(h);
+    }
+    let rotas = m.guiones.texturas.iter().filter(|t| t[0] == 1).count();
+    assert!(rotas > 0, "{:?}", m.guiones.texturas);
+    // Una segunda vez no la cambia: se queda en el último.
+    let antes = m.guiones.texturas.clone();
+    m.mensaje_directo(&esc, Some(hs[0]), None, 1);
+    assert_eq!(m.guiones.texturas, antes);
+}

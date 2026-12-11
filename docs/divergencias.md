@@ -272,5 +272,7 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   y la velocidad (órdenes 4 y 34–37, que mueven las puertas y su caja); los que tienen esqueleto o
   poses de vértices se dibujan en su pose inicial. Las órdenes de luces se saltan por su longitud, sin efecto. Los disparadores de botones del mando no
   saltan (la simulación recibe acciones, no botones).
-- Las animaciones de textura de los compartimentos (`TexAnim_Step`) las arrancan los guiones de nivel;
-  hasta que se interpreten, las texturas no se animan.
+- Las animaciones de textura de los compartimentos (`TexAnim_Step`, `TexAnim_SetFrame`; los cristales
+  rotos) avanzan en todos los compartimentos a la vez: el original solo mueve las de los cuatro
+  cargados, y al recargar uno recupera el fotograma guardado de las de id menor que 99 y vuelve al 0
+  las demás.

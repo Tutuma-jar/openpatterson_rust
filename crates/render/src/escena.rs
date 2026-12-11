@@ -2,13 +2,19 @@
 
 use assets::bsd::pose::Skinned;
 use assets::bsd::{ObjDef, SkinMesh};
-use assets::tsp::{Face, Tsp};
+use assets::tsp::{Face, FaceTex, Tsp};
 use glam::{Mat3, Mat4, Vec3};
 
 use crate::mundo::{FACE_MODEL, FACE_NO_ANIM, MeshData, Tri, TriTex};
 
 /// Un triángulo de un compartimento.
 pub fn tsp_tri(tsp: &Tsp, face: &Face) -> Option<Tri> {
+    tsp_tri_con(tsp, face, &face.tex)
+}
+
+/// Un triángulo de un compartimento con otra textura (la de un fotograma de una textura animada,
+/// `TexAnim_ApplyFrame`).
+pub fn tsp_tri_con(tsp: &Tsp, face: &Face, tex: &FaceTex) -> Option<Tri> {
     let mut pos = [[0i16; 3]; 3];
     let mut color = [[0u8; 3]; 3];
     for (i, &v) in face.verts.iter().enumerate() {
@@ -20,13 +26,13 @@ pub fn tsp_tri(tsp: &Tsp, face: &Face) -> Option<Tri> {
             .get(usize::from(v))
             .map_or([0x80; 3], |c| [c.r, c.g, c.b]);
     }
-    let page = face.tex.page;
+    let page = tex.page;
     Some(Tri {
         pos,
         color,
         tex: Some(TriTex {
-            uv: face.tex.uv,
-            clut: face.tex.clut.raw(),
+            uv: tex.uv,
+            clut: tex.clut.raw(),
             tpage: page.bits,
         }),
         blend: page.semi.then_some(page.blend),
@@ -35,9 +41,27 @@ pub fn tsp_tri(tsp: &Tsp, face: &Face) -> Option<Tri> {
 
 /// Todas las caras de un compartimento.
 pub fn tsp_mesh(tsp: &Tsp) -> MeshData {
+    tsp_mesh_con(tsp, &[])
+}
+
+/// Todas las caras de un compartimento con el fotograma `fotogramas[k]` de su textura animada `k`
+/// (`None`, sin cambiar): lo que deja `TexAnim_ApplyFrame`. Un fotograma fuera de la animación no
+/// cambia nada.
+pub fn tsp_mesh_con(tsp: &Tsp, fotogramas: &[Option<i32>]) -> MeshData {
+    let mut tex: Vec<&FaceTex> = tsp.faces.iter().map(|f| &f.tex).collect();
+    for (a, f) in tsp.tex_anims.iter().zip(fotogramas) {
+        let Some(frame) = f.and_then(|f| a.frames.get(usize::try_from(f).ok()?)) else {
+            continue;
+        };
+        for (&k, t) in a.faces.iter().zip(frame) {
+            if let Some(d) = tex.get_mut(usize::from(k)) {
+                *d = t;
+            }
+        }
+    }
     let mut mesh = MeshData::new();
-    for face in &tsp.faces {
-        if let Some(tri) = tsp_tri(tsp, face) {
+    for (face, t) in tsp.faces.iter().zip(tex) {
+        if let Some(tri) = tsp_tri_con(tsp, face, t) {
             mesh.push(&tri);
         }
     }

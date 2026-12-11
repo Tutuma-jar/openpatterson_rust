@@ -2,7 +2,7 @@
 //! que depende del nivel.
 
 use assets::bsd::{Bsd, ClassExt, ObjDef};
-use assets::tsp::{Axis, FloorNode, Zone};
+use assets::tsp::{Axis, FloorNode, TexAnimMode, Zone};
 use sim::anim::{Modelo, Programa};
 use sim::armas::{DefArma, ParteJugador};
 use sim::escenario::{
@@ -25,6 +25,27 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
             .map(|t| t.zone.as_ref().map(zona).unwrap_or_default())
             .collect(),
         escaleras: escaleras(nivel),
+        texturas: nivel
+            .tsps
+            .iter()
+            .enumerate()
+            .flat_map(|(z, t)| {
+                t.tex_anims
+                    .iter()
+                    .map(move |a| sim::escenario::AnimTextura {
+                        zona: z as u16,
+                        id: a.id,
+                        modo: match a.mode {
+                            TexAnimMode::Once => 0,
+                            TexAnimMode::Scatter => 1,
+                            TexAnimMode::Loop => 2,
+                            TexAnimMode::PingPong => 3,
+                            TexAnimMode::Other(v) => v,
+                        },
+                        fotogramas: a.frames.len() as u16,
+                    })
+            })
+            .collect(),
         ojo_agachado: if nivel.id == "5_4" {
             -0x96
         } else {

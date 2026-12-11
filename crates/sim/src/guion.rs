@@ -222,6 +222,9 @@ pub struct Guiones {
     pub niebla: Option<i32>,
     pub musica: bool,
     pub dentro: Vec<Dentro>,
+    /// El fotograma y el sentido de cada textura animada ([`Escenario::texturas`], en su orden;
+    /// vacío hasta que un guion mueve una: todas en el 0 hacia delante).
+    pub texturas: Vec<[i32; 2]>,
 }
 
 /// Un valor de la pila (`ScriptVal`): tipo y contenido.
@@ -1495,7 +1498,8 @@ impl Mundo {
                 p.devuelve(i32::from(r));
             }
             18 => {
-                let _ = p.saca();
+                let id = p.saca().i();
+                self.paso_textura(esc, id as u32, None);
             }
             19 => {
                 let modo = p.saca().i();
@@ -1523,10 +1527,58 @@ impl Mundo {
                 self.bucles.retain(|&b| b != v);
             }
             21 => {
-                let _ = p.saca();
-                let _ = p.saca();
+                let fotograma = p.saca().i();
+                let id = p.saca().i();
+                self.paso_textura(esc, id as u32, Some(fotograma));
             }
             _ => {}
+        }
+    }
+
+    /// `TexAnim_Step` (`fotograma` `None`) o `TexAnim_SetFrame` de las texturas animadas con ese
+    /// id. El original solo las de los compartimentos cargados, y al recargar uno recupera el
+    /// fotograma de las de id menor que 99; aquí están todos cargados.
+    fn paso_textura(&mut self, esc: &Escenario, id: u32, fotograma: Option<i32>) {
+        let t = &mut self.guiones.texturas;
+        if t.len() != esc.texturas.len() {
+            t.resize(esc.texturas.len(), [0, 1]);
+        }
+        for (d, [f, dir]) in esc.texturas.iter().zip(t.iter_mut()) {
+            if d.id != id {
+                continue;
+            }
+            let n = i32::from(d.fotogramas);
+            if let Some(v) = fotograma {
+                *f = v;
+                continue;
+            }
+            match d.modo {
+                0 => {
+                    *f += *dir;
+                    if *f >= n {
+                        *f = n - 1;
+                        *dir = 0;
+                    }
+                }
+                1 if n > 0 => *f = (*f + 0x17) % n,
+                2 => {
+                    *f += 1;
+                    if *f >= n {
+                        *f = 0;
+                    }
+                }
+                3 => {
+                    *f += *dir;
+                    if *f < 0 {
+                        *f = 1;
+                        *dir = 1;
+                    } else if *f >= n {
+                        *f = n - 2;
+                        *dir = -1;
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -1731,6 +1783,40 @@ fn real(f: f32) -> Valor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn las_texturas_animadas_avanzan_segun_su_modo() {
+        use crate::escenario::AnimTextura;
+        let t = |id, modo| AnimTextura {
+            zona: 0,
+            id,
+            modo,
+            fotogramas: 3,
+        };
+        let esc = Escenario {
+            texturas: vec![t(1, 0), t(1, 2), t(1, 3), t(1, 1), t(2, 2)],
+            ..Default::default()
+        };
+        let mut m = crate::mundo::Mundo::new(1);
+        let mut vistos = Vec::new();
+        for _ in 0..4 {
+            m.paso_textura(&esc, 1, None);
+            vistos.push(m.guiones.texturas.iter().map(|t| t[0]).collect::<Vec<_>>());
+        }
+        // Una vez: se queda en el último; en bucle: vuelve al 0; de ida y vuelta: 1, 2, 1, 0;
+        // salteada: de 23 en 23. La de otro id no se mueve.
+        assert_eq!(
+            vistos,
+            [
+                [1, 1, 1, 2, 0],
+                [2, 2, 2, 1, 0],
+                [2, 0, 1, 0, 0],
+                [2, 1, 0, 2, 0]
+            ]
+        );
+        m.paso_textura(&esc, 2, Some(7));
+        assert_eq!(m.guiones.texturas[4][0], 7);
+    }
 
     fn ent(forma: i16, tam: [i16; 3]) -> DefEntidad {
         DefEntidad {
