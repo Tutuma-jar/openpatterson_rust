@@ -833,7 +833,12 @@ impl Mundo {
             fuego: FUEGO,
             edad: 0,
         });
-        // Temblor a los jugadores a menos de 3000 (`Explosion_Update`).
+        self.sacudir_cerca(pos);
+    }
+
+    /// El temblor de una explosión en `pos` a los jugadores a menos de 3000 en planta
+    /// (`Explosion_Update`: `Camera_Shake((3000 − d) >> 4, 10)`).
+    pub(crate) fn sacudir_cerca(&mut self, pos: Vec3Fx) {
         let p = unidades(pos);
         for j in &mut self.jugadores {
             let Some(e) = self.entidades.get(j.entidad) else {

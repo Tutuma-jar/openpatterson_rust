@@ -913,6 +913,7 @@ impl Mundo {
             fuego: 0,
             edad: 0,
         });
+        self.sacudir_cerca(pos);
     }
 
     /// `Obj_SetGoal`: el destino del soldado que atiende, el punto y el giro de una entidad (o, con
@@ -1783,6 +1784,30 @@ fn real(f: f32) -> Valor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn las_explosiones_de_guion_sacuden_la_camara() {
+        use crate::fijo::{Angulo, Fx};
+        let esc = Escenario {
+            guion: Datos {
+                entidades: vec![ent(0, [10, 10, 10])],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut m = crate::mundo::Mundo::new(1);
+        m.add_jugador(crate::jugador::Inicio {
+            pos: Vec3Fx::new(Fx::ent(1100), Fx::ent(0), Fx::ent(100)),
+            guinada: Angulo(0),
+            cabeceo: Angulo(0),
+        });
+        // A 1000 en planta: (3000 − 1000) >> 4 durante 10 pasos.
+        m.efecto(&esc, None, Some(0), 0);
+        assert_eq!(
+            (m.jugadores[0].sacudida, m.jugadores[0].sacudida_pasos),
+            (125, 10)
+        );
+    }
 
     #[test]
     fn las_texturas_animadas_avanzan_segun_su_modo() {
