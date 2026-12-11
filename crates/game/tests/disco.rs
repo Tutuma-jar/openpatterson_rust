@@ -1082,7 +1082,7 @@ fn la_mira_frena_sobre_un_soldado() {
         for _ in 0..3 {
             let p = m.entidades.get(j).unwrap().pos;
             let o = m.enemigos[0].c.pos;
-            let centro = (o.y.0 >> 16) + i32::from(m.enemigos[0].centro_limites());
+            let centro = i32::from(m.enemigos[0].centro()[1]);
             let ojo = (p.y.0 >> 16) + m.jugadores[0].ojo;
             let (dx, dz) = ((o.x.0 - p.x.0) >> 16, (o.z.0 - p.z.0) >> 16);
             let d = isqrt((dx * dx + dz * dz) as u64) as i32;

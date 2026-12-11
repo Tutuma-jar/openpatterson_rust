@@ -408,6 +408,9 @@ pub struct Cuerpo {
     /// El avance de la pose del último fotograma, en sus ejes y escalado (`animStepX/Y/Z`): con su
     /// velocidad, lo que `Obj_Collide` toma por su movimiento del paso.
     pub paso_pose: [i32; 3],
+    /// Dónde queda su articulación 0 en el fotograma en curso, en el espacio del objeto: el centro de
+    /// la esfera de límites del soldado (`boundJoint`).
+    pub junta0: Option<[i16; 3]>,
     pub en_suelo: bool,
     /// Va encima de un objeto (`RIDE_ON`): lo pone el choque con su caja y vale hasta acabar su
     /// paso siguiente, en el que no busca suelo.
@@ -652,6 +655,19 @@ pub fn foto_de<'a>(actor: &'a ModeloActor, a: &Animador) -> Option<&'a Foto> {
     foto(actor, a)
 }
 
+/// El centro de la esfera de límites de un cuerpo en el mundo: su articulación 0 o, sin ella, `alto`
+/// sobre los pies.
+fn centro_de(c: &Cuerpo, alto: i16) -> [i16; 3] {
+    let p = crate::objetos::unidades(c.pos);
+    match c.junta0 {
+        Some(j) => {
+            let w = girar(&rot_yxz(angulos(c.rot)), j);
+            std::array::from_fn(|k| p[k].wrapping_add(w[k] as i16))
+        }
+        None => [p[0], p[1].wrapping_add(alto), p[2]],
+    }
+}
+
 /// La foto del fotograma de pose en curso.
 fn foto<'a>(actor: &'a ModeloActor, a: &Animador) -> Option<&'a Foto> {
     let p = a.pose;
@@ -857,6 +873,7 @@ impl Enemigo {
                 giro: [0; 3],
                 mov: [0; 3],
                 paso_pose: [0; 3],
+                junta0: None,
                 en_suelo: true,
                 sobre: false,
                 suelo_y: pos.y.0,
@@ -1061,13 +1078,19 @@ impl Enemigo {
         self.paso_ia(esc, vista);
         // `Obj_UpdateAll`: lo de ir encima vale hasta aquí; el choque lo vuelve a poner.
         self.c.sobre = false;
+        // `Obj_UpdateBounds`: el soldado centra su esfera en la articulación 0 de la pose.
+        if self.clase == ClaseActor::Soldado
+            && let Some(actor) = esc.actor(self.modelo)
+            && let Some(p) = foto(actor, &self.anim).and_then(|f| f.punto(0, [0; 3]))
+        {
+            self.c.junta0 = Some(p.map(|x| x as i16));
+        }
     }
 
-    /// El centro de su esfera de límites en el mundo (`bound`).
+    /// El centro de su esfera de límites en el mundo (`bound`): la articulación 0 del soldado o, sin
+    /// pose, el punto [`centro_limites`](Self::centro_limites) sobre los pies.
     pub fn centro(&self) -> [i16; 3] {
-        let mut c = crate::objetos::unidades(self.c.pos);
-        c[1] = c[1].wrapping_add(self.centro_limites());
-        c
+        centro_de(&self.c, self.centro_limites())
     }
 
     /// `Enemy_OnTouch` con la caja de un objeto (`Obj_Collide` sin forzar): se posa encima o se le saca
@@ -1879,11 +1902,11 @@ impl Ctx<'_> {
             (j.pos.y.0 - (j.alto >> 1)) >> 16,
             j.pos.z.0 >> 16,
         ];
-        let b = [
-            self.c.pos.x.0 >> 16,
-            (self.c.pos.y.0 >> 16) - 0x78,
-            self.c.pos.z.0 >> 16,
-        ];
+        let alto = match self.clase {
+            ClaseActor::Soldado => -0x78,
+            ClaseActor::Perro => -0x32,
+        };
+        let b = centro_de(self.c, alto).map(i32::from);
         let t = resta(b, a).map(|x| i64::from(x as i16));
         let d = dir.map(i64::from);
         let cr = [

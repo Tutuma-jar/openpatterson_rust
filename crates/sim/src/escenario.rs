@@ -226,10 +226,10 @@ pub struct AnimTextura {
     pub fotogramas: u16,
 }
 
-/// Las articulaciones de un personaje que mira la simulación: el ojo (0xD, `AiBlock.eyeJoint`), las
-/// de los acoples (arma en 0x15, casco en 0xD y granada en 0x11: `Enemy_Create`) y las que les dan
-/// sus programas (3, 8 y 9).
-pub const JUNTAS: [u16; 6] = [3, 8, 9, 0xD, 0x11, 0x15];
+/// Las articulaciones de un personaje que mira la simulación: la raíz (0, el centro de la esfera de
+/// límites del soldado: `boundJoint`), el ojo (0xD, `AiBlock.eyeJoint`), las de los acoples (arma en
+/// 0x15, casco en 0xD y granada en 0x11: `Enemy_Create`) y las que les dan sus programas (3, 8 y 9).
+pub const JUNTAS: [u16; 7] = [0, 3, 8, 9, 0xD, 0x11, 0x15];
 
 /// Una articulación en un fotograma: dónde queda y su giro (4.12, `inl_QuatToMatrix` de su cuaternión).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -631,8 +631,7 @@ impl Mundo {
                     continue;
                 }
                 let p = unidades(en.c.pos);
-                let mut centro = p;
-                centro[1] += i32::from(en.centro_limites());
+                let centro = en.centro().map(i32::from);
                 // `Obj_TraceSphere`: la distancia del centro a la recta (producto vectorial con la
                 // dirección unitaria) contra el radio.
                 let d: [i64; 3] = std::array::from_fn(|k| i64::from(centro[k] - o[k]));
@@ -1687,8 +1686,7 @@ impl Mundo {
                     continue;
                 };
                 let en = &self.enemigos[k];
-                let mut c = objetos::unidades(en.c.pos);
-                c[1] = c[1].wrapping_add(en.centro_limites());
+                let c = en.centro();
                 if !objetos::se_tocan(centro, objetos::RADIO_LIMITES, c, en.c.radio_limites) {
                     continue;
                 }

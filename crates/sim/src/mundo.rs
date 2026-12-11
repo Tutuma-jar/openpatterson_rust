@@ -340,8 +340,7 @@ impl Mundo {
                 if en.anim.alfa != 0x80 {
                     continue;
                 }
-                let mut c = objetos::unidades(en.c.pos);
-                c[1] = c[1].wrapping_add(en.centro_limites());
+                let c = en.centro();
                 if objetos::se_tocan(centro, objetos::RADIO_LIMITES, c, en.c.radio_limites) {
                     objetos::apartar(&mut self.jugadores[i], pi, en.c.pos, en.c.radio);
                 }
