@@ -1,7 +1,7 @@
 //! Los efectos de los disparos en el mundo: el fuego y el humo de las explosiones
 //! ([`crate::estallidos`]), los fogonazos, las chispas, las trazadoras de las balas y las marcas de
-//! bala en el escenario, en el espacio del mundo (con profundidad) y semitransparentes como en la PS1:
-//! el fuego y los fogonazos suman y las marcas restan.
+//! bala en el escenario, en el espacio del mundo (con profundidad) y, salvo los restos y las marcas,
+//! semitransparentes como en la PS1: el fuego, el humo y los fogonazos suman.
 
 use render::glam::{EulerRot, Mat3, Vec3};
 use render::{Camera, Draw, Gpu, MeshData, MeshId, Tri, TriTex};
@@ -10,12 +10,16 @@ use sim::proyectil::Clase;
 
 /// Radianes de una unidad de ángulo de 4096 por vuelta.
 const TAU_4096: f32 = std::f32::consts::TAU / 4096.0;
-/// Mezcla de la PS1 que suma (B + F) y que resta (B − F).
+/// Mezcla de la PS1 que suma (B + F).
 const SUMA: u8 = 1;
-const RESTA: u8 = 2;
-/// Lado de una marca de bala y de un fogonazo, en unidades del mundo.
-const LADO_MARCA: f32 = 10.0;
+/// Lado de un fogonazo de soldado, en unidades del mundo.
 const LADO_FOGONAZO: f32 = 40.0;
+/// La imagen del agujero de bala (`Decal_Add`: 7 de ancho en la VRAM, 28 texels en 4 bits, por 0x1F
+/// en (0x3E0, 0xC0); CLUT en (0x3E0, 0xFC)) y su gris (`Decal_InitPrim`).
+const MARCA_UV: [u8; 2] = [((0x3E0u16 & 0x3F) << 2) as u8, 0xC0];
+const MARCA_LADO: [u8; 2] = [7 << 2, 0x1F];
+const MARCA_CLUT: u16 = (0x3E0 >> 4) | (0xFC << 6);
+const MARCA_GRIS: u8 = 0x50;
 /// Colores de la trazadora en la punta y en la cola (`Bullet_Create`, `Pellet_Create`:
 /// `Projectile_SetTracer`).
 const TRAZADORA: [[u8; 3]; 2] = [[0xE6, 0xB4, 0x46], [0x28, 0x14, 0x0A]];
@@ -235,16 +239,28 @@ impl Efectos {
                 linea(&mut m, camara, punta, cola, TRAZADORA);
             }
         }
+        // Las marcas: el agujero de bala (`Decal_InitPrim`: 28×32 en (0x3E0, 0xC0), CLUT en (0x3E0,
+        // 0xFC), gris 0x50, opaco) en sus esquinas, un poco fuera de la pared.
         for marca in &mundo.marcas.lista {
             let n = Vec3::from(marca.normal.map(f32::from)).normalize_or_zero();
-            if n == Vec3::ZERO {
-                continue;
+            let q = marca
+                .esquinas
+                .map(|c| a_i16(Vec3::from(c.map(f32::from)) + n * 1.5));
+            let [u0, v0] = MARCA_UV;
+            let (u1, v1) = (u0 + MARCA_LADO[0], v0 + MARCA_LADO[1]);
+            let uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
+            for c in [[0, 1, 2], [1, 3, 2], [2, 1, 0], [2, 3, 1]] {
+                m.push(&Tri {
+                    pos: c.map(|i| q[i]),
+                    color: [[MARCA_GRIS; 3]; 3],
+                    tex: Some(TriTex {
+                        uv: c.map(|i| uv[i]),
+                        clut: MARCA_CLUT,
+                        tpage: 0x3C0 >> 6,
+                    }),
+                    blend: None,
+                });
             }
-            // En el plano del triángulo, un poco fuera de él.
-            let u = n.any_orthonormal_vector() * (LADO_MARCA / 2.0);
-            let v = n.cross(u);
-            let centro = Vec3::from(marca.punto.map(f32::from)) + n * 1.5;
-            cuadro(&mut m, centro, u, v, [0x50; 3], RESTA);
         }
         gpu.update_mesh(self.mesh, &m);
     }
@@ -345,62 +361,7 @@ fn cuadro(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, color: [u8; 3], blend: u8
 mod tests {
     use super::*;
     use sim::fijo::Vec3Fx;
-    use sim::proyectil::{Explosion, Marca, Proyectil, Tirador};
-
-    /// Una marca de bala en una pared que mira a la cámara oscurece el fondo gris (el fuego de la
-    /// explosión es una imagen de la VRAM, que aquí está vacía).
-    #[test]
-    fn se_ven() {
-        let mut gpu = match pollster::block_on(Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
-        };
-        let mut m = Mundo::new(1);
-        m.explosiones.push(Explosion {
-            pos: Vec3Fx::de_unidades([-150, 0, 1000]),
-            radio: 0,
-            dispersion: 0x4B,
-            dano: 0,
-            fuego: 0,
-            edad: 3,
-        });
-        m.marcas.lista.push(Marca {
-            punto: [40, 0, 200],
-            normal: [0, 0, -0x1000],
-        });
-        let efectos = Efectos::new(&mut gpu);
-        let camara = Camera::default();
-        efectos.actualizar(&mut gpu, &m, &[], None, &camara, 0.0);
-        let gris = [100, 100, 100];
-        let img = gpu.capture(
-            &render::Frame {
-                camera: &camara,
-                clear: gris,
-                sky: None,
-                fog: None,
-                anim_colors: None,
-                draws: &[efectos.draw()],
-            },
-            320,
-            240,
-        );
-        let px = |x: usize, y: usize| {
-            let i = (y * 320 + x) * 4;
-            [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]]
-        };
-        // Lo que se ve donde cae, frente al fondo de las esquinas.
-        let fondo = px(2, 2);
-        let marca = (160..320)
-            .flat_map(|x| (0..240).map(move |y| (x, y)))
-            .map(|(x, y)| px(x, y)[0])
-            .min()
-            .unwrap();
-        assert!(marca + 30 < fondo[0], "{marca} {fondo:?}");
-        gpu.free_mesh(efectos.mesh());
-    }
+    use sim::proyectil::{Proyectil, Tirador};
 
     /// Una bala que cruza delante de la cámara deja una línea anaranjada.
     #[test]

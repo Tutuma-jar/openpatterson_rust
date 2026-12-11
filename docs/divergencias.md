@@ -269,8 +269,8 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   el zum.
 - Los efectos de los disparos: hay trazadoras, el fogonazo propio, chispas, el polvo de los impactos
   en los soldados y el fuego y el humo de las explosiones (con un generador aparte del de la
-  simulación), pero los fogonazos de los soldados y las marcas de bala son cuadros de color de tamaño
-  fijo (sin ajustarse al triángulo, `Decal_SetQuad`), y faltan las chispas de las explosiones
+  simulación) y las marcas de bala con su imagen, encajadas en el triángulo como en `Decal_SetQuad`;
+  pero los fogonazos de los soldados son cuadros de color de tamaño fijo, y faltan las chispas de las explosiones
   (`Burst_Spawn`), su luz y la estela de humo del cohete. Los restos (`Debris_Create`) salen de las
   explosiones, de los efectos de los guiones y de los impactos que dejan marca, no de los que dan en
   un objeto que tapa la vista.

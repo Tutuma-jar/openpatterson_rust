@@ -146,11 +146,94 @@ pub enum Restos {
     Trozos,
 }
 
-/// Una marca de impacto en el escenario (`Decal`): punto y normal (1.15) del triángulo.
+/// Una marca de impacto en el escenario (`Decal`): punto y normal (1.15) del triángulo, y sus cuatro
+/// esquinas (`Decal_SetQuad`): un cuadrado de 10 a 16 de lado en el plano del triángulo, corrido para
+/// que quepa en él. Las esquinas van (−, −), (+, −), (−, +) y (+, +).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Marca {
     pub punto: [i16; 3],
     pub normal: [i16; 3],
+    pub esquinas: [[i16; 3]; 4],
+}
+
+/// `Decal_FitOn*`: corre el centro `p` de una marca de medio lado `medio` para que no se salga de la
+/// caja del triángulo `v` en el plano de los ejes `a` (el «x») y `b` (el «y»); si no cabe, la apoya en
+/// el borde menor.
+fn encajar(medio: i32, p: &mut [i32; 3], v: &[[i16; 3]; 3], a: usize, b: usize) {
+    let lim = |k: usize| {
+        let c = v.map(|q| i32::from(q[k]));
+        (
+            c.iter().copied().min().unwrap_or(0),
+            c.iter().copied().max().unwrap_or(0),
+        )
+    };
+    let ((x0, x1), (y0, y1)) = (lim(a), lim(b));
+    let (mut hx, mut hy) = (medio, medio);
+    let (abajo, derecha, izquierda, arriba) = (p[b] + hy, p[a] + hx, p[a] - hx, p[b] - hy);
+    let (dx, dy) = ((x1 - x0).abs(), (y1 - y0).abs());
+    if dx < hx * 2 {
+        hx = dx >> 1;
+    }
+    if dy < hy * 2 {
+        hy = dy >> 1;
+    }
+    if hy < hx {
+        hx = hy;
+    } else {
+        hy = hx;
+    }
+    if y1 < abajo {
+        if arriba < y0 {
+            p[b] = y0 + hy;
+        } else {
+            p[b] -= abajo - y1;
+        }
+    } else if arriba < y0 {
+        p[b] -= arriba - y0;
+    }
+    if x1 < derecha {
+        if izquierda < x0 {
+            p[a] = x0 + hx;
+        } else {
+            p[a] -= derecha - x1;
+        }
+    } else if izquierda < x0 {
+        p[a] -= izquierda - x0;
+    }
+    for c in p.iter_mut() {
+        *c = i32::from(*c as i16);
+    }
+}
+
+/// `Decal_SetQuad`: medio lado de 5 a 8, encajada en el triángulo según el eje mayor de la normal, y
+/// el cuadrado girado para que su normal sea la del impacto (`RotMatrixYXZ` con el rumbo y el cabeceo
+/// de la normal) en el punto encajado.
+fn esquinas_marca(
+    punto: [i16; 3],
+    n: [i16; 3],
+    v: &[[i16; 3]; 3],
+    rand: &mut crate::rand::Rand,
+) -> [[i16; 3]; 4] {
+    let h = rand.hasta(4) + 5;
+    let [ax, ay, az] = n.map(|c| i32::from(c).abs());
+    let mut p = punto.map(i32::from);
+    if ax.max(az) < ay {
+        encajar(h, &mut p, v, 0, 2);
+    } else if az < ax {
+        encajar(h, &mut p, v, 2, 1);
+    } else {
+        encajar(h, &mut p, v, 0, 1);
+    }
+    let [nx, ny, nz] = n.map(i32::from);
+    let ry = ratan2(nx, nz) + 0x800;
+    let plano = isqrt((i64::from(nx) * i64::from(nx) + i64::from(nz) * i64::from(nz)) as u64);
+    let rx = ratan2(ny, plano as i32) + 0x1000;
+    let m = rot_yxz([rx, ry, 0]);
+    let h = h as i16;
+    [[-h, -h, 0], [h, -h, 0], [-h, h, 0], [h, h, 0]].map(|c| {
+        let g = girar(&m, c);
+        std::array::from_fn(|k| (g[k] + p[k]) as i16)
+    })
 }
 
 /// Las marcas de impacto, en anillo: la 101 pisa la más vieja (`Decal_Add`).
@@ -163,7 +246,13 @@ pub struct Marcas {
 }
 
 impl Marcas {
-    fn poner(&mut self, punto: [i16; 3], normal: [i16; 3]) {
+    fn poner(
+        &mut self,
+        punto: [i16; 3],
+        normal: [i16; 3],
+        tri: &[[i16; 3]; 3],
+        rand: &mut crate::rand::Rand,
+    ) {
         if normal == [0; 3] {
             return;
         }
@@ -174,7 +263,11 @@ impl Marcas {
             }
         }
         self.ultima = Some(punto);
-        let m = Marca { punto, normal };
+        let m = Marca {
+            punto,
+            normal,
+            esquinas: esquinas_marca(punto, normal, tri, rand),
+        };
         if self.lista.len() < MARCAS {
             self.lista.push(m);
         } else {
@@ -766,7 +859,15 @@ impl Mundo {
                 // soldados, no.
                 let p = &self.proyectiles[i];
                 if matches!(p.tirador, Tirador::Jugador(_)) || clase == Clase::Perdigon {
-                    self.marcas.poner(c.punto, c.normal);
+                    let tri =
+                        esc.zonas.get(c.zona).and_then(|z| {
+                            let t = z.tris.get(usize::from(c.tri))?;
+                            Some(t.v.map(|k| {
+                                z.vertices.get(usize::from(k)).copied().unwrap_or_default()
+                            }))
+                        });
+                    let tri = tri.unwrap_or([c.punto; 3]);
+                    self.marcas.poner(c.punto, c.normal, &tri, &mut self.rand);
                     self.restos.push((pos, Restos::Esquirlas));
                 }
                 self.impactos.push((c.punto, c.normal));
@@ -1586,6 +1687,27 @@ mod tests {
     }
 
     #[test]
+    fn la_marca_queda_en_el_plano_y_dentro_del_triangulo() {
+        let mut rand = crate::rand::Rand::new(1);
+        // Una pared que mira a −z, de x −100 a 100 e y −200 a 0.
+        let tri = [[-100, 0, 50], [100, 0, 50], [-100, -200, 50]];
+        let e = esquinas_marca([0, -100, 50], [0, 0, -0x8000], &tri, &mut rand);
+        assert!(e.iter().all(|c| c[2] == 50), "{e:?}");
+        let lado = e[1][0] - e[0][0];
+        assert!(
+            (10..=16).contains(&lado) && e[2][1] - e[0][1] == lado,
+            "{e:?}"
+        );
+        // Junto al borde de la derecha, se corre hacia dentro.
+        let e = esquinas_marca([98, -100, 50], [0, 0, -0x8000], &tri, &mut rand);
+        assert!(e.iter().all(|c| c[0] <= 100), "{e:?}");
+        // En el suelo, el cuadrado queda tumbado.
+        let suelo = [[-100, 0, -100], [100, 0, -100], [-100, 0, 100]];
+        let e = esquinas_marca([0, 0, 0], [0, -0x8000, 0], &suelo, &mut rand);
+        assert!(e.iter().all(|c| c[1] == 0), "{e:?}");
+    }
+
+    #[test]
     fn un_jugador_hiere_a_otro() {
         let esc = escenario();
         let mut m = Mundo::new(1);
@@ -1743,14 +1865,16 @@ mod tests {
     #[test]
     fn marcas_en_anillo() {
         let mut m = Marcas::default();
+        let mut rand = crate::rand::Rand::new(1);
+        let tri = [[0; 3]; 3];
         for i in 0..150 {
-            m.poner([i * 20, 0, 0], [0, -0x7FFF, 0]);
+            m.poner([i * 20, 0, 0], [0, -0x7FFF, 0], &tri, &mut rand);
         }
         assert_eq!(m.lista.len(), MARCAS);
         assert_eq!(m.lista[0].punto, [100 * 20, 0, 0]);
         // Cerca de la anterior no se pone.
         let n = m.siguiente;
-        m.poner([149 * 20 + 3, 0, 0], [0, -0x7FFF, 0]);
+        m.poner([149 * 20 + 3, 0, 0], [0, -0x7FFF, 0], &tri, &mut rand);
         assert_eq!(m.siguiente, n);
     }
 }
