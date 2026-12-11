@@ -25,7 +25,7 @@ use crate::proyectil::{self, Clase, Proyectil, Tirador};
 use crate::rand::Rand;
 use crate::rayo;
 use crate::suelo::suelo;
-use crate::trig::{isqrt, ratan2, rcos, rsin};
+use crate::trig::{raiz0, ratan2, rcos, rsin};
 
 /// Tipos de objeto (`TYPE_*`).
 pub mod tipo {
@@ -2301,7 +2301,11 @@ impl Ctx<'_> {
     ) -> Tiro {
         let angulos_a = |desde: [i32; 3], hasta: [i32; 3]| {
             let d = resta(hasta, desde);
-            let h = isqrt((i64::from(d[0]).pow(2) + i64::from(d[2]).pow(2)) as u64) as i32;
+            // `Projectile_AimAngles`: `SquareRoot0` de la suma en 32 bits.
+            let h = raiz0(
+                d[0].wrapping_mul(d[0])
+                    .wrapping_add(d[2].wrapping_mul(d[2])),
+            );
             (ratan2(d[0], d[2]), -ratan2(d[1], h))
         };
         let (boca, (g, c)) = match self.cana(f.as_ref(), w) {

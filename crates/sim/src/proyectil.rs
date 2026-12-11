@@ -366,8 +366,8 @@ fn esquinas_marca(
     }
     let [nx, ny, nz] = n.map(i32::from);
     let ry = ratan2(nx, nz) + 0x800;
-    let plano = isqrt((i64::from(nx) * i64::from(nx) + i64::from(nz) * i64::from(nz)) as u64);
-    let rx = ratan2(ny, plano as i32) + 0x1000;
+    let plano = crate::trig::raiz0((nx * nx).wrapping_add(nz * nz));
+    let rx = ratan2(ny, plano) + 0x1000;
     let m = rot_yxz([rx, ry, 0]);
     let h = h as i16;
     let esquinas = [[-h, -h, 0], [h, -h, 0], [-h, h, 0], [h, h, 0]].map(|c| {

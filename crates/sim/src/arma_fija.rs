@@ -16,7 +16,7 @@ use crate::gte::{girar, rot_yxz};
 use crate::jugador::{ACEL_GIRO, CABECEO, GUINADA, Jugador, OJO};
 use crate::proyectil::{Clase, Proyectil, Tirador};
 use crate::rayo::PIEZA_APAGADA;
-use crate::trig::{isqrt, ratan2};
+use crate::trig::{raiz0, ratan2};
 
 /// `TYPE_FIXED_GUN`.
 pub const TIPO: i32 = 0x1772;
@@ -129,7 +129,11 @@ fn al_mundo(pos: Vec3Fx, rot: [Angulo; 3], v: [i16; 3]) -> [i32; 3] {
 /// La guiñada y el cabeceo (en unidades) de `desde` hacia `hasta` (`Vec_AnglesTo`).
 pub(crate) fn angulos(desde: [i32; 3], hasta: [i32; 3]) -> (i32, i32) {
     let d: [i32; 3] = std::array::from_fn(|k| hasta[k] - desde[k]);
-    let planta = isqrt((i64::from(d[0]).pow(2) + i64::from(d[2]).pow(2)) as u64) as i32;
+    // `SquareRoot0` de la suma en 32 bits (MAC de la GTE).
+    let planta = raiz0(
+        d[0].wrapping_mul(d[0])
+            .wrapping_add(d[2].wrapping_mul(d[2])),
+    );
     (ratan2(d[0], d[2]), -ratan2(d[1], planta))
 }
 

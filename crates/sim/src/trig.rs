@@ -101,6 +101,30 @@ pub fn isqrt(x: u64) -> u64 {
     }
 }
 
+/// `SquareRoot0` de libgte: la raíz de un entero con su tabla de 192 entradas, que vale
+/// ⌊√k · 512⌋ para k de 64 a 255. Normaliza `a` a 8 bits con un número par de ceros de cabeza
+/// (`LZCS`), toma la entrada y la desplaza la mitad: pierde algo de precisión frente a ⌊√a⌋. Con
+/// 0 o −1 (32 bits iguales de cabeza) da 0.
+pub fn raiz0(a: i32) -> i32 {
+    let ceros = if a < 0 {
+        (!a).leading_zeros()
+    } else {
+        a.leading_zeros()
+    };
+    if ceros == 32 {
+        return 0;
+    }
+    let n = (ceros & !1) as i32;
+    let medio = (31 - n) >> 1;
+    let v = if n < 24 { a >> (24 - n) } else { a << (n - 24) };
+    // `lh` de la tabla: fuera de 64..255 (solo con negativos) lee otra cosa; aquí, 0.
+    let t = match v {
+        64..=255 => isqrt((v as u64) << 18) as i32,
+        _ => 0,
+    };
+    ((t << medio) as u32 >> 12) as i32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,5 +183,22 @@ mod tests {
             assert!(r * r <= x && (r + 1) * (r + 1) > x, "{x}");
         }
         assert_eq!(isqrt(u64::MAX), u64::from(u32::MAX));
+    }
+
+    #[test]
+    fn raiz_de_libgte() {
+        assert_eq!(raiz0(0), 0);
+        assert_eq!(raiz0(1), 1);
+        assert_eq!(raiz0(64), 8);
+        assert_eq!(raiz0(0x1000_0000), 0x4000);
+        // Por debajo de la exacta, como mucho un 1,6 % y una unidad (la entrada se queda en 8 bits).
+        for a in (1..0x7FFF_0000).step_by(0x0123_4567) {
+            let r = raiz0(a);
+            let e = isqrt(a as u64) as i32;
+            assert!(r <= e && e - r <= e / 64 + 1, "{a}: {r} {e}");
+        }
+        // Trunca: √99 = 9,95.
+        assert_eq!(raiz0(99), 9);
+        assert_eq!(raiz0(99 << 16), 2547);
     }
 }
