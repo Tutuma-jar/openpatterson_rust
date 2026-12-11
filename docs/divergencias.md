@@ -355,6 +355,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   Con `--pantalla` no sale el aviso legal.
 - **Un enlace roto** de una pantalla de la shell lleva al título; en el original deja la pantalla nula.
   Con los guiones del disco no pasa.
+- **El azar de la shell** (los sonidos de ambiente del título y sus esperas, las frases de las
+  evaluaciones y la foto de la zona más acertada, `Eval_ShowGunEval`) sale de un generador propio de la
+  shell con semilla fija, no del `rand()` de la libc; solo cambia qué sonido, espera o frase toca.
+- **La cifra suelta de las estadísticas**: el elemento de las cifras (`m_eval_dummy_numbers`) se deja
+  a la vista como en el código del original (nadie lo oculta, es el elegido y con el estilo 8 se ve su
+  «0» en (16, 99), sobre el borde de la carpeta). Está comprobado en el código, no con una captura del
+  original. En la evaluación de fin de misión (`m_pmeval`) el port aún lo oculta.
 - **Los vídeos** se leen sector a sector al ritmo que marca su audio XA (los sectores de audio por
   segundo por cada cuántos viene uno), no con la velocidad del lector de `MenuMovie.doubleSpeed`, que
   solo vale para los vídeos sin audio; el resultado es el mismo. Se muestra el último fotograma completo
@@ -377,6 +384,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   `sfxStatus` 2 (también a lo que ya suena, `Snd_ApplyOptions`) y la mezcla en mono del audio de los
   vídeos con `sfxStatus` 1 (`Snd_SetCdMix`). Los efectos de la shell van al centro, así que en mono
   suenan igual; el silencio no calla los vídeos (el `SsSetMute` de la SPU no toca la entrada del CD).
+  Como en el original, en la pantalla de sonido solo los volúmenes se aplican en el acto: el estéreo y
+  el silencio esperan a la siguiente vez (otro volumen, cargar una partida o volver de un nivel).
   Los niveles aún usan sus volúmenes por defecto.
 - **La salud entre niveles** no pasa: cada nivel empieza con 128 (el original lleva la que quedaba,
   `Progress_SaveWeapons`); la munición sí.
