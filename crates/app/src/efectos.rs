@@ -57,6 +57,9 @@ struct Chispa {
 const CHISPAS: usize = 8;
 const VIDA_CHISPA: u8 = 4;
 const COLOR_CHISPA: [u8; 3] = [0xF0, 0x48, 0];
+/// La distancia de proyección del original (`projDist`).
+const PROYECCION: i32 = 400;
+
 /// Mezcla de las chispas: B + F/4.
 const CUARTO: u8 = 3;
 
@@ -274,6 +277,32 @@ impl Efectos {
                 linea(&mut m, camara, punta, cola, TRAZADORA);
             }
         }
+        // El humo de los cohetes (`Projectile_DrawSmoke`): cada bocanada, un cuadro de la pantalla que
+        // sube desde su punto, más pequeño cuanto más lejos (en línea con la profundidad) y que crece y
+        // se oscurece al apagarse. Sumando y sin su imagen, que no está en la VRAM de los niveles.
+        let adelante = camara.forward();
+        for b in mundo
+            .proyectiles
+            .iter()
+            .filter_map(|p| p.humo.as_ref())
+            .flat_map(|h| h.bocanadas.iter().filter(|b| b.viva))
+        {
+            let p = Vec3::from(b.pos.to_f32());
+            let z = (p - camara.pos).dot(adelante);
+            if z < 0.0 || (z as i32 >> 4) >= 0x200 {
+                continue;
+            }
+            let lado = ((0x40 - (z as i32 * 4) / PROYECCION) << 16) >> 5;
+            let r = (i32::from(10 - b.vida) * lado) >> 16;
+            if r == 0 {
+                continue;
+            }
+            // Un punto de la pantalla de 240 líneas a esa profundidad.
+            let w = r as f32 * z * camara.tan_half_fov_y / 120.0;
+            let (u, v) = (derecha * w, arriba * w);
+            let gris = (b.vida * 2 + 10).clamp(0, 0xFF) as u8;
+            cuadro(&mut m, p + v * 0.5, u, v * 0.5, [gris; 3], SUMA);
+        }
         // Las marcas: el agujero de bala (`Decal_InitPrim`: 28×32 en (0x3E0, 0xC0), CLUT en (0x3E0,
         // 0xFC), gris 0x50, opaco) en sus esquinas, un poco fuera de la pared.
         for marca in &mundo.marcas.lista {
@@ -423,6 +452,7 @@ mod tests {
             gravedad: 0,
             rodando: false,
             choco: false,
+            humo: None,
         });
         let efectos = Efectos::new(&mut gpu);
         let camara = Camera::default();

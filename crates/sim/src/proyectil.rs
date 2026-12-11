@@ -125,6 +125,124 @@ pub struct Proyectil {
     pub rodando: bool,
     /// Chocó en el paso anterior (`PROJ_HIT_NOW`): en este no gana su `gravedad`.
     pub choco: bool,
+    /// La estela de humo del cohete (`PROJ_SMOKE`); se crea en su primer paso.
+    #[serde(default)]
+    pub humo: Option<Box<Humo>>,
+}
+
+/// Una bocanada de humo (`SmokePuff`): dónde está, su velocidad (16.16) y los pasos que le quedan.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Bocanada {
+    pub pos: Vec3Fx,
+    pub vel: [i32; 3],
+    pub vida: i16,
+    pub viva: bool,
+}
+
+/// Cuántas bocanadas tiene un emisor de humo.
+pub const BOCANADAS: usize = 20;
+
+/// La estela del cohete (el `SmokeEmitter` de `Rocket_Create`, con `Smoke_Update`): cada dos pasos,
+/// de 3 a 5 bocanadas desde donde está el cohete, hasta 100. Suben frenando en planta y duran de 6 a
+/// 13 pasos. Gasta el azar del juego, así que va en la simulación; cuando se le acaban las bocanadas,
+/// el cohete se borra.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Humo {
+    /// La velocidad de salida (la del cohete al crearlo, un poco hacia arriba), en unidades.
+    vel: [i32; 3],
+    quedan: i32,
+    espera: i16,
+    pub bocanadas: [Bocanada; BOCANADAS],
+}
+
+impl Humo {
+    /// `Smoke_Init(…, 2, 100, 1, 0, 3, 3, vel, 0xC, 0x14, 0xC, 5, 5, 5, 5, 0x19, 6, 8, 0, −0x2000, 0,
+    /// 0x50000, 0x230000, …)`: una por bocanada (`SMOKE_PER_PUFF`), sin aceleración en planta ni freno
+    /// a lo largo de la velocidad.
+    fn nuevo(vel: Vec3Fx) -> Self {
+        let u = |c: Fx| i32::from((c.0 >> 16) as i16);
+        Self {
+            vel: [
+                u(vel.x),
+                i32::from(((vel.y.0 >> 16) - 0x19) as i16),
+                u(vel.z),
+            ],
+            quedan: 100,
+            espera: 0,
+            bocanadas: [Bocanada::default(); BOCANADAS],
+        }
+    }
+
+    /// `Smoke_SetPos` y `Smoke_Update`: mueve las bocanadas y suelta las nuevas desde `pos`. Devuelve si
+    /// queda alguna o le quedan por soltar.
+    fn paso(&mut self, pos: Vec3Fx, rand: &mut crate::rand::Rand) -> bool {
+        const SUBIDA: i32 = -0x2000;
+        const FRENO: i32 = 0x5_0000;
+        const TOPE: i32 = 0x23_0000;
+        let mut sigue = false;
+        for b in &mut self.bocanadas {
+            if !b.viva {
+                continue;
+            }
+            sigue = true;
+            if b.vida <= 0 {
+                b.viva = false;
+                continue;
+            }
+            if b.vida < 0x7D00 {
+                b.vida -= 1;
+            }
+            b.pos += Vec3Fx::new(Fx(b.vel[0]), Fx(b.vel[1]), Fx(b.vel[2]));
+            if b.vel[1].wrapping_abs() < TOPE || (b.vel[1] ^ SUBIDA) < 0 {
+                b.vel[1] = b.vel[1].wrapping_add(SUBIDA);
+            }
+            for k in [0, 2] {
+                let v = &mut b.vel[k];
+                *v = if v.wrapping_abs() > FRENO {
+                    if *v > 0 { *v - FRENO } else { *v + FRENO }
+                } else {
+                    0
+                };
+            }
+        }
+        if self.quedan <= 0 {
+            return sigue;
+        }
+        if self.espera != 0 {
+            self.espera -= 1;
+            return true;
+        }
+        let cuantas = 3 + rand.hasta(3);
+        let mut desde = 0;
+        for _ in 0..cuantas {
+            let Some(k) = (desde..BOCANADAS).find(|&k| !self.bocanadas[k].viva) else {
+                break;
+            };
+            desde = k + 1;
+            let base =
+                |c: Fx, rand: &mut crate::rand::Rand| Fx(((c.0 >> 16) + rand.hasta(5)) << 16);
+            let x = base(pos.x, rand);
+            let y = base(pos.y, rand);
+            let z = base(pos.z, rand);
+            let v = [
+                self.vel[0] + rand.hasta(0xC),
+                self.vel[1] + rand.hasta(0x14),
+                self.vel[2] + rand.hasta(0xC),
+            ];
+            let n = unitario(v).map(i32::from);
+            let rapidez = ((5 + rand.hasta(0x19)) << 16) >> 12;
+            let vida = 6 + rand.hasta(8);
+            self.bocanadas[k] = Bocanada {
+                pos: Vec3Fx::new(x, y, z),
+                vel: n.map(|c| c * rapidez),
+                vida: vida as i16,
+                viva: true,
+            };
+            self.quedan -= 1;
+            self.espera = 1;
+        }
+        true
+    }
 }
 
 /// Una explosión: su pieza de daño mientras le queda fuego.
@@ -345,6 +463,7 @@ pub(crate) fn granada(
         gravedad: GRAVEDAD_GRANADA,
         rodando: false,
         choco: false,
+        humo: None,
     }
 }
 
@@ -767,6 +886,7 @@ impl Mundo {
             gravedad: 0,
             rodando: false,
             choco: false,
+            humo: None,
         };
         // La dirección de cada uno sin la dispersión, para el retroceso de `WEAPON_PULL_BACK`.
         let mut ejes = Vec::new();
@@ -941,6 +1061,14 @@ impl Mundo {
         }
         if p.clase == Clase::Granada {
             return self.mover_granada(esc, i, objetivos);
+        }
+        // La estela del cohete, al final de `Projectile_Update`: lo borra cuando se acaba.
+        if p.clase == Clase::Cohete {
+            let vel = p.vel;
+            let humo = p.humo.get_or_insert_with(|| Box::new(Humo::nuevo(vel)));
+            if !humo.paso(p.pos, &mut self.rand) {
+                return false;
+            }
         }
         let p = &mut self.proyectiles[i];
         p.previo = p.pos;
@@ -2081,6 +2209,29 @@ mod tests {
     use crate::fijo::Angulo;
     use crate::jugador::Inicio;
     use crate::suelo::pruebas::{suelo_plano, zona};
+
+    #[test]
+    fn el_humo_del_cohete_se_acaba() {
+        let mut r = crate::rand::Rand::new(1);
+        let mut h = Humo::nuevo(Vec3Fx::new(Fx(0), Fx(0), Fx(200 << 16)));
+        let pos = Vec3Fx::new(Fx(0), Fx(-500 << 16), Fx(0));
+        assert!(h.paso(pos, &mut r));
+        let vivas = h.bocanadas.iter().filter(|b| b.viva).count();
+        assert!((3..=5).contains(&vivas), "{vivas}");
+        // Salen junto al cohete, hacia delante y hacia arriba.
+        for b in h.bocanadas.iter().filter(|b| b.viva) {
+            assert!(
+                (0..5).contains(&(b.pos.x.0 >> 16)) && (-500..-495).contains(&(b.pos.y.0 >> 16))
+            );
+            assert!(b.vel[2] > 0 && b.vel[1] < 0 && (6..14).contains(&b.vida));
+        }
+        // El paso siguiente no suelta.
+        assert!(h.paso(pos, &mut r));
+        assert_eq!(h.bocanadas.iter().filter(|b| b.viva).count(), vivas);
+        // Con 100 bocanadas de 3 a 5 cada dos pasos y vidas de hasta 13, se acaba antes de 100 pasos.
+        let n = (0..200).take_while(|_| h.paso(pos, &mut r)).count();
+        assert!((30..100).contains(&n), "{n}");
+    }
 
     /// Un suelo plano grande con las armas de 1_1 y un modelo de blanco (id 7) con cabeza a la altura
     /// del ojo y cuerpo debajo.

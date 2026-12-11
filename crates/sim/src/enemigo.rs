@@ -2304,6 +2304,7 @@ impl Ctx<'_> {
                 gravedad: 0,
                 rodando: false,
                 choco: false,
+                humo: None,
             },
             guinada: g,
             cabeceo: c,
