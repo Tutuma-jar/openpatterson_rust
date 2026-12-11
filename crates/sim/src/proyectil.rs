@@ -346,13 +346,14 @@ fn encajar(medio: i32, p: &mut [i32; 3], v: &[[i16; 3]; 3], a: usize, b: usize) 
 
 /// `Decal_SetQuad`: medio lado de 5 a 8, encajada en el triángulo según el eje mayor de la normal, y
 /// el cuadrado girado para que su normal sea la del impacto (`RotMatrixYXZ` con el rumbo y el cabeceo
-/// de la normal) en el punto encajado.
+/// de la normal) en el punto encajado. Devuelve también el punto encajado (los `FitOn` lo mueven en
+/// su sitio). `gte_stsv` satura las esquinas a 16 bits.
 fn esquinas_marca(
     punto: [i16; 3],
     n: [i16; 3],
     v: &[[i16; 3]; 3],
     rand: &mut crate::rand::Rand,
-) -> [[i16; 3]; 4] {
+) -> ([[i16; 3]; 4], [i16; 3]) {
     let h = rand.hasta(4) + 5;
     let [ax, ay, az] = n.map(|c| i32::from(c).abs());
     let mut p = punto.map(i32::from);
@@ -369,10 +370,11 @@ fn esquinas_marca(
     let rx = ratan2(ny, plano as i32) + 0x1000;
     let m = rot_yxz([rx, ry, 0]);
     let h = h as i16;
-    [[-h, -h, 0], [h, -h, 0], [-h, h, 0], [h, h, 0]].map(|c| {
+    let esquinas = [[-h, -h, 0], [h, -h, 0], [-h, h, 0], [h, h, 0]].map(|c| {
         let g = girar(&m, c);
-        std::array::from_fn(|k| (g[k] + p[k]) as i16)
-    })
+        std::array::from_fn(|k| (g[k] + p[k]).clamp(-0x8000, 0x7FFF) as i16)
+    });
+    (esquinas, p.map(|c| c as i16))
 }
 
 /// Las marcas de impacto, en anillo: la 101 pisa la más vieja (`Decal_Add`).
@@ -385,27 +387,30 @@ pub struct Marcas {
 }
 
 impl Marcas {
+    /// Pone una marca en `punto` (`Decal_Add`) y devuelve el punto encajado en el triángulo, si la ha
+    /// puesto: allí quedan la bala y sus esquirlas, y se compara la siguiente.
     fn poner(
         &mut self,
         punto: [i16; 3],
         normal: [i16; 3],
         tri: &[[i16; 3]; 3],
         rand: &mut crate::rand::Rand,
-    ) {
-        if normal == [0; 3] {
-            return;
-        }
+    ) -> Option<[i16; 3]> {
         if let Some(u) = self.ultima {
             let d: [i32; 3] = std::array::from_fn(|k| i32::from(punto[k]) - i32::from(u[k]));
             if d.iter().all(|c| c.abs() < CERCA_MARCA) {
-                return;
+                return None;
             }
         }
+        if normal == [0; 3] {
+            return None;
+        }
+        let (esquinas, punto) = esquinas_marca(punto, normal, tri, rand);
         self.ultima = Some(punto);
         let m = Marca {
             punto,
             normal,
-            esquinas: esquinas_marca(punto, normal, tri, rand),
+            esquinas,
         };
         if self.lista.len() < MARCAS {
             self.lista.push(m);
@@ -413,6 +418,7 @@ impl Marcas {
             self.lista[usize::from(self.siguiente)] = m;
             self.siguiente = ((usize::from(self.siguiente) + 1) % MARCAS) as u8;
         }
+        Some(punto)
     }
 }
 
@@ -1178,18 +1184,11 @@ impl Mundo {
                 );
                 self.heredar(&p);
             } else {
-                // `Projectile_Sparks`: un rebote al azar (el chispazo, tras la marca).
-                let n = crate::sonido::snd0::REBOTE + self.rand.hasta(7) as i16;
-                let pos = Vec3Fx::de_unidades(c.punto);
-                self.sonar(
-                    esc,
-                    crate::sonido::Sonido::new(0, n, None, pos, 0x3_0000)
-                        .tono(0x1_0000, 0x7FFF)
-                        .alcance(3),
-                );
                 // Dejan marca las balas del jugador y los perdigones (`OBJ2_LEAVES_DECAL`); las de los
-                // soldados, no.
+                // soldados, no. Si la pone, la bala queda en el punto encajado en el triángulo
+                // (`Decal_Add` lo mueve en su sitio), y allí salen las esquirlas y el chispazo.
                 let p = &self.proyectiles[i];
+                let mut punto = c.punto;
                 if matches!(p.tirador, Tirador::Jugador(_)) || clase == Clase::Perdigon {
                     let tri =
                         esc.zonas.get(c.zona).and_then(|z| {
@@ -1199,10 +1198,22 @@ impl Mundo {
                             }))
                         });
                     let tri = tri.unwrap_or([c.punto; 3]);
-                    self.marcas.poner(c.punto, c.normal, &tri, &mut self.rand);
-                    self.restos.push((pos, Restos::Esquirlas));
+                    if let Some(q) = self.marcas.poner(c.punto, c.normal, &tri, &mut self.rand) {
+                        punto = q;
+                    }
+                    self.restos
+                        .push((Vec3Fx::de_unidades(punto), Restos::Esquirlas));
                 }
-                self.impactos.push((c.punto, c.normal));
+                // `Projectile_Sparks`, tras la marca: un rebote al azar y el chispazo.
+                let n = crate::sonido::snd0::REBOTE + self.rand.hasta(7) as i16;
+                let pos = Vec3Fx::de_unidades(punto);
+                self.sonar(
+                    esc,
+                    crate::sonido::Sonido::new(0, n, None, pos, 0x3_0000)
+                        .tono(0x1_0000, 0x7FFF)
+                        .alcance(3),
+                );
+                self.impactos.push((punto, c.normal));
             }
             return false;
         }
@@ -2006,8 +2017,9 @@ impl Mundo {
         if s.clase != parte::GASTADA && h_clase != parte::GASTADA {
             let m = rot_yxz(en.c.rot.map(|r| r >> 16));
             let z = [m[0][2], m[1][2], m[2][2]].map(i64::from);
-            let v: [i64; 3] = std::array::from_fn(|n| i64::from(pa[n] - pb[n]));
-            let delante = (z[0] * v[0] + z[1] * v[1] + z[2] * v[2]) >> 12 > 0;
+            // `Obj_FacesAlong`: MAC1 sin desplazar, con la resta en 16 bits.
+            let v: [i64; 3] = std::array::from_fn(|n| i64::from((pa[n] - pb[n]) as i16));
+            let delante = (z[0] * v[0] + z[1] * v[1] + z[2] * v[2]) as i32 > 0;
             if golpea {
                 use crate::anim::st;
                 en.anim.estado |= if delante {
@@ -2422,7 +2434,7 @@ mod tests {
         let mut rand = crate::rand::Rand::new(1);
         // Una pared que mira a −z, de x −100 a 100 e y −200 a 0.
         let tri = [[-100, 0, 50], [100, 0, 50], [-100, -200, 50]];
-        let e = esquinas_marca([0, -100, 50], [0, 0, -0x8000], &tri, &mut rand);
+        let (e, _) = esquinas_marca([0, -100, 50], [0, 0, -0x8000], &tri, &mut rand);
         assert!(e.iter().all(|c| c[2] == 50), "{e:?}");
         let lado = e[1][0] - e[0][0];
         assert!(
@@ -2430,11 +2442,13 @@ mod tests {
             "{e:?}"
         );
         // Junto al borde de la derecha, se corre hacia dentro.
-        let e = esquinas_marca([98, -100, 50], [0, 0, -0x8000], &tri, &mut rand);
+        let (e, encajado) = esquinas_marca([98, -100, 50], [0, 0, -0x8000], &tri, &mut rand);
         assert!(e.iter().all(|c| c[0] <= 100), "{e:?}");
+        // El punto también queda encajado (`Decal_FitOn*` lo mueven en su sitio).
+        assert!(encajado[0] < 98 && encajado[0] + 5 <= 100, "{encajado:?}");
         // En el suelo, el cuadrado queda tumbado.
         let suelo = [[-100, 0, -100], [100, 0, -100], [-100, 0, 100]];
-        let e = esquinas_marca([0, 0, 0], [0, -0x8000, 0], &suelo, &mut rand);
+        let (e, _) = esquinas_marca([0, 0, 0], [0, -0x8000, 0], &suelo, &mut rand);
         assert!(e.iter().all(|c| c[1] == 0), "{e:?}");
     }
 
@@ -2768,7 +2782,7 @@ mod tests {
     fn marcas_en_anillo() {
         let mut m = Marcas::default();
         let mut rand = crate::rand::Rand::new(1);
-        let tri = [[0; 3]; 3];
+        let tri = [[-100, 0, -100], [4000, 0, -100], [-100, 0, 4000]];
         for i in 0..150 {
             m.poner([i * 20, 0, 0], [0, -0x7FFF, 0], &tri, &mut rand);
         }

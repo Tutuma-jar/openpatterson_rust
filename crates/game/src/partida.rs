@@ -229,6 +229,8 @@ pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -
         j.dotacion.clone_from(&k.dotacion);
     }
     m.paso = antes.paso;
+    // `Decals_Reset` borra las marcas pero no `g_LastDecalPos`.
+    m.marcas.ultima = antes.marcas.ultima;
     m
 }
 
