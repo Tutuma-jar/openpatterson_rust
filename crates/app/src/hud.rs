@@ -43,8 +43,15 @@ const AVISO_COLOR: [u8; 3] = [10, 8, 4];
 /// Centro de la mira (`crossX`, `crossY`) y su color.
 const MIRA_COLOR: [u8; 3] = [0x80, 0x20, 0x20];
 
-/// Las primitivas del HUD del jugador `yo`, de la de debajo a la de encima.
-pub fn primitivas(mundo: &Mundo, esc: &Escenario, tablas: &Tables, yo: usize) -> Vec<Prim2d> {
+/// Las primitivas del HUD del jugador `yo`, de la de debajo a la de encima. En `pausa`, sin el anillo,
+/// las flechas ni la aguja (`HitIndicator_Draw`: `g_Paused`).
+pub fn primitivas(
+    mundo: &Mundo,
+    esc: &Escenario,
+    tablas: &Tables,
+    yo: usize,
+    pausa: bool,
+) -> Vec<Prim2d> {
     let mut out = Vec::new();
     let Some(j) = mundo.jugadores.get(yo) else {
         return out;
@@ -52,24 +59,30 @@ pub fn primitivas(mundo: &Mundo, esc: &Escenario, tablas: &Tables, yo: usize) ->
     let Some(e) = mundo.entidad_jugador(yo) else {
         return out;
     };
-    // La mira (entrada 1 de la tabla de orden: debajo de lo demás).
-    if j.armas.apuntando && j.muerte == 0 {
-        mira(&mut out, j.armas.arma(&esc.armas).map(|d| d.tipo));
+    let arma = j.armas.arma(&esc.armas).map(|d| d.tipo);
+    // La mira (entrada 1 de la tabla de orden: debajo de lo demás); con la mira telescópica, no
+    // (`Player_Draw`: `PL_SCOPE_MASK`).
+    if j.armas.apuntando && !j.armas.mira && j.muerte == 0 {
+        mira(&mut out, arma);
     }
-    // Entrada 0: lo último que se enlaza se dibuja primero. El icono, la aguja, las flechas, el anillo
-    // y encima los textos.
+    // Entrada 0: lo último que se enlaza se dibuja primero. El icono, la aguja, las flechas, el anillo,
+    // el fundido y encima los textos.
     let ranura = usize::from(j.armas.ranura);
-    if j.armas.arma(&esc.armas).is_some() {
-        icono(&mut out, ranura);
+    icono(&mut out, ranura);
+    if !pausa {
+        aguja(&mut out, tablas, e.rot[1].unidades());
+        flechas(&mut out, &j.golpes);
+        anillo(&mut out, j.vida);
     }
-    aguja(&mut out, tablas, e.rot[1].unidades());
-    flechas(&mut out, &j.golpes);
-    anillo(&mut out, j.vida);
+    // El fundido a negro de la muerte antes de la vida nueva (`Player_UpdateDead`,
+    // `ScreenFade_Update`): en LEVEL el color no llega a la pantalla hasta acabar la espera y los
+    // pasos, y entonces resta blanco de golpe.
+    if mundo.jugadores.len() == 1 && j.muerte > NEGRO {
+        out.push(pantalla(0xFF));
+    }
     let mut textos: Vec<([i16; 2], String, [u8; 3], bool)> = Vec::new();
-    if j.armas
-        .arma(&esc.armas)
-        .is_some_and(|d| d.tipo != tipo::SALUDO)
-    {
+    // Los textos de la munición siempre están; el saludo los deja en blanco.
+    if arma != Some(tipo::SALUDO) {
         let cargador = j.armas.cargador.get(ranura).copied().unwrap_or(0);
         let reserva = j.armas.municion.get(ranura).copied().unwrap_or(0);
         textos.push((RESERVA, cifras(i32::from(reserva), 3), GRIS, false));
@@ -95,19 +108,12 @@ pub fn primitivas(mundo: &Mundo, esc: &Escenario, tablas: &Tables, yo: usize) ->
     for (xy, s, color, semi) in &textos {
         texto(&mut out, tablas, *xy, s, *color, *semi);
     }
-    // El fundido a negro de la muerte antes de la vida nueva (`Player_UpdateDead`): se resta blanco.
-    if mundo.jugadores.len() == 1 {
-        let desde = game::partida::PASOS_MUERTE - FUNDIDO;
-        if j.muerte > desde {
-            let k = (u32::from(j.muerte - desde) * 255 / u32::from(FUNDIDO)).min(255) as u8;
-            out.push(pantalla(k));
-        }
-    }
     out
 }
 
-/// Pasos del fundido a negro (`ScreenFade_Create(…, 0xF, …)`).
-const FUNDIDO: u16 = 0xF;
+/// Pasos desde la muerte hasta que la pantalla se va a negro: la espera y los pasos del fundido
+/// (`ScreenFade_Create(FADE_ON, 0x32, 0xF, 0x78, …)`).
+const NEGRO: u16 = 0x32 + 0xF;
 
 /// Toda la pantalla restando `k` (modo de mezcla 2): a 255, negro.
 fn pantalla(k: u8) -> Prim2d {
@@ -272,7 +278,8 @@ fn flechas(out: &mut Vec<Prim2d>, golpes: &[u8; 4]) {
                 punto(a + 0x600, RADIO_FUERA, 0),
             ],
             color: [0x40, 0, 0],
-            blend: (cuenta < FLECHA_SEMI).then_some(0),
+            // El original resta el paso al dibujarla y mira lo que queda.
+            blend: (cuenta - 1 < FLECHA_SEMI).then_some(0),
         });
     }
 }
@@ -317,7 +324,7 @@ fn anillo(out: &mut Vec<Prim2d>, vida: i32) {
 }
 
 /// La mira al apuntar (`Player_DrawCrosshair`): cuatro trazos alrededor de (`crossX`, `crossY`); la del
-/// lanzacohetes, otra y en otro sitio; con las granadas, ninguna.
+/// lanzacohetes, otra y en otro sitio; con las granadas y el saludo (el mismo modo de apuntar), ninguna.
 fn mira(out: &mut Vec<Prim2d>, arma: Option<u8>) {
     let (x, y) = if arma == Some(tipo::BAZOOKA) {
         sim::armas::MIRA_COHETE
@@ -331,7 +338,7 @@ fn mira(out: &mut Vec<Prim2d>, arma: Option<u8>) {
         blend: None,
     };
     let trazos: Vec<([i16; 2], [i16; 2])> = match arma {
-        Some(tipo::GRANADA | tipo::GRANADA_ALEMANA) => Vec::new(),
+        Some(tipo::GRANADA | tipo::GRANADA_ALEMANA | tipo::SALUDO) => Vec::new(),
         Some(tipo::BAZOOKA) => vec![
             ([x, y - 8], [x, y + 6]),
             ([x - 0x18, y - 0x12], [x + 0x18, y - 0x12]),
