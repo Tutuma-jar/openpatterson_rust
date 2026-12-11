@@ -150,3 +150,73 @@ pub fn imagen_fija<R: Read + Seek>(disc: &mut Disc<R>, f: Fija) -> Result<Vec<u8
     }
     Ok(rgba)
 }
+
+/// Ancho y alto de los vídeos (`MovieMenu_OnDraw`: `frameW`, `frameH`).
+pub const VIDEO: (usize, usize) = (320, 240);
+
+/// Los trozos que copia `Movie_DrawBorder` (x, y, ancho, alto), respecto a la esquina del vídeo:
+/// arriba, abajo, izquierda y derecha. El hueco que dejan es el de la pantalla de la sala de cine.
+pub const TROZOS_MARCO: [(usize, usize, usize, usize); 4] = [
+    (0, 0, 0x140, 0x27),
+    (0, 0xD0, 0x140, 0x20),
+    (0, 0x27, 0x31, 0xA9),
+    (0x113, 0x27, 0x2D, 0xA9),
+];
+
+/// El marco de la sala de cine de los vídeos de informe y de medalla (`MovieMenu_OnEnter`,
+/// `Movie_DrawBorder`): las cuatro TIM de `DATA\SCR3\MFRAME.RSC` quedan en la VRAM desde x 0x200 y
+/// cada fotograma se copian encima del vídeo (`MoveImage`, sin transparencia) en sus cuatro trozos.
+pub struct Marco {
+    /// Lo que hay en la VRAM desde (0x200, 0), del tamaño del vídeo, en RGBA.
+    rgba: Vec<u8>,
+}
+
+impl Marco {
+    /// Lee el marco del disco.
+    pub fn leer<R: Read + Seek>(disc: &mut Disc<R>) -> Result<Self, String> {
+        const RUTA: &str = r"DATA\SCR3\MFRAME.RSC";
+        let datos = crate::nivel::leer(disc, RUTA)?;
+        let rsc = Rsc::parse(&datos).map_err(|e| format!("{RUTA}: {e}"))?;
+        let (w, h) = VIDEO;
+        let mut rgba = vec![0u8; w * h * 4];
+        for p in ["l", "r", "t", "b"] {
+            let nombre = format!(r"mframe\{p}.tim");
+            let tim =
+                tim_de(&datos, &rsc, &nombre).ok_or_else(|| format!("{RUTA}: falta {nombre}"))?;
+            // Cada TIM, en su sitio de la VRAM (`MenuImage_Load`).
+            let x0 = usize::from(tim.pixels.x).wrapping_sub(0x200);
+            let y0 = usize::from(tim.pixels.y);
+            let px = tim.to_rgba(0);
+            let (tw, th) = (tim.width(), tim.height());
+            for y in 0..th {
+                for x in 0..tw {
+                    let (vx, vy) = (x0.wrapping_add(x), y0 + y);
+                    if vx >= w || vy >= h {
+                        continue;
+                    }
+                    let o = (vy * w + vx) * 4;
+                    let i = (y * tw + x) * 4;
+                    rgba[o..o + 3].copy_from_slice(&px[i..i + 3]);
+                }
+            }
+        }
+        for p in rgba.chunks_exact_mut(4) {
+            p[3] = 255;
+        }
+        Ok(Self { rgba })
+    }
+
+    /// Pone el marco encima de un fotograma del vídeo (RGBA de [`VIDEO`]).
+    pub fn poner(&self, img: &mut [u8]) {
+        let w = VIDEO.0;
+        if img.len() != self.rgba.len() {
+            return;
+        }
+        for (x, y, tw, th) in TROZOS_MARCO {
+            for f in y..y + th {
+                let o = (f * w + x) * 4;
+                img[o..o + tw * 4].copy_from_slice(&self.rgba[o..o + tw * 4]);
+            }
+        }
+    }
+}

@@ -812,7 +812,11 @@ fn flujo_de_la_shell() {
             if let Some(o) = s.salidas.iter().find(|o| {
                 !matches!(
                     o,
-                    Salida::Recursos(_) | Salida::Sonido { .. } | Salida::Opciones
+                    Salida::Recursos(_)
+                        | Salida::Sonido { .. }
+                        | Salida::Voz(_)
+                        | Salida::FondoTitulo(_)
+                        | Salida::Opciones
                 )
             }) {
                 return o.clone();
@@ -1670,4 +1674,164 @@ fn la_mascara_de_la_mira() {
         );
     }
     assert!(con_rifle > 0);
+}
+
+/// Los arreglos de la shell de la auditoría M12: el marco de los vídeos (`Movie_DrawBorder`), el fondo
+/// sonoro del título y la espera de su voz, la pregunta de partida nueva, el guardado que falla y el
+/// triángulo del fin de misión.
+#[test]
+fn arreglos_de_la_shell_m12() {
+    use game::shell::flujo::{Boton, Salida, Shell, botones};
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
+    let nueva = || Shell::new(menus.clone(), 1);
+    let quieto = |s: &mut Shell, n: usize| {
+        for _ in 0..n {
+            s.paso(botones(|_| false));
+        }
+    };
+    let pulsar = |s: &mut Shell, b: Boton| -> Vec<Salida> {
+        s.paso(botones(|x| x == b));
+        let v = s.salidas.clone();
+        s.paso(botones(|_| false));
+        v
+    };
+
+    // El marco: solo los vídeos de informe y los dos de medalla.
+    for (pantalla, con) in [
+        ("m_movie_b1", true),
+        ("m_movie_b8", true),
+        ("m_movie_moh_medal", true),
+        ("m_movie_mov_medal", true),
+        ("m_movie_credit", false),
+        ("m_movie_g1", false),
+    ] {
+        let mut s = nueva();
+        s.empezar_en(pantalla);
+        s.paso(botones(|_| false));
+        let marco = s.salidas.iter().find_map(|o| match o {
+            Salida::Video { marco, .. } => Some(*marco),
+            _ => None,
+        });
+        assert_eq!(marco, Some(con), "{pantalla}");
+    }
+    // Sus cuatro trozos tapan el vídeo y el hueco lo deja ver.
+    let marco = game::shell::Marco::leer(&mut disc).expect("leer el marco");
+    let (w, h) = game::shell::VIDEO;
+    let mut img = vec![7u8; w * h * 4];
+    marco.poner(&mut img);
+    let px = |x: usize, y: usize| &img[(y * w + x) * 4..(y * w + x) * 4 + 4];
+    assert_eq!(px(160, 120), [7; 4]);
+    for &(x, y, tw, th) in &game::shell::TROZOS_MARCO {
+        assert_eq!(px(x + tw / 2, y + th / 2)[3], 255);
+    }
+    assert!((0..w).any(|x| px(x, 5)[..3] != [7; 3]));
+
+    // El título suelta su fondo al entrar y lo calla al acabar el fundido de salida.
+    let mut s = nueva();
+    s.empezar_en("m_title");
+    s.paso(botones(|_| false));
+    assert!(s.salidas.contains(&Salida::FondoTitulo(true)));
+    quieto(&mut s, 40);
+    let mut callado = false;
+    s.paso(botones(|x| x == Boton::Cruz));
+    for _ in 0..60 {
+        s.paso(botones(|_| false));
+        callado |= s.salidas.contains(&Salida::FondoTitulo(false));
+    }
+    assert!(callado);
+
+    // La voz de la opción 3: el fundido empieza en cuanto calla, o en la 42.ª vuelta si sigue.
+    let pasos_hasta_el_video = |suena: bool| -> usize {
+        let mut s = nueva();
+        s.empezar_en("m_title");
+        quieto(&mut s, 40);
+        let i = s.actual;
+        s.menus.pantallas[i].cursor = 3;
+        s.paso(botones(|x| x == Boton::Cruz));
+        assert!(
+            s.salidas
+                .iter()
+                .any(|o| matches!(o, Salida::Voz(0x32..=0x34))),
+            "{:?}",
+            s.salidas
+        );
+        for n in 1..200 {
+            s.voz_suena = suena;
+            s.paso(botones(|_| false));
+            if s.salidas.iter().any(|o| matches!(o, Salida::Video { .. })) {
+                return n;
+            }
+        }
+        panic!("sin vídeo tras la voz");
+    };
+    assert_eq!(
+        pasos_hasta_el_video(true) - pasos_hasta_el_video(false),
+        0x29
+    );
+
+    // La pregunta de partida nueva se abre siempre con el «no» marcado.
+    let mut s = nueva();
+    s.sin_guardar = true;
+    s.empezar_en("m_war");
+    quieto(&mut s, 40);
+    let i = s.actual;
+    s.menus.pantallas[i].cursor = 4;
+    let marcado = |s: &Shell| {
+        let f = s.menus.pantallas[i].fondo.as_ref().unwrap();
+        (!f.opciones[4].oculta, !f.opciones[5].oculta)
+    };
+    pulsar(&mut s, Boton::Cruz);
+    assert_eq!(marcado(&s), (true, false));
+    pulsar(&mut s, Boton::Derecha);
+    assert_eq!(marcado(&s), (false, true));
+    pulsar(&mut s, Boton::Triangulo);
+    assert_eq!(marcado(&s), (false, false));
+    pulsar(&mut s, Boton::Cruz);
+    assert_eq!(marcado(&s), (true, false));
+
+    // Guardar: solo con la partida escrita queda guardado; si falla, suena atrás.
+    let mut s = nueva();
+    s.sin_guardar = true;
+    s.empezar_en("m_save");
+    quieto(&mut s, 40);
+    assert!(pulsar(&mut s, Boton::Cruz).contains(&Salida::Guardar));
+    s.salidas.clear();
+    s.guardado(false);
+    assert!(s.sin_guardar);
+    assert!(s.salidas.contains(&Salida::Sonido {
+        id: 7,
+        tono: 0x10000
+    }));
+    s.guardado(true);
+    assert!(!s.sin_guardar);
+    // Cargar sin partida que valga también suena atrás (`Load_Step`).
+    s.salidas.clear();
+    s.cargado(None);
+    assert_eq!(
+        s.salidas,
+        [Salida::Sonido {
+            id: 7,
+            tono: 0x10000
+        }]
+    );
+
+    // Fin de misión: el triángulo pulsado en una opción normal se gasta y no cierra luego la
+    // pregunta.
+    let mut s = nueva();
+    s.empezar_en("m_postmis");
+    quieto(&mut s, 40);
+    let i = s.actual;
+    s.menus.pantallas[i].cursor = 0;
+    s.paso(botones(|x| x == Boton::Triangulo));
+    s.menus.pantallas[i].cursor = 4;
+    s.paso(botones(|x| x == Boton::Triangulo));
+    assert!(!s.salidas.contains(&Salida::Sonido {
+        id: 7,
+        tono: 0x10000
+    }));
 }

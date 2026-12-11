@@ -82,15 +82,23 @@ pub enum Salida {
     Recursos(Vec<String>),
     /// Un efecto del banco de la shell (`Shell.VAB`), con su tono (0x10000, el suyo).
     Sonido { id: u16, tono: u32 },
-    /// Reproducir un vídeo y llamar luego a [`Shell::video_acabado`].
+    /// Un efecto del banco de la shell cuya voz se vigila (`g_TitleVoiceChan`): la aplicación dice
+    /// en [`Shell::voz_suena`] si sigue sonando.
+    Voz(u16),
+    /// El fondo sonoro del título (`g_TitleMutedVoice`): el efecto 4 en bucle, una octava abajo, se
+    /// oye (`true`, al volumen de efectos) o calla.
+    FondoTitulo(bool),
+    /// Reproducir un vídeo y llamar luego a [`Shell::video_acabado`]; con `marco`, dentro del de la
+    /// sala de cine (`Movie_DrawBorder`).
     Video {
         ruta: String,
         ultimo: u32,
         doble: bool,
+        marco: bool,
     },
     /// Jugar el nivel y llamar luego a [`Shell::volver`].
     Jugar(Lanzado),
-    /// Guardar [`Shell::progreso`].
+    /// Guardar [`Shell::progreso`] y dar el resultado a [`Shell::guardado`].
     Guardar,
     /// Leer la partida guardada y dársela a [`Shell::cargado`].
     Cargar,
@@ -127,7 +135,6 @@ const ESPECIAL4: u8 = 13;
 const SFX_MOVER: u16 = 5;
 const SFX_ACEPTAR: u16 = 6;
 const SFX_ATRAS: u16 = 7;
-const SFX_NO: u16 = 0x17;
 
 /// Pasos quieto en el título hasta el vídeo de demostración (`g_TitleTimeout`, 32 s).
 pub const ESPERA_TITULO: i32 = 0x3C0;
@@ -231,6 +238,9 @@ pub struct Shell {
     titulo_espera: i32,
     titulo_agotado: bool,
     titulo_voz: Option<i32>,
+    /// La voz pedida con [`Salida::Voz`] sigue sonando (`g_VoiceStatus[g_TitleVoiceChan] == 1`); lo
+    /// pone la aplicación antes de cada paso.
+    pub voz_suena: bool,
     variante: u8,
     ambiente: [i32; 3],
     azar: u32,
@@ -293,6 +303,7 @@ impl Shell {
             titulo_espera: ESPERA_TITULO,
             titulo_agotado: false,
             titulo_voz: None,
+            voz_suena: false,
             variante,
             ambiente: [0; 3],
             azar: 0x1234_5678,
@@ -518,7 +529,21 @@ impl Shell {
             self.sonido(SFX_ACEPTAR);
             self.fundir_salida();
         } else {
-            self.sonido(SFX_NO);
+            // `Load_Step`: sin partida o con una que no vale, atrás.
+            self.sonido(SFX_ATRAS);
+        }
+    }
+
+    /// El resultado de [`Salida::Guardar`] (`Save_Step`, `STEP_TRANSFER`): con la partida escrita, ya no
+    /// queda nada sin guardar, suena aceptar y se sale; si no, suena atrás y todo sigue igual.
+    pub fn guardado(&mut self, ok: bool) {
+        if ok {
+            self.sin_guardar = false;
+            self.guardado = true;
+            self.sonido(SFX_ACEPTAR);
+            self.fundir_salida();
+        } else {
+            self.sonido(SFX_ATRAS);
         }
     }
 
@@ -566,10 +591,14 @@ impl Shell {
         if nombre.starts_with("m_movie_") {
             let p = &self.menus.pantallas[self.actual];
             if let Some(m) = p.fondo.as_ref().and_then(|f| f.peliculas.first()) {
+                // `MovieMenu_OnEnter`: las dos de medalla y las de informe llevan marco.
+                let marco = ["m_movie_moh_medal", "m_movie_mov_medal"].contains(&nombre.as_str())
+                    || nombre.starts_with("m_movie_b");
                 self.salidas.push(Salida::Video {
                     ruta: m.ruta.clone(),
                     ultimo: m.ultimo.max(0) as u32,
                     doble: m.doble,
+                    marco,
                 });
                 self.en_video = true;
             } else {
@@ -601,6 +630,8 @@ impl Shell {
                     }
                 }
                 p.cursor = if fila == 1 { 1 } else { 0 };
+                // La voz del fondo, con el volumen de efectos.
+                self.salidas.push(Salida::FondoTitulo(true));
                 for k in 0..3 {
                     self.ambiente[k] = (self.rand() % 300 + 150) as i32;
                 }
@@ -976,7 +1007,8 @@ impl Shell {
                         }
                     };
                 }
-                if fila && self.mando.pulsado(Triangulo) {
+                // El triángulo se lee siempre (y se gasta), pero solo sirve en las preguntas.
+                if self.mando.pulsado(Triangulo) && fila {
                     self.sonido(SFX_ATRAS);
                     return 8;
                 }
@@ -1037,15 +1069,17 @@ impl Shell {
     fn atender(&mut self, orden: u8) {
         let nombre = self.nombre().to_owned();
         if nombre == "m_title" {
-            self.titulo_ambiente();
-            if let Some(n) = &mut self.titulo_voz {
-                *n += 1;
-                if *n >= 41 {
+            // Tras la voz de la opción 3, el fundido de salida empieza cuando calla o con la cuenta
+            // en 0x29 (en la 42.ª vuelta).
+            if let Some(n) = self.titulo_voz {
+                if !self.voz_suena || n >= 0x29 {
                     self.titulo_voz = None;
                     self.fundir_salida();
+                } else {
+                    self.titulo_voz = Some(n + 1);
                 }
-                return;
             }
+            self.titulo_ambiente();
         }
         if !self.fundido.hecho {
             return;
@@ -1064,7 +1098,7 @@ impl Shell {
                 match (c, enlace.as_deref()) {
                     (3, _) => {
                         let id = 0x32 + (self.rand() % 3) as u16;
-                        self.sonido(id);
+                        self.salidas.push(Salida::Voz(id));
                         self.titulo_voz = Some(0);
                         return;
                     }
@@ -1077,13 +1111,18 @@ impl Shell {
                 }
                 self.fundir_salida();
             }
-            ("m_war", ESPECIAL2) => self.guerra_pregunta = false,
+            // La pregunta se abre y se cierra con el «no» marcado (`g_WarPrompt = 4`).
+            ("m_war", ESPECIAL2) => {
+                self.guerra_pregunta = false;
+                self.guerra_si = false;
+            }
             ("m_war", ESPECIAL3) => self.guerra_si = !self.guerra_si,
             ("m_war", ESPECIAL4) => {
                 self.guerra_pregunta = false;
+                self.guerra_si = false;
                 self.fundir_salida();
             }
-            ("m_war", ESPECIAL) => {}
+            ("m_war", ESPECIAL) => self.guerra_si = false,
             ("m_mission", VOLVER) => {
                 let m = self.menus.pantallas[self.actual].elementos[0].opcion;
                 self.mision_refrescar(Some(m + 1));
@@ -1167,11 +1206,8 @@ impl Shell {
                 if self.guardar_desde_mision {
                     self.apuntar(true);
                 }
+                // Lo demás, según cómo vaya (`Save_Step`, [`Shell::guardado`]).
                 self.salidas.push(Salida::Guardar);
-                self.sin_guardar = false;
-                self.guardado = true;
-                self.sonido(SFX_ACEPTAR);
-                self.fundir_salida();
             }
             ("m_load", ESPECIAL) => self.salidas.push(Salida::Cargar),
             (_, SALIR) => self.fundir_salida(),
@@ -1190,6 +1226,8 @@ impl Shell {
         let c = self.cursor();
         match nombre {
             "m_title" => {
+                // Acabado el fundido, el fondo calla.
+                self.salidas.push(Salida::FondoTitulo(false));
                 if self.titulo_agotado {
                     return self.a_nombre("m_movie_demo");
                 }
@@ -1550,10 +1588,10 @@ impl Shell {
         let (base, n) = [(13, 5), (5, 4), (9, 4), (2, 3), (0, 2)][g.0];
         let frase = base + (self.rand() % n) as usize;
         self.nota = Progreso::calificar(&l, &r);
-        let truco = r.completo
-            && (self.progreso.truco_ganado(&l, Some(self.nota)).is_some()
-                || (self.progreso.medallas_nuevas(&l, Some(self.nota)) & MEDALLA_HONOR != 0
-                    && self.progreso.trucos & TRUCO_INVENCIBLE == 0));
+        // `PmEval_ShowComplete` no mira si se superó el nivel.
+        let truco = self.progreso.truco_ganado(&l, Some(self.nota)).is_some()
+            || (self.progreso.medallas_nuevas(&l, Some(self.nota)) & MEDALLA_HONOR != 0
+                && self.progreso.trucos & TRUCO_INVENCIBLE == 0);
         let medallas = if r.completo {
             self.progreso.medallas_nuevas(&l, Some(self.nota))
         } else {
