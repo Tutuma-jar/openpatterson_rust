@@ -62,6 +62,59 @@ const PROYECCION: i32 = 400;
 
 /// Mezcla de las chispas: B + F/4.
 const CUARTO: u8 = 3;
+/// Mezcla de la luz de la tobera del V2: B − F.
+const RESTA: u8 = 2;
+/// La CLUT de la luz de la tobera del V2, en (0x3F0, 0xF8).
+const LUZ_V2_CLUT: u16 = (0x3F0 >> 4) | (0xF8 << 6);
+
+/// Las imágenes del V2 (`V2_DrawParticles`): las del estallido mientras dura, con el fuego que se
+/// apaga tirando a rojo, y las del humo, grises con su brillo; como las de las explosiones, con su
+/// textura y su escala, y a `alpha` del paso siguiente.
+fn dibujos_v2(mundo: &Mundo, alpha: f32) -> Vec<crate::estallidos::Dibujo> {
+    use crate::estallidos::{Dibujo, TEXTURA_FUEGO, TEXTURA_HUMO};
+    use sim::v2::{ACABADA, SE_APAGA};
+    let mut out = Vec::new();
+    for v in mundo.objetos.iter().filter_map(|o| o.v2.as_deref()) {
+        let grupos = [
+            (&v.estallido, v.estallido_acabado, TEXTURA_FUEGO, true),
+            (&v.humo, v.humo_acabado, TEXTURA_HUMO, false),
+        ];
+        for (e, acabado, textura, fuego) in grupos {
+            if acabado {
+                continue;
+            }
+            let escala = (e.escala >> 4) as f32 / 4096.0;
+            for p in e.imagenes.iter().take(usize::from(e.cuenta)) {
+                if p.estado == ACABADA || p.espera > 0 {
+                    continue;
+                }
+                let b = (p.brillo >> 16) as u8;
+                let menos = |k: u8| {
+                    let c = b.wrapping_sub(k);
+                    if c > 0x80 { 0 } else { c }
+                };
+                let color = if fuego && p.estado == SE_APAGA {
+                    [b, menos(10), menos(15)]
+                } else {
+                    [b; 3]
+                };
+                let pos = Vec3::from(p.pos.map(|c| c as f32 / 65536.0))
+                    + Vec3::from(p.vel.map(|c| c as f32 / 65536.0)) * alpha;
+                out.push(Dibujo {
+                    pos,
+                    medio: [
+                        f32::from(p.ancho) * escala,
+                        f32::from(p.alto) * escala * 0x600 as f32 / 960.0,
+                    ],
+                    angulo: f32::from(p.angulo) * TAU_4096,
+                    color,
+                    textura,
+                });
+            }
+        }
+    }
+    out
+}
 
 pub struct Efectos {
     mesh: MeshId,
@@ -145,8 +198,13 @@ impl Efectos {
         let mut m = MeshData::new();
         let derecha = camara.right();
         let arriba = camara.forward().cross(derecha).normalize_or(Vec3::Y);
-        // El fuego y el humo de las explosiones, girados en el plano de la pantalla.
-        for d in self.estallidos.dibujos(alpha) {
+        // El fuego y el humo de las explosiones y del V2, girados en el plano de la pantalla.
+        for d in self
+            .estallidos
+            .dibujos(alpha)
+            .into_iter()
+            .chain(dibujos_v2(mundo, alpha))
+        {
             let (s, c) = d.angulo.sin_cos();
             let [mx, my] = d.medio;
             let u = derecha * (c * mx) + arriba * (s * my);
@@ -227,6 +285,41 @@ impl Efectos {
                         tpage: 0x3C0 >> 6,
                     }),
                     blend: None,
+                });
+            }
+        }
+        // La luz de la tobera del V2 (`V2_DrawParticles`): un cuadro vertical en sus ejes, de su medio
+        // ancho a cada lado y su alto bajo la tobera, que resta lo de detrás.
+        for o in &mundo.objetos {
+            let (Some(v), Some(e)) = (o.v2.as_deref(), mundo.entidades.get(o.entidad)) else {
+                continue;
+            };
+            if !v.luz {
+                continue;
+            }
+            let [x, y, z] = v.boca_local;
+            let (w, h) = (v.luz_medio as i16, v.luz_actual as i16);
+            let q = [
+                [x, y, z.wrapping_sub(w)],
+                [x, y, z.wrapping_add(w)],
+                [x, y.wrapping_add(h), z.wrapping_sub(w)],
+                [x, y.wrapping_add(h), z.wrapping_add(w)],
+            ];
+            let pos = [e.pos.x, e.pos.y, e.pos.z].map(|c| c.entero() as i16);
+            let rot = e.rot.map(|r| r.unidades() as i16);
+            let mat = render::escena::obj_matrix(pos, rot, v.escala);
+            let q = q.map(|c| a_i16(mat.transform_point3(Vec3::from(c.map(f32::from)))));
+            let uv = [[0xC0, 0xC0], [0xDF, 0xC0], [0xC0, 0xDF], [0xDF, 0xDF]];
+            for t in [[0, 1, 2], [1, 3, 2], [2, 1, 0], [2, 3, 1]] {
+                m.push(&Tri {
+                    pos: t.map(|i| q[i]),
+                    color: [[0x80; 3]; 3],
+                    tex: Some(TriTex {
+                        uv: t.map(|i| uv[i]),
+                        clut: LUZ_V2_CLUT,
+                        tpage: (0x3C0 >> 6) | (u16::from(RESTA) << 5),
+                    }),
+                    blend: Some(RESTA),
                 });
             }
         }
