@@ -50,6 +50,9 @@ pub struct Objeto {
     /// La clase de sus piezas (`ObjPart.kind`, `PART_*`), que cambia su orden 12: la de la
     /// ametralladora fija dice si se puede subir a ella (no con `PART_OFF`).
     pub piezas: i32,
+    /// Lo del V2: sus emisores y su luz.
+    #[serde(default)]
+    pub v2: Option<Box<crate::v2::EstadoV2>>,
 }
 
 /// Lo que la animación de un objeto del escenario pide al mundo: sus variables de sistema, los

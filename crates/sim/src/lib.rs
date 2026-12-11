@@ -31,6 +31,7 @@ pub mod recogible;
 pub mod sonido;
 pub mod suelo;
 pub mod trig;
+pub mod v2;
 
 pub use comando::{Comando, accion};
 pub use escenario::Escenario;

@@ -373,12 +373,24 @@ impl Mundo {
     /// definición; su caja empieza a chocar.
     pub fn add_objeto(&mut self, esc: &Escenario, def: u16) -> Option<Handle> {
         let d = esc.objetos.get(usize::from(def))?;
+        let pos = Vec3Fx::de_unidades(d.pos);
+        let rot = d.rot.map(|r| Angulo::de_unidades(i32::from(r)));
         let h = self.entidades.crear(Entidad {
-            pos: Vec3Fx::de_unidades(d.pos),
-            rot: d.rot.map(|r| Angulo::de_unidades(i32::from(r))),
+            pos,
+            rot,
             modelo: Some(d.modelo),
             anim: None,
             blanco: None,
+        });
+        // El V2, con su tobera en el mundo y sus emisores apagados (`V2_Create`).
+        let v2 = d.v2.map(|v| {
+            let p = [pos.x.0, pos.y.0, pos.z.0];
+            Box::new(crate::v2::EstadoV2::new(
+                v.boca,
+                v.escala,
+                p,
+                rot.map(|r| r.0),
+            ))
         });
         // La animación inicial, y un paso de ella (`Entity_SpawnPosed`).
         let mut anim = d.programas.as_ref().and_then(|m| {
@@ -404,6 +416,7 @@ impl Mundo {
             vel: [0; 3],
             rapidez: 0,
             piezas: d.arma_fija.map_or(0, |f| f.clase),
+            v2,
         });
         if self.objetos.last().is_some_and(|o| o.anim.is_some()) {
             self.animar_objeto(esc, self.objetos.len() - 1, false);
@@ -445,20 +458,38 @@ impl Mundo {
                     if let Some(o) = self.objetos.iter_mut().find(|o| o.entidad == h) {
                         o.giro = [3, 4, 5].map(|n| var(o, n).wrapping_shl(16));
                     }
+                    self.borrar_bits(h);
                 } else if esc
                     .objetos
                     .get(usize::from(self.objetos[k].def))
                     .is_some_and(|d| d.arma_fija.is_some())
                 {
                     self.paso_arma_fija(esc, k);
+                } else if self.objetos[k].v2.is_some() {
+                    self.paso_v2(esc, k);
+                    self.borrar_bits(h);
                 } else {
-                    self.mover_v2(esc, k);
                     self.animar_objeto(esc, k, true);
+                    self.borrar_bits(h);
                 }
                 if let Some(k) = self.objetos.iter().position(|o| o.entidad == h) {
                     self.mover_objeto(esc, k);
                 }
             }
+        }
+    }
+
+    /// `Obj_UpdateAll`: tras el `onUpdate` de un objeto se borran su estado y su petición. La
+    /// ametralladora fija no pasa por aquí (ver `docs/divergencias.md`).
+    fn borrar_bits(&mut self, h: Handle) {
+        if let Some(a) = self
+            .objetos
+            .iter_mut()
+            .find(|o| o.entidad == h)
+            .and_then(|o| o.anim.as_mut())
+        {
+            a.estado = 0;
+            a.peticion = 0;
         }
     }
 
@@ -509,7 +540,8 @@ impl Mundo {
     }
 
     /// La caja `caja` del objeto de la entidad `h` donde está ahora: la de los que se mueven
-    /// ([`crate::escenario::DefObjeto::mueve`]) sigue a su entidad; las demás, donde se hicieron.
+    /// ([`crate::escenario::DefObjeto::mueve`]) y la del V2 siguen a su entidad; las demás, donde se
+    /// hicieron.
     pub(crate) fn caja_de<'a>(
         &self,
         esc: &Escenario,
@@ -518,7 +550,10 @@ impl Mundo {
     ) -> std::borrow::Cow<'a, objetos::Caja> {
         use std::borrow::Cow;
         let def = caja.objeto.and_then(|d| esc.objetos.get(usize::from(d)));
-        let (Some(def), Some(e)) = (def.filter(|d| d.mueve), self.entidades.get(h)) else {
+        let (Some(def), Some(e)) = (
+            def.filter(|d| d.mueve || d.v2.is_some()),
+            self.entidades.get(h),
+        ) else {
             return Cow::Borrowed(caja);
         };
         let p = objetos::unidades(e.pos);
@@ -533,21 +568,31 @@ impl Mundo {
         Cow::Owned(c)
     }
 
-    /// `V2_StartDive`: el V2 se pone en alto al otro lado de su meta `meta` (15000 por encima) y cae hacia
-    /// ella; la petición 1 arranca la animación del picado.
+    /// `V2_StartDive`: el V2 se pone en alto al otro lado de su meta `meta` (15000 por encima), con el
+    /// morro hacia ella (`Vec_AnglesTo` y un cuarto de vuelta menos de cabeceo), y cae hacia ella;
+    /// apunta que vuela, la fase del bamboleo y su giro de partida (variables 2, 6, 7 y 8) y la
+    /// petición 1 arranca la animación del picado.
     pub(crate) fn picado_v2(&mut self, h: Handle, meta: [i16; 3]) {
+        use crate::v2::var;
         let Some(e) = self.entidades.get_mut(h) else {
             return;
         };
         let a = meta.map(i32::from);
         let p = [e.pos.x.0 >> 16, e.pos.y.0 >> 16, e.pos.z.0 >> 16];
         let b = [2 * a[0] - p[0], a[1] - 15000, 2 * a[2] - p[2]];
+        // `Vec_AnglesTo` de `b` a la meta: la guiñada y el cabeceo; el giro en z queda.
+        let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let h2 = (i64::from(d[0]) * i64::from(d[0]) + i64::from(d[2]) * i64::from(d[2])) as u64;
+        e.rot[1] = Angulo(crate::trig::ratan2(d[0], d[2]) << 16);
+        let cabeceo = -(crate::trig::ratan2(d[1], crate::trig::isqrt(h2) as i32) << 16);
+        e.rot[0] = Angulo(cabeceo.wrapping_add(0xFC00_0000_u32 as i32));
+        let (giro_x, giro_z) = (e.rot[0].0, e.rot[2].0);
         e.pos = Vec3Fx::new(
             crate::fijo::Fx(b[0] << 16),
             crate::fijo::Fx(b[1] << 16),
             crate::fijo::Fx(b[2] << 16),
         );
-        let d: [i64; 3] = std::array::from_fn(|k| i64::from(a[k] - b[k]));
+        let d: [i64; 3] = d.map(i64::from);
         let largo =
             crate::trig::isqrt((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) as u64).max(1) as i64;
         // `vel.y = -0x12C0000` en los ejes del cohete, que apunta a la meta: 300 por paso hacia ella.
@@ -555,30 +600,67 @@ impl Mundo {
         if let Some(o) = self.objetos.iter_mut().find(|o| o.entidad == h) {
             o.picado = Some(v);
             if let Some(an) = &mut o.anim {
+                an.poner_var(var::VUELA, 1);
+                an.poner_var(var::BAMBOLEO, 0);
+                an.poner_var(var::GIRO_X, giro_x);
+                an.poner_var(var::GIRO_Z, giro_z);
                 an.peticion |= 1;
             }
         }
     }
 
-    /// `V2_Update`: en picado avanza y, a menos de 0x226 del suelo, marca `ST_BUMPED`.
-    fn mover_v2(&mut self, esc: &Escenario, k: usize) {
-        let Some(o) = self.objetos.get(k) else {
+    /// `V2_Update` del objeto `k`: a menos de 0x226 del suelo, con la posición de antes de moverse,
+    /// marca `ST_BUMPED`; la tobera pasa al mundo; corre su programa; en vuelo avanza la fase del
+    /// bamboleo; y luego su humo, su estallido y su luz, que pueden sacudir la cámara. Al final se
+    /// mueve (`Obj_Move`): en picado, en línea recta hacia la meta.
+    fn paso_v2(&mut self, esc: &Escenario, k: usize) {
+        use crate::v2::var;
+        let h = self.objetos[k].entidad;
+        let Some(e) = self.entidades.get(h) else {
             return;
         };
-        let h = o.entidad;
-        let Some(e) = self.entidades.get_mut(h) else {
+        let (pos, rot) = (e.pos, e.rot.map(|r| r.0));
+        let cerca =
+            crate::suelo::suelo(esc, pos).is_some_and(|s| (pos.y.0 >> 16) - s.altura + 0x226 >= 0);
+        let o = &mut self.objetos[k];
+        if cerca && let Some(a) = o.anim.as_mut() {
+            a.estado |= crate::anim::st::CHOCO;
+        }
+        if let Some(v) = o.v2.as_mut() {
+            v.poner_boca([pos.x.0, pos.y.0, pos.z.0], rot);
+        }
+        self.animar_objeto(esc, k, true);
+        let Some(k) = self.objetos.iter().position(|o| o.entidad == h) else {
             return;
         };
-        if let Some(v) = o.picado {
+        let o = &mut self.objetos[k];
+        let mut sacudidas = Vec::new();
+        if let Some(a) = o.anim.as_mut() {
+            if a.vars.get(var::VUELA as usize).is_some_and(|&v| v != 0) {
+                let mut fase = a.vars.get(var::BAMBOLEO as usize).copied().unwrap_or(0);
+                if fase << 8 == 0x1000 {
+                    fase = 0;
+                }
+                a.poner_var(var::BAMBOLEO, fase.wrapping_add(1));
+            }
+            if let Some(v) = o.v2.as_mut() {
+                sacudidas = v.paso(&mut a.vars, &mut self.rand);
+            }
+        }
+        for s in sacudidas {
+            for j in &mut self.jugadores {
+                if s.si_quieta && j.sacudida != 0 {
+                    continue;
+                }
+                j.sacudir(s.amplitud, s.pasos);
+                j.vibrar(false, s.vibracion, 0x1E, 1);
+            }
+        }
+        let picado = self.objetos[k].picado;
+        if let (Some(v), Some(e)) = (picado, self.entidades.get_mut(h)) {
             e.pos.x.0 = e.pos.x.0.wrapping_add(v[0]);
             e.pos.y.0 = e.pos.y.0.wrapping_add(v[1]);
             e.pos.z.0 = e.pos.z.0.wrapping_add(v[2]);
-        }
-        let pos = e.pos;
-        let cerca =
-            crate::suelo::suelo(esc, pos).is_some_and(|s| (pos.y.0 >> 16) - s.altura + 0x226 >= 0);
-        if cerca && let Some(a) = self.objetos.get_mut(k).and_then(|o| o.anim.as_mut()) {
-            a.estado |= crate::anim::st::CHOCO;
         }
     }
 

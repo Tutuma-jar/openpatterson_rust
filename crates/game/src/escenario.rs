@@ -839,13 +839,13 @@ const TYPE_SPIN_PROP: i32 = 0x1771;
 /// Las cajas de choque de los objetos del nivel y los objetos del escenario (clases 2 y 6), con el
 /// escenario `esc` ya con sus zonas.
 ///
-/// - Los objetos con modelo (`Prop_Create`, `SolidProp_Create`) usan las esquinas 0 y 7 de su
-///   definición; las cajas sin modelo (`BoxProp_Create`), el tamaño de la entidad centrado en ella.
+/// - Los objetos con modelo (`Prop_Create`, `SolidProp_Create`, `V2_Create`) usan las esquinas 0 y 7
+///   de su definición; las cajas sin modelo (`BoxProp_Create`), el tamaño de la entidad centrado en ella.
 /// - Un `TYPE_PROP` a menos de 55 del suelo se pone en él: el original lo hace en la definición de la
 ///   entidad al crearlo, así que vale desde que el objeto se vuelve a crear.
 /// - La caja de un objeto del escenario solo choca mientras su guion lo tiene creado. Las de los
 ///   enemigos con un modelo de objeto chocan siempre. La de un `TYPE_SOLID_PROP` sigue a su entidad,
-///   que mueve su programa de animación (las puertas).
+///   que mueve su programa de animación (las puertas), y la del V2, que cae en picado.
 pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
     let mut cajas = Vec::new();
     let mut objetos = Vec::new();
@@ -870,7 +870,9 @@ pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
         let rot = [d.rot[0], d.rot[1], d.rot[2]];
         let esquina = |c: [i16; 4]| [c[0], c[1], c[2]];
         let lados = match def.kind {
-            TYPE_PROP | TYPE_SOLID_PROP => Some((esquina(def.corners[0]), esquina(def.corners[7]))),
+            TYPE_PROP | TYPE_SOLID_PROP | TYPE_V2 => {
+                Some((esquina(def.corners[0]), esquina(def.corners[7])))
+            }
             TYPE_BOX | TYPE_BOX2 => {
                 let h = s.map(|t| (i32::from(t).abs() >> 1) as i16);
                 Some((h.map(|t| -t), h))
@@ -923,10 +925,21 @@ pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
                 arma_fija: (def.kind == TYPE_FIXED_GUN)
                     .then(|| arma_fija(def))
                     .flatten(),
+                v2: (def.kind == TYPE_V2).then(|| v2(def)).flatten(),
             });
         }
     }
     (cajas, objetos)
+}
+
+/// La tobera del V2: el medio de los vértices 16 y 32 de su modelo (`V2_Create`), y su escala.
+fn v2(def: &ObjDef) -> Option<sim::v2::DefV2> {
+    let v = |i: usize| def.verts.get(i).map(|v| [v[0], v[1], v[2]]);
+    let (a, b) = (v(16)?, v(32)?);
+    Some(sim::v2::DefV2 {
+        boca: std::array::from_fn(|k| ((i32::from(a[k]) + i32::from(b[k])) >> 1) as i16),
+        escala: def.scale,
+    })
 }
 
 /// La pieza y el cañón de una ametralladora fija, que no tiene esqueleto: el centro de su primera

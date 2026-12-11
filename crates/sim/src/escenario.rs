@@ -144,11 +144,16 @@ pub struct DefObjeto {
     pub gira: bool,
     /// La ametralladora fija (`TYPE_FIXED_GUN`): su pieza y su cañón.
     pub arma_fija: Option<crate::arma_fija::DefArmaFija>,
+    /// El V2 (`TYPE_V2`): su tobera.
+    pub v2: Option<crate::v2::DefV2>,
 }
 
 /// `ObjDef.type` de la caja sin modelo que recibe daño (`TYPE_BOX`): los proyectiles la dañan y la
 /// atraviesan (`Projectile_OnTouch`).
 pub const TIPO_CAJA: i32 = 0x1777;
+
+/// `ObjDef.type` del cohete V2 (`TYPE_V2`).
+pub const TIPO_V2: i32 = 0x1774;
 
 impl DefObjeto {
     /// Los proyectiles la atraviesan dañándola: es una `TYPE_BOX`.
