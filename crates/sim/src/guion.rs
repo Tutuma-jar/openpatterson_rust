@@ -845,6 +845,7 @@ impl Mundo {
                 *o = None;
             }
         }
+        self.marcar_muerta(esc, h);
         self.enemigos.retain(|e| e.entidad != h);
         self.objetos.retain(|o| o.entidad != h);
         self.entidades.borrar(h);

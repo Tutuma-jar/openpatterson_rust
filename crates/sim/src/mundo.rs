@@ -59,6 +59,9 @@ pub struct Mundo {
     /// Lo que han cambiado los programas de los puntos de la escena (orden 53), en su orden; vacío
     /// hasta la primera vez.
     pub puntos: Vec<crate::enemigo::PuntoVivo>,
+    /// Las entidades de los soldados, perros y objetos que se borraron muertos (`ENT_DEAD`): ya no
+    /// vuelven en esta vida.
+    pub muertas: Vec<u16>,
     /// Dónde han dado las balas en el escenario en este paso, con la normal de lo tocado
     /// (`Projectile_Sparks`): solo para dibujar las chispas, fuera del estado guardado.
     #[serde(skip)]
@@ -106,6 +109,7 @@ impl Mundo {
             bucles: Vec::new(),
             siguiente_bucle: 1,
             puntos: Vec::new(),
+            muertas: Vec::new(),
             impactos: Vec::new(),
             restos: Vec::new(),
         }
@@ -810,6 +814,7 @@ impl Mundo {
         while k < self.enemigos.len() {
             if self.enemigos[k].anim.borrado {
                 let h = self.enemigos[k].entidad;
+                self.marcar_muerta(esc, h);
                 self.entidades.borrar(h);
                 self.enemigos.remove(k);
             } else {
@@ -1026,7 +1031,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xDF97_B652_DDA5_779C);
+        assert_eq!(m.huella(), 0x9442_6ACE_A02A_3E14);
     }
 
     #[test]

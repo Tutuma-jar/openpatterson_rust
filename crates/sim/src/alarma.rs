@@ -63,19 +63,36 @@ impl Mundo {
         nombra && self.muertas(esc).contains(&ent)
     }
 
-    /// Las entidades muertas (`ENT_DEAD`): las de los soldados, perros y objetos que han muerto.
+    /// Las entidades muertas (`ENT_DEAD`): las de los soldados, perros y objetos que se borraron
+    /// muertos ([`Self::marcar_muerta`]) y las de los objetos rotos que siguen ahí (divergencia: sus
+    /// programas, que en el original los acaban borrando, aquí no lo hacen).
     pub(crate) fn muertas(&self, esc: &Escenario) -> Vec<u16> {
-        let soldados = self
-            .enemigos
-            .iter()
-            .filter(|e| e.muerto())
-            .filter_map(|e| esc.soldados.get(usize::from(e.def)).map(|d| d.entidad));
         let objetos = self
             .objetos
             .iter()
             .filter(|o| o.muerto)
             .filter_map(|o| esc.objetos.get(usize::from(o.def)).map(|d| d.entidad));
-        soldados.chain(objetos).collect()
+        self.muertas.iter().copied().chain(objetos).collect()
+    }
+
+    /// Antes de borrar el objeto `h`: si es un soldado, un perro o un objeto muerto, su entidad queda
+    /// muerta (`Enemy_OnDelete`, `Obj_Delete`) para el resto de la vida.
+    pub(crate) fn marcar_muerta(&mut self, esc: &Escenario, h: Handle) {
+        let soldado = self
+            .enemigos
+            .iter()
+            .find(|e| e.entidad == h && e.muerto())
+            .and_then(|e| esc.soldados.get(usize::from(e.def)).map(|d| d.entidad));
+        let objeto = self
+            .objetos
+            .iter()
+            .find(|o| o.entidad == h && o.muerto)
+            .and_then(|o| esc.objetos.get(usize::from(o.def)).map(|d| d.entidad));
+        for e in soldado.into_iter().chain(objeto) {
+            if !self.muertas.contains(&e) {
+                self.muertas.push(e);
+            }
+        }
     }
 
     /// `Alarm_Start`: la alarma del último punto con el id `id`, con la sirena. Si ya suena una, la
