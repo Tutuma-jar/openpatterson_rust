@@ -294,6 +294,12 @@ struct Golpe {
     dir: [i32; 3],
     /// El arma del jugador que disparó el proyectil (`shotWeapon`), para las estadísticas.
     arma: Option<u8>,
+    /// Es un proyectil de un soldado o un perro (hereda `OBJ_ACTOR`): a otro soldado solo le quita
+    /// salud, sin tiro en la cabeza ni casco (`Enemy_OnDamage`).
+    de_actor: bool,
+    /// Es una bala o un perdigón, que suenan a carne al dar en un soldado (`Projectile_OnTouch`); lo que
+    /// estalla, no.
+    carne: bool,
 }
 
 impl Mundo {
@@ -618,31 +624,14 @@ impl Mundo {
             let p = self.proyectiles[i].clone();
             let punto = objetivos[k].piezas[pieza].pos;
             if clase == Clase::Cohete {
-                self.estallar(esc, p.pos, DISPERSION_OBJETO, true);
+                // Se queda donde toca (`Projectile_OnTouch`: `Obj_TraceMove`, que el cohete es
+                // `OBJ2_BULLET`), estalla ahí y además le da con su propio daño (`Obj_CollideAll`).
+                let en = mas_cercano(previo, hasta, punto);
+                self.estallar(esc, en, DISPERSION_OBJETO, true);
+                self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza));
                 return false;
             }
-            let dir = unitario(unidades_vel(p.vel)).map(i32::from);
-            self.danar(
-                esc,
-                objetivos[k].quien,
-                Golpe {
-                    pieza,
-                    clase: objetivos[k].piezas[pieza].clase,
-                    dano: p.dano,
-                    tipo: match p.tirador {
-                        Tirador::Jugador(_) => i32::from(p.arma),
-                        Tirador::Enemigo(_) => crate::enemigo::tipo::BALA_ENEMIGA,
-                    },
-                    explosion: None,
-                    previo: p.previo,
-                    pos: Vec3Fx::de_unidades(punto.map(|c| c as i16)),
-                    dir,
-                    arma: match p.tirador {
-                        Tirador::Jugador(_) => Some(p.arma),
-                        Tirador::Enemigo(_) => None,
-                    },
-                },
-            );
+            self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza));
             return false;
         }
         if let Some((o, punto)) = objeto {
@@ -674,7 +663,12 @@ impl Mundo {
                         .tono(0x1_0000, 0x7FFF)
                         .alcance(3),
                 );
-                self.marcas.poner(c.punto, c.normal);
+                // Dejan marca las balas del jugador y los perdigones (`OBJ2_LEAVES_DECAL`); las de los
+                // soldados, no.
+                let p = &self.proyectiles[i];
+                if matches!(p.tirador, Tirador::Jugador(_)) || clase == Clase::Perdigon {
+                    self.marcas.poner(c.punto, c.normal);
+                }
                 self.impactos.push((c.punto, c.normal));
             }
             return false;
@@ -692,8 +686,11 @@ impl Mundo {
         p.previo = p.pos;
         p.pos += p.vel;
         let (previo, pos, tirador) = (p.previo, p.pos, p.tirador);
-        if trazar(objetivos, previo, pos, tirador, Clase::Granada).is_some() {
+        if let Some((k, pieza)) = trazar(objetivos, previo, pos, tirador, Clase::Granada) {
+            // Estalla al tocarlo y además le da con su propio daño (`Grenade_OnDamage`).
+            let p = self.proyectiles[i].clone();
             self.estallar(esc, pos, DISPERSION_OBJETO, false);
+            self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza));
             return false;
         }
         let p = &mut self.proyectiles[i];
@@ -848,6 +845,8 @@ impl Mundo {
                                 pos: ex.pos,
                                 dir: [0, 0, 0x1000],
                                 arma: None,
+                                de_actor: false,
+                                carne: false,
                             },
                         );
                     }
@@ -991,6 +990,7 @@ impl Mundo {
                 desde: g.previo,
                 centro,
                 frente,
+                de_actor: g.de_actor,
             };
             let mut sonidos = Vec::new();
             let antes = en.c.vida;
@@ -1007,8 +1007,9 @@ impl Mundo {
             if murio {
                 st.baja(g.arma);
             }
-            // La carne (`rand() >> 15` siempre es 0: solo la primera muestra).
-            if g.tipo != crate::enemigo::tipo::EXPLOSION {
+            // La carne, solo en los soldados y con balas y perdigones (`rand() >> 15` siempre es 0: solo
+            // la primera muestra).
+            if g.carne && en.clase == crate::escenario::ClaseActor::Soldado {
                 let _ = self.rand.rand();
                 let s = crate::sonido::Sonido::new(
                     0,
@@ -1118,6 +1119,60 @@ fn unidades_vel(v: Vec3Fx) -> [i32; 3] {
 
 /// El tramo de `desde` a `hasta` contra las piezas de los blancos (`Obj_RayPartsFromPrev`), sin el
 /// jugador `tirador`: el blanco más cercano (`OBJ2_FIRST_HIT`) y la pieza.
+/// El golpe del proyectil `p` en la pieza `pieza` de `o`, con el daño del proyectil.
+fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
+    let punto = o.piezas[pieza].pos;
+    Golpe {
+        pieza,
+        clase: o.piezas[pieza].clase,
+        dano: p.dano,
+        tipo: tipo_de(p),
+        explosion: None,
+        previo: p.previo,
+        pos: Vec3Fx::de_unidades(punto.map(|c| c as i16)),
+        dir: unitario(unidades_vel(p.vel)).map(i32::from),
+        arma: match p.tirador {
+            Tirador::Jugador(_) => Some(p.arma),
+            Tirador::Enemigo(_) => None,
+        },
+        de_actor: matches!(p.tirador, Tirador::Enemigo(_)),
+        carne: matches!(p.clase, Clase::Bala | Clase::Perdigon),
+    }
+}
+
+/// El tipo del objeto del proyectil (`Obj.type`), que el soldado guarda en `VAR_HURT_BY`: toda granada
+/// es `TYPE_GRENADE` (`Grenade_Create`) y todo cohete `TYPE_ROCKET`; las balas de los soldados,
+/// `TYPE_ENEMY_BULLET`; las del jugador, `TYPE_PELLET` con los subfusiles, el BAR y la escopeta y
+/// `TYPE_BULLET` con las demás (`Player_Fire`).
+fn tipo_de(p: &Proyectil) -> i32 {
+    use crate::armas::tipo as arma;
+    use crate::enemigo::tipo;
+    match (p.clase, p.tirador) {
+        (Clase::Granada, _) => tipo::GRANADA,
+        (Clase::Cohete, _) => tipo::COHETE,
+        (_, Tirador::Enemigo(_)) => tipo::BALA_ENEMIGA,
+        (Clase::Perdigon, _) => tipo::PERDIGON,
+        _ if matches!(p.arma, arma::SUBFUSIL | arma::THOMPSON | arma::BAR) => tipo::PERDIGON,
+        _ => tipo::BALA,
+    }
+}
+
+/// El punto del tramo de `desde` a `hasta` más cercano a `c` (unidades): donde el proyectil toca la
+/// pieza.
+fn mas_cercano(desde: Vec3Fx, hasta: Vec3Fx, c: [i32; 3]) -> Vec3Fx {
+    let a = unidades(desde).map(i64::from);
+    let b = unidades(hasta).map(i64::from);
+    let v: [i64; 3] = std::array::from_fn(|k| b[k] - a[k]);
+    let largo: i64 = v.iter().map(|x| x * x).sum();
+    if largo == 0 {
+        return desde;
+    }
+    let t: i64 = (0..3).map(|k| (i64::from(c[k]) - a[k]) * v[k]).sum();
+    let t = t.clamp(0, largo);
+    let p: [i16; 3] = std::array::from_fn(|k| (a[k] + v[k] * t / largo) as i16);
+    Vec3Fx::de_unidades(p)
+}
+
 fn trazar(
     objetivos: &[Objetivo],
     desde: Vec3Fx,

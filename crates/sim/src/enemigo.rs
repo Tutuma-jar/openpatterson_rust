@@ -31,7 +31,11 @@ use crate::trig::{ratan2, rcos, rsin};
 pub mod tipo {
     pub const JUGADOR: i32 = 1;
     pub const EXPLOSION: i32 = 0x31;
+    pub const COHETE: i32 = 0x13F1;
+    pub const GRANADA: i32 = 0x13F3;
     pub const BALA_ENEMIGA: i32 = 0x13F4;
+    pub const BALA: i32 = 0x13F6;
+    pub const PERDIGON: i32 = 0x13F7;
     pub const SOLDADO: i32 = 0x1402;
     pub const PERRO: i32 = 0x1405;
 }
@@ -561,6 +565,8 @@ pub struct Herida {
     pub desde: Vec3Fx,
     pub centro: [i32; 3],
     pub frente: [i32; 2],
+    /// Viene de un proyectil de un soldado o un perro: solo quita salud.
+    pub de_actor: bool,
 }
 
 /// Lo que un personaje hace a los demás en su paso: se aplica después.
@@ -1348,6 +1354,7 @@ impl Enemigo {
             desde,
             centro,
             frente,
+            de_actor,
         } = *g;
         let estaba = self.muerto();
         let antes = self.c.vida;
@@ -1370,6 +1377,16 @@ impl Enemigo {
             if self.anim.var(evar::VIDA, &anim::Sistema::default()) != -1 {
                 let pct = (i64::from(self.c.vida) * 100 / i64::from(self.c.vida_max)) as i32;
                 set(&mut self.anim, evar::VIDA, pct);
+            }
+            return !estaba && self.muerto();
+        }
+        // De otro soldado o perro: el daño sin más; si muere, la salud a 0.
+        if de_actor {
+            if self.muerto() || self.c.vida < 0 {
+                if self.anim.var(evar::VIDA, &anim::Sistema::default()) != -1 {
+                    set(&mut self.anim, evar::VIDA, 0);
+                }
+                self.c.vida = 0;
             }
             return !estaba && self.muerto();
         }
