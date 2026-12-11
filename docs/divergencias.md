@@ -113,7 +113,7 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Las balas salen del ojo.** `Player_UpdateAim` hace salir el proyectil del cañón cuando la mira
   queda lejos y del ojo cuando queda cerca; aquí sale siempre del ojo hacia la mira, sin el punto de
   mira contra las esferas de los objetos. El recorrido hasta la mira no choca con el escenario
-  (`noCollide`), como en el original.
+  (`noCollide`), pero sí con los objetos, como en el original.
 - **La granada**, con física simplificada: cae con la gravedad del original (la suya, 3 por paso² y 10
   tras rebotar, más los 2 de `Obj_Move`, hasta 75 por paso), rebota en el triángulo que toca perdiendo
   un tercio y rueda (al menos a 30 por paso al empezar, a la mitad si choca rodando) frenando por el

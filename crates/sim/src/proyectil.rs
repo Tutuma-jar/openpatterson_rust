@@ -622,12 +622,10 @@ impl Mundo {
         if let Some(c) = pared {
             hasta = Vec3Fx::de_unidades(c.punto);
         }
-        // Los objetos del escenario también lo paran (`Obj_CollideAll` con su caja).
-        let objeto = if p.sin_choque == 0 {
-            self.objeto_en(esc, previo, hasta)
-        } else {
-            None
-        };
+        // Los objetos del escenario también lo paran (`Obj_CollideAll` con su caja), también mientras
+        // va hacia la mira: `noCollide` solo le quita los recogibles y la escena
+        // (`Projectile_AimFromCamera`).
+        let objeto = self.objeto_en(esc, previo, hasta);
         if let Some((_, punto)) = objeto {
             hasta = punto;
         }
