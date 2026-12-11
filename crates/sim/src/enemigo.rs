@@ -587,6 +587,17 @@ pub struct Salida {
     /// cantidad, dónde y con qué giro (16.16).
     pub sueltas: Vec<(u32, u8, Vec3Fx, [i32; 3])>,
     pub sonidos: Vec<crate::sonido::Sonido>,
+    /// Los mensajes a los guiones de sus programas, en su orden.
+    pub mensajes: Vec<Mensaje>,
+}
+
+/// Un mensaje del programa de un personaje a los guiones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mensaje {
+    /// `Msg_Send` con él como emisor (orden 67, `AnimCmd_SendMsgSelf`).
+    Mandar { msg: i32, de: Handle },
+    /// `Msg_SendMessageDirectly` al guion del objeto `a` (orden 72, `AnimCmd_SendMsg`).
+    Directo { msg: i32, a: Handle },
 }
 
 /// Lo que cambia de un punto de la escena (`ScenePoint`): la variable de su guion (`scriptVar`) y
@@ -2660,8 +2671,12 @@ impl Entorno for Ctx<'_> {
                 }
                 Some(2)
             }
-            // Mensajes a los guiones: llegan con la máquina de guiones.
-            0x43 => Some(0),
+            // `AnimCmd_SendMsgSelf`.
+            0x43 => {
+                let msg = ev(a, self, 1, hw);
+                self.sal.mensajes.push(Mensaje::Mandar { msg, de: self.yo });
+                Some(0)
+            }
             0x44 => {
                 let modo = hb;
                 if modo == 0 || modo == 1 {
@@ -2724,7 +2739,14 @@ impl Entorno for Ctx<'_> {
                 }
                 Some(2)
             }
-            0x48 => Some(1),
+            // `AnimCmd_SendMsg`: el original lo atiende ya; aquí, tras el paso de los personajes.
+            0x48 => {
+                let msg = ev(a, self, 1, hw);
+                if let Some(h) = de_referencia(ev(a, self, 2, arg(0))) {
+                    self.sal.mensajes.push(Mensaje::Directo { msg, a: h });
+                }
+                Some(1)
+            }
             0x49 => {
                 let p = ev(a, self, 1, arg(0));
                 if self.vista.alarma < 0 && self.sal.alarma.is_none() {

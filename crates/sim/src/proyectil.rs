@@ -1066,8 +1066,11 @@ impl Mundo {
             for s in sonidos {
                 self.sonar(esc, s);
             }
-            // `Msg_SendMessageDirectly(obj, 0, MSG_HURT)`: le ha dado un proyectil.
-            self.mensaje_directo(esc, Some(h), None, crate::guion::msg::HURT);
+            // `Msg_SendMessageDirectly(obj, 0, MSG_HURT)`: le ha dado un proyectil (`IS_PROJECTILE`,
+            // los tipos 0x13F0 a 0x13F9), no una explosión.
+            if (0x13F0..0x13FA).contains(&g.tipo) {
+                self.mensaje_directo(esc, Some(h), None, crate::guion::msg::HURT);
+            }
             return;
         }
         let Some(b) = self.entidades.get_mut(h).and_then(|e| e.blanco.as_mut()) else {

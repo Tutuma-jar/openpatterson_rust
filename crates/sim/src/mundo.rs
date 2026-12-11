@@ -708,6 +708,16 @@ impl Mundo {
             let rot = rot.map(|r| Angulo::de_unidades(r >> 16));
             self.soltar(esc, tipo, pos, rot, cantidad);
         }
+        for m in sal.mensajes {
+            match m {
+                enemigo::Mensaje::Mandar { msg, de } => {
+                    self.mandar(esc, msg, Some(de), None, None, None);
+                }
+                enemigo::Mensaje::Directo { msg, a } => {
+                    self.mensaje_directo(esc, Some(a), None, msg);
+                }
+            }
+        }
     }
 
     /// `Enemy_AlertStep`: el último compañero apuntado en la voz de alerta la oye si ve al que la da.
