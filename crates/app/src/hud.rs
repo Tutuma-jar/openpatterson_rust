@@ -5,6 +5,7 @@
 //! del nivel (páginas de x 0x3C0).
 
 use assets::armas::Tables;
+use assets::bsd::ObjDef;
 use render::{Prim2d, Tex2d};
 use sim::Mundo;
 use sim::armas::tipo;
@@ -43,8 +44,12 @@ const AVISO_COLOR: [u8; 3] = [10, 8, 4];
 /// Centro de la mira (`crossX`, `crossY`) y su color.
 const MIRA_COLOR: [u8; 3] = [0x80, 0x20, 0x20];
 
+/// El modelo de la máscara de la mira telescópica (`Player_Init`: `ObjDef_Find(0x3C8662)`).
+pub const MODELO_MASCARA: u32 = 0x3C_8662;
+
 /// Las primitivas del HUD del jugador `yo`, de la de debajo a la de encima. En `pausa`, sin el anillo,
-/// las flechas ni la aguja (`HitIndicator_Draw`: `g_Paused`).
+/// las flechas ni la aguja (`HitIndicator_Draw`: `g_Paused`). `mascara` es el modelo de la máscara de
+/// la mira telescópica del nivel ([`MODELO_MASCARA`]), si lo tiene.
 pub fn primitivas(
     mundo: &Mundo,
     esc: &Escenario,
@@ -52,6 +57,7 @@ pub fn primitivas(
     yo: usize,
     pausa: bool,
     destello: Option<u8>,
+    mascara: Option<&ObjDef>,
 ) -> Vec<Prim2d> {
     let mut out = Vec::new();
     // El destello de pantalla (`ScreenFlash_Draw`): toda la pantalla sumando su gris, en la escena,
@@ -70,10 +76,21 @@ pub fn primitivas(
         return out;
     };
     let arma = j.armas.arma(&esc.armas).map(|d| d.tipo);
-    // La mira (entrada 1 de la tabla de orden: debajo de lo demás); con la mira telescópica, no
-    // (`Player_Draw`: `PL_SCOPE_MASK`).
-    if j.armas.apuntando && !j.armas.mira && j.muerte == 0 {
-        mira(&mut out, arma, j.cruz.map(|c| c as i16));
+    // La mira (entrada 1 de la tabla de orden: debajo de lo demás); con la mira telescópica, su
+    // máscara (`Player_Draw`: `PL_SCOPE_MASK`).
+    if j.armas.mira && j.muerte == 0 {
+        if let Some(def) = mascara {
+            mascara_mira(&mut out, def);
+        }
+    } else if j.armas.apuntando && j.muerte == 0 {
+        // Con las armas de tiro a tiro, en el punto al que apunta, proyectado (`Player_DrawAimCross`):
+        // la mira llevada al mundo con el retroceso subiéndola (`Player_UpdateAim`); con una animación
+        // que suelta la mira, en el último sitio, que es el mismo.
+        let mut cruz = j.cruz.map(|c| c as i16);
+        if j.modo(esc) == sim::jugador::modo::APUNTAR_TIRO {
+            cruz[1] = cruz[1].wrapping_sub((j.armas.retroceso >> 16) as i16);
+        }
+        mira(&mut out, arma, cruz);
     }
     // Entrada 0: lo último que se enlaza se dibuja primero. El icono, la aguja, las flechas, el anillo,
     // el fundido y encima los textos.
@@ -331,6 +348,31 @@ fn anillo(out: &mut Vec<Prim2d>, vida: i32) {
         out.push(segmentos[2 * k]);
         out.push(segmentos[2 * k + 1]);
     }
+}
+
+/// La máscara de la mira telescópica (`Player_DrawScope`): los triángulos de color por vértice de su
+/// modelo, con una matriz fija (escala 0x780/0x1000 en Y y a 0xC9 de la cámara) y la distancia de
+/// proyección 400, alrededor del centro de la pantalla. Van todos a la entrada 1 de la tabla de orden:
+/// se dibujan al revés.
+fn mascara_mira(out: &mut Vec<Prim2d>, def: &ObjDef) {
+    let Some(tris) = &def.tris_colored else {
+        return;
+    };
+    let proyectar = |i: u16| {
+        let v = def.verts.get(usize::from(i)).copied().unwrap_or_default();
+        let (x, y) = (i32::from(v[0]), (i32::from(v[1]) * 0x780) >> 12);
+        let z = (i32::from(v[2]) + 0xC9).max(1);
+        [0x100 + x * 400 / z, 0x78 + y * 400 / z].map(|c| c.clamp(-1024, 1023) as i16)
+    };
+    let color = |i: u16| {
+        let c = def.colors.get(usize::from(i)).copied().unwrap_or(0);
+        [c as u8, (c >> 8) as u8, (c >> 16) as u8]
+    };
+    out.extend(tris.iter().rev().map(|t| Prim2d::G3 {
+        xy: t.map(proyectar),
+        colors: t.map(color),
+        blend: None,
+    }));
 }
 
 /// La mira al apuntar (`Player_DrawCrosshair`): cuatro trazos alrededor de (`crossX`, `crossY`), que se

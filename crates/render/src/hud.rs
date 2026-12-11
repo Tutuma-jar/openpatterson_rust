@@ -38,6 +38,12 @@ pub enum Prim2d {
         color: [u8; 3],
         blend: Option<u8>,
     },
+    /// `POLY_G3`: triángulo con un color en cada vértice, degradado entre ellos.
+    G3 {
+        xy: [[i16; 2]; 3],
+        colors: [[u8; 3]; 3],
+        blend: Option<u8>,
+    },
     /// `POLY_F4`: cuadrilátero de color plano, con los vértices en el orden de la PS1 (arriba a la
     /// izquierda, arriba a la derecha, abajo a la izquierda, abajo a la derecha): triángulos 0-1-2 y
     /// 1-3-2.
@@ -191,6 +197,11 @@ fn emit(prim: &Prim2d, verts: &mut Vec<HudVertex>) -> (Option<u8>, bool) {
         Prim2d::F3 { xy, color, blend } => {
             let f = flags(blend, false);
             verts.extend(xy.map(|p| plain(pos(p), color, f)));
+            (blend, false)
+        }
+        Prim2d::G3 { xy, colors, blend } => {
+            let f = flags(blend, false);
+            verts.extend([0, 1, 2].map(|k| plain(pos(xy[k]), colors[k], f)));
             (blend, false)
         }
         Prim2d::F4 { xy, color, blend } => {

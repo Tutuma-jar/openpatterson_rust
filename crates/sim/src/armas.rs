@@ -235,7 +235,14 @@ impl Entorno for EntornoArma<'_> {
                     0
                 };
                 let zonas = a.arg(1, mk, arg(0), self);
-                poner_piezas(self.piezas, self.partes, zonas, clase, radio, dano.wrapping_shl(16));
+                poner_piezas(
+                    self.piezas,
+                    self.partes,
+                    zonas,
+                    clase,
+                    radio,
+                    dano.wrapping_shl(16),
+                );
                 // En el jugador, las clases de golpe cuentan uno (`Player_CountMelee`).
                 if es_golpe(clase) {
                     self.golpes += 1;

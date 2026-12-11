@@ -278,6 +278,7 @@ escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/sha
 | V | modo vuelo, sin gravedad ni choques: ahí E y Q suben y bajan y Mayús va 4 veces más rápido |
 | clic izquierdo (con el ratón capturado) | disparar; mantenido, sigue disparando con las armas que lo permiten |
 | clic derecho o X | apuntar (pies quietos; con el fusil de francotirador, la mira telescópica) |
+| clic central o Z | volver a centrar la mira movida con las flechas |
 | R | recargar |
 | Tab | cambiar de arma |
 | Retroceso | volver al punto de inicio |

@@ -635,6 +635,8 @@ impl Visor {
             (Key::KeyR, accion::USAR),
             (Key::Tab, accion::ENFUNDAR),
             (Key::KeyX, accion::APUNTAR),
+            // `CTL_FREE_AIM`: con la mira movida, la vuelve al centro.
+            (Key::KeyZ, accion::APUNTAR_LIBRE),
         ] {
             if input.held(k) || input.pressed(k) {
                 c.acciones |= a;
@@ -648,6 +650,9 @@ impl Visor {
             }
             if input.button(MouseButton::Right) || input.clicked(MouseButton::Right) {
                 c.acciones |= accion::APUNTAR;
+            }
+            if input.button(MouseButton::Middle) || input.clicked(MouseButton::Middle) {
+                c.acciones |= accion::APUNTAR_LIBRE;
             }
         }
         if self.window.grabbed() {
@@ -992,6 +997,7 @@ impl Visor {
                 self.yo,
                 pausa,
                 destello,
+                e.nivel.bsd.obj_def(hud::MODELO_MASCARA),
             );
             if let Some(m) = &self.pausa {
                 p.extend(m.primitivas(&e.mundo, &e.nivel.tablas));

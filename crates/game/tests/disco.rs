@@ -1020,7 +1020,10 @@ fn la_camara_de_la_muerte() {
         }
         let c = m.jugadores[0].camara.as_ref().expect("la cámara");
         assert!(c.acabada(), "{causa}: la animación no acabó");
-        assert!(m.jugadores[0].arma_caida, "{causa}: el arma sigue a la vista");
+        assert!(
+            m.jugadores[0].arma_caida,
+            "{causa}: el arma sigue a la vista"
+        );
         // La vida nueva llega antes que la reaparición por su cuenta de varios jugadores.
         assert!(m.jugadores[0].muerte > 1, "{causa}");
         // El ojo empieza a la altura del jugador y acaba cerca del suelo de la cámara (como poco, a
@@ -1411,7 +1414,10 @@ fn el_culatazo_quita_salud() {
     let r = usize::from(m.jugadores[0].armas.ranura);
     m.jugadores[0].armas.municion[r] = 0;
     m.jugadores[0].armas.cargador[r] = 0;
-    assert_eq!(m.jugadores[0].armas.piezas[0].dano, sim::armas::DANO_CULATAZO);
+    assert_eq!(
+        m.jugadores[0].armas.piezas[0].dano,
+        sim::armas::DANO_CULATAZO
+    );
     let j = m.jugadores[0].entidad;
     let vida = m.enemigos[0].c.vida;
     let mut pulsar = false;
@@ -1452,4 +1458,38 @@ fn el_culatazo_quita_salud() {
     );
     // Sin balas no hay disparos ni aciertos.
     assert_eq!(m.estadisticas.aciertos, 0);
+}
+
+/// La máscara de la mira telescópica (`Player_Init`: `ObjDef_Find(0x3C8662)`): los niveles con el
+/// rifle de francotirador traen su modelo, de triángulos de color por vértice.
+#[test]
+fn la_mascara_de_la_mira() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let mut con_rifle = 0;
+    for id in game::campana::niveles() {
+        let nivel = game::nivel::cargar(&mut disc, &id).expect("cargar el nivel");
+        let esc = escenario::escenario(&nivel);
+        if !esc
+            .armas
+            .iter()
+            .any(|d| d.tipo == sim::armas::tipo::FRANCOTIRADOR)
+        {
+            continue;
+        }
+        con_rifle += 1;
+        let def = nivel.bsd.obj_def(0x3C_8662).expect(&id);
+        let tris = def.tris_colored.as_ref().expect(&id);
+        assert!(!tris.is_empty(), "{id}");
+        assert!(
+            tris.iter()
+                .flatten()
+                .all(|&i| usize::from(i) < def.verts.len() && usize::from(i) < def.colors.len()),
+            "{id}"
+        );
+    }
+    assert!(con_rifle > 0);
 }
