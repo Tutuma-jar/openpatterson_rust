@@ -1803,7 +1803,9 @@ impl Mundo {
             let contado =
                 if perro { herido } else { cambio } && self.contar_acierto(arma, g.contado);
             let st = &mut self.estadisticas;
-            if cambio {
+            // Las zonas, solo en los soldados y no con un proyectil de otro soldado, con el que
+            // `Enemy_OnDamage` vuelve antes; `Dog_OnDamage` no las cuenta.
+            if cambio && !perro && !g.de_actor {
                 st.zona(g.pieza, explosion);
             }
             if murio {
@@ -1812,9 +1814,10 @@ impl Mundo {
             for s in sonidos {
                 self.sonar(esc, s);
             }
-            // `Msg_SendMessageDirectly(obj, 0, MSG_HURT)`: le ha dado un proyectil (`IS_PROJECTILE`,
-            // los tipos 0x13F0 a 0x13F9), no una explosión.
-            if (0x13F0..0x13FA).contains(&g.tipo) {
+            // `Msg_SendMessageDirectly(obj, 0, MSG_HURT)`: al soldado (`Dog_OnDamage` no lo manda) le
+            // ha dado un proyectil (`IS_PROJECTILE`, los tipos 0x13F0 a 0x13F9) que no es de un soldado
+            // o un perro (`OBJ_ACTOR`), no una explosión.
+            if !perro && !g.de_actor && (0x13F0..0x13FA).contains(&g.tipo) {
                 self.mensaje_directo(esc, Some(h), None, crate::guion::msg::HURT);
             }
             return contado;
