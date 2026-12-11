@@ -150,7 +150,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   vivo más cercano, y el jugador que guarda su programa (la variable 0x1F de su primera animación)
   pasa a ser ese mismo. Con un jugador es lo mismo que el original.
 - **Se dan por dibujados.** `SYS_DRAWN` dice si la cámara dibujó al soldado en el fotograma anterior;
-  la simulación no tiene cámara (y con varios jugadores no habría una), así que vale siempre 1.
+  la simulación no tiene cámara (y con varios jugadores no habría una), así que vale siempre 1. Por
+  lo mismo, lo que les queda fuera de la vista antes de borrarse (`QRY_OFFSCREEN`) vale 0.
 - **Sin sondeo de paredes** (`Ai_ProbeWalls`) en la conducta que rodea obstáculos: el soldado se desliza
   por las paredes con el choque de siempre. Los objetos que tapan la vista (`OBJ2_BLOCKS_SIGHT`) no se
   miran al ver: solo el escenario.

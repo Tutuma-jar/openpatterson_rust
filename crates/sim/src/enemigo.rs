@@ -537,6 +537,8 @@ pub struct Vista {
     pub alerta: [i32; 3],
     /// El alcance cercano común (`g_EnemyNearRange`): un tercio del del primer soldado.
     pub cerca: Option<i32>,
+    /// Las entidades muertas (`ENT_DEAD`).
+    pub muertas: Vec<u16>,
 }
 
 impl Vista {
@@ -3004,6 +3006,10 @@ impl Ctx<'_> {
 
     /// Si un punto sirve de cobertura contra el jugador (`POINT_COVER`).
     fn cobertura(&self, idx: i32, pt: &crate::escenario::PuntoEscena) -> i32 {
+        // Con su entidad muerta, ya no cubre.
+        if pt.id != 0 && u16::try_from(pt.entidad).is_ok_and(|e| self.vista.muertas.contains(&e)) {
+            return 0x7FFF;
+        }
         let pos = if self.c.ia.ocupado == idx {
             self.c.ia.destino
         } else {

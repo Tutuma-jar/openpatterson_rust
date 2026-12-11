@@ -883,13 +883,15 @@ impl Animador {
                 let var = self.arg(1, mk, o.arg(0), s);
                 let v = self.arg(2, mk, o.arg(1), s);
                 let x = self.var(var, s);
-                self.poner_var(
+                // `Obj_XorVar` y demás: con `Obj_SetVar`, también las de sistema.
+                self.poner_var_en(
                     var,
                     match o.op() {
                         0x28 => x ^ v,
                         0x29 => x | v,
                         _ => x & v,
                     },
+                    s,
                 );
                 Sig::Avanza(2)
             }
@@ -1074,5 +1076,44 @@ pub fn largo(op: usize, w0: u32) -> u32 {
         0x2B | 0x32 | 0x34 | 0x35 | 0x3F | 0x40 | 0x46 => 2,
         0x33 | 0x37 => 5,
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// Apunta lo que se escribe en las variables de sistema; la 9 vale 6.
+    #[derive(Default)]
+    struct Registro {
+        escrito: Vec<(i32, i32)>,
+    }
+
+    impl Entorno for Registro {
+        fn sistema(&self, n: i32) -> i32 {
+            if n == 9 { 6 } else { 0 }
+        }
+
+        fn poner_sistema(&mut self, n: i32, v: i32) {
+            self.escrito.push((n, v));
+        }
+    }
+
+    #[test]
+    fn xor_or_y_and_escriben_tambien_las_de_sistema() {
+        let m = Modelo::default();
+        let mut a = Animador::new(&m, 0);
+        let mut e = Registro::default();
+        let mut r = Rand::new(1);
+        let _ = a.orden(
+            &m,
+            0,
+            &[0x29 << 24, (VAR_SISTEMA + 9) as u32, 1],
+            &mut e,
+            &mut r,
+        );
+        assert_eq!(e.escrito, vec![(9, 7)]);
+        let _ = a.orden(&m, 0, &[0x28 << 24, 3, 5], &mut e, &mut r);
+        assert_eq!(a.vars[3], 5);
     }
 }

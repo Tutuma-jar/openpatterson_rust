@@ -40,6 +40,9 @@ pub struct Mundo {
     pub alerta: Alerta,
     pub alarma: i32,
     pub cerca: Option<i32>,
+    /// El número del siguiente soldado (`g_NextEnemyId`, un byte): los perros llevan todos el mismo
+    /// (`g_DogInstances`, que nadie cambia: 0).
+    pub siguiente_soldado: u8,
     /// La alarma que suena (`g_pAlarmObj`).
     pub sirena: Option<crate::alarma::Alarma>,
     /// Los guiones del nivel.
@@ -94,6 +97,7 @@ impl Mundo {
             alerta: Alerta::default(),
             alarma: -1,
             cerca: None,
+            siguiente_soldado: 0,
             sirena: None,
             guiones: crate::guion::Guiones::default(),
             sonidos: Vec::new(),
@@ -560,10 +564,17 @@ impl Mundo {
             anim: None,
             blanco: None,
         });
-        let instancia = self.enemigos.len() as i32;
+        let instancia = match d.clase {
+            crate::escenario::ClaseActor::Soldado => {
+                let n = self.siguiente_soldado;
+                self.siguiente_soldado = n.wrapping_add(1);
+                i32::from(n)
+            }
+            crate::escenario::ClaseActor::Perro => 0,
+        };
         match Enemigo::new(esc, def, h, instancia) {
             Some(mut e) => {
-                let vista = self.vista();
+                let vista = self.vista(esc);
                 let blanco = enemigo::blanco(&vista, e.c.pos);
                 let mut sal = Salida {
                     puntos: std::mem::take(&mut self.puntos),
@@ -587,7 +598,7 @@ impl Mundo {
     }
 
     /// Lo que ven los personajes en este paso: los jugadores y los demás personajes.
-    pub(crate) fn vista(&self) -> Vista {
+    pub(crate) fn vista(&self, esc: &Escenario) -> Vista {
         let mut otros = Vec::new();
         for (i, j) in self.jugadores.iter().enumerate() {
             let Some(e) = self.entidades.get(j.entidad) else {
@@ -634,6 +645,7 @@ impl Mundo {
             alarma: self.alarma,
             alerta: self.alerta.pos,
             cerca: self.cerca,
+            muertas: self.muertas(esc),
         }
     }
 
@@ -645,7 +657,7 @@ impl Mundo {
             return;
         }
         self.paso_alerta(esc);
-        let mut vista = self.vista();
+        let mut vista = self.vista(esc);
         let mut sal = Salida {
             puntos: std::mem::take(&mut self.puntos),
             ..Default::default()
@@ -921,7 +933,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x8517_62F4_246C_DD0B);
+        assert_eq!(m.huella(), 0x77E0_23C6_AB39_3163);
     }
 
     #[test]

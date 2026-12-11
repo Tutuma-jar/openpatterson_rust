@@ -60,20 +60,22 @@ impl Mundo {
             .entidades
             .get(usize::from(ent))
             .is_some_and(|d| d.var5 == p.id as i16);
-        nombra
-            && (self.enemigos.iter().any(|e| {
-                e.muerto()
-                    && esc
-                        .soldados
-                        .get(usize::from(e.def))
-                        .is_some_and(|d| d.entidad == ent)
-            }) || self.objetos.iter().any(|o| {
-                o.muerto
-                    && esc
-                        .objetos
-                        .get(usize::from(o.def))
-                        .is_some_and(|d| d.entidad == ent)
-            }))
+        nombra && self.muertas(esc).contains(&ent)
+    }
+
+    /// Las entidades muertas (`ENT_DEAD`): las de los soldados, perros y objetos que han muerto.
+    pub(crate) fn muertas(&self, esc: &Escenario) -> Vec<u16> {
+        let soldados = self
+            .enemigos
+            .iter()
+            .filter(|e| e.muerto())
+            .filter_map(|e| esc.soldados.get(usize::from(e.def)).map(|d| d.entidad));
+        let objetos = self
+            .objetos
+            .iter()
+            .filter(|o| o.muerto)
+            .filter_map(|o| esc.objetos.get(usize::from(o.def)).map(|d| d.entidad));
+        soldados.chain(objetos).collect()
     }
 
     /// `Alarm_Start`: la alarma del último punto con el id `id`, con la sirena. Si ya suena una, la

@@ -1250,7 +1250,7 @@ impl Mundo {
     fn danar_enemigo(&mut self, esc: &Escenario, h: Handle, g: Golpe) {
         if let Some(k) = self.enemigos.iter().position(|e| e.entidad == h) {
             let centro = unidades(g.pos);
-            let vista = self.vista();
+            let vista = self.vista(esc);
             let blanco = crate::enemigo::blanco(&vista, self.enemigos[k].c.pos);
             let frente = crate::enemigo::frente(&vista, blanco);
             let en = &mut self.enemigos[k];
@@ -1346,6 +1346,24 @@ impl Mundo {
         let j = &mut self.jugadores[i];
         j.causa = g.tipo;
         j.herir(escalar(dano, g.clase));
+        // `HitIndicator_Show` (`Obj_Hurt`): de dónde venía el causante, en el espacio de la vista;
+        // también sin perder salud.
+        let m = rot_yxz([0, -guinada, 0]);
+        let v = unidades(g.previo).map(|c| c as i16);
+        let w = unidades(g.pos).map(|c| c as i16);
+        let d = girar(&m, std::array::from_fn(|k| v[k].wrapping_sub(w[k])));
+        let (x, z) = (d[0], d[2]);
+        if z.abs() < x.abs() {
+            if x < 0 {
+                j.golpes[2] = PASOS_FLECHA;
+            } else {
+                j.golpes[3] = PASOS_FLECHA;
+            }
+        } else if z < 0 {
+            j.golpes[1] = PASOS_FLECHA;
+        } else if z > 0 {
+            j.golpes[0] = PASOS_FLECHA;
+        }
         if j.vida == antes {
             return;
         }
@@ -1373,24 +1391,6 @@ impl Mundo {
                 esc,
                 Sonido::new(0, n, Some(h), pos, 0x2_0000).tono(0x1_0000, 0x7FFF),
             );
-        }
-        let j = &mut self.jugadores[i];
-        // `HitIndicator_Show`: de dónde venía el causante, en el espacio de la vista.
-        let m = rot_yxz([0, -guinada, 0]);
-        let v = unidades(g.previo).map(|c| c as i16);
-        let w = unidades(g.pos).map(|c| c as i16);
-        let d = girar(&m, std::array::from_fn(|k| v[k].wrapping_sub(w[k])));
-        let (x, z) = (d[0], d[2]);
-        if z.abs() < x.abs() {
-            if x < 0 {
-                j.golpes[2] = PASOS_FLECHA;
-            } else {
-                j.golpes[3] = PASOS_FLECHA;
-            }
-        } else if z < 0 {
-            j.golpes[1] = PASOS_FLECHA;
-        } else if z > 0 {
-            j.golpes[0] = PASOS_FLECHA;
         }
     }
 }
