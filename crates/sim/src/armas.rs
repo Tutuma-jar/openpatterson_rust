@@ -44,6 +44,10 @@ pub mod banderas {
 pub const VIDA_MAX: i32 = 0x80_0000;
 /// Disparadores por canal del objeto del jugador (`Player_Create`).
 pub const DISPARADORES: usize = 0x14;
+/// Dónde está la mira en la pantalla de 512×240 (`crossX`, `crossY` de `Player_Init`): 11 líneas por
+/// debajo del centro (0x78), y con el lanzacohetes, otra.
+pub const MIRA: (i16, i16) = (0x100, 0x83);
+pub const MIRA_COHETE: (i16, i16) = (0x10E, 0x73);
 /// Zum sin apuntar, con la mira telescópica y apuntando con un arma que acerca (`Player_Update`).
 pub const ZOOM_NORMAL: i32 = 0x190;
 pub const ZOOM_MIRA: i32 = 0x98F;

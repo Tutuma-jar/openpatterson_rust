@@ -41,7 +41,6 @@ const AVISO: [i16; 2] = [10, 0x46];
 const AVISO_PASOS: u16 = 0xB;
 const AVISO_COLOR: [u8; 3] = [10, 8, 4];
 /// Centro de la mira (`crossX`, `crossY`) y su color.
-const MIRA: (i16, i16) = (0x100, 0x83);
 const MIRA_COLOR: [u8; 3] = [0x80, 0x20, 0x20];
 
 /// Las primitivas del HUD del jugador `yo`, de la de debajo a la de encima.
@@ -317,10 +316,14 @@ fn anillo(out: &mut Vec<Prim2d>, vida: i32) {
     }
 }
 
-/// La mira al apuntar (`Player_DrawCrosshair`): cuatro trazos alrededor del centro; la del
-/// lanzacohetes, otra; con las granadas, ninguna.
+/// La mira al apuntar (`Player_DrawCrosshair`): cuatro trazos alrededor de (`crossX`, `crossY`); la del
+/// lanzacohetes, otra y en otro sitio; con las granadas, ninguna.
 fn mira(out: &mut Vec<Prim2d>, arma: Option<u8>) {
-    let (x, y) = MIRA;
+    let (x, y) = if arma == Some(tipo::BAZOOKA) {
+        sim::armas::MIRA_COHETE
+    } else {
+        sim::armas::MIRA
+    };
     let linea = |a: [i16; 2], b: [i16; 2]| Prim2d::LineF2 {
         a,
         b,

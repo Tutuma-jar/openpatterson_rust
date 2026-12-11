@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::armas::{Disparo, tipo};
+use crate::armas::{Disparo, MIRA, tipo};
 use crate::entidad::Handle;
 use crate::escenario::Escenario;
 use crate::fijo::{Angulo, Fx, Vec3Fx};
@@ -430,8 +430,10 @@ impl Mundo {
         let ojo = mas(e.pos, [0, j.ojo << 16, 0]);
         let guinada = e.rot[1].unidades();
         let cabeceo = j.cabeceo.unidades();
-        // El retroceso sube la mira: (recoil >> 16) líneas de pantalla con el zum en curso.
-        let alto = (j.armas.retroceso >> 16) * 64 / 25;
+        // La mira está 11 líneas por debajo del centro de la pantalla y el retroceso la sube (recoil >> 16)
+        // líneas, con el zum en curso (`Player_UpdateAim`: crossY − (0x78 + recoil)). Las balas solo
+        // salen con la mira normal: la del lanzacohetes no las apunta.
+        let alto = ((j.armas.retroceso >> 16) + 0x78 - i32::from(MIRA.1)) * 64 / 25;
         let cabeceo_mira = cabeceo + ratan2(alto, j.armas.zoom.max(1));
         let zoom = j.armas.zoom;
         let tirador = Tirador::Jugador(i as u8);
@@ -1237,7 +1239,8 @@ mod tests {
         let mut m = Mundo::new(1);
         m.add_jugador(inicio(0, 0));
         let h = m.entidades.crear(Entidad {
-            pos: Vec3Fx::de_unidades([0, 0, 1200]),
+            // La mira va 11 líneas por debajo del centro: a 1200, unas 84 unidades más abajo.
+            pos: Vec3Fx::de_unidades([0, 84, 1200]),
             rot: [Angulo(0); 3],
             modelo: Some(7),
             anim: Some(Anim {
@@ -1260,8 +1263,9 @@ mod tests {
         let b = m.entidades.get(h).unwrap().blanco.unwrap();
         assert!(b.muerto);
         assert_eq!(b.vida, 0);
-        // La bala no deja marca: dio en el blanco.
-        assert!(m.marcas.lista.is_empty());
+        // Las balas que dan en el blanco no dejan marca; las de después, que bajan hacia la mira, dan en
+        // el suelo más allá.
+        assert!(m.marcas.lista.iter().all(|x| x.punto[2] > 1200));
     }
 
     #[test]
