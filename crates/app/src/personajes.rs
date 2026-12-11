@@ -400,6 +400,10 @@ pub struct ArmaFp {
     boca: Option<Vec3>,
     /// Ha disparado en este paso.
     fogonazo: bool,
+    /// Cuánto sube el arma hacia la mira levantada por el retroceso (radianes) y a cuánto va
+    /// (`Player_UpdateAim`).
+    inclinacion: f32,
+    meta: f32,
 }
 
 impl ArmaFp {
@@ -453,6 +457,12 @@ impl ArmaFp {
         }
         self.visible = true;
         self.fogonazo = j.armas.fogonazo;
+        // `Player_UpdateAim`: el arma gira hacia el blanco de la mira, que el retroceso sube
+        // (crossY − (0x78 + recoil)); el giro llega en el paso siguiente y el cabeceo, a 7/8 cada paso.
+        self.inclinacion += (self.meta - self.inclinacion) * 7.0 / 8.0;
+        let zoom = j.armas.zoom.max(1) as f32;
+        let alto = |r: i32| ((r + 0x78 - i32::from(sim::armas::MIRA.1)) * 64) as f32 / 25.0 / zoom;
+        self.meta = alto(j.armas.retroceso >> 16).atan() - alto(0).atan();
     }
 
     pub fn mesh(&self) -> Option<MeshId> {
@@ -466,7 +476,7 @@ impl ArmaFp {
         let mesh = self.mesh.filter(|_| self.visible)?;
         Some(Draw {
             mesh,
-            model: Self::a_mundo(camera),
+            model: self.a_mundo(camera),
         })
     }
 
@@ -474,12 +484,14 @@ impl ArmaFp {
     /// cámara a la altura del ojo).
     pub fn fogonazo(&self, camera: &render::Camera) -> Option<Vec3> {
         let boca = self.boca.filter(|_| self.visible && self.fogonazo)?;
-        Some(Self::a_mundo(camera).transform_point3(boca))
+        Some(self.a_mundo(camera).transform_point3(boca))
     }
 
     /// Del espacio del modelo del arma al mundo.
-    fn a_mundo(camera: &render::Camera) -> Mat4 {
+    fn a_mundo(&self, camera: &render::Camera) -> Mat4 {
         let k = 3.0 * PROYECCION_MANOS / PROYECCION;
-        camera.view().inverse() * Mat4::from_scale(Vec3::new(k, -k, 1.0))
+        camera.view().inverse()
+            * Mat4::from_scale(Vec3::new(k, -k, 1.0))
+            * Mat4::from_rotation_x(self.inclinacion)
     }
 }
