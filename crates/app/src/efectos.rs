@@ -269,18 +269,25 @@ impl Efectos {
             }
         }
         // Las trazadoras: una línea de un punto de la pantalla de 240 de la posición anterior a la de
-        // ahora (`Projectile_DrawTracer`).
+        // ahora (`Projectile_DrawTracer`). No se dibuja con la punta detrás de la cámara o a 8192 o más
+        // de profundidad, ni con la cola detrás.
+        let adelante = camara.forward();
+        let hondo = |p: Vec3| (p - camara.pos).dot(adelante);
         for p in &mundo.proyectiles {
             if matches!(p.clase, Clase::Bala | Clase::Perdigon) {
                 let punta = Vec3::from(p.pos.to_f32());
-                let cola = Vec3::from(p.previo.to_f32());
+                // Tras su primer paso, la bala del soldado sale de la boca (`PROJ_FROM_START`).
+                let cola = Vec3::from(p.salida.map_or(p.previo, |(s, _)| s).to_f32());
+                let z = hondo(punta);
+                if z < 0.0 || z >= 8192.0 || hondo(cola) <= 0.0 {
+                    continue;
+                }
                 linea(&mut m, camara, punta, cola, TRAZADORA);
             }
         }
         // El humo de los cohetes (`Projectile_DrawSmoke`): cada bocanada, un cuadro de la pantalla que
         // sube desde su punto, más pequeño cuanto más lejos (en línea con la profundidad) y que crece y
         // se oscurece al apagarse. Sumando y sin su imagen, que no está en la VRAM de los niveles.
-        let adelante = camara.forward();
         for b in mundo
             .proyectiles
             .iter()
@@ -304,12 +311,23 @@ impl Efectos {
             cuadro(&mut m, p + v * 0.5, u, v * 0.5, [gris; 3], SUMA);
         }
         // Las marcas: el agujero de bala (`Decal_InitPrim`: 28×32 en (0x3E0, 0xC0), CLUT en (0x3E0,
-        // 0xFC), gris 0x50, opaco) en sus esquinas, un poco fuera de la pared.
+        // 0xFC), gris 0x50, opaco) en sus esquinas, un poco fuera de la pared. Solo por delante y no
+        // más lejos de lo que pinta `Decals_Draw` (`(3·máx + mín) / 16` de la profundidad de las
+        // esquinas, por 4, por debajo de 0x200).
         for marca in &mundo.marcas.lista {
             let n = Vec3::from(marca.normal.map(f32::from)).normalize_or_zero();
-            let q = marca
-                .esquinas
-                .map(|c| a_i16(Vec3::from(c.map(f32::from)) + n * 1.5));
+            let esquinas = marca.esquinas.map(|c| Vec3::from(c.map(f32::from)));
+            if (camara.pos - esquinas[0]).dot(n) <= 0.0 {
+                continue;
+            }
+            let z = esquinas.map(hondo);
+            let (lo, hi) = z
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(a, b), &z| (a.min(z), b.max(z)));
+            if lo <= 0.0 || (hi * 3.0 + lo) / 16.0 / 4.0 >= 512.0 {
+                continue;
+            }
+            let q = esquinas.map(|c| a_i16(c + n * 1.5));
             let [u0, v0] = MARCA_UV;
             let (u1, v1) = (u0 + MARCA_LADO[0], v0 + MARCA_LADO[1]);
             let uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
@@ -453,6 +471,7 @@ mod tests {
             rodando: false,
             choco: false,
             humo: None,
+            salida: None,
         });
         let efectos = Efectos::new(&mut gpu);
         let camara = Camera::default();

@@ -615,6 +615,15 @@ pub fn armas_enemigo(nivel: &Nivel) -> Vec<ArmaEnemigo> {
         .map(|w| ArmaEnemigo {
             modelo: w.model,
             cohete: w.kind == assets::armas::ENEMY_ROCKET,
+            atras: w.barrel_rear,
+            boca: w.barrel_tip,
+            cana: nivel.bsd.obj_def(w.model).and_then(|d| {
+                let v = |i: i32| {
+                    let v = d.verts.get(usize::try_from(i).ok()?)?;
+                    Some([v[0], v[1], v[2]])
+                };
+                Some([v(w.barrel_rear)?, v(w.barrel_tip)?])
+            }),
             espera: i32::from(w.shot_wait),
             espera_azar: w.shot_wait_rnd,
             rafaga: i32::from(w.burst),

@@ -227,9 +227,10 @@ pub struct AnimTextura {
 }
 
 /// Las articulaciones de un personaje que mira la simulación: la raíz (0, el centro de la esfera de
-/// límites del soldado: `boundJoint`), el ojo (0xD, `AiBlock.eyeJoint`), las de los acoples (arma en
+/// límites del soldado: `boundJoint`), la 2 y la 0xA (la boca y la cola del cañón de quien lleva
+/// cohete: `g_EnemyWeapons`), el ojo (0xD, `AiBlock.eyeJoint`), las de los acoples (arma en
 /// 0x15, casco en 0xD y granada en 0x11: `Enemy_Create`) y las que les dan sus programas (3, 8 y 9).
-pub const JUNTAS: [u16; 7] = [0, 3, 8, 9, 0xD, 0x11, 0x15];
+pub const JUNTAS: [u16; 9] = [0, 2, 3, 8, 9, 0xA, 0xD, 0x11, 0x15];
 
 /// Una articulación en un fotograma: dónde queda y su giro (4.12, `inl_QuatToMatrix` de su cuaternión).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -322,6 +323,12 @@ pub struct DefSoldado {
 pub struct ArmaEnemigo {
     pub modelo: u32,
     pub cohete: bool,
+    /// Los puntos de atrás y de la boca del cañón (`barrelRear`, `barrelTip`): del cohete, dos
+    /// articulaciones del soldado; de la bala, dos vértices del modelo del arma, que van en `cana` (en
+    /// su espacio) si el nivel lo tiene.
+    pub atras: i32,
+    pub boca: i32,
+    pub cana: Option<[[i16; 3]; 2]>,
     pub espera: i32,
     pub espera_azar: i32,
     pub rafaga: i32,

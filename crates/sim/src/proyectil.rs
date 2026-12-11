@@ -128,6 +128,10 @@ pub struct Proyectil {
     /// La estela de humo del cohete (`PROJ_SMOKE`); se crea en su primer paso.
     #[serde(default)]
     pub humo: Option<Box<Humo>>,
+    /// La bala del soldado retrasada hacia él (`PROJ_FROM_START`): de dónde salió (`startPos`), para que
+    /// su trazadora salga de ahí tras su primer paso; y si ya lo ha dado.
+    #[serde(default)]
+    pub salida: Option<(Vec3Fx, bool)>,
 }
 
 /// Una bocanada de humo (`SmokePuff`): dónde está, su velocidad (16.16) y los pasos que le quedan.
@@ -464,6 +468,7 @@ pub(crate) fn granada(
         rodando: false,
         choco: false,
         humo: None,
+        salida: None,
     }
 }
 
@@ -887,6 +892,7 @@ impl Mundo {
             rodando: false,
             choco: false,
             humo: None,
+            salida: None,
         };
         // La dirección de cada uno sin la dispersión, para el retroceso de `WEAPON_PULL_BACK`.
         let mut ejes = Vec::new();
@@ -1046,6 +1052,10 @@ impl Mundo {
     /// Devuelve si sigue.
     fn paso_proyectil(&mut self, esc: &Escenario, i: usize, objetivos: &[Objetivo]) -> bool {
         let p = &mut self.proyectiles[i];
+        p.salida = match p.salida {
+            Some((s, false)) => Some((s, true)),
+            _ => None,
+        };
         p.vida = p.vida.saturating_sub(1);
         if p.vida == 0 {
             return false;

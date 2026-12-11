@@ -25,7 +25,7 @@ use crate::proyectil::{self, Clase, Proyectil, Tirador};
 use crate::rand::Rand;
 use crate::rayo;
 use crate::suelo::suelo;
-use crate::trig::{ratan2, rcos, rsin};
+use crate::trig::{isqrt, ratan2, rcos, rsin};
 
 /// Tipos de objeto (`TYPE_*`).
 pub mod tipo {
@@ -2174,7 +2174,7 @@ impl Ctx<'_> {
             << 16;
         if estado == efire::UNA {
             if w.cohete {
-                let mut t = self.tiro(f, Some(blanco), Clase::Cohete, 0x82, DANO_COHETE);
+                let mut t = self.tiro(f, &w, Some(blanco), Clase::Cohete, 0x82, DANO_COHETE);
                 let c = rand.con_signo(spread);
                 let g = rand.con_signo(spread);
                 t.desviar(c, g);
@@ -2182,7 +2182,7 @@ impl Ctx<'_> {
                 self.sonido_arma(&w, 3);
             } else {
                 let rap = (rand.rand() % 70) as i32 + 0x258;
-                let mut t = self.tiro(f, Some(blanco), Clase::Bala, rap, dano);
+                let mut t = self.tiro(f, &w, Some(blanco), Clase::Bala, rap, dano);
                 self.retroceder(&mut t);
                 let c = if j.agachado {
                     media(rand, spread)
@@ -2226,7 +2226,7 @@ impl Ctx<'_> {
         }
         let hacia = (estado != efire::DELANTE).then_some(blanco);
         if w.cohete {
-            let mut t = self.tiro(f, hacia, Clase::Cohete, 0x96, DANO_COHETE);
+            let mut t = self.tiro(f, &w, hacia, Clase::Cohete, 0x96, DANO_COHETE);
             if hacia.is_some() {
                 let c = rand.con_signo(spread);
                 let g = rand.con_signo(spread);
@@ -2235,7 +2235,7 @@ impl Ctx<'_> {
             self.sal.proyectiles.push(t.p);
         } else {
             let rap = (rand.rand() % 70) as i32 + 0x258;
-            let mut t = self.tiro(f, hacia, Clase::Bala, rap, dano);
+            let mut t = self.tiro(f, &w, hacia, Clase::Bala, rap, dano);
             self.retroceder(&mut t);
             if hacia.is_some() {
                 let (c, g) = if j.agachado {
@@ -2258,31 +2258,71 @@ impl Ctx<'_> {
         }
     }
 
-    /// Un proyectil desde la boca del arma (la mano, en la foto) hacia `hacia` o, sin él, hacia donde
-    /// mira el personaje (`Projectile_Aim`).
+    /// Los puntos de atrás y de la boca del cañón en el mundo (`Weapon_GetBarrelPoints`): de la bala,
+    /// los vértices del arma que lleva en la mano (el acople 0) con su matriz; del cohete, dos
+    /// articulaciones suyas. Sin ellos, la mano de la pose y su giro.
+    fn cana(&self, f: Option<&Foto>, w: &ArmaEnemigo) -> Option<[[i32; 3]; 2]> {
+        let p = unidades(self.c.pos);
+        if w.cohete {
+            let f = f?;
+            let m = rot_yxz(angulos(self.c.rot));
+            let mundo = |j: i32| -> Option<[i32; 3]> {
+                let v = girar(&m, f.punto(j, [0; 3])?.map(|x| x as i16));
+                Some(std::array::from_fn(|k| p[k] + v[k]))
+            };
+            return Some([mundo(w.atras)?, mundo(w.boca)?]);
+        }
+        let [atras, boca] = w.cana?;
+        let a = self.c.acoples.first().filter(|a| a.modelo != 0)?;
+        // `Attachment_VertWorldPos`: puesto, con su matriz; si no, con su giro.
+        let m = if a.junta != 0 && a.flags & att::VISTO != 0 {
+            a.m
+        } else {
+            rot_yxz(a.rot.map(|r| r >> 16))
+        };
+        let base = a.pos.map(|c| c >> 16);
+        let mundo = |v: [i16; 3]| -> [i32; 3] {
+            let r = girar(&m, v);
+            std::array::from_fn(|k| base[k] + r[k])
+        };
+        Some([mundo(atras), mundo(boca)])
+    }
+
+    /// Un proyectil desde la boca del arma hacia `hacia` o, sin él, en la dirección del cañón
+    /// (`Projectile_Aim` con `Vec_AnglesTo`).
     fn tiro(
         &self,
         f: Option<Foto>,
+        w: &ArmaEnemigo,
         hacia: Option<[i32; 3]>,
         clase: Clase,
         rapidez: i32,
         dano: i32,
     ) -> Tiro {
-        let m = rot_yxz(angulos(self.c.rot));
-        let off = self.c.acoples.first().map_or([0; 3], |a| a.offset);
-        let mano = f
-            .and_then(|f| f.punto(MANO, off))
-            .unwrap_or([0, -0xA0, 0x30]);
-        let w = girar(&m, mano.map(|x| x as i16));
-        let p = unidades(self.c.pos);
-        let boca: [i32; 3] = std::array::from_fn(|k| p[k] + w[k]);
-        let (g, c) = match hacia {
-            Some(t) => {
-                let d = resta(t, boca);
-                let h = aprox([d[0], 0, d[2]]);
-                (ratan2(d[0], d[2]), ratan2(-d[1], h))
+        let angulos_a = |desde: [i32; 3], hasta: [i32; 3]| {
+            let d = resta(hasta, desde);
+            let h = isqrt((i64::from(d[0]).pow(2) + i64::from(d[2]).pow(2)) as u64) as i32;
+            (ratan2(d[0], d[2]), -ratan2(d[1], h))
+        };
+        let (boca, (g, c)) = match self.cana(f.as_ref(), w) {
+            Some([atras, boca]) => (
+                boca,
+                hacia.map_or_else(|| angulos_a(atras, boca), |t| angulos_a(boca, t)),
+            ),
+            None => {
+                let m = rot_yxz(angulos(self.c.rot));
+                let off = self.c.acoples.first().map_or([0; 3], |a| a.offset);
+                let mano = f
+                    .and_then(|f| f.punto(MANO, off))
+                    .unwrap_or([0, -0xA0, 0x30]);
+                let v = girar(&m, mano.map(|x| x as i16));
+                let p = unidades(self.c.pos);
+                let boca: [i32; 3] = std::array::from_fn(|k| p[k] + v[k]);
+                let a = hacia.map_or((self.c.rot[1] >> 16, self.c.rot[0] >> 16), |t| {
+                    angulos_a(boca, t)
+                });
+                (boca, a)
             }
-            None => (self.c.rot[1] >> 16, self.c.rot[0] >> 16),
         };
         let pos = Vec3Fx::new(Fx(boca[0] << 16), Fx(boca[1] << 16), Fx(boca[2] << 16));
         Tiro {
@@ -2305,6 +2345,7 @@ impl Ctx<'_> {
                 rodando: false,
                 choco: false,
                 humo: None,
+                salida: None,
             },
             guinada: g,
             cabeceo: c,
@@ -2312,10 +2353,12 @@ impl Ctx<'_> {
         }
     }
 
-    /// `Bullet_PullBack`: la bala retrocede tres cuartos de su distancia en planta al tirador.
+    /// `Bullet_PullBack`: la bala retrocede tres cuartos de su distancia en planta al tirador; su
+    /// trazadora saldrá de la boca (`PROJ_FROM_START`).
     fn retroceder(&self, t: &mut Tiro) {
         let dir = proyectil::direccion(t.guinada, t.cabeceo);
         let p = &mut t.p;
+        p.salida = Some((p.pos, false));
         let b = unidades(p.pos);
         let s = unidades(self.c.pos);
         let mut dist = aprox([b[0] - s[0], 0, b[2] - s[2]]);
