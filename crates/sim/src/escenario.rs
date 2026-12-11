@@ -139,6 +139,9 @@ pub struct DefObjeto {
     /// `Obj_Move` lo mueve con su giro y su velocidad (no tiene `OBJ_FROZEN`: `TYPE_ANIM_PROP`,
     /// `TYPE_SOLID_PROP`).
     pub mueve: bool,
+    /// Gira según sus variables 3 a 5 y se borra cuando la 6 baja de la 2 (`AnimSpinProp_Update`,
+    /// tipo 0x1771).
+    pub gira: bool,
 }
 
 /// Todo lo fijo del nivel que usa la simulación.

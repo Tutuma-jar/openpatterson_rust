@@ -1152,3 +1152,66 @@ fn la_granada_sale_de_la_mano() {
     assert!((300 * 300..380 * 380).contains(&largo), "{d:?}");
     assert!((40..90).contains(&d[1]), "{d:?}");
 }
+
+/// El objeto giratorio de 1_1 (tipo 0x1771, `AnimSpinProp_Update`) corre su programa en el modo que le
+/// da el `var5` de su entidad (en 1_1, el 1, que no gira); en el modo 2 gira con sus variables 3 a 5.
+#[test]
+fn el_objeto_giratorio_de_1_1() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: false,
+    };
+    let gira = |o: &&sim::objetos::Objeto| esc.objetos[usize::from(o.def)].gira;
+    let vars = |m: &sim::Mundo| {
+        m.objetos
+            .iter()
+            .find(gira)
+            .and_then(|o| o.anim.as_ref())
+            .map(|a| a.vars[..6].to_vec())
+    };
+    let giro = |m: &sim::Mundo| {
+        m.objetos
+            .iter()
+            .find(gira)
+            .and_then(|o| m.entidades.get(o.entidad))
+            .map(|e| e.rot.map(|r| r.0))
+    };
+    let mut m = partida::crear(&nivel, &a);
+    m.paso(&esc, &[Comando::default()]);
+    let v = vars(&m).expect("no se ha creado");
+    assert_eq!(v[1], 1, "{v:?}");
+    let antes = giro(&m);
+    for _ in 0..20 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    assert!(
+        vars(&m).expect("se ha borrado")[2] > v[2],
+        "su programa no corre"
+    );
+    assert_eq!(giro(&m), antes);
+    // En el modo 2, gira.
+    let mut m = partida::crear(&nivel, &a);
+    if let Some(o) = m
+        .objetos
+        .iter_mut()
+        .find(|o| esc.objetos[usize::from(o.def)].gira)
+    {
+        o.anim.as_mut().expect("su programa").vars[1] = 2;
+    }
+    let antes = giro(&m);
+    for _ in 0..150 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    assert_ne!(giro(&m), antes);
+}

@@ -160,14 +160,15 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   cola. Aquí se crean todos los que piden los guiones, en el momento, y no se borran por no verse.
 - **Los acoples se colocan en la simulación** (arma en la mano, casco, granada): su posición depende de
   la pose, que aquí calcula la simulación en vez de quien dibuja. Lo que sueltan cae a sus pies.
-- **Las explosiones de los guiones** (`Entity_SpawnEffect`) no hacen daño ni sueltan restos ni humo: se
-  ven y suenan. Las fuentes de humo (efecto 2) no se crean.
+- **Las explosiones de los guiones** (`Entity_SpawnEffect`) no hacen daño: se ven, suenan, sueltan sus
+  restos y la grande (efecto 4) destella la pantalla. Las fuentes de humo (efecto 2) no se crean.
 - **Los recogibles de mensaje** (clases 15–19) mandan su mensaje con su entidad como emisor: el objeto
   del recogible, que es el emisor en el original, aquí no existe.
 - **Los objetos del escenario** (`PROP`, `ANIM_PROP`, `SOLID_PROP`, `V2`, `FIXED_GUN`…) los crean los
   guiones, como en el original, salvo en un nivel sin guiones, donde se crean todos al cargar. De sus
   programas de animación solo corren los sonidos y los mensajes (`SendMsgSelf`); el `FIXED_GUN` no
-  dispara. Las balas que dan en un objeto se paran en su caja (el original mira el segmento contra la
+  dispara ni se monta. El objeto que gira (tipo 0x1771) corre su programa en el modo del `var5` de su
+  entidad, gira con sus variables 3 a 5 y se borra cuando la 6 baja de la 2, como en el original. Las balas que dan en un objeto se paran en su caja (el original mira el segmento contra la
   caja del objeto en `Obj_Move`) y las explosiones lo dañan si su esfera toca la caja.
 - **El V2 cae en línea recta** hacia su meta (`V2_StartDive`), a 300 unidades por paso desde el punto
   15000 por encima al otro lado de ella, sin el bamboleo ni el giro de `V2_Update`.

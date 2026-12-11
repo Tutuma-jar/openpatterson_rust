@@ -331,10 +331,17 @@ impl Mundo {
             blanco: None,
         });
         // La animación inicial, y un paso de ella (`Entity_SpawnPosed`).
-        let anim = d.programas.as_ref().and_then(|m| {
+        let mut anim = d.programas.as_ref().and_then(|m| {
             let mut a = crate::anim::Animador::new(m, d.disparadores);
             a.poner(m, i32::from(m.primera), true, 0).then_some(a)
         });
+        // El que gira lleva en la variable 1 el `var5` de su entidad (`AnimSpinProp_Create`).
+        if d.gira
+            && let Some(a) = &mut anim
+            && let Some(e) = esc.guion.entidades.get(usize::from(d.entidad))
+        {
+            a.poner_var(1, i32::from(e.var5));
+        }
         self.objetos.push(objetos::Objeto {
             def,
             entidad: h,
@@ -366,9 +373,34 @@ impl Mundo {
             .collect();
         for h in hs {
             if let Some(k) = self.objetos.iter().position(|o| o.entidad == h) {
-                self.mover_v2(esc, k);
-                self.animar_objeto(esc, k, true);
-                self.mover_objeto(esc, k);
+                let gira = esc
+                    .objetos
+                    .get(usize::from(self.objetos[k].def))
+                    .is_some_and(|d| d.gira);
+                if gira {
+                    // `AnimSpinProp_Update`: mientras la variable 6 no baje de la 2, su programa
+                    // (sin disparadores) y el giro de las 3 a 5; si baja, se borra.
+                    let var = |o: &objetos::Objeto, n: usize| {
+                        o.anim
+                            .as_ref()
+                            .and_then(|a| a.vars.get(n).copied())
+                            .unwrap_or(0)
+                    };
+                    if var(&self.objetos[k], 6) < var(&self.objetos[k], 2) {
+                        self.borrar_objeto(esc, h);
+                        continue;
+                    }
+                    self.animar_objeto(esc, k, false);
+                    if let Some(o) = self.objetos.iter_mut().find(|o| o.entidad == h) {
+                        o.giro = [3, 4, 5].map(|n| var(o, n).wrapping_shl(16));
+                    }
+                } else {
+                    self.mover_v2(esc, k);
+                    self.animar_objeto(esc, k, true);
+                }
+                if let Some(k) = self.objetos.iter().position(|o| o.entidad == h) {
+                    self.mover_objeto(esc, k);
+                }
             }
         }
     }

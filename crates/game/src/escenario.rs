@@ -807,6 +807,7 @@ const TYPE_BOX2: i32 = 0x177A;
 const TYPE_ANIM_PROP: i32 = 0x1775;
 const TYPE_V2: i32 = 0x1774;
 const TYPE_FIXED_GUN: i32 = 0x1772;
+const TYPE_SPIN_PROP: i32 = 0x1771;
 
 /// Las cajas de choque de los objetos del nivel y los objetos del escenario (clases 2 y 6), con el
 /// escenario `esc` ya con sus zonas.
@@ -888,9 +889,10 @@ pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
                 },
                 anima: matches!(
                     def.kind,
-                    TYPE_ANIM_PROP | TYPE_SOLID_PROP | TYPE_V2 | TYPE_FIXED_GUN
+                    TYPE_ANIM_PROP | TYPE_SOLID_PROP | TYPE_V2 | TYPE_FIXED_GUN | TYPE_SPIN_PROP
                 ),
-                mueve: matches!(def.kind, TYPE_ANIM_PROP | TYPE_SOLID_PROP),
+                mueve: matches!(def.kind, TYPE_ANIM_PROP | TYPE_SOLID_PROP | TYPE_SPIN_PROP),
+                gira: def.kind == TYPE_SPIN_PROP,
             });
         }
     }

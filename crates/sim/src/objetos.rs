@@ -516,6 +516,7 @@ mod tests {
             pos: [0, 0, 500],
             caja: Some(0),
             mueve: true,
+            gira: false,
             vida: 1,
             ..Default::default()
         }];
