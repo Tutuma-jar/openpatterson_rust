@@ -185,7 +185,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   programas de animación solo corren los sonidos, los mensajes (`SendMsgSelf`) y la clase de sus
   piezas (orden 12). El objeto que gira (tipo 0x1771) corre su programa en el modo del `var5` de su
   entidad, gira con sus variables 3 a 5 y se borra cuando la 6 baja de la 2, como en el original. Las balas que dan en un objeto se paran en su caja (el original mira el segmento contra la
-  caja del objeto en `Obj_Move`) y las explosiones lo dañan si su esfera toca la caja.
+  caja del objeto en `Obj_Move`), salvo en las cajas invisibles (`TYPE_BOX`), que dañan y atraviesan;
+  las explosiones lo dañan si su esfera toca la caja.
 - **La ametralladora fija** (`FIXED_GUN`) se monta, gira, cabecea y dispara como en el original
   (`Player_OnDamage`, `Player_UpdateMounted`, `FixedGun_Update`), con estas diferencias:
   - nadie más la maneja: las peticiones de los soldados (orden 63) solo llegan a los personajes, así
@@ -307,8 +308,8 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   no está en la VRAM que cargan los niveles). Las estelas del estallido (`Burst_Spawn`) salen en
   cualquier dirección como en el original, pero de una normal horizontal fija, no la del choque (el
   giro al azar la lleva a cualquier sitio, así que solo cambia el reparto). Los restos (`Debris_Create`) salen de las
-  explosiones, de los efectos de los guiones y de los impactos que dejan marca, no de los que dan en
-  un objeto que tapa la vista.
+  explosiones, de los efectos de los guiones y de los impactos de las balas en el escenario y en los
+  objetos que tapan la vista, sin gastar números de la partida.
 - De los programas de animación de los objetos del escenario corren los sonidos, los mensajes, el giro
   y la velocidad (órdenes 4 y 34–37, que mueven las puertas y su caja); los que tienen esqueleto o
   poses de vértices se dibujan en su pose inicial. Las órdenes de luces se saltan por su longitud, sin efecto. Los disparadores de botones del mando no

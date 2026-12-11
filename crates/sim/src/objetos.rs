@@ -248,6 +248,12 @@ impl Caja {
     /// de seis planos de un objeto (`Obj_CollideAll`, `Prop_OnTouch`), con el segmento en lugar de la
     /// esfera del proyectil.
     pub fn corte(&self, a: [i32; 3], b: [i32; 3]) -> Option<i64> {
+        self.corte_cara(a, b).map(|(t, _)| t)
+    }
+
+    /// [`Caja::corte`] y la normal (4.12, en el mundo) de la cara por la que entra, hacia fuera; la
+    /// nula si `a` ya está dentro.
+    pub fn corte_cara(&self, a: [i32; 3], b: [i32; 3]) -> Option<(i64, [i16; 3])> {
         let local = |p: [i32; 3]| -> [i64; 3] {
             let r: [i32; 3] = std::array::from_fn(|k| p[k] - i32::from(self.pos[k]));
             girar32(&self.al_objeto, r)
@@ -255,6 +261,7 @@ impl Caja {
         let (la, lb) = (local(a), local(b));
         const UNO: i64 = 1 << 16;
         let (mut t0, mut t1) = (0i64, UNO);
+        let mut cara = [0i16; 3];
         for k in 0..3 {
             let (lo, hi) = {
                 let (x, y) = (i64::from(self.lo[k]), i64::from(self.hi[k]));
@@ -271,13 +278,18 @@ impl Caja {
             if e > s {
                 std::mem::swap(&mut e, &mut s);
             }
-            t0 = t0.max(e);
+            if e > t0 {
+                t0 = e;
+                cara = [0; 3];
+                cara[k] = if d > 0 { -0x1000 } else { 0x1000 };
+            }
             t1 = t1.min(s);
             if t0 > t1 {
                 return None;
             }
         }
-        Some(t0)
+        let n = girar(&self.al_mundo, cara).map(|c| c.clamp(-0x8000, 0x7FFF) as i16);
+        Some((t0, n))
     }
 
     /// Si la esfera de centro `c` y radio `r` (unidades del mundo) toca la caja: el punto de la caja

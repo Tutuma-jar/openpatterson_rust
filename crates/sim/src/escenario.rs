@@ -146,6 +146,17 @@ pub struct DefObjeto {
     pub arma_fija: Option<crate::arma_fija::DefArmaFija>,
 }
 
+/// `ObjDef.type` de la caja sin modelo que recibe daño (`TYPE_BOX`): los proyectiles la dañan y la
+/// atraviesan (`Projectile_OnTouch`).
+pub const TIPO_CAJA: i32 = 0x1777;
+
+impl DefObjeto {
+    /// Los proyectiles la atraviesan dañándola: es una `TYPE_BOX`.
+    pub fn atraviesa(&self) -> bool {
+        self.tipo == TIPO_CAJA
+    }
+}
+
 /// Todo lo fijo del nivel que usa la simulación.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Escenario {

@@ -952,11 +952,22 @@ impl Mundo {
         // va hacia la mira: `noCollide` solo le quita los recogibles y la escena
         // (`Projectile_AimFromCamera`).
         let objeto = self.objeto_en(esc, previo, hasta);
-        if let Some((_, punto)) = objeto {
+        if let Some((_, punto, _)) = objeto {
             hasta = punto;
         }
         let p = &self.proyectiles[i];
-        if let Some((k, pieza)) = trazar(objetivos, previo, hasta, p.tirador, p.arma, clase) {
+        let blanco = trazar(objetivos, previo, hasta, p.tirador, p.arma, clase);
+        // Las `TYPE_BOX` que cruza antes de pararse las toca (`Prop_OnTouch` las daña) y sigue.
+        let parada = match blanco {
+            Some((k, pieza)) => mas_cercano(previo, hasta, objetivos[k].piezas[pieza].pos),
+            None => hasta,
+        };
+        let del_jugador = matches!(p.tirador, Tirador::Jugador(_));
+        let dano = p.dano;
+        for k in self.cajas_cruzadas(esc, previo, parada) {
+            self.tocar_objeto(esc, k, dano, del_jugador, false);
+        }
+        if let Some((k, pieza)) = blanco {
             let p = self.proyectiles[i].clone();
             let punto = objetivos[k].piezas[pieza].pos;
             if clase == Clase::Cohete {
@@ -970,15 +981,17 @@ impl Mundo {
             self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza));
             return false;
         }
-        if let Some((o, punto)) = objeto {
-            let p = self.proyectiles[i].clone();
+        if let Some((o, punto, normal)) = objeto {
             if clase == Clase::Cohete {
                 self.estallar(esc, punto, DISPERSION_OBJETO, true);
                 return false;
             }
+            // Todos los objetos con caja que paran una bala tapan la vista (`OBJ2_BLOCKS_SIGHT`):
+            // chispazo, un rebote al azar (`Projectile_Sparks`) y esquirlas.
+            self.chispazo(esc, punto, normal);
+            self.restos.push((punto, Restos::Esquirlas));
             // Los disparos de los enemigos no les hacen daño (`Prop_OnTouch`), pero sí suenan.
-            let del_jugador = matches!(p.tirador, Tirador::Jugador(_));
-            self.tocar_objeto(esc, o, p.dano, del_jugador, false);
+            self.tocar_objeto(esc, o, dano, del_jugador, false);
             return false;
         }
         if let Some(c) = pared {
@@ -990,7 +1003,7 @@ impl Mundo {
                     true,
                 );
             } else {
-                // `Projectile_Sparks`: un rebote al azar.
+                // `Projectile_Sparks`: un rebote al azar (el chispazo, tras la marca).
                 let n = crate::sonido::snd0::REBOTE + self.rand.hasta(7) as i16;
                 let pos = Vec3Fx::de_unidades(c.punto);
                 self.sonar(
@@ -1019,6 +1032,19 @@ impl Mundo {
             return false;
         }
         true
+    }
+
+    /// `Projectile_Sparks` en `pos`: una muestra de rebote al azar y las chispas hacia `normal`.
+    fn chispazo(&mut self, esc: &Escenario, pos: Vec3Fx, normal: [i16; 3]) {
+        let n = crate::sonido::snd0::REBOTE + self.rand.hasta(7) as i16;
+        self.sonar(
+            esc,
+            crate::sonido::Sonido::new(0, n, None, pos, 0x3_0000)
+                .tono(0x1_0000, 0x7FFF)
+                .alcance(3),
+        );
+        let u = unidades(pos).map(|c| c as i16);
+        self.impactos.push((u, normal));
     }
 
     /// La granada (`Grenade_Create`, `Projectile_OnCollide`): cae, rebota perdiendo un tercio, rueda por
@@ -1117,6 +1143,72 @@ impl Mundo {
             match crate::suelo::suelo(esc, p.pos) {
                 Some(s) if (p.pos.y.0 >> 16) - s.altura >= -0x20 => p.pos.y = Fx::ent(s.altura),
                 _ => p.rodando = false,
+            }
+        }
+        self.granada_contra_objetos(esc, i)
+    }
+
+    /// `Obj_CollideAll` de la granada `i` con las cajas de los objetos (su máscara lleva `OBJ_PROP`):
+    /// el objeto la nota (`Prop_OnTouch`: la de un jugador lo daña) en cuanto se tocan sus esferas, y
+    /// si además le da (`Obj_Collide` en `Projectile_OnTouch`) estalla ahí, salvo en una `TYPE_BOX`.
+    /// Devuelve si sigue.
+    fn granada_contra_objetos(&mut self, esc: &Escenario, i: usize) -> bool {
+        use crate::objetos::{Movil, chocar_movil, se_tocan};
+        /// La esfera de límites y el radio con el que choca de la granada (`Grenade_Create`,
+        /// `Obj_Create`), y su altura.
+        const RADIO_LIMITES: i32 = 0x4C;
+        const RADIO_PARED: i32 = 0x64;
+        const ALTO: i32 = 0x28;
+        let cajas = self.cajas_vivas(esc);
+        for caja in &cajas {
+            let p = &self.proyectiles[i];
+            let centro = crate::objetos::unidades(p.pos);
+            if !se_tocan(centro, RADIO_LIMITES, caja.centro, caja.radio) {
+                continue;
+            }
+            let k = caja
+                .objeto
+                .and_then(|d| self.objetos.iter().position(|o| o.def == d));
+            let atraviesa = k.is_some_and(|k| {
+                esc.objetos
+                    .get(usize::from(self.objetos[k].def))
+                    .is_some_and(|d| d.atraviesa())
+            });
+            let mut vel = unidades_vel(p.vel).map(|c| c as i16);
+            if vel == [0; 3] {
+                let (a, b) = (unidades(p.pos), unidades(p.previo));
+                vel = std::array::from_fn(|k| (a[k] - b[k]) as i16);
+            }
+            let mut m = Movil {
+                pos: p.pos,
+                centro,
+                radio_limites: RADIO_LIMITES,
+                radio_pared: RADIO_PARED,
+                altura: ALTO,
+                vel,
+                vel_y: p.vel.y.0,
+                en_suelo: p.rodando,
+                sobre: false,
+            };
+            let t = chocar_movil(caja, &mut m);
+            let (dano, del_jugador) = (p.dano, matches!(p.tirador, Tirador::Jugador(_)));
+            let p = &mut self.proyectiles[i];
+            p.pos = m.pos;
+            p.vel.y = Fx(m.vel_y);
+            if t.bits & crate::objetos::choque::PARED != 0 {
+                p.vel.x = Fx::CERO;
+                p.vel.z = Fx::CERO;
+            }
+            let estalla = t.bits != 0 && !atraviesa;
+            let pos = p.pos;
+            if estalla {
+                self.estallar(esc, pos, DISPERSION_OBJETO, false);
+            }
+            if let Some(k) = k {
+                self.tocar_objeto(esc, k, dano, del_jugador, false);
+            }
+            if estalla {
+                return false;
             }
         }
         true
@@ -1272,23 +1364,20 @@ impl Mundo {
         self.explosiones.retain(|e| e.edad < DURACION_EXPLOSION);
     }
 
-    /// El primer objeto del escenario con caja que corta el tramo de `desde` a `hasta`: su índice en
-    /// [`Mundo::objetos`] y el punto.
-    fn objeto_en(&self, esc: &Escenario, desde: Vec3Fx, hasta: Vec3Fx) -> Option<(usize, Vec3Fx)> {
-        let a = [desde.x.0 >> 16, desde.y.0 >> 16, desde.z.0 >> 16];
-        let b = [hasta.x.0 >> 16, hasta.y.0 >> 16, hasta.z.0 >> 16];
-        let (k, t) = self
-            .objetos
-            .iter()
-            .enumerate()
-            .filter_map(|(k, o)| {
-                let c = esc.objetos.get(usize::from(o.def))?.caja?;
-                let t = self
-                    .caja_de(esc, esc.cajas.get(usize::from(c))?, o.entidad)
-                    .corte(a, b)?;
-                Some((k, t))
-            })
-            .min_by_key(|&(k, t)| (t, k))?;
+    /// El objeto de [`Mundo::objetos`] cuya caja corta antes el tramo de `desde` a `hasta`, dónde y
+    /// con qué normal (4.12, hacia fuera): el que para un proyectil. Las `TYPE_BOX` no lo paran
+    /// (`Projectile_OnTouch`): van en [`Mundo::cajas_cruzadas`].
+    fn objeto_en(
+        &self,
+        esc: &Escenario,
+        desde: Vec3Fx,
+        hasta: Vec3Fx,
+    ) -> Option<(usize, Vec3Fx, [i16; 3])> {
+        let (k, t, n) = self
+            .cortes(esc, desde, hasta)
+            .filter(|&(_, _, _, atraviesa)| !atraviesa)
+            .map(|(k, t, n, _)| (k, t, n))
+            .min_by_key(|&(k, t, _)| (t, k))?;
         let en = |x: Fx, y: Fx| Fx(x.0 + ((i64::from(y.0 - x.0) * t) >> 16) as i32);
         Some((
             k,
@@ -1297,7 +1386,40 @@ impl Mundo {
                 en(desde.y, hasta.y),
                 en(desde.z, hasta.z),
             ),
+            n,
         ))
+    }
+
+    /// Las `TYPE_BOX` cuya caja corta el tramo de `desde` a `hasta`, de la más cercana a la más lejana:
+    /// el proyectil las toca (las daña) y sigue.
+    fn cajas_cruzadas(&self, esc: &Escenario, desde: Vec3Fx, hasta: Vec3Fx) -> Vec<usize> {
+        let mut v: Vec<(i64, usize)> = self
+            .cortes(esc, desde, hasta)
+            .filter(|&(_, _, _, atraviesa)| atraviesa)
+            .map(|(k, t, _, _)| (t, k))
+            .collect();
+        v.sort_unstable();
+        v.into_iter().map(|(_, k)| k).collect()
+    }
+
+    /// Los objetos con caja que corta el tramo: índice, fracción del recorrido (1/65536), normal de la
+    /// cara y si es una `TYPE_BOX`.
+    fn cortes<'a>(
+        &'a self,
+        esc: &'a Escenario,
+        desde: Vec3Fx,
+        hasta: Vec3Fx,
+    ) -> impl Iterator<Item = (usize, i64, [i16; 3], bool)> + 'a {
+        let a = [desde.x.0 >> 16, desde.y.0 >> 16, desde.z.0 >> 16];
+        let b = [hasta.x.0 >> 16, hasta.y.0 >> 16, hasta.z.0 >> 16];
+        self.objetos.iter().enumerate().filter_map(move |(k, o)| {
+            let d = esc.objetos.get(usize::from(o.def))?;
+            let c = d.caja?;
+            let (t, n) = self
+                .caja_de(esc, esc.cajas.get(usize::from(c))?, o.entidad)
+                .corte_cara(a, b)?;
+            Some((k, t, n, d.atraviesa()))
+        })
     }
 
     /// `Prop_OnTouch`: un proyectil (`explosion` falso) o una explosión toca el objeto `k` de
@@ -2126,6 +2248,92 @@ mod tests {
         assert_eq!(m.marcas.lista.len(), 1);
         assert!(m.marcas.lista[0].punto[1].abs() <= 1);
         assert!(m.proyectiles.is_empty());
+    }
+
+    /// Una caja de 100 × 400 × 100 en z = 300 entre el jugador y donde su bala da en el suelo, de un
+    /// objeto del tipo `tipo` con 100 de vida.
+    fn con_caja(tipo: i32) -> Escenario {
+        let mut esc = escenario();
+        let mut c = crate::objetos::Caja::new([0, 0, 300], [0; 3], [-50, -400, -50], [50, 0, 50]);
+        c.objeto = Some(0);
+        esc.cajas = vec![c];
+        esc.objetos = vec![crate::escenario::DefObjeto {
+            tipo,
+            pos: [0, 0, 300],
+            caja: Some(0),
+            vida: 100,
+            danable: true,
+            ..Default::default()
+        }];
+        esc
+    }
+
+    #[test]
+    fn la_bala_atraviesa_la_caja_invisible() {
+        // Contra una `TYPE_BOX` la bala la daña y sigue hasta el suelo (`Projectile_OnTouch`).
+        let esc = con_caja(crate::escenario::TIPO_CAJA);
+        let mut m = Mundo::new(1);
+        m.add_jugador(Inicio {
+            cabeceo: Angulo::de_unidades(-300),
+            ..inicio(0, 0)
+        });
+        m.add_objeto(&esc, 0);
+        disparar(&mut m, &esc, 30);
+        assert_eq!(m.marcas.lista.len(), 1);
+        assert!(m.marcas.lista[0].punto[2] > 350, "{:?}", m.marcas.lista);
+        assert!(m.objetos[0].vida < 100 << 16);
+    }
+
+    #[test]
+    fn la_bala_se_para_en_un_objeto_con_chispas() {
+        // Contra un `TYPE_PROP` se para en su caja, con chispazo, y lo daña.
+        let esc = con_caja(0x1770);
+        let mut m = Mundo::new(1);
+        m.add_jugador(Inicio {
+            cabeceo: Angulo::de_unidades(-300),
+            ..inicio(0, 0)
+        });
+        m.add_objeto(&esc, 0);
+        m.paso(&esc, &[Comando::default()]);
+        m.jugadores[0].armas.municion[0] = 30;
+        let mut chispas = 0;
+        for _ in 0..30 {
+            let c = Comando {
+                acciones: accion::DISPARAR,
+                ..Comando::default()
+            };
+            m.paso(&esc, &[c]);
+            chispas += m.impactos.len();
+            for &(p, n) in &m.impactos {
+                assert!((240..=260).contains(&p[2]), "{p:?}");
+                assert!(n[2] < 0, "{n:?}");
+            }
+        }
+        assert!(chispas > 0);
+        assert!(m.marcas.lista.is_empty());
+        assert!(m.objetos[0].vida < 100 << 16);
+    }
+
+    #[test]
+    fn la_granada_estalla_contra_un_objeto() {
+        // Lanzada hacia la caja de un `TYPE_PROP`, estalla al darle (`Projectile_OnTouch`), antes de
+        // la espoleta; contra una `TYPE_BOX`, no.
+        for (tipo, estalla) in [(0x1770, true), (crate::escenario::TIPO_CAJA, false)] {
+            let esc = con_caja(tipo);
+            let mut m = Mundo::new(1);
+            m.add_objeto(&esc, 0);
+            m.proyectiles.push(granada(
+                Tirador::Jugador(0),
+                Vec3Fx::de_unidades([0, -100, 100]),
+                0,
+                40,
+                0,
+            ));
+            for _ in 0..20 {
+                m.paso(&esc, &[]);
+            }
+            assert_eq!(m.explosiones.is_empty(), !estalla, "{tipo:#x}");
+        }
     }
 
     #[test]
