@@ -145,6 +145,8 @@ struct Voz {
     /// La voz en bucle de un guion: calla cuando la simulación la quita.
     bucle_guion: i32,
     edad: u32,
+    /// Lo que se pidió: una voz en bucle vuelve a sonar con ello al acabar la muestra.
+    pedido: Sonido,
 }
 
 /// Las muestras de un banco: decodificadas la primera vez que suenan, y su tono.
@@ -342,6 +344,7 @@ impl Sonidos {
         let Ok(mut mezcla) = compartida.lock() else {
             return;
         };
+        let mut repetir = Vec::new();
         // Las voces que acabaron, las que pasan de su tiempo y las de bucle cuyo emisor ya no está.
         for (k, v) in self.voces.iter_mut().enumerate() {
             let Some(voz) = v else { continue };
@@ -349,7 +352,10 @@ impl Sonidos {
             let sin_emisor = voz.emisor.is_some_and(|h| mundo.entidades.get(h).is_none())
                 || (voz.bucle_guion != 0 && !mundo.bucles.contains(&voz.bucle_guion));
             let acabada = mezcla.voces[k].as_ref().is_none_or(|a| a.acabada);
-            if acabada || (!voz.bucle && voz.edad >= PASOS_MAX) || (voz.bucle && sin_emisor) {
+            if (acabada && !voz.bucle)
+                || (!voz.bucle && voz.edad >= PASOS_MAX)
+                || (voz.bucle && sin_emisor)
+            {
                 *v = None;
                 mezcla.voces[k] = None;
                 continue;
@@ -358,6 +364,27 @@ impl Sonidos {
             if let Some(e) = voz.emisor.and_then(|h| mundo.entidades.get(h)) {
                 voz.pos = [e.pos.x.0 >> 16, e.pos.y.0 >> 16, e.pos.z.0 >> 16];
             }
+            if acabada {
+                repetir.push(k);
+            }
+        }
+        // Las voces en bucle que acabaron su muestra vuelven a sonar con lo pedido, con su azar de
+        // nuevo y la curva de distancia 0 (`Sound_PlayOnVoice` desde `Sound_Update`).
+        for k in repetir {
+            let Some(voz) = self.voces[k] else { continue };
+            let s = Sonido {
+                pos: voz.pos,
+                alcance: 0,
+                ..voz.pedido
+            };
+            let Some(pcm) = self.muestra(nivel, &s) else {
+                self.voces[k] = None;
+                mezcla.voces[k] = None;
+                continue;
+            };
+            let tono = self.tono(&s);
+            self.voces[k] = Some(self.voz(&s));
+            mezcla.voces[k] = Some(VozAudio::nueva(pcm, HZ_SPU * f64::from(tono) / 4096.0 / hz));
         }
         for s in &mundo.sonidos {
             let Some(k) = self.voces.iter().position(Option::is_none) else {
@@ -375,15 +402,7 @@ impl Sonidos {
                 pcm.len()
             );
             self.voces[k] = Some(voz);
-            mezcla.voces[k] = Some(VozAudio {
-                pcm,
-                cursor: 0.0,
-                avance: HZ_SPU * f64::from(tono) / 4096.0 / hz,
-                bucle: s.bucle,
-                meta: [0.0; 2],
-                actual: [-1.0; 2],
-                acabada: false,
-            });
+            mezcla.voces[k] = Some(VozAudio::nueva(pcm, HZ_SPU * f64::from(tono) / 4096.0 / hz));
         }
         for (k, v) in self.voces.iter().enumerate() {
             let (Some(voz), Some(a)) = (v, &mut mezcla.voces[k]) else {
@@ -459,6 +478,23 @@ impl Sonidos {
             bucle: s.bucle,
             bucle_guion: s.bucle_guion,
             edad: 0,
+            pedido: *s,
+        }
+    }
+}
+
+impl VozAudio {
+    /// La voz de un efecto que empieza: la muestra se toca una vez (los bucles los repite
+    /// [`Sonidos::paso`]) y el volumen se pone de golpe al primer cálculo.
+    fn nueva(pcm: Arc<[i16]>, avance: f64) -> Self {
+        Self {
+            pcm,
+            cursor: 0.0,
+            avance,
+            bucle: false,
+            meta: [0.0; 2],
+            actual: [-1.0; 2],
+            acabada: false,
         }
     }
 }
@@ -477,15 +513,24 @@ pub fn volumen_distancia(dist: i32, alcance: u8) -> i32 {
     ((0x1000 - r).max(0) * VOLUMEN_EFECTOS) >> 7
 }
 
+/// `inl_Dist`: la distancia aproximada, el eje mayor más un cuarto de los otros dos.
+fn distancia_aprox(v: [i32; 3]) -> i32 {
+    let mut e = v.map(i32::abs);
+    e.sort_unstable();
+    e[2] + ((e[0] + e[1]) >> 2)
+}
+
 /// `Sound_CalcVolume`: el volumen izquierdo y derecho (0–0x3FFF) de una voz con posición vista
 /// desde `oyente` mirando como `camara`.
 fn volumen_3d(voz: &Voz, oyente: [i32; 3], camara: &Camera) -> [i32; 2] {
     let d: [f32; 3] = std::array::from_fn(|k| (voz.pos[k] - oyente[k]) as f32);
     let f = camara.forward();
     let derecha = camara.right();
+    let arriba = f.cross(derecha);
     let mut x = (d[0] * derecha.x + d[2] * derecha.z) as i32;
+    let y = (d[0] * arriba.x + d[1] * arriba.y + d[2] * arriba.z) as i32;
     let z = (d[0] * f.x + d[1] * f.y + d[2] * f.z) as i32;
-    let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as i32;
+    let dist = distancia_aprox([x, y, z]);
     let vol = volumen_distancia(dist, voz.alcance);
     if z > 400 {
         x /= z.abs() - 400;
@@ -530,7 +575,14 @@ mod tests {
             bucle: false,
             bucle_guion: 0,
             edad: 0,
+            pedido: Sonido::new(0, 0, None, sim::fijo::Vec3Fx::default(), 0x10000),
         }
+    }
+
+    #[test]
+    fn distancia_aproximada() {
+        assert_eq!(distancia_aprox([300, -100, 40]), 335);
+        assert_eq!(distancia_aprox([0, 0, -1000]), 1000);
     }
 
     #[test]
