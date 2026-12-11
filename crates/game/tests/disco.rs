@@ -712,7 +712,9 @@ fn vida_nueva_al_morir() {
         pasos += 1;
         assert!(pasos < 1000, "no llega la vida nueva");
     }
-    assert_eq!(pasos, partida::PASOS_MUERTE - 1);
+    // La cámara de la muerte y, tras ella, el fundido.
+    assert!(pasos > partida::PASOS_MUERTE, "{pasos}");
+    assert_eq!(m.jugadores[0].fundido, partida::PASOS_MUERTE);
     let otra = partida::vida_nueva(&nivel, &esc, &a, &m);
     assert_eq!(otra.paso, m.paso);
     assert_eq!(otra.jugadores[0].muerte, 0);
@@ -970,4 +972,59 @@ fn un_soldado_por_cobertura() {
         ocupados = ocupados.max(m.puntos.iter().filter(|p| p.usuario != 0).count());
     }
     assert!(ocupados > 0, "nadie ocupa un punto");
+}
+
+/// La cámara de la muerte (`Player_Die`, `MODEL_CAMERA`): al morir, el ojo sale de la animación de
+/// muerte de la cámara, baja hacia el suelo y, al acabar la animación, empieza el fundido y luego la
+/// vida nueva.
+#[test]
+fn la_camara_de_la_muerte() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    assert!(esc.camara.is_some(), "sin MODEL_CAMERA");
+    for causa in [0, sim::enemigo::tipo::EXPLOSION] {
+        let a = Arranque {
+            nivel: "1_1".into(),
+            semilla: 3,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            municion_llena: false,
+        };
+        let mut m = partida::crear(&nivel, &a);
+        for _ in 0..5 {
+            m.paso(&esc, &[Comando::default()]);
+        }
+        let pie = m.entidad_jugador(0).unwrap().pos.y.entero();
+        m.jugadores[0].causa = causa;
+        m.jugadores[0].herir(i32::MAX);
+        let mut ojos = Vec::new();
+        let mut pasos = 0;
+        while !partida::toca_vida_nueva(&m) {
+            m.paso(&esc, &[Comando::default()]);
+            pasos += 1;
+            assert!(pasos < 1000, "{causa}: sin vida nueva");
+            if let Some(c) = &m.jugadores[0].camara
+                && m.jugadores[0].fundido == 0
+            {
+                ojos.push(c.vista_ojo[1]);
+            }
+        }
+        let c = m.jugadores[0].camara.as_ref().expect("la cámara");
+        assert!(c.acabada(), "{causa}: la animación no acabó");
+        // El ojo empieza a la altura del jugador y acaba cerca del suelo de la cámara (como poco, a
+        // 0x55).
+        let (primero, ultimo) = (ojos[0], *ojos.last().unwrap());
+        assert!(primero < pie - 150, "{causa}: {primero} {pie}");
+        let suelo = c.suelo_y >> 16;
+        assert!(
+            ultimo > primero && ultimo <= suelo - 0x55,
+            "{causa}: suelo {suelo}, {ojos:?}"
+        );
+    }
 }

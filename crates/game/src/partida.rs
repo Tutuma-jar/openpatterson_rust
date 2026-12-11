@@ -205,14 +205,14 @@ pub fn pasar(
     m
 }
 
-/// Pasos desde la muerte del único jugador hasta la vida nueva: la cámara de la muerte y el fundido a
-/// negro de `Player_UpdateDead` (aproximados).
-pub const PASOS_MUERTE: u16 = 90;
+/// Pasos desde que empieza el fundido a negro de la muerte del único jugador (al acabar la cámara de
+/// la muerte, `Player_UpdateDead`) hasta la vida nueva: el fundido y un rato en negro (aproximado).
+pub const PASOS_MUERTE: u16 = sim::jugador::FUNDIDO + 25;
 
-/// Si toca vida nueva (`LVL_RESPAWN`): con un solo jugador, muerto hace [`PASOS_MUERTE`] pasos. Con
-/// varios, cada uno reaparece por su cuenta (lo hace la simulación).
+/// Si toca vida nueva (`LVL_RESPAWN`): con un solo jugador, con el fundido de su muerte empezado hace
+/// [`PASOS_MUERTE`] pasos. Con varios, cada uno reaparece por su cuenta (lo hace la simulación).
 pub fn toca_vida_nueva(m: &Mundo) -> bool {
-    matches!(m.jugadores.as_slice(), [j] if j.muerte >= PASOS_MUERTE)
+    matches!(m.jugadores.as_slice(), [j] if j.fundido >= PASOS_MUERTE)
 }
 
 /// La vida nueva (`InitNewLife`): el nivel vuelve a empezar sin recargarlo, con la munición con la que

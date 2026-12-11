@@ -147,6 +147,12 @@ impl Mundo {
             if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
                 disparos.push((i, d));
             }
+            // Lo que pidió sonar la cámara de la muerte, con el banco de su modelo.
+            if let (Some(c), Some(m)) = (&mut j.camara, &esc.camara) {
+                for p in c.sonidos.drain(..) {
+                    sonidos.push(p.sonido(m.actor.banco, Some(j.entidad), e.pos));
+                }
+            }
             // Lo que pidió sonar la animación del arma, con el banco del modelo del arma.
             let banco = j.armas.arma(&esc.armas).map_or(0, |d| d.banco);
             for p in j.armas.sonidos.drain(..) {
@@ -893,7 +899,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x2D75_8757_E9B6_A109);
+        assert_eq!(m.huella(), 0x3C74_CCA3_0C59_6A65);
     }
 
     #[test]

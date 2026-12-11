@@ -185,6 +185,17 @@ pub struct Escenario {
     pub duraciones: Vec<Vec<u16>>,
     /// Las texturas animadas de los compartimentos (`TexAnimDef`), por compartimento y en su orden.
     pub texturas: Vec<AnimTextura>,
+    /// El modelo de la cámara de la muerte (`MODEL_CAMERA`), si el nivel lo trae.
+    pub camara: Option<ModeloCamara>,
+}
+
+/// El modelo de la cámara animada (`MODEL_CAMERA`): su programa y sus fotos, la articulación del ojo
+/// (`throwJoint`) y, en sus ejes, el punto que mira y el de al lado (`throwPoint`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ModeloCamara {
+    pub actor: ModeloActor,
+    pub junta: i32,
+    pub puntos: [[i16; 3]; 2],
 }
 
 /// Una textura animada de un compartimento (`TexAnimDef`): la mueven los guiones por su `id`
@@ -415,6 +426,7 @@ impl Default for Escenario {
             guion: crate::guion::Datos::default(),
             duraciones: Vec::new(),
             texturas: Vec::new(),
+            camara: None,
         }
     }
 }

@@ -1121,6 +1121,7 @@ impl Mundo {
             self.estadisticas.recibidos += 1;
         }
         let j = &mut self.jugadores[i];
+        j.causa = g.tipo;
         j.herir(escalar(dano, g.clase));
         if j.vida == antes {
             return;

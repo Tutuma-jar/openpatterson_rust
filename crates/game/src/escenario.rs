@@ -7,7 +7,8 @@ use sim::anim::{Modelo, Programa};
 use sim::armas::{DefArma, ParteJugador};
 use sim::escenario::{
     ArmaEnemigo, Caja, Camino, ClaseActor, DefObjeto, DefSoldado, Eje, Escalera, Escenario, Foto,
-    JUNTAS, Junta, ModeloActor, ModeloGolpe, Nodo, Parte, PuntoEscena, Suelta, Tri, Zona,
+    JUNTAS, Junta, ModeloActor, ModeloCamara, ModeloGolpe, Nodo, Parte, PuntoEscena, Suelta, Tri,
+    Zona,
 };
 use sim::fijo::Vec3Fx;
 use sim::recogible::{ClaseRecogible, Efecto};
@@ -58,6 +59,7 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
         golpes: golpes(nivel),
         recogibles: recogibles(nivel),
         actores: actores(nivel),
+        camara: camara(nivel),
         soldados: soldados(nivel),
         armas_enemigo: armas_enemigo(nivel),
         sueltas: sueltas(nivel),
@@ -383,25 +385,50 @@ pub fn actores(nivel: &Nivel) -> Vec<ModeloActor> {
         let Some(def) = bsd.obj_def(id) else {
             continue;
         };
-        if def.anim_file.is_none() || !crate::nivel::tiene_esqueleto(def) {
-            continue;
+        if let Some(a) = modelo_actor(bsd, def, id) {
+            out.push(a);
         }
-        let n = def.anim.as_ref().map_or(0, Vec::len);
-        out.push(ModeloActor {
-            id,
-            anim: modelo(bsd, def),
-            banco: i32::from(def.sound_bank),
-            alto: def.height >> 16,
-            fotos: (0..n)
-                .map(|a| {
-                    (0..crate::nivel::fotogramas(bsd, def, a))
-                        .map(|f| foto(bsd, def, a, f))
-                        .collect()
-                })
-                .collect(),
-        });
     }
     out
+}
+
+/// Un modelo con esqueleto y programa de animación: sus programas y las fotos de cada fotograma.
+fn modelo_actor(bsd: &Bsd, def: &ObjDef, id: u32) -> Option<ModeloActor> {
+    if def.anim_file.is_none() || !crate::nivel::tiene_esqueleto(def) {
+        return None;
+    }
+    let n = def.anim.as_ref().map_or(0, Vec::len);
+    Some(ModeloActor {
+        id,
+        anim: modelo(bsd, def),
+        banco: i32::from(def.sound_bank),
+        alto: def.height >> 16,
+        fotos: (0..n)
+            .map(|a| {
+                (0..crate::nivel::fotogramas(bsd, def, a))
+                    .map(|f| foto(bsd, def, a, f))
+                    .collect()
+            })
+            .collect(),
+    })
+}
+
+/// El id del modelo de la cámara animada (`MODEL_CAMERA`).
+const MODELO_CAMARA: u32 = (-0x341B_D67D_i32) as u32;
+
+/// La cámara de la muerte (`Camera_Create`): el modelo `MODEL_CAMERA`, si el nivel lo trae con
+/// esqueleto, con su articulación de cámara (que tiene que ser una de las [`JUNTAS`]).
+pub fn camara(nivel: &Nivel) -> Option<ModeloCamara> {
+    let def = nivel.bsd.obj_def(MODELO_CAMARA)?;
+    let junta = i32::from(def.throw_joint);
+    if !JUNTAS.iter().any(|&j| i32::from(j) == junta) {
+        return None;
+    }
+    Some(ModeloCamara {
+        actor: modelo_actor(&nivel.bsd, def, MODELO_CAMARA)?,
+        junta,
+        puntos: def.throw_point.map(|p| [p[0], p[1], p[2]]),
+    })
 }
 
 /// El fotograma `frame` de la animación `anim` de un personaje.

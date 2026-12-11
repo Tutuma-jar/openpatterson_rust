@@ -77,7 +77,7 @@ pub fn primitivas(
     // El fundido a negro de la muerte antes de la vida nueva (`Player_UpdateDead`,
     // `ScreenFade_Update`): en LEVEL el color no llega a la pantalla hasta acabar la espera y los
     // pasos, y entonces resta blanco de golpe.
-    if mundo.jugadores.len() == 1 && j.muerte > NEGRO {
+    if mundo.jugadores.len() == 1 && j.fundido > NEGRO {
         out.push(pantalla(0xFF));
     }
     let mut textos: Vec<([i16; 2], String, [u8; 3], bool)> = Vec::new();
@@ -111,9 +111,9 @@ pub fn primitivas(
     out
 }
 
-/// Pasos desde la muerte hasta que la pantalla se va a negro: la espera y los pasos del fundido
-/// (`ScreenFade_Create(FADE_ON, 0x32, 0xF, 0x78, …)`).
-const NEGRO: u16 = 0x32 + 0xF;
+/// Pasos desde que empieza el fundido de la muerte hasta que la pantalla se va a negro: la espera y
+/// los pasos del fundido (`ScreenFade_Create(FADE_ON, 0x32, 0xF, …)`).
+const NEGRO: u16 = sim::jugador::FUNDIDO;
 
 /// Toda la pantalla restando `k` (modo de mezcla 2): a 255, negro.
 fn pantalla(k: u8) -> Prim2d {

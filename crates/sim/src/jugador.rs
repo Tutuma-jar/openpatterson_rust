@@ -47,6 +47,11 @@ const PASO_OJO: i32 = 0x14;
 const CERCA_OJO: i32 = 0x12;
 /// Pasos que un jugador muerto tarda en reaparecer (los de `Player_UpdateDead` en LEVEL2P).
 pub const ESPERA_REAPARECER: u16 = 300;
+/// Lo que dura como mucho la cámara de la muerte antes del fundido, por si su animación no acabara.
+const MUERTE_MAX: u16 = 600;
+/// El fundido a negro de la muerte (`ScreenFade_Create(FADE_ON, 0x32, 0xF…)`): espera y pasos, tras
+/// los que resta blanco de golpe.
+pub const FUNDIDO: u16 = 0x32 + 0xF;
 /// Por debajo de y = 5000 el jugador ha caído fuera del mundo (`Player_Update`).
 pub const FUERA_DEL_MUNDO: i32 = 0x1388_0000;
 /// Lo que el suelo puede quedar por debajo de los pies sin que el jugador salga al aire
@@ -179,6 +184,14 @@ pub struct Jugador {
     pub armas: Armas,
     /// Pasos desde que murió (0, vivo).
     pub muerte: u16,
+    /// El tipo de lo que le hizo el último daño (`Obj.type` del causante, como `VAR_HURT_BY`): la
+    /// causa de la muerte.
+    pub causa: i32,
+    /// La cámara de la muerte, mientras está muerto y el nivel la trae.
+    pub camara: Option<Box<crate::camara::CamaraMuerte>>,
+    /// Pasos desde que empezó el fundido a negro de la muerte (0, todavía no): al acabar la cámara de
+    /// la muerte o, sin ella, al morir.
+    pub fundido: u16,
     /// Empujón del último golpe, que se suma al movimiento `empuje_pasos` pasos (`PlayerCtl.knock`).
     pub empuje: Vec3Fx,
     pub empuje_pasos: u8,
@@ -229,6 +242,9 @@ impl Jugador {
             vida_max: armas::VIDA_MAX,
             armas: Armas::default(),
             muerte: 0,
+            causa: 0,
+            camara: None,
+            fundido: 0,
             empuje: Vec3Fx::CERO,
             empuje_pasos: 0,
             sacudida: 0,
@@ -309,8 +325,28 @@ impl Jugador {
                 self.aviso = None;
             }
         }
-        // Muerto: quieto hasta que reaparece en su inicio, con la salud y las armas de partida nueva.
+        // Muerto: la cámara de la muerte y el fundido; reaparece en su inicio, con la salud y las armas
+        // de partida nueva.
         if self.muerte > 0 {
+            if self.muerte == 1
+                && let Some(m) = &esc.camara
+            {
+                self.camara = Some(Box::new(crate::camara::CamaraMuerte::new(m, self, e, rand)));
+            }
+            if let (Some(c), Some(m)) = (&mut self.camara, &esc.camara) {
+                c.paso(esc, m, rand);
+                // `Player_UpdateDead`: el cuerpo sigue a la cámara.
+                e.pos = c.pos;
+                e.rot[1] = crate::fijo::Angulo(c.rot[1]);
+                if self.fundido == 0 && (c.acabada() || self.muerte >= MUERTE_MAX) {
+                    self.fundido = 1;
+                }
+            } else if self.fundido == 0 {
+                self.fundido = 1;
+            }
+            if self.fundido > 0 {
+                self.fundido = self.fundido.saturating_add(1);
+            }
             self.muerte = self.muerte.saturating_add(1);
             if self.muerte > ESPERA_REAPARECER {
                 self.reaparecer(e);

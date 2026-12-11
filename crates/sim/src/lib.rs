@@ -6,6 +6,7 @@ pub mod acople;
 pub mod anim;
 pub mod armas;
 pub mod bot;
+pub mod camara;
 pub mod colores;
 pub mod comando;
 pub mod enemigo;

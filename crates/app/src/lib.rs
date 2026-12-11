@@ -295,6 +295,19 @@ fn arranque_de_parametros() -> Arranque {
 /// jugador no existe.
 fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
     let (e, j) = (m.entidad_jugador(yo)?, m.jugadores.get(yo)?);
+    let fov = render::TAN_HALF_FOV_Y * sim::armas::ZOOM_NORMAL as f32 / j.armas.zoom.max(1) as f32;
+    // La cámara de la muerte (`CAM_ANIM`): el ojo y lo que mira, que salen de su animación.
+    if let Some(c) = &j.camara {
+        let [ox, oy, oz] = c.vista_ojo.map(|v| v as f32);
+        let [mx, my, mz] = c.vista_mira.map(|v| v as f32);
+        let (dx, dy, dz) = (mx - ox, my - oy, mz - oz);
+        return Some(Camera {
+            pos: Vec3::new(ox, oy + f32::from(j.temblor), oz),
+            yaw: dx.atan2(dz),
+            pitch: (-dy).atan2(dx.hypot(dz)),
+            tan_half_fov_y: fov,
+        });
+    }
     let [x, y, z] = e.pos.to_f32();
     let cabeceo = Angulo(
         j.cabeceo
@@ -309,8 +322,7 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
         yaw: e.rot[1].envuelto(giro.0).radianes(),
         pitch: subida.atan2(200.0),
         // El zum es la distancia de proyección (`SetGeomScreen(zoom)`, 0x190 sin apuntar).
-        tan_half_fov_y: render::TAN_HALF_FOV_Y * sim::armas::ZOOM_NORMAL as f32
-            / j.armas.zoom.max(1) as f32,
+        tan_half_fov_y: fov,
     })
 }
 

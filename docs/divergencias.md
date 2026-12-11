@@ -167,10 +167,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   de nuevo): así una grabación sigue siendo una sola secuencia de pasos. Dentro de una misión cada arma
   empieza el nivel con la munición que le quedaba (`Progress_SaveWeapons`) y la salud vuelve a 128, como
   en el original sin código de medallas.
-- **La vida nueva** (`InitNewLife`) llega 90 pasos después de morir, y la pantalla pasa a negro de golpe
-  a los 65 (la espera y los pasos del `ScreenFade_Create` sin cámara animada, que en LEVEL no muestra
-  la rampa); en el original, al acabar la animación de la cámara de la muerte. Solo con un jugador: con
-  varios, cada uno reaparece por su cuenta (ver **Red**).
+- **La vida nueva** (`InitNewLife`) llega 90 pasos después de que acabe la animación de la cámara de
+  la muerte, y la pantalla pasa a negro de golpe a los 65 (la espera y los pasos del
+  `ScreenFade_Create`, que en LEVEL no muestra la rampa); en el original, cuando acaba el fundido. Solo
+  con un jugador: con varios, cada uno reaparece por su cuenta (ver **Red**).
 - **Las estadísticas del nivel** son del nivel entero, como en el original (`g_Level*`), aunque haya
   varios jugadores. Un acierto se cuenta por golpe que quita salud a un soldado, no por proyectil; los de
   las explosiones no cuentan como aciertos y sus bajas no tienen arma.
@@ -256,7 +256,9 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 
 Lo que falta mientras no lleguen las fases que lo hacen:
 
-- Al morir, el jugador se queda quieto hasta la vida nueva, sin la animación de la cámara de la muerte.
+- La cámara de la muerte (`MODEL_CAMERA`) se crea al morir, no con el nivel: el paso de su animación
+  que da `Camera_Create` saca sus números al azar entonces. Su ojo no gira con el lateral
+  (`throwPoint[1]`) y se mueve sin chocar con los objetos.
 - Salir desde la pausa sin la shell (con `nivel`, `reproducir` o `video`) vuelve a empezar el nivel de
   la sesión; con la shell se vuelve al título, como en el original.
 - Sin la máscara de la mira telescópica (`Player_DrawScope`): con el francotirador apuntado solo cambia
