@@ -38,6 +38,15 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   pegadas, pero se cruzan de otra forma con los polígonos cercanos.
 - **La aguja del HUD** se coloca suponiendo el centro de la pantalla en (256, 120), el desplazamiento
   del GTE que no se ve en `HitIndicator_SetQuad`.
+- **La luz dinámica no quema.** La de las explosiones, los cohetes y el V2 se suma a los colores de los
+  compartimentos como en `CompTri_Shade` (1 − d² / radio², hasta 255, antes de la niebla), pero en el
+  vértice y en la GPU, no por triángulo. En el fotograma en que nace una explosión (`g_DynLightOn`) el
+  original además oscurece para siempre los colores de los vértices a su alcance (hasta 1/8 en el
+  centro, una vez por cada triángulo que comparte el vértice); aquí las paredes no se quedan
+  quemadas.
+- **Las chispas y las estelas** se abren en píxeles de la pantalla del original (240 líneas, la x a
+  1,6), con el ancho llevado al mundo a la profundidad de cada extremo, y se cortan por la
+  profundidad de su punta (`Sparks_Draw`, `Burst_Draw`); la GPU no redondea sus esquinas a píxeles.
 
 ## Mundo
 
@@ -294,10 +303,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   de nuevo): así una grabación sigue siendo una sola secuencia de pasos. Dentro de una misión cada arma
   empieza el nivel con la munición que le quedaba (`Progress_SaveWeapons`) y la salud vuelve a 128, como
   en el original sin código de medallas.
-- **La vida nueva** (`InitNewLife`) llega 90 pasos después de que acabe la animación de la cámara de
-  la muerte, y la pantalla pasa a negro de golpe a los 65 (la espera y los pasos del
-  `ScreenFade_Create`, que en LEVEL no muestra la rampa); en el original, cuando acaba el fundido. Solo
-  con un jugador: con varios, cada uno reaparece por su cuenta (ver **Red**).
+- **La vida nueva** (`InitNewLife`) llega, como en el original, cuando se borra el fundido de la muerte
+  (68 pasos después de que acabe la cámara de la muerte; sin ella, 0x78 más de negro), pero solo con
+  un jugador: con varios, cada uno reaparece por su cuenta (ver **Red**). Los efectos que quedaban
+  (explosiones, restos, chispas, la luz) se borran con ella, como los objetos en el original.
 - **Las estadísticas del nivel** son del nivel entero, como en el original (`g_Level*`), aunque haya
   varios jugadores. Como allí, cuenta un acierto por proyectil del jugador que quita salud a un
   soldado o que hiere a un perro, un objeto o un blanco, y las explosiones heredan el arma de lo que
@@ -351,6 +360,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   sacar la nueva.
 - **Los sonidos en bucle** se cortan cuando desaparece quien los emite; en el original siguen hasta que
   alguien para su voz.
+- **El volumen de cada lado** se recorta a 0x3FFF. En el original `Sound_CalcVolume` lo deja pasar
+  (hasta 0x5380 con una fuente cercana a un lado y el volumen al máximo) y lo que hace la SPU con eso
+  depende de `SpuSetVoiceVolume`, de libspu, sin decompilar.
 
 ## Red
 
@@ -390,18 +402,17 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   (`throwPoint[1]`) y se mueve sin chocar con los objetos.
 - Salir desde la pausa sin la shell (con `nivel`, `reproducir` o `video`) vuelve a empezar el nivel de
   la sesión; con la shell se vuelve al título, como en el original.
-- Los efectos de los disparos: hay trazadoras, el fogonazo propio, chispas, el polvo de los impactos
-  en los soldados y el fuego y el humo de las explosiones (con un generador aparte del de la
-  simulación) y las marcas de bala con su imagen, encajadas en el triángulo como en `Decal_SetQuad`;
-  pero los fogonazos de los soldados son cuadros de color de tamaño fijo, el polvo de un personaje
-  vivo se pinta si tiene el centro delante de la cámara (el original, si se dibujó), y faltan las luces
-  dinámicas: la de las explosiones, la amarilla de 500 de radio que lleva el cohete
-  (`Rocket_Create`) y la que sigue a la tobera del V2 (la simulación la calcula, con su azar, pero no
-  se dibuja). La estela de humo del cohete corre en la simulación (gasta el azar de la
-  partida y borra el cohete al acabarse), pero sus bocanadas se dibujan como cuadros grises sin su
-  imagen (`Projectile_DrawSmoke`: en (0x278, 0x1EC), que no está en la VRAM que cargan los niveles). Las estelas del estallido (`Burst_Spawn`) salen en
-  cualquier dirección como en el original, pero de una normal horizontal fija, no la del choque (el
-  giro al azar la lleva a cualquier sitio, así que solo cambia el reparto). Los restos (`Debris_Create`) salen de las
+- Los efectos de los disparos: hay trazadoras, fogonazos, chispas, el polvo de los impactos en los
+  soldados, el fuego y el humo de las explosiones (con un generador aparte del de la simulación), las
+  marcas de bala con su imagen, encajadas en el triángulo como en `Decal_SetQuad`, y la luz dinámica
+  de las explosiones, del cohete y del V2; pero el polvo de un personaje vivo se
+  pinta si tiene el centro delante de la cámara (el original, si se dibujó). La estela de humo del
+  cohete corre en la simulación (gasta el azar de la partida y borra el cohete al acabarse), pero sus
+  bocanadas se dibujan como cuadros grises sin su imagen (`Projectile_DrawSmoke`: en (0x278, 0x1EC),
+  que no está en la VRAM que cargan los niveles). Las estelas del estallido (`Burst_Spawn`) salen de
+  la normal del choque o de la del giro de lo que estalla; la granada no lleva su giro
+  (`rot.y`), así que la suya sale de la dirección de su velocidad al estallar, media vuelta, y solo
+  cambia el reparto. Los restos (`Debris_Create`) salen de las
   explosiones, de los efectos de los guiones y de los impactos de las balas en el escenario y en los
   objetos que tapan la vista, sin gastar números de la partida.
 - De los programas de animación de los objetos del escenario corren los sonidos, los mensajes, el giro
