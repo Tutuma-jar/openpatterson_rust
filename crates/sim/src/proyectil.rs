@@ -1758,6 +1758,22 @@ impl Mundo {
     /// veces salte el casco. Devuelve si ha contado un acierto.
     fn danar_enemigo(&mut self, esc: &Escenario, h: Handle, g: Golpe) -> bool {
         if let Some(k) = self.enemigos.iter().position(|e| e.entidad == h) {
+            // La carne, solo en los soldados y con balas y perdigones, antes de su `onDamage`: la de
+            // `Projectile_OnTouch` y otra igual de `Projectile_OnDamage`, que `Obj_CollideAll` llama
+            // detrás (`rand() >> 15` siempre es 0: la primera muestra; dos voces, sin unir).
+            if g.carne && self.enemigos[k].clase == crate::escenario::ClaseActor::Soldado {
+                for _ in 0..2 {
+                    let _ = self.rand.rand();
+                    let s = crate::sonido::Sonido::new(
+                        0,
+                        crate::sonido::snd0::CARNE_A,
+                        None,
+                        g.pos,
+                        0x2_0000,
+                    );
+                    self.sonar(esc, s.tono(0x1_0000, 0x4CCD));
+                }
+            }
             let vista = self.vista(esc);
             let blanco = crate::enemigo::blanco(&vista, self.enemigos[k].c.pos);
             let frente = crate::enemigo::frente(&vista, blanco);
@@ -1792,19 +1808,6 @@ impl Mundo {
             }
             if murio {
                 st.baja(g.arma);
-            }
-            // La carne, solo en los soldados y con balas y perdigones (`rand() >> 15` siempre es 0: solo
-            // la primera muestra).
-            if g.carne && clase == crate::escenario::ClaseActor::Soldado {
-                let _ = self.rand.rand();
-                let s = crate::sonido::Sonido::new(
-                    0,
-                    crate::sonido::snd0::CARNE_A,
-                    None,
-                    g.pos,
-                    0x2_0000,
-                );
-                self.sonar(esc, s.tono(0x1_0000, 0x4CCD));
             }
             for s in sonidos {
                 self.sonar(esc, s);
