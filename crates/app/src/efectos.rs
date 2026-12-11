@@ -169,6 +169,36 @@ impl Efectos {
                 gris,
             );
         }
+        // Las estelas de los estallidos (`Burst_Draw`): de la base a la punta, abiertas a cada lado una
+        // cuarta parte de su largo en la pantalla, sumando.
+        for t in self.estallidos.estelas() {
+            let d = t.hasta - t.desde;
+            let vista = (t.desde - camara.pos).normalize_or_zero();
+            let lado = d.cross(vista) / 4.0;
+            let q = [
+                t.desde + lado,
+                t.desde - lado,
+                t.hasta + lado,
+                t.hasta - lado,
+            ]
+            .map(a_i16);
+            let [u0, v0] = t.textura.uv;
+            let (u1, v1) = (u0 + t.textura.lado, v0 + t.textura.lado);
+            let uv = [[u0, v1], [u1, v1], [u0, v0], [u1, v0]];
+            let gris = [[0x40; 3], [0x40; 3], [0x20; 3], [0x20; 3]];
+            for c in [[0, 1, 2], [1, 3, 2], [2, 1, 0], [2, 3, 1]] {
+                m.push(&Tri {
+                    pos: c.map(|i| q[i]),
+                    color: c.map(|i| gris[i]),
+                    tex: Some(TriTex {
+                        uv: c.map(|i| uv[i]),
+                        clut: t.textura.clut,
+                        tpage: TPAGE_IMAGENES,
+                    }),
+                    blend: Some(SUMA),
+                });
+            }
+        }
         // Los trozos de los restos: opacos, por las dos caras.
         for t in self.estallidos.trozos() {
             let [u0, v0] = t.textura.uv;

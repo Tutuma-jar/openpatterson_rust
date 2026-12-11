@@ -91,6 +91,47 @@ pub struct Dibujo {
     pub textura: Textura,
 }
 
+/// El largo de las estelas de cada explosión (`var0` de `Explosion_Create`), por su dispersión.
+fn largo_estelas(dispersion: i32) -> i32 {
+    match dispersion {
+        0x320 => 0x5000,
+        0xF => 0x200,
+        _ => 0x1000,
+    }
+}
+
+/// Las dos imágenes de las estelas de `Burst_Create`: 31×31 en (0x3F0, 0x20) y (0x3F0, 0x40), CLUT en
+/// (0x3F0, 0xFC) y (0x3F0, 0xFD). Suman.
+pub const TEXTURA_ESTELA: [Textura; 2] = [
+    Textura {
+        uv: [((0x3F0u16 & 0x3F) << 2) as u8, 0x20],
+        lado: 0x1E,
+        clut: (0x3F0 >> 4) | (0xFC << 6),
+    },
+    Textura {
+        uv: [((0x3F0u16 & 0x3F) << 2) as u8, 0x40],
+        lado: 0x1E,
+        clut: (0x3F0 >> 4) | (0xFD << 6),
+    },
+];
+
+/// Una estela del estallido de una explosión: de `desde` (gris 0x40, abajo de la imagen) a `hasta`
+/// (gris 0x20, arriba).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Estela {
+    pub desde: Vec3,
+    pub hasta: Vec3,
+    pub textura: Textura,
+}
+
+/// El estallido de estelas de una explosión (`Burst_Spawn(pos, normal, var0, 5, 3, 2, …)`): diez que
+/// se ven tres pasos.
+#[derive(Debug, Clone)]
+struct Rafaga {
+    estelas: Vec<Estela>,
+    vida: u8,
+}
+
 /// Las imágenes de fuego, de humo y la escala de cada explosión de `Explosion_Create`, por su
 /// dispersión (la de la simulación).
 fn clase(dispersion: i32) -> (usize, usize, i32) {
@@ -176,6 +217,7 @@ fn frenar(x: i32, f: i32) -> i32 {
 pub struct Estallidos {
     lista: Vec<Estallido>,
     restos: Vec<Restos3>,
+    rafagas: Vec<Rafaga>,
     /// Las explosiones de la simulación del paso anterior.
     vistas: Vec<([i32; 3], i32)>,
     azar: u32,
@@ -228,10 +270,16 @@ impl Estallidos {
             .iter()
             .map(|e| ([e.pos.x.0, e.pos.y.0, e.pos.z.0], e.dispersion))
             .collect();
+        for r in &mut self.rafagas {
+            r.vida -= 1;
+        }
+        self.rafagas.retain(|r| r.vida > 0);
         for &o in &ahora {
             if !self.vistas.contains(&o) && !self.lista.iter().any(|e| e.origen == o) {
                 let e = self.crear(o);
                 self.lista.push(e);
+                let r = self.crear_rafaga(o.0, largo_estelas(o.1));
+                self.rafagas.push(r);
             }
         }
         self.vistas = ahora;
@@ -346,6 +394,47 @@ impl Estallidos {
             },
             humo,
         }
+    }
+
+    /// `Burst_Create` con 5 de cada imagen: cada estela sale de ±8 del centro y va a lo largo de la
+    /// normal de la explosión (de `largo`) girada al azar en los tres ejes y multiplicada por 0x80 a
+    /// 0x47C / 4096. La normal da igual (el giro la lleva a cualquier sitio): se toma una horizontal.
+    fn crear_rafaga(&mut self, pos: [i32; 3], largo: i32) -> Rafaga {
+        let centro = Vec3::from(pos.map(|c| (c >> 16) as f32));
+        let mut a = Vec::with_capacity(5);
+        let mut b = Vec::with_capacity(5);
+        for _ in 0..5 {
+            for (k, v) in [(0, &mut a), (1, &mut b)] {
+                let r = self.rand();
+                let desde = centro
+                    + Vec3::new(
+                        ((r & 0xF) - 8) as f32,
+                        (((r >> 4) & 0xF) - 8) as f32,
+                        (((r >> 8) & 0xF) - 8) as f32,
+                    );
+                let s = ((self.rand() & 0xFF) + 0x20) << 2;
+                let r = self.rand();
+                let giro = [(r & 0x1F) << 7, (r << 2) & 0xF80, (r >> 3) & 0xF80]
+                    .map(|g| g as f32 * std::f32::consts::TAU / 4096.0);
+                let m = Mat3::from_euler(EulerRot::XYZ, giro[0], giro[1], giro[2]);
+                let d = m * Vec3::new(0.0, 0.0, largo as f32) * (s as f32 / 4096.0);
+                v.push(Estela {
+                    desde,
+                    hasta: desde + d,
+                    textura: TEXTURA_ESTELA[k],
+                });
+            }
+        }
+        a.extend(b);
+        Rafaga {
+            estelas: a,
+            vida: 3,
+        }
+    }
+
+    /// Las estelas que se ven.
+    pub fn estelas(&self) -> impl Iterator<Item = &Estela> {
+        self.rafagas.iter().flat_map(|r| &r.estelas)
     }
 
     /// Los trozos que se ven (`Debris_Draw`): un cuadrado (o triángulo) de ±ancho × ±alto girado con su
@@ -715,5 +804,29 @@ mod tests {
             e.paso(&[], &[]);
         }
         assert!(e.restos.is_empty());
+    }
+
+    #[test]
+    fn el_estallido_echa_diez_estelas_por_tres_pasos() {
+        let mut e = Estallidos::new();
+        let ex = [sim::proyectil::Explosion {
+            pos: Vec3Fx::de_unidades([0, 0, 0]),
+            radio: 0x55 * 5,
+            dispersion: 0x55,
+            dano: 0,
+            fuego: 1,
+            edad: 0,
+        }];
+        e.paso(&ex, &[]);
+        assert_eq!(e.estelas().count(), 10);
+        for t in e.estelas() {
+            let l = (t.hasta - t.desde).length();
+            assert!((120.0..1160.0).contains(&l), "{l}");
+        }
+        e.paso(&ex, &[]);
+        e.paso(&[], &[]);
+        assert_eq!(e.estelas().count(), 10);
+        e.paso(&[], &[]);
+        assert_eq!(e.estelas().count(), 0);
     }
 }
