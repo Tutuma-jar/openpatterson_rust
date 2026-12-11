@@ -38,6 +38,13 @@ pub struct ShellApp {
     /// La SPU calla (`SsSetMute(1)`): lo pone `Snd_ApplyOptions` con `sfxStatus` 2 y dura hasta
     /// que se vuelvan a aplicar las opciones.
     silencio: bool,
+    /// La voz del fondo del título (`g_TitleMutedVoice`) y si se oye (`!g_VoiceMuted`).
+    fondo: Option<usize>,
+    fondo_oye: bool,
+    /// La voz que vigila la shell (`g_TitleVoiceChan`, [`game::shell::flujo::Salida::Voz`]).
+    vigilada: Option<usize>,
+    /// El marco de los vídeos, leído la primera vez que hace falta.
+    marco: Option<Arc<game::shell::Marco>>,
 }
 
 fn leer_rsc<R: Read + Seek>(disc: &mut Disc<R>, ruta: &str) -> Option<(Vec<u8>, Rsc)> {
@@ -64,12 +71,47 @@ impl ShellApp {
             global2: leer_rsc(disc, r"DATA\GLOBAL2.RSC"),
             // `Shell_Init` aplica las opciones por defecto (`sfxStatus` 0).
             silencio: false,
+            fondo: None,
+            fondo_oye: false,
+            vigilada: None,
+            marco: None,
         })
+    }
+
+    /// `TitleMenu_Create` (en cada `Shell_Init`): el efecto 4 a media escala de tono (0x8000, una
+    /// octava abajo), que es un bucle (sus bloques ADPCM empiezan con la bandera 0x6 y acaban con
+    /// 0x3), en su voz y en silencio hasta que el título lo suelte.
+    pub fn crear_fondo(&mut self, sonidos: &mut crate::sonido::Sonidos) {
+        self.fondo = self.tocar(sonidos, 4, 0x8000, true);
+        self.fondo_oye = false;
+        if let Some(k) = self.fondo {
+            sonidos.volumen_voz(k, 0.0);
+        }
+    }
+
+    /// El fondo del título se oye, con el volumen de efectos (`TitleMenu_OnEnter`), o calla (al
+    /// acabar su fundido de salida).
+    pub fn fondo(&mut self, sonidos: &mut crate::sonido::Sonidos, oye: bool) {
+        self.fondo_oye = oye;
+        if let Some(k) = self.fondo {
+            sonidos.volumen_voz(k, if oye { self.volumen() } else { 0.0 });
+        }
+    }
+
+    /// El marco de los vídeos de informe y de medalla.
+    pub fn marco<R: Read + Seek>(&mut self, disc: &mut Disc<R>) -> Option<Arc<game::shell::Marco>> {
+        if self.marco.is_none() {
+            match game::shell::Marco::leer(disc) {
+                Ok(m) => self.marco = Some(Arc::new(m)),
+                Err(e) => log::warn!("sin marco de los vídeos: {e}"),
+            }
+        }
+        self.marco.clone()
     }
 
     /// Un paso con el mando o con el teclado como mando: flechas o WASD, Intro (START), espacio (X)
     /// y Esc o retroceso (triángulo).
-    pub fn paso(&mut self, input: &Input) {
+    pub fn paso(&mut self, input: &Input, sonidos: &crate::sonido::Sonidos) {
         let b = botones(|b| {
             let (teclas, mando): (&[Key], u16) = match b {
                 Boton::Arriba => (&[Key::ArrowUp, Key::KeyW], boton::ARRIBA),
@@ -82,6 +124,7 @@ impl ShellApp {
             };
             teclas.iter().any(|&k| input.held(k)) || input.boton_mando(mando)
         });
+        self.shell.voz_suena = self.vigilada.is_some_and(|k| sonidos.suena(k));
         self.shell.paso(b);
     }
 
@@ -179,14 +222,26 @@ impl ShellApp {
 
     /// Suena el efecto `id` con `tono` (0x10000, el suyo) al volumen de las opciones.
     pub fn sonar(&self, sonidos: &mut crate::sonido::Sonidos, id: u16, tono: u32) {
-        let Some((pcm, tonos)) = &self.efectos else {
-            return;
-        };
-        let Some(p) = pcm.get(usize::from(id)) else {
-            return;
-        };
+        self.tocar(sonidos, id, tono, false);
+    }
+
+    /// Suena el efecto `id` y vigila su voz ([`game::shell::flujo::Shell::voz_suena`]).
+    pub fn sonar_vigilado(&mut self, sonidos: &mut crate::sonido::Sonidos, id: u16) {
+        self.vigilada = self.tocar(sonidos, id, 0x10000, false);
+    }
+
+    /// `PlaySfx`: el efecto en una voz libre de la shell, que da si la hay.
+    fn tocar(
+        &self,
+        sonidos: &mut crate::sonido::Sonidos,
+        id: u16,
+        tono: u32,
+        bucle: bool,
+    ) -> Option<usize> {
+        let (pcm, tonos) = self.efectos.as_ref()?;
+        let p = pcm.get(usize::from(id))?;
         let t = f64::from(tonos[usize::from(id)]) * f64::from(tono) / 65536.0;
-        sonidos.efecto(Arc::clone(p), t, self.volumen());
+        sonidos.efecto(Arc::clone(p), t, self.volumen(), bucle)
     }
 
     /// Aplica las opciones de sonido a lo que ya suena (`Snd_ApplyOptions`: `SsUtSetVVol` en las
@@ -194,6 +249,10 @@ impl ShellApp {
     pub fn aplicar_opciones(&mut self, sonidos: &mut crate::sonido::Sonidos) {
         self.silencio = self.shell.progreso.sonido_mono == 2;
         sonidos.volumen_voces(self.volumen());
+        // Las voces calladas (`g_VoiceMuted`), a cero: el fondo del título fuera de él.
+        if let (Some(k), false) = (self.fondo, self.fondo_oye) {
+            sonidos.volumen_voz(k, 0.0);
+        }
     }
 
     /// El audio de los vídeos va en mono con `sfxStatus` 1 (`MovieMenu_OnDraw`, `Snd_SetCdMix`).

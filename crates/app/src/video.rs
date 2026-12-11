@@ -37,6 +37,8 @@ pub struct Video {
     /// El fotograma descomprimido más reciente, si es nuevo desde la última vez que se pidió.
     imagen: Option<render::Image>,
     pub acabado: bool,
+    /// El marco que va encima de cada fotograma (`g_MovieFrameCb = Movie_DrawBorder`).
+    pub marco: Option<std::sync::Arc<game::shell::Marco>>,
 }
 
 impl Video {
@@ -69,6 +71,7 @@ impl Video {
             leidos: 0,
             imagen: None,
             acabado: false,
+            marco: None,
         })
     }
 
@@ -169,8 +172,12 @@ impl Video {
         }
     }
 
-    /// El fotograma nuevo desde la última vez, si lo hay.
+    /// El fotograma nuevo desde la última vez, si lo hay, con el marco encima.
     pub fn imagen(&mut self) -> Option<render::Image> {
-        self.imagen.take()
+        let mut img = self.imagen.take()?;
+        if let Some(m) = &self.marco {
+            m.poner(&mut img.rgba);
+        }
+        Some(img)
     }
 }

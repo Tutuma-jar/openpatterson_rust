@@ -301,25 +301,48 @@ impl Sonidos {
 
     /// Un efecto suelto (los de la shell, `Sfx_KeyOn`): `pcm` a `tono` de la SPU (0x1000, 44 100 Hz)
     /// con `volumen` (0–1) a los dos lados, en la primera voz libre de las de la shell
-    /// (`Sfx_AllocVoice`); sin ninguna, no suena.
-    pub fn efecto(&mut self, pcm: Arc<[i16]>, tono: f64, volumen: f32) {
-        let Some(audio) = &self.audio else { return };
+    /// (`Sfx_AllocVoice`); sin ninguna, no suena. Con `bucle`, la muestra entera se repite hasta que
+    /// la voz se quite. Da la voz (`g_SfxLastVoice`).
+    pub fn efecto(
+        &mut self,
+        pcm: Arc<[i16]>,
+        tono: f64,
+        volumen: f32,
+        bucle: bool,
+    ) -> Option<usize> {
+        let audio = self.audio.as_ref()?;
         let avance = tono / f64::from(0x1000) * HZ_SPU / f64::from(audio.frecuencia());
-        if let Ok(mut m) = self.mezcla.lock() {
-            let libre = (VOCES - VOCES_SHELL..VOCES).find(|&k| {
-                self.voces[k].is_none() && m.voces[k].as_ref().is_none_or(|v| v.acabada)
-            });
-            if let Some(k) = libre {
-                m.voces[k] = Some(VozAudio {
-                    pcm,
-                    cursor: 0.0,
-                    avance,
-                    bucle: false,
-                    meta: [volumen; 2],
-                    actual: [volumen; 2],
-                    acabada: false,
-                });
-            }
+        let mut m = self.mezcla.lock().ok()?;
+        let k = (VOCES - VOCES_SHELL..VOCES)
+            .find(|&k| self.voces[k].is_none() && m.voces[k].as_ref().is_none_or(|v| v.acabada))?;
+        m.voces[k] = Some(VozAudio {
+            pcm,
+            cursor: 0.0,
+            avance,
+            bucle,
+            meta: [volumen; 2],
+            actual: [volumen; 2],
+            acabada: false,
+        });
+        Some(k)
+    }
+
+    /// La voz `k` de un efecto sigue sonando (`g_VoiceStatus[k] == 1`).
+    pub fn suena(&self, k: usize) -> bool {
+        self.mezcla.lock().is_ok_and(|m| {
+            m.voces
+                .get(k)
+                .is_some_and(|v| v.as_ref().is_some_and(|v| !v.acabada))
+        })
+    }
+
+    /// Pone `volumen` (0–1) a los dos lados de la voz `k` (`SsUtSetVVol`).
+    pub fn volumen_voz(&mut self, k: usize, volumen: f32) {
+        if let Ok(mut m) = self.mezcla.lock()
+            && let Some(Some(v)) = m.voces.get_mut(k)
+        {
+            v.meta = [volumen; 2];
+            v.actual = [volumen; 2];
         }
     }
 

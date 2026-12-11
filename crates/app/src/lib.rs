@@ -1327,8 +1327,9 @@ impl Visor {
         self.window.set_grab(false);
         if let Some(sh) = &mut self.shell {
             sh.shell.volver(r);
-            // `Shell_Init` vuelve a aplicar las opciones de sonido.
+            // `Shell_Init` vuelve a aplicar las opciones de sonido y crea el título, con su fondo.
             sh.aplicar_opciones(&mut self.sonidos);
+            sh.crear_fondo(&mut self.sonidos);
         }
         self.pantalla = Pantalla::Shell;
     }
@@ -1377,12 +1378,20 @@ impl Visor {
                         sh.cargar(&mut self.disc, self.renderer.gpu(), &rutas);
                     }
                     Salida::Sonido { id, tono } => sh.sonar(&mut self.sonidos, id, tono),
+                    Salida::Voz(id) => sh.sonar_vigilado(&mut self.sonidos, id),
+                    Salida::FondoTitulo(oye) => sh.fondo(&mut self.sonidos, oye),
                     Salida::Video {
                         ruta,
                         ultimo,
                         doble,
+                        marco,
                     } => match video::Video::abrir(&mut self.disc, &ruta, ultimo, doble) {
-                        Ok(v) => self.pantalla = Pantalla::Video(Box::new(v)),
+                        Ok(mut v) => {
+                            if marco {
+                                v.marco = sh.marco(&mut self.disc);
+                            }
+                            self.pantalla = Pantalla::Video(Box::new(v));
+                        }
                         Err(e) => {
                             log::warn!("sin vídeo: {e}");
                             sh.shell.video_acabado(false);
@@ -1417,10 +1426,17 @@ impl Visor {
                     }
                     Salida::Guardar => {
                         let datos = sh.shell.progreso.guardar();
-                        match platform::almacen::guardar("partida", &datos) {
-                            Ok(()) => log::info!("partida guardada ({} bytes)", datos.len()),
-                            Err(e) => log::warn!("no se pudo guardar: {e}"),
-                        }
+                        let ok = match platform::almacen::guardar("partida", &datos) {
+                            Ok(()) => {
+                                log::info!("partida guardada ({} bytes)", datos.len());
+                                true
+                            }
+                            Err(e) => {
+                                log::warn!("no se pudo guardar: {e}");
+                                false
+                            }
+                        };
+                        sh.shell.guardado(ok);
                     }
                     Salida::Cargar => {
                         let p = platform::almacen::leer("partida")
@@ -1590,7 +1606,7 @@ impl Visor {
             let vacio = Input::default();
             for _ in 0..pasos {
                 if let Some(sh) = &mut self.shell {
-                    sh.paso(&vacio);
+                    sh.paso(&vacio, &self.sonidos);
                 }
                 self.atender_shell();
             }
@@ -1797,6 +1813,8 @@ impl App for Visor {
                         Some(p) => sh.shell.empezar_en(p),
                         None => {}
                     }
+                    // `TitleMenu_Create`: el fondo del título, callado hasta entrar en él.
+                    sh.crear_fondo(&mut visor.sonidos);
                     visor.shell = Some(sh);
                     visor.pantalla = Pantalla::Shell;
                     // Al encender, el aviso legal (`Shell_ShowStill(0)` con `g_ShowLegal`); no al
@@ -1835,11 +1853,24 @@ impl App for Visor {
         let (pequeno, grande) = self.vibrador.paso();
         platform::mando::motores(pequeno, grande);
         if let Pantalla::Video(v) = &mut self.pantalla {
-            // `Movie_PollSkip`: se salta con la X o START.
-            let saltar = [Key::Enter, Key::Space, Key::Escape]
-                .iter()
-                .any(|&k| input.pressed(k))
-                || input.pulsado_mando(boton::CRUZ | boton::START);
+            // `Movie_PollSkip`: se salta con START, triángulo, X, cuadrado o círculo; en el teclado,
+            // con las teclas que la shell toma por START, X y triángulo.
+            let saltar = [
+                Key::Enter,
+                Key::NumpadEnter,
+                Key::Space,
+                Key::Escape,
+                Key::Backspace,
+            ]
+            .iter()
+            .any(|&k| input.pressed(k))
+                || input.pulsado_mando(
+                    boton::START
+                        | boton::TRIANGULO
+                        | boton::CRUZ
+                        | boton::CUADRADO
+                        | boton::CIRCULO,
+                );
             let sonidos = &mut self.sonidos;
             let mono = self.shell.as_ref().is_some_and(shell::ShellApp::cd_en_mono);
             v.avanzar(
@@ -1944,7 +1975,7 @@ impl App for Visor {
 
         if let Pantalla::Shell = self.pantalla {
             if let Some(sh) = &mut self.shell {
-                sh.paso(input);
+                sh.paso(input, &self.sonidos);
             }
             self.atender_shell();
             self.sonidos.bombear();
