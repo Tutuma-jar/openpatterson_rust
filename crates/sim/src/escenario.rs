@@ -136,6 +136,9 @@ pub struct DefObjeto {
     /// `Obj_UpdateAnim`: `TYPE_ANIM_PROP`, `TYPE_SOLID_PROP`, `TYPE_V2`, `TYPE_FIXED_GUN`).
     pub disparadores: usize,
     pub anima: bool,
+    /// `Obj_Move` lo mueve con su giro y su velocidad (no tiene `OBJ_FROZEN`: `TYPE_ANIM_PROP`,
+    /// `TYPE_SOLID_PROP`).
+    pub mueve: bool,
 }
 
 /// Todo lo fijo del nivel que usa la simulación.

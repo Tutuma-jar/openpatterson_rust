@@ -703,8 +703,8 @@ const TYPE_FIXED_GUN: i32 = 0x1772;
 /// - Un `TYPE_PROP` a menos de 55 del suelo se pone en él: el original lo hace en la definición de la
 ///   entidad al crearlo, así que vale desde que el objeto se vuelve a crear.
 /// - La caja de un objeto del escenario solo choca mientras su guion lo tiene creado. Las de los
-///   enemigos con un modelo de objeto chocan siempre, y un `TYPE_SOLID_PROP` se queda en la pose
-///   inicial (no corre su programa de animación).
+///   enemigos con un modelo de objeto chocan siempre. La de un `TYPE_SOLID_PROP` sigue a su entidad,
+///   que mueve su programa de animación (las puertas).
 pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
     let mut cajas = Vec::new();
     let mut objetos = Vec::new();
@@ -777,6 +777,7 @@ pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
                     def.kind,
                     TYPE_ANIM_PROP | TYPE_SOLID_PROP | TYPE_V2 | TYPE_FIXED_GUN
                 ),
+                mueve: matches!(def.kind, TYPE_ANIM_PROP | TYPE_SOLID_PROP),
             });
         }
     }

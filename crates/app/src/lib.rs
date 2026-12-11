@@ -63,8 +63,9 @@ struct Escena {
     meshes: Vec<MeshId>,
     /// Mallas de los modelos y los objetos que las usan.
     model_meshes: Vec<MeshId>,
-    /// Con la entidad de los objetos del escenario, que solo se dibujan mientras existen.
-    objetos: Vec<(Option<usize>, Draw)>,
+    /// Con la entidad de los objetos del escenario, que solo se dibujan mientras existen, en el sitio
+    /// y con el giro de su entidad (las puertas giran), y la escala de su modelo.
+    objetos: Vec<(Option<usize>, Draw, [i32; 3])>,
     personajes: personajes::Personajes,
     /// Los demás jugadores.
     cuerpos: personajes::Cuerpos,
@@ -409,7 +410,11 @@ impl Visor {
                 sin_malla += 1;
                 continue;
             };
-            objetos.push((o.del_escenario.then_some(o.entidad), Draw { mesh, model }));
+            objetos.push((
+                o.del_escenario.then_some(o.entidad),
+                Draw { mesh, model },
+                def.scale,
+            ));
         }
         // Los recogibles y los proyectiles con modelo: rígidos.
         let mut rigido = |id: u32| {
@@ -1063,9 +1068,20 @@ impl Visor {
             mesh,
             model: Mat4::IDENTITY,
         }))
-        .chain(e.objetos.iter().filter_map(|&(k, d)| {
-            let creado = |k: usize| e.mundo.guiones.objetos.get(k).copied().flatten().is_some();
-            k.is_none_or(creado).then_some(d)
+        .chain(e.objetos.iter().filter_map(|&(k, d, scale)| {
+            let Some(k) = k else {
+                return Some(d);
+            };
+            let h = e.mundo.guiones.objetos.get(k).copied().flatten()?;
+            let Some(en) = e.mundo.entidades.get(h) else {
+                return Some(d);
+            };
+            let pos = [en.pos.x, en.pos.y, en.pos.z].map(|c| c.entero() as i16);
+            let rot = en.rot.map(|r| r.unidades() as i16);
+            Some(Draw {
+                model: render::escena::obj_matrix(pos, rot, scale),
+                ..d
+            })
         }))
         .chain(e.personajes.draws(alpha))
         .chain(e.cuerpos.draws(alpha))

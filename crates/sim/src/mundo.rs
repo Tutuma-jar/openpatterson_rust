@@ -227,6 +227,7 @@ impl Mundo {
     /// Los soldados no chocan entre sí ni empujan al jugador: no tienen planos de choque, así que su
     /// `Enemy_OnTouch` no hace nada con un personaje.
     fn choques(&mut self, esc: &Escenario, antes: &[Vec3Fx]) {
+        let cajas = self.cajas_vivas(esc);
         let datos: Vec<Option<([i16; 3], Vec3Fx)>> = self
             .jugadores
             .iter()
@@ -268,13 +269,7 @@ impl Mundo {
             let Some(e) = self.entidades.get_mut(j.entidad) else {
                 continue;
             };
-            for caja in &esc.cajas {
-                if caja
-                    .objeto
-                    .is_some_and(|o| !self.objetos.iter().any(|x| x.def == o))
-                {
-                    continue;
-                }
+            for caja in &cajas {
                 objetos::chocar(caja, j, e, centro, antes[i]);
             }
         }
@@ -304,6 +299,9 @@ impl Mundo {
             roto: false,
             anim,
             picado: None,
+            giro: [0; 3],
+            vel: [0; 3],
+            rapidez: 0,
         });
         if self.objetos.last().is_some_and(|o| o.anim.is_some()) {
             self.animar_objeto(esc, self.objetos.len() - 1, false);
@@ -326,8 +324,80 @@ impl Mundo {
             if let Some(k) = self.objetos.iter().position(|o| o.entidad == h) {
                 self.mover_v2(esc, k);
                 self.animar_objeto(esc, k, true);
+                self.mover_objeto(esc, k);
             }
         }
+    }
+
+    /// `Obj_Move` de un objeto que no está quieto, sin choques (`OBJ2_NO_FLOOR`, y no traza paredes):
+    /// gira lo suyo por paso y avanza con su velocidad en sus ejes.
+    fn mover_objeto(&mut self, esc: &Escenario, k: usize) {
+        let Some(o) = self.objetos.get(k) else {
+            return;
+        };
+        if !esc.objetos.get(usize::from(o.def)).is_some_and(|d| d.mueve) {
+            return;
+        }
+        let (giro, mut vel) = (o.giro, o.vel);
+        vel[2] = o.rapidez;
+        let Some(e) = self.entidades.get_mut(o.entidad) else {
+            return;
+        };
+        for n in 0..3 {
+            e.rot[n] = Angulo(e.rot[n].0.wrapping_add(giro[n]));
+        }
+        if vel != [0; 3] {
+            let m = crate::gte::rot_yxz(e.rot.map(|r| r.unidades()));
+            let v = vel.map(|c| (c >> 12) as i16);
+            let w = crate::gte::girar(&m, v);
+            e.pos.x.0 = e.pos.x.0.wrapping_add(w[0] << 12);
+            e.pos.y.0 = e.pos.y.0.wrapping_add(w[1] << 12);
+            e.pos.z.0 = e.pos.z.0.wrapping_add(w[2] << 12);
+        }
+    }
+
+    /// Las cajas de choque que existen ahora: las sueltas y las de los objetos creados, en su sitio y
+    /// con su giro de este paso.
+    pub(crate) fn cajas_vivas<'a>(
+        &self,
+        esc: &'a Escenario,
+    ) -> Vec<std::borrow::Cow<'a, objetos::Caja>> {
+        use std::borrow::Cow;
+        esc.cajas
+            .iter()
+            .filter_map(|caja| {
+                let Some(def) = caja.objeto else {
+                    return Some(Cow::Borrowed(caja));
+                };
+                let o = self.objetos.iter().find(|x| x.def == def)?;
+                Some(self.caja_de(esc, caja, o.entidad))
+            })
+            .collect()
+    }
+
+    /// La caja `caja` del objeto de la entidad `h` donde está ahora: la de los que se mueven
+    /// ([`crate::escenario::DefObjeto::mueve`]) sigue a su entidad; las demás, donde se hicieron.
+    pub(crate) fn caja_de<'a>(
+        &self,
+        esc: &Escenario,
+        caja: &'a objetos::Caja,
+        h: Handle,
+    ) -> std::borrow::Cow<'a, objetos::Caja> {
+        use std::borrow::Cow;
+        let def = caja.objeto.and_then(|d| esc.objetos.get(usize::from(d)));
+        let (Some(def), Some(e)) = (def.filter(|d| d.mueve), self.entidades.get(h)) else {
+            return Cow::Borrowed(caja);
+        };
+        let p = objetos::unidades(e.pos);
+        let pos: [i16; 3] =
+            std::array::from_fn(|k| caja.pos[k].wrapping_add(p[k].wrapping_sub(def.pos[k])));
+        let rot = e.rot.map(|r| r.unidades() as i16);
+        if pos == caja.pos && rot == caja.rot {
+            return Cow::Borrowed(caja);
+        }
+        let mut c = objetos::Caja::new(pos, rot, caja.lo, caja.hi);
+        c.objeto = caja.objeto;
+        Cow::Owned(c)
     }
 
     /// `V2_StartDive`: el V2 se pone en alto al otro lado de su meta `meta` (15000 por encima) y cae hacia
@@ -397,7 +467,13 @@ impl Mundo {
         let Some(mut a) = o.anim.take() else {
             return;
         };
+        let rot = self.entidades.get(h).map_or([0; 3], |e| e.rot.map(|r| r.0));
+        let o = &self.objetos[k];
         let mut env = objetos::EntornoObjeto {
+            rot,
+            giro: o.giro,
+            vel: o.vel,
+            rapidez: o.rapidez,
             s: crate::anim::Sistema {
                 mision: esc.mision,
                 nivel: esc.nivel,
@@ -414,6 +490,12 @@ impl Mundo {
         let borrado = a.borrado;
         if let Some(o) = self.objetos.get_mut(k) {
             o.anim = Some(a);
+            o.giro = env.giro;
+            o.vel = env.vel;
+            o.rapidez = env.rapidez;
+        }
+        if let Some(e) = self.entidades.get_mut(h) {
+            e.rot = env.rot.map(Angulo);
         }
         let pos = self.entidades.get(h).map(|e| e.pos).unwrap_or_default();
         for p in env.sonidos {

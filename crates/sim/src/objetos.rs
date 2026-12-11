@@ -41,6 +41,12 @@ pub struct Objeto {
     pub anim: Option<crate::anim::Animador>,
     /// El V2 en picado (`V2VAR_FLYING`): lo que avanza en cada paso, 16.16.
     pub picado: Option<[i32; 3]>,
+    /// Lo que gira por paso (`Obj.spin`, 16.16 de 4096 por vuelta), su velocidad en sus ejes
+    /// (`Obj.vel`, sin el avance) y su avance (`Obj.speed`): los ponen sus órdenes 4 y 34–37 y los
+    /// aplica `Obj_Move` a los que no están quietos (`TYPE_ANIM_PROP`, `TYPE_SOLID_PROP`).
+    pub giro: [i32; 3],
+    pub vel: [i32; 3],
+    pub rapidez: i32,
 }
 
 /// Lo que la animación de un objeto del escenario pide al mundo: sus variables de sistema, los
@@ -50,6 +56,12 @@ pub struct EntornoObjeto {
     pub s: crate::anim::Sistema,
     pub sonidos: Vec<crate::anim::PideSonido>,
     pub mensajes: Vec<i32>,
+    /// Los ángulos del objeto (`Obj.rot`, 16.16), su giro, su velocidad y su avance: los cambian
+    /// las órdenes 4 y 34–37.
+    pub rot: [i32; 3],
+    pub giro: [i32; 3],
+    pub vel: [i32; 3],
+    pub rapidez: i32,
 }
 
 impl crate::anim::Entorno for EntornoObjeto {
@@ -68,7 +80,49 @@ impl crate::anim::Entorno for EntornoObjeto {
         _rand: &mut crate::rand::Rand,
     ) -> Option<u32> {
         let h = o.first().copied().unwrap_or(0);
+        let mk = (h >> 16) & 0xFF;
+        let w = |i: usize| o.get(i).copied().unwrap_or(0) as i32;
+        let banderas = h & 0xFF;
         match h >> 24 {
+            // `AnimCmd_SetSpeed`: avance, velocidad en y y, si la trae, en x.
+            4 => {
+                if banderas & 0x4 == 0 {
+                    self.rapidez = a.arg(1, mk, w(1), self);
+                }
+                if banderas & 0x8 == 0 {
+                    self.vel[1] = a.arg(2, mk, w(2), self);
+                }
+                if banderas & 0x2 != 0 {
+                    Some(2)
+                } else {
+                    if banderas & 0x10 == 0 {
+                        self.vel[0] = a.arg(3, mk, w(3), self);
+                    }
+                    Some(3)
+                }
+            }
+            // `AnimCmd_SetSpin`, `AddSpin`, `SetRot`, `AddRot`.
+            0x22..=0x25 => {
+                let op = h >> 24;
+                let v = [
+                    a.arg(1, mk, w(1), self),
+                    a.arg(2, mk, w(2), self),
+                    a.arg(3, mk, w(3), self),
+                ];
+                let dst = if op <= 0x23 {
+                    &mut self.giro
+                } else {
+                    &mut self.rot
+                };
+                for k in 0..3 {
+                    dst[k] = if op & 1 == 0 {
+                        v[k]
+                    } else {
+                        dst[k].wrapping_add(v[k])
+                    };
+                }
+                Some(3)
+            }
             2 => {
                 let p = crate::anim::PideSonido::de(a, o, self);
                 if p.muestra >= 0 {
@@ -451,6 +505,34 @@ mod tests {
         let p = pos(&m, 0);
         assert!((250..=290).contains(&p[2]), "{p:?}");
         assert_eq!(p[1], 0);
+    }
+
+    #[test]
+    fn la_caja_de_un_objeto_que_se_mueve_le_sigue() {
+        // La caja de una puerta (`TYPE_SOLID_PROP`) está donde esté su entidad: apartada, ya no para.
+        let mut esc = con_caja(120);
+        esc.cajas[0].objeto = Some(0);
+        esc.objetos = vec![crate::escenario::DefObjeto {
+            pos: [0, 0, 500],
+            caja: Some(0),
+            mueve: true,
+            vida: 1,
+            ..Default::default()
+        }];
+        let mut m = Mundo::new(1);
+        jugador(&mut m, 0, 0, 0, 0);
+        let h = m.add_objeto(&esc, 0).unwrap();
+        // Gira un cuarto de vuelta sobre su sitio y sigue parando; desplazada, no.
+        m.entidades.get_mut(h).unwrap().rot[1] = Angulo::de_unidades(1024);
+        for _ in 0..40 {
+            m.paso(&esc, &[andar(127)]);
+        }
+        assert!((250..=290).contains(&pos(&m, 0)[2]), "{:?}", pos(&m, 0));
+        m.entidades.get_mut(h).unwrap().pos.x = Fx::ent(1000);
+        for _ in 0..40 {
+            m.paso(&esc, &[andar(127)]);
+        }
+        assert!(pos(&m, 0)[2] > 700, "{:?}", pos(&m, 0));
     }
 
     #[test]

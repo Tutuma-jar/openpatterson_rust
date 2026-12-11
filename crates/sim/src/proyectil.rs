@@ -901,7 +901,9 @@ impl Mundo {
                         esc.objetos
                             .get(usize::from(o.def))
                             .and_then(|d| esc.cajas.get(usize::from(d.caja?)))
-                            .is_some_and(|b| b.toca_esfera(c, ex.radio))
+                            .is_some_and(|b| {
+                                self.caja_de(esc, b, o.entidad).toca_esfera(c, ex.radio)
+                            })
                     })
                     .map(|o| o.entidad)
                     .collect();
@@ -929,7 +931,9 @@ impl Mundo {
             .enumerate()
             .filter_map(|(k, o)| {
                 let c = esc.objetos.get(usize::from(o.def))?.caja?;
-                let t = esc.cajas.get(usize::from(c))?.corte(a, b)?;
+                let t = self
+                    .caja_de(esc, esc.cajas.get(usize::from(c))?, o.entidad)
+                    .corte(a, b)?;
                 Some((k, t))
             })
             .min_by_key(|&(k, t)| (t, k))?;

@@ -845,3 +845,48 @@ fn flujo_de_la_shell() {
     // 30 bajas de las 21 pedidas y la salud entera: excelente.
     assert_eq!(s.progreso.nota(0, 0), 2);
 }
+
+/// Las puertas de 1_1 (`TYPE_SOLID_PROP`) giran con su programa (`AnimCmd_AddRot`) al pedírselo, y
+/// su caja de choque gira con ellas.
+#[test]
+fn las_puertas_de_1_1_se_abren() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: false,
+    };
+    let mut m = partida::crear(&nivel, &a);
+    m.paso(&esc, &[Comando::default()]);
+    let def = esc
+        .objetos
+        .iter()
+        .position(|d| d.tipo == 0x1776)
+        .expect("una puerta") as u16;
+    let h = m.add_objeto(&esc, def).expect("crear la puerta");
+    let k = m.objetos.iter().position(|o| o.entidad == h).unwrap();
+    let antes = m.entidades.get(h).unwrap().rot[1];
+    for _ in 0..4 {
+        m.objetos[k].anim.as_mut().unwrap().guion |= 1;
+        m.paso(&esc, &[Comando::default()]);
+    }
+    for _ in 0..60 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    let despues = m.entidades.get(h).unwrap().rot[1];
+    let giro = (despues.unidades() - antes.unidades()).rem_euclid(4096);
+    eprintln!("giro {giro}");
+    assert!(
+        (900..=3196).contains(&giro),
+        "la puerta no se ha abierto: {giro}"
+    );
+}
