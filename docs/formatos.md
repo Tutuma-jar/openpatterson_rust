@@ -101,6 +101,15 @@ Hallazgos al leer el disco completo. Cada uno está comentado también junto a s
   bloques de 8 bytes no suena. La música (`DATA\MSNm\LVLl\Mm_l.VB`) es ADPCM sin cabecera, en bucle
   a 22050 Hz.
 
+## Formatos propios
+
+- **Partida guardada** (`platform::almacen`, nombre `partida`): `OPMOH`, la versión (`u32` en little
+  endian, hoy 1) y `game::shell::progreso::Progreso` en postcard: los campos de `GameOpts` que usa la
+  campaña (totales, zonas de golpe, bajas por arma, medallas, trucos, desbloqueos, opciones de sonido,
+  misión y nivel en curso, el nivel de cada misión de `g_Missions` y los 10 `MisRec` con munición,
+  nota, salud y abierto de cada nivel). Una versión distinta no se lee. En el navegador va en
+  `localStorage` (`openpatterson/partida`) en base64.
+
 ## Pendiente para fases posteriores
 
 - Los programas de animación (`AnimDef`) se guardan como palabras sin separar: el largo de cada orden
