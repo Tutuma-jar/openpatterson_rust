@@ -699,6 +699,7 @@ impl Mundo {
                 tipo: enemigo::tipo::JUGADOR,
                 instancia: 0,
                 pos: e.pos,
+                centro: objetos::limites(j, e),
                 rot_y: e.rot[1].0,
                 alto: j.altura << 16,
                 vida: j.vida,
@@ -717,6 +718,7 @@ impl Mundo {
                 tipo: en.tipo(),
                 instancia: en.instancia,
                 pos: en.c.pos,
+                centro: en.centro(),
                 rot_y: en.c.rot[1],
                 alto: en.c.alto,
                 vida: en.c.vida,
@@ -795,6 +797,7 @@ impl Mundo {
             let en = &self.enemigos[k];
             if let Some(o) = vista.otros.iter_mut().find(|o| o.h == en.entidad) {
                 o.pos = en.c.pos;
+                o.centro = en.centro();
                 o.rot_y = en.c.rot[1];
                 o.vivo = !en.muerto();
                 o.bits = en.anim.bits;

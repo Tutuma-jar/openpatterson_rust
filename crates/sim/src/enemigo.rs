@@ -536,6 +536,8 @@ pub struct Otro {
     pub tipo: i32,
     pub instancia: i32,
     pub pos: Vec3Fx,
+    /// El centro de su esfera de límites (`bound`).
+    pub centro: [i16; 3],
     pub rot_y: i32,
     pub alto: i32,
     pub vida: i32,
@@ -1908,18 +1910,14 @@ impl Ctx<'_> {
         )
     }
 
-    /// `Ai_InSightsOf` con el jugador: la recta de su arma (desde su vista) pasa a menos del radio de
-    /// límites del centro del objeto.
+    /// `Ai_InSightsOf` con el jugador: la recta de su arma (desde su vista), trazada por el centro de
+    /// su esfera de límites, pasa a menos del radio de límites del centro del objeto.
     fn en_la_mira(&self) -> bool {
         let Some(j) = self.jugador() else {
             return false;
         };
         let dir = proyectil::direccion(j.rot_y >> 16, j.cabeceo >> 16);
-        let a = [
-            j.pos.x.0 >> 16,
-            (j.pos.y.0 - (j.alto >> 1)) >> 16,
-            j.pos.z.0 >> 16,
-        ];
+        let a = j.centro.map(i32::from);
         let alto = match self.clase {
             ClaseActor::Soldado => -0x78,
             ClaseActor::Perro => -0x32,
