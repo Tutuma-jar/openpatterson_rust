@@ -192,6 +192,9 @@ impl Mundo {
             c.paso();
         }
         self.paso_guiones(esc);
+        for j in &mut self.jugadores {
+            j.temblar();
+        }
     }
 
     /// La pasada de choques después de mover a todos (`Obj_CollideAll`): cada jugador con los que le
@@ -747,7 +750,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x7F7A_7E69_976C_594F);
+        assert_eq!(m.huella(), 0xB948_77A1_6986_90EF);
     }
 
     #[test]

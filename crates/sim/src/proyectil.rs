@@ -61,7 +61,7 @@ const DANO_CERCA: i32 = 0x3E8_0000;
 /// Empujón al jugador al recibir daño: 8 pasos (`Player_OnDamage`).
 pub const PASOS_EMPUJE: u8 = 8;
 /// Temblor de la cámara al recibir daño (`Camera_Shake(…, 0x14, 0xA)`).
-pub const SACUDIDA: (u8, u8) = (0x14, 0xA);
+pub const SACUDIDA: (i16, u8) = (0x14, 0xA);
 /// Pasos que se enciende una flecha del indicador de golpes (`HitIndicator_Show`).
 pub const PASOS_FLECHA: u8 = 40;
 /// Marcas de impacto como mucho (`g_Decals`), y a qué distancia de la anterior no se pone otra.
@@ -806,7 +806,7 @@ impl Mundo {
             let q = unidades(e.pos);
             let d = largo([q[0] - p[0], 0, q[2] - p[2]]);
             if d < 3000 {
-                j.sacudir(((3000 - d) >> 4) as u8, 10);
+                j.sacudir(((3000 - d) >> 4) as i16, 10);
             }
         }
     }
@@ -1228,7 +1228,7 @@ mod tests {
             "la flecha de delante: {:?}",
             herido.golpes
         );
-        assert!(herido.sacudida > 0);
+        assert!(herido.sacudida_pasos > 0 || herido.temblor != 0);
         // A sí mismo no se da.
         assert_eq!(m.jugadores[0].vida, crate::armas::VIDA_MAX);
     }

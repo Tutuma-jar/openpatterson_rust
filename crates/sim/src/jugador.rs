@@ -182,9 +182,11 @@ pub struct Jugador {
     /// Empujón del último golpe, que se suma al movimiento `empuje_pasos` pasos (`PlayerCtl.knock`).
     pub empuje: Vec3Fx,
     pub empuje_pasos: u8,
-    /// Temblor de la cámara: fuerza y pasos que quedan (`Camera_Shake`).
-    pub sacudida: u8,
+    /// Temblor de la cámara: amplitud que toca y pasos que quedan (`CameraCtl.shakeAmp`, `shakeFrames`).
+    pub sacudida: i16,
     pub sacudida_pasos: u8,
+    /// Lo que sube (−) o baja (+) el ojo en este paso por el temblor.
+    pub temblor: i16,
     /// Pasos que queda encendida cada flecha del indicador de golpes: delante, detrás, izquierda y
     /// derecha (`g_HitBlink*`).
     pub golpes: [u8; 4],
@@ -231,6 +233,7 @@ impl Jugador {
             empuje_pasos: 0,
             sacudida: 0,
             sacudida_pasos: 0,
+            temblor: 0,
             golpes: [0; 4],
             aviso: None,
             municion_llena: false,
@@ -250,11 +253,21 @@ impl Jugador {
         }
     }
 
-    /// Hace temblar la cámara (`Camera_Shake`): se queda el temblor más fuerte.
-    pub fn sacudir(&mut self, fuerza: u8, pasos: u8) {
-        if fuerza >= self.sacudida {
-            self.sacudida = fuerza;
-            self.sacudida_pasos = pasos;
+    /// Hace temblar la cámara (`Camera_Shake`): el último temblor sustituye al que hubiera.
+    pub fn sacudir(&mut self, amplitud: i16, pasos: u8) {
+        self.sacudida = amplitud;
+        self.sacudida_pasos = pasos;
+    }
+
+    /// El temblor de este paso, al final de él (`Camera_Update`): el ojo se mueve la amplitud, que pasa
+    /// a la mitad y de signo contrario.
+    pub(crate) fn temblar(&mut self) {
+        if self.sacudida_pasos > 0 {
+            self.temblor = self.sacudida;
+            self.sacudida = -(self.sacudida >> 1);
+            self.sacudida_pasos -= 1;
+        } else {
+            self.temblor = 0;
         }
     }
 
@@ -294,12 +307,6 @@ impl Jugador {
             a.pasos += 1;
             if a.pasos >= crate::recogible::PASOS_AVISO {
                 self.aviso = None;
-            }
-        }
-        if self.sacudida_pasos > 0 {
-            self.sacudida_pasos -= 1;
-            if self.sacudida_pasos == 0 {
-                self.sacudida = 0;
             }
         }
         // Muerto: quieto hasta que reaparece en su inicio, con la salud y las armas de partida nueva.

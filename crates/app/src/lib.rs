@@ -265,7 +265,8 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
     );
     let subida = 200.0 * cabeceo.radianes().tan() - 2.0;
     Some(Camera {
-        pos: Vec3::new(x, y + j.ojo as f32, z),
+        // El temblor sube y baja el ojo y lo que mira a la vez (`Camera_Update`).
+        pos: Vec3::new(x, y + j.ojo as f32 + f32::from(j.temblor), z),
         yaw: e.rot[1].envuelto(giro.0).radianes(),
         pitch: subida.atan2(200.0),
         // El zum es la distancia de proyección (`SetGeomScreen(zoom)`, 0x190 sin apuntar).
