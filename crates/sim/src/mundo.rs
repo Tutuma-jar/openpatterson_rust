@@ -40,6 +40,8 @@ pub struct Mundo {
     pub alerta: Alerta,
     pub alarma: i32,
     pub cerca: Option<i32>,
+    /// La alarma que suena (`g_pAlarmObj`).
+    pub sirena: Option<crate::alarma::Alarma>,
     /// Los guiones del nivel.
     pub guiones: crate::guion::Guiones,
     /// Los sonidos que empiezan en este paso, los que los soldados aún pueden oír y los casquillos que
@@ -88,6 +90,7 @@ impl Mundo {
             alerta: Alerta::default(),
             alarma: -1,
             cerca: None,
+            sirena: None,
             guiones: crate::guion::Guiones::default(),
             sonidos: Vec::new(),
             oidos: Vec::new(),
@@ -188,6 +191,7 @@ impl Mundo {
                 self.actuar(esc, h);
             }
         }
+        self.paso_alarma(esc);
         self.paso_enemigos(esc);
         self.paso_objetos(esc);
         self.choques(esc, &antes);
@@ -699,16 +703,8 @@ impl Mundo {
                 }
             }
         }
-        if let Some((punto, quien)) = sal.alarma {
-            self.alarma = punto;
-            for en in &mut self.enemigos {
-                if en.clase == crate::escenario::ClaseActor::Soldado
-                    && !en.muerto()
-                    && en.entidad != quien
-                {
-                    en.anim.peticion |= enemigo::req::ALARMA;
-                }
-            }
+        if let Some((p, quien)) = sal.alarma {
+            self.alarma_de_soldado(esc, p, quien);
         }
         self.proyectiles.extend(sal.proyectiles);
         for (tipo, cantidad, pos, rot) in sal.sueltas {
@@ -900,7 +896,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xEC98_D56F_3E99_1EC3);
+        assert_eq!(m.huella(), 0x8517_62F4_246C_DD0B);
     }
 
     #[test]

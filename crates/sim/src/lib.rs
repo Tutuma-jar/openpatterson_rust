@@ -3,6 +3,7 @@
 //! y en el navegador.
 
 pub mod acople;
+pub mod alarma;
 pub mod anim;
 pub mod armas;
 pub mod bot;

@@ -579,8 +579,8 @@ pub struct Salida {
     /// Bits de `request` (`false`) o `state` (`true`) a otra entidad.
     pub bits: Vec<(Handle, u32, bool)>,
     pub proyectiles: Vec<Proyectil>,
-    /// Alarma pedida: el punto y quién la da.
-    pub alarma: Option<(i32, Handle)>,
+    /// Alarma pedida (orden 73) y quién la da.
+    pub alarma: Option<(crate::alarma::PideAlarma, Handle)>,
     /// El alcance cercano común, si lo fijó este.
     pub cerca: Option<i32>,
     /// Lo que suelta al quedarse su arma en el suelo (`Pickup_Drop`): el tipo de recogible, su
@@ -2748,7 +2748,14 @@ impl Entorno for Ctx<'_> {
                 Some(1)
             }
             0x49 => {
-                let p = ev(a, self, 1, arg(0));
+                let banco = ev(a, self, 7, arg(6));
+                let p = crate::alarma::PideAlarma {
+                    punto: ev(a, self, 1, arg(0)),
+                    muestra: ev(a, self, 2, arg(1)),
+                    tono: [ev(a, self, 3, arg(2)), ev(a, self, 4, arg(3))],
+                    volumen: [ev(a, self, 5, arg(4)), ev(a, self, 6, arg(5))],
+                    banco: if banco == -1 { self.actor.banco } else { banco },
+                };
                 if self.vista.alarma < 0 && self.sal.alarma.is_none() {
                     self.sal.alarma = Some((p, self.yo));
                 }

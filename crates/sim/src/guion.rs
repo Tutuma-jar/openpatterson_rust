@@ -851,25 +851,14 @@ impl Mundo {
     }
 
     /// `Level_SetState`.
-    fn estado_nivel(&mut self, que: i32, v: i32) {
+    fn estado_nivel(&mut self, esc: &Escenario, que: i32, v: i32) {
         match que {
             0 => self.guiones.niebla = Some(v),
             1 => self.guiones.musica = true,
             2 => self.guiones.primarios = v,
             3 => self.guiones.ganado = true,
-            4 => {
-                // `Alarm_Start`: la enciende en el punto `v` o, si ya suena, la acaba.
-                if self.alarma == -1 {
-                    self.alarma = v;
-                    for en in &mut self.enemigos {
-                        if en.clase == crate::escenario::ClaseActor::Soldado && !en.muerto() {
-                            en.anim.peticion |= crate::enemigo::req::ALARMA;
-                        }
-                    }
-                } else {
-                    self.alarma = -1;
-                }
-            }
+            // `Alarm_Start`: la enciende en el punto `v` o, si ya suena, la acaba.
+            4 => self.alarma_de_guion(esc, v),
             _ => {}
         }
     }
@@ -1471,7 +1460,7 @@ impl Mundo {
             13 => {
                 let v = p.saca().i();
                 let que = p.saca().i();
-                self.estado_nivel(que, v);
+                self.estado_nivel(esc, que, v);
             }
             14 => {
                 let id = p.saca().i();
