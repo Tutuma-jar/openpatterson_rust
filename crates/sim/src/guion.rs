@@ -951,7 +951,10 @@ impl Mundo {
         } else if let Some(d) = ent.and_then(|e| esc.guion.entidades.get(usize::from(e))) {
             en.c.meta = d.pos.map(i32::from);
             en.c.meta_rot = i32::from(d.rot[1]);
-            en.anim.peticion |= crate::enemigo::req::META;
+            // `Obj_OnGoalSet`: solo el soldado lo pide a su programa (`Enemy_OnGoalSet`).
+            if en.clase == crate::escenario::ClaseActor::Soldado {
+                en.anim.peticion |= crate::enemigo::req::META;
+            }
         }
     }
 
