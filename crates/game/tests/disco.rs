@@ -880,6 +880,83 @@ fn flujo_de_la_shell() {
     assert_eq!(s.progreso.nota(0, 0), 2);
 }
 
+/// Las pantallas de condecoraciones, estadísticas y sonido (auditoría M11): las medallas ganadas
+/// (`Commend_ShowMedals`), el cursor de las condecoraciones al crear las pantallas, la cifra suelta
+/// de la evaluación y las opciones que se aplican en el acto.
+#[test]
+fn condecoraciones_estadisticas_y_sonido() {
+    use game::shell::flujo::{Boton, Salida, Shell, botones};
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
+    let mut s = Shell::new(menus, 1);
+    let quieto = |s: &mut Shell, n: usize| {
+        for _ in 0..n {
+            s.paso(botones(|_| false));
+        }
+    };
+    let pulsar = |s: &mut Shell, b: Boton| -> Vec<Salida> {
+        s.paso(botones(|x| x == b));
+        let v = s.salidas.clone();
+        s.paso(botones(|_| false));
+        v
+    };
+    let ocultas = |s: &Shell, grupo: &str| -> Vec<usize> {
+        let p = &s.menus.pantallas[s.menus.buscar("m_commend").unwrap()];
+        let e = &p.elementos[p.elemento(grupo).expect(grupo)];
+        (0..11).filter(|&k| e.opciones[k].oculta).collect()
+    };
+
+    // Sin medallas, en la página de estadísticas (el cursor empieza en el segundo elemento).
+    s.progreso.medallas = 0;
+    s.empezar_en("m_commend");
+    quieto(&mut s, 40);
+    assert_eq!(s.menus.pantallas[s.actual].cursor, 1);
+    assert_eq!(ocultas(&s, "m_commend_eval"), (0..11).collect::<Vec<_>>());
+    // Con la primera, la séptima (bit 7) y la de honor: bronce y plata, ocultas.
+    s.progreso.medallas = 1 | 0x80 | 0x200 | 0x400 | 0x800;
+    pulsar(&mut s, Boton::Izquierda);
+    assert_eq!(s.menus.pantallas[s.actual].cursor, 0);
+    assert_eq!(ocultas(&s, "m_commend_medals"), [1, 2, 3, 4, 5, 7, 8, 9]);
+    // Con plata y bronce, sin honor: solo el bronce se oculta.
+    s.progreso.medallas = 0x200 | 0x400;
+    pulsar(&mut s, Boton::Derecha);
+    assert_eq!(s.menus.pantallas[s.actual].cursor, 1);
+    assert_eq!(
+        ocultas(&s, "m_commend_eval"),
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 10]
+    );
+
+    // Al volver de un nivel las pantallas se rehacen: el cursor, otra vez en el segundo elemento.
+    let i = s.menus.buscar("m_commend").unwrap();
+    s.menus.pantallas[i].cursor = 0;
+    s.volver(None);
+    assert_eq!(s.menus.pantallas[i].cursor, 1);
+
+    // La evaluación deja ver las cifras (el «0» del estilo 8).
+    s.empezar_en("m_eval");
+    quieto(&mut s, 5);
+    let p = &s.menus.pantallas[s.actual];
+    assert!(p.elementos[0].nombre.ends_with("_dummy_numbers"));
+    assert!(!p.elementos[0].oculto);
+
+    // En sonido, aceptar en un volumen aplica las opciones; en estéreo, no.
+    s.empezar_en("m_audio");
+    quieto(&mut s, 40);
+    assert_eq!(s.menus.pantallas[s.actual].cursor, 0);
+    let aplica = |v: &[Salida]| v.iter().any(|o| matches!(o, Salida::Opciones));
+    assert!(aplica(&pulsar(&mut s, Boton::Cruz)));
+    pulsar(&mut s, Boton::Derecha);
+    pulsar(&mut s, Boton::Derecha);
+    assert_eq!(s.menus.pantallas[s.actual].cursor, 2);
+    let antes = s.progreso.sonido_mono;
+    assert!(!aplica(&pulsar(&mut s, Boton::Cruz)));
+    assert_ne!(s.progreso.sonido_mono, antes);
+}
+
 /// Las puertas de 1_1 (`TYPE_SOLID_PROP`) giran con su programa (`AnimCmd_AddRot`) al pedírselo, y
 /// su caja de choque gira con ellas.
 #[test]

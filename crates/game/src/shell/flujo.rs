@@ -10,7 +10,9 @@ use std::collections::HashMap;
 
 use super::dibujo::{self, Dibujo, Fundido, Lista, Sentido};
 use super::menus::{Menus, Pantalla};
-use super::progreso::{Lanzado, MEDALLA_DWI, MEDALLA_HONOR, MISIONES, Progreso, TRUCO_INVENCIBLE};
+use super::progreso::{
+    Lanzado, MEDALLA_DWI, MEDALLA_HONOR, MEDALLA_PLATA, MISIONES, Progreso, TRUCO_INVENCIBLE,
+};
 use crate::partida::ResultadoNivel;
 
 /// Botones de la shell (los del mando que usa).
@@ -258,7 +260,12 @@ pub struct Shell {
 impl Shell {
     /// La shell al arrancar el juego (`Shell_Init` la primera vez): opciones por defecto, partida
     /// nueva y el vídeo de EA. `variante` es la del título (1 o 2).
-    pub fn new(menus: Menus, variante: u8) -> Self {
+    pub fn new(mut menus: Menus, variante: u8) -> Self {
+        // Lo que ponen las creadoras de las pantallas (`*Menu_Create`): el cursor de las
+        // condecoraciones empieza en el segundo elemento (`menu->cur = menu->first->next`).
+        if let Some(i) = menus.buscar("m_commend") {
+            menus.pantallas[i].cursor = 1;
+        }
         let mut s = Self {
             iniciales: menus.clone(),
             menus,
@@ -458,7 +465,10 @@ impl Shell {
     pub fn volver(&mut self, resultado: Option<ResultadoNivel>) {
         // `Shell_Exit` liberó las pantallas (`Menu_FreeAll`) y `Shell_Init` las crea de nuevo, con
         // el mando a cero (`memset(g_PadBtn*)`).
+        // Con ellas vuelven los datos de sus creadoras: el sentido de los volúmenes
+        // (`g_AudioDir0/1 = 1`, `AudioMenu_Create`) y el cursor de las condecoraciones.
         self.menus = self.iniciales.clone();
+        self.audio_sube = [true; 2];
         self.mando = Mando::default();
         self.razon = if resultado.is_some() {
             Razon::Ganado
@@ -674,7 +684,7 @@ impl Shell {
             }
             "m_commend" => {
                 self.recursos("MCOMMEND");
-                self.p().cursor = 1;
+                self.commend_pagina();
             }
             "m_medals" => {
                 self.recursos("MMEDALS");
@@ -1095,6 +1105,14 @@ impl Shell {
                 let p = self.p();
                 let c = p.cursor;
                 dibujo::derecha(&mut p.elementos[c]);
+            }
+            ("m_commend", ANTERIOR) => {
+                dibujo::anterior(self.p());
+                self.commend_pagina();
+            }
+            ("m_commend", SIGUIENTE) => {
+                dibujo::siguiente(self.p());
+                self.commend_pagina();
             }
             ("m_brief", IZQUIERDA) => self.fundir_salida(),
             ("m_brief", ANTERIOR) => {
@@ -1641,7 +1659,8 @@ impl Shell {
                 g = (i, n);
             }
         }
-        if self.progreso.foto_nueva {
+        // Sin aciertos la imagen se oculta y la foto queda por sortear (`Eval_ShowGunEval`).
+        if g.1 != 0 && self.progreso.foto_nueva {
             let (base, n) = [(13, 5), (5, 4), (9, 4), (2, 3), (0, 2)][g.0];
             self.progreso.foto = (base + self.rand() % n) as u8;
             self.progreso.foto_nueva = false;
@@ -1649,9 +1668,8 @@ impl Shell {
         let foto = usize::from(self.progreso.foto);
         let largo = self.numeros[2].0.len() as i32;
         let p = self.p();
-        if let Some(cifras) = p.elementos.get_mut(0) {
-            cifras.oculto = true;
-        }
+        // Nadie oculta las cifras (`m_eval_dummy_numbers`): son el primer elemento, el elegido, y
+        // con el estilo 8 se ve su opción actual, el «0», en (16, 99).
         if let Some(fav) = p.elementos.get_mut(1) {
             fav.oculto = mejor.1 == 0;
             fav.opcion = mejor.0;
@@ -1664,6 +1682,40 @@ impl Shell {
             && let Some(o) = f.opciones.get_mut(3)
         {
             o.x = largo * 8 + 0xA7;
+        }
+    }
+
+    /// `Commend_ShowPage` y `Commend_ShowMedals`: de las 11 medallas del grupo de la página elegida
+    /// (`m_commend_medals` con el cursor en el primer elemento, si no `m_commend_eval`), solo se ven
+    /// las ganadas. La 0–5 usa los bits 0–5 de las medallas y la 6–10, los bits 7–11; de bronce,
+    /// plata y honor (8, 9 y 10) solo la más alta.
+    fn commend_pagina(&mut self) {
+        let m = self.progreso.medallas;
+        let p = self.p();
+        let grupo = if p.cursor == 0 {
+            "m_commend_medals"
+        } else {
+            "m_commend_eval"
+        };
+        let Some(g) = p.elemento(grupo) else {
+            return;
+        };
+        let o = &mut p.elementos[g].opciones;
+        for (i, img) in o.iter_mut().enumerate().take(11) {
+            let bit = if i < 6 { i } else { i + 1 };
+            img.oculta = m & (1 << bit) == 0;
+        }
+        let ocultar: &[usize] = if m & MEDALLA_HONOR != 0 {
+            &[8, 9]
+        } else if m & MEDALLA_PLATA != 0 {
+            &[8]
+        } else {
+            &[]
+        };
+        for &k in ocultar {
+            if let Some(img) = o.get_mut(k) {
+                img.oculta = true;
+            }
         }
     }
 
@@ -1753,7 +1805,11 @@ impl Shell {
             2 => o.sonido_mono = v,
             _ => o.solo_ambiente = v,
         }
-        self.salidas.push(Salida::Opciones);
+        // Solo los volúmenes se aplican en el acto (`Snd_ApplyOptions`, audio_menu.c:138 y :157);
+        // estéreo y fondo esperan a la siguiente vez que se apliquen las opciones.
+        if c < 2 {
+            self.salidas.push(Salida::Opciones);
+        }
     }
 }
 
