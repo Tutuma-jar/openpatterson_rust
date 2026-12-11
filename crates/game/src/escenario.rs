@@ -600,6 +600,11 @@ pub fn soldados(nivel: &Nivel) -> Vec<DefSoldado> {
             alcance_oido: i32::from(*detect_range),
             alcance_vista: i32::from(*sight_range),
             arma: arma as u8,
+            modelo_arma: obj_defs
+                .get(1)
+                .copied()
+                .filter(|&m| m != u32::MAX)
+                .unwrap_or(0),
             cabeza,
             granada: obj_defs.len() >= 4,
             suelta: *drop_kind,

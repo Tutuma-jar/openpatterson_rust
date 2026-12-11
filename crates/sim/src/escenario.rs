@@ -309,8 +309,10 @@ pub struct DefSoldado {
     pub fov: i32,
     pub alcance_oido: i32,
     pub alcance_vista: i32,
-    /// El arma (`g_EnemyWeapons`), el modelo de la cabeza (casco o gorra) y si lleva granada.
+    /// El arma (`g_EnemyWeapons`; 4 si su modelo no está en la tabla), el modelo de la mano (el del
+    /// arma, esté o no en la tabla; 0, ninguno), el de la cabeza (casco o gorra) y si lleva granada.
     pub arma: u8,
+    pub modelo_arma: u32,
     pub cabeza: Option<u32>,
     pub granada: bool,
     /// Lo que suelta al morir: tipo de recogible (0, nada) y cantidad.

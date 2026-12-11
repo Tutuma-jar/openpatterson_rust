@@ -214,10 +214,10 @@ const A_LOS_PIES: [u32; 6] = [
 ];
 
 /// Los acoples de un soldado (`Enemy_InitAttachments` y lo que sigue en `Enemy_Create`): el arma en la
-/// mano, desplazada según su ranura; lo de la cabeza, si lleva; y la granada, oculta hasta que la saque.
-fn acoples(esc: &Escenario, d: &crate::escenario::DefSoldado) -> Vec<Acople> {
-    let arma = esc.armas_enemigo.get(usize::from(d.arma));
-    let mut a = Acople::new(arma.map_or(0, |w| w.modelo));
+/// mano (con el modelo de la entidad aunque no esté en `g_EnemyWeapons`), desplazada según su ranura; lo
+/// de la cabeza, si lleva; y la granada, oculta hasta que la saque.
+fn acoples(d: &crate::escenario::DefSoldado) -> Vec<Acople> {
+    let mut a = Acople::new(d.modelo_arma);
     a.flags = att::VISTO | att::SUELTA;
     a.junta = MANO;
     a.offset = match d.arma {
@@ -937,7 +937,7 @@ impl Enemigo {
                 },
                 fuego: Fuego::default(),
                 piezas,
-                acoples: if perro { Vec::new() } else { acoples(esc, d) },
+                acoples: if perro { Vec::new() } else { acoples(d) },
                 voz: 0,
                 fogonazo: false,
                 polvo: Default::default(),
