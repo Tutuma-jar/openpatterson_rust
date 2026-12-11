@@ -22,6 +22,8 @@ pub const FACE_NO_ANIM: i16 = 8;
 /// La cara es de un modelo: un color es animado si su verde también es 0 (en los compartimentos el
 /// verde no se mira).
 pub const FACE_MODEL: i16 = 16;
+/// La cara es de un compartimento: la toca la luz dinámica (`CompTri_Shade`).
+pub const FACE_LIT: i16 = 32;
 
 /// Un vértice de una cara. Los datos de la textura se repiten en los tres vértices de la cara.
 #[repr(C)]
@@ -170,6 +172,18 @@ pub struct Draw {
     pub model: Mat4,
 }
 
+/// La luz dinámica de la escena (`g_DynLight` en el sitio de su dueño, `g_pDynLightObj`): a cada
+/// vértice de los compartimentos a menos de su radio le suma su color por `1 − d² / radio²`, hasta 255
+/// (`CompTri_Shade`), antes de la niebla.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LuzDinamica {
+    /// Dónde, en unidades del mundo.
+    pub pos: [f32; 3],
+    pub color: [u8; 3],
+    /// El radio al cuadrado (`radiusSq`).
+    pub radio2: f32,
+}
+
 /// Lo que se dibuja en un fotograma.
 #[derive(Debug, Clone, Copy)]
 pub struct Frame<'a> {
@@ -181,6 +195,8 @@ pub struct Frame<'a> {
     pub fog: Option<Fog>,
     /// Los colores animados en curso (`SceneDef.animColorTab`), si la escena los tiene.
     pub anim_colors: Option<&'a [[u8; 3]]>,
+    /// La luz dinámica, si la hay.
+    pub luz: Option<LuzDinamica>,
     pub draws: &'a [Draw],
 }
 
@@ -193,6 +209,7 @@ impl<'a> Frame<'a> {
             sky: None,
             fog: None,
             anim_colors: None,
+            luz: None,
             draws: &[],
         }
     }
@@ -206,6 +223,9 @@ struct FrameUniforms {
     far_color: [f32; 4],
     fog: [f32; 4],
     anim: [u32; 4],
+    /// x, y, z y el radio al cuadrado; color y, en w, 1 si hay luz.
+    luz_pos: [f32; 4],
+    luz_color: [f32; 4],
     anim_colors: [[f32; 4]; 40],
 }
 
@@ -640,8 +660,16 @@ impl World {
             far_color: [0.0; 4],
             fog: [0.0; 4],
             anim: [0; 4],
+            luz_pos: [0.0; 4],
+            luz_color: [0.0; 4],
             anim_colors: [[0.0; 4]; 40],
         };
+        if let Some(l) = frame.luz.filter(|l| l.radio2 > 0.0) {
+            let [x, y, z] = l.pos;
+            u.luz_pos = [x, y, z, l.radio2];
+            let [r, g, b] = l.color.map(f32::from);
+            u.luz_color = [r, g, b, 1.0];
+        }
         if let Some(fog) = frame.fog.filter(|f| f.dist > 0) {
             let [r, g, b] = fog.far_color.map(f32::from);
             u.far_color = [r, g, b, 0.0];

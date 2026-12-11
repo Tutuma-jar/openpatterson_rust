@@ -85,6 +85,10 @@ struct Escena {
     proyectiles: [Rigido; 3],
     sky: Option<cielo::SkyMeshes>,
     efectos: efectos::Efectos,
+    /// Pasos que le quedan al fundido a negro de `InitNewLife` (`ScreenFade_Create(FADE_ON, 0, 0xF, 0,
+    /// 0xFF…)`), al empezar el nivel y cada vida: en LEVEL se ve negro hasta que se borra en su paso
+    /// 16 ([`NEGRO_VIDA`]).
+    negro: u8,
     /// El fotograma de cada textura animada que tienen las mallas de los compartimentos
     /// (`Escenario::texturas`, en su orden).
     texturas: Vec<i32>,
@@ -156,6 +160,12 @@ struct Sesion {
 enum Pantalla {
     /// El nivel en curso.
     Nivel,
+    /// La imagen del juego que se apaga antes de la de fin (`Screen_FadeOut(0x200, 0xF0, 5, 1, 0, 0)`):
+    /// los VSync que lleva y la imagen de fin que sigue (ruta y color de su barra).
+    Apagando {
+        vsync: u16,
+        fin: Option<(String, [u8; 3])>,
+    },
     /// La imagen de fin de nivel, los pasos que le quedan y el color de la barra de carga; al acabar,
     /// el nivel siguiente.
     Fin { pasos: u16, color: [u8; 3] },
@@ -167,6 +177,25 @@ enum Pantalla {
 
 /// Pasos que se ve la imagen de fin de nivel (en el original, lo que tarda en cargarse el siguiente).
 const PASOS_FIN: u16 = 90;
+
+/// Pasos del fundido de `InitNewLife` hasta que se borra (`ScreenFade_Create(FADE_ON, 0, 0xF, 0, …)`:
+/// 15 pasos de color y el que lo borra).
+const NEGRO_VIDA: u8 = 0xF + 1;
+
+/// VSync (dos por paso) que dura `Screen_FadeOut(0x200, 0xF0, 5, 1, 0, 0)`: dos quieta y luego la
+/// imagen baja de 0x80 a 0 de 5 en 5, hasta el negro.
+const VSYNC_APAGADO: u16 = 2 + 0x80 / 5 + 1;
+
+/// El brillo de la imagen del juego en el VSync `vsync` de `Screen_FadeOut` (0x80, tal cual), con
+/// `alpha` del paso siguiente.
+fn brillo_apagado(vsync: u16, alpha: f32) -> u8 {
+    let n = i32::from(vsync) + (alpha * 2.0).clamp(0.0, 1.0) as i32;
+    if n < 2 {
+        0x80
+    } else {
+        (0x80 - 5 * (n - 1)).max(0) as u8
+    }
+}
 
 pub struct Visor {
     window: Window,
@@ -559,11 +588,15 @@ impl Visor {
             proyectiles,
             sky,
             efectos,
+            negro: NEGRO_VIDA,
             texturas: Vec::new(),
         });
         if let Some(e) = &mut self.escena {
             e.texturas = vec![0; e.escenario.texturas.len()];
             e.sync_texturas(gpu);
+            // Lo que suena al crear la partida (el sonido de entrada del último nivel).
+            self.sonidos
+                .paso(&e.nivel, &e.mundo, self.yo, &self.camera);
         }
     }
 
@@ -696,6 +729,7 @@ impl Visor {
             .iter()
             .find_map(|(_, e)| e.anim.as_ref().map(|a| a.actual));
         e.mundo.paso(&e.escenario, c);
+        e.negro = e.negro.saturating_sub(1);
         if let Some(v) = e.mundo.jugadores.get(self.yo).and_then(|j| j.vibracion) {
             self.vibrador.pedir(v);
         }
@@ -776,13 +810,21 @@ impl Visor {
                 r.estadisticas.bajas
             );
             self.ganado = Some(r);
-            self.mostrar_fin(fin);
+            self.apagar(fin);
             return;
         }
         self.pasar_nivel();
     }
 
-    /// `Level_ShowEndScreen`: la imagen `fin` (ruta y color de su barra de carga) a pantalla completa
+    /// `Level_ShowEndScreen`: con todo callado, la imagen del juego se apaga
+    /// ([`Pantalla::Apagando`]) y luego viene la de fin ([`Visor::mostrar_fin`]).
+    fn apagar(&mut self, fin: Option<(String, [u8; 3])>) {
+        self.sonidos.callar();
+        self.prev = self.camera;
+        self.pantalla = Pantalla::Apagando { vsync: 0, fin };
+    }
+
+    /// La imagen `fin` (ruta y color de su barra de carga) a pantalla completa
     /// durante [`PASOS_FIN`], con todo callado.
     fn mostrar_fin(&mut self, fin: Option<(String, [u8; 3])>) {
         let color = fin.as_ref().map_or([0; 3], |f| f.1);
@@ -840,8 +882,8 @@ impl Visor {
     }
 
     /// Con el único jugador muerto hace [`game::partida::PASOS_MUERTE`] pasos, la vida nueva
-    /// (`InitNewLife`): el nivel vuelve a empezar sin recargarlo, en silencio y sin música hasta que el
-    /// guion la pida.
+    /// (`InitNewLife`): el nivel vuelve a empezar sin recargarlo, sin los efectos de antes, en negro
+    /// unos pasos, en silencio y sin música hasta que el guion la pida.
     fn vida_nueva_si_muerto(&mut self) {
         let Some(e) = &mut self.escena else { return };
         if !game::partida::toca_vida_nueva(&e.mundo) {
@@ -855,7 +897,8 @@ impl Visor {
             &e.mundo,
         );
         self.sonidos.callar();
-        e.efectos.paso(&e.mundo);
+        e.efectos.reiniciar();
+        e.negro = NEGRO_VIDA;
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.sync_texturas(gpu);
@@ -864,6 +907,8 @@ impl Visor {
             self.camera = c;
             self.prev = c;
         }
+        self.sonidos
+            .paso(&e.nivel, &e.mundo, self.yo, &self.camera);
     }
 
     /// Un paso de lógica en red: lo que llega del servidor, el comando local hacia él y los pasos que
@@ -983,6 +1028,7 @@ impl Visor {
                 sky: None,
                 fog: None,
                 anim_colors: None,
+                luz: None,
                 draws,
             };
         };
@@ -1010,28 +1056,38 @@ impl Visor {
                 .then(|| render::cielo::sky_bands(s.sky_color, camera.pitch)),
             fog,
             anim_colors: colores.map(|_| anim.as_slice()),
+            luz: e.efectos.luz(&e.mundo),
             draws,
         }
     }
 
-    /// El HUD del jugador propio y, encima, el menú de pausa.
+    /// El HUD del jugador propio, con el menú de pausa.
     fn hud(&self) -> Vec<render::Prim2d> {
         self.escena.as_ref().map_or_else(Vec::new, |e| {
-            let pausa = self.pausa.is_some();
-            let destello = e.efectos.destello();
-            let mut p = hud::primitivas(
+            hud::primitivas(
                 &e.mundo,
                 &e.escenario,
                 &e.nivel.tablas,
                 self.yo,
-                pausa,
-                destello,
+                self.pausa.as_ref(),
+                hud::Pantalla {
+                    negro: e.negro > 0
+                        || (e.mundo.jugadores.len() == 1
+                            && e.mundo.jugadores.first().is_some_and(|j| j.negro_muerte())),
+                    destello: e.efectos.destello(),
+                },
                 e.nivel.bsd.obj_def(hud::MODELO_MASCARA),
-            );
-            if let Some(m) = &self.pausa {
-                p.extend(m.primitivas(&e.mundo, &e.nivel.tablas));
-            }
-            p
+            )
+        })
+    }
+
+    /// Hay un fundido de pantalla vivo (`ScreenFade_Find`): el de `InitNewLife` o el de la muerte del
+    /// único jugador. Mientras, no se entra en pausa (`Pause_Update`).
+    fn fundiendo(&self) -> bool {
+        self.escena.as_ref().is_some_and(|e| {
+            e.negro > 0
+                || (e.mundo.jugadores.len() == 1
+                    && e.mundo.jugadores.first().is_some_and(|j| j.fundido > 0))
         })
     }
 
@@ -1045,7 +1101,7 @@ impl Visor {
             let fin =
                 nivel::imagen_de_salida(&e.nivel.tablas).map(|(ruta, c)| (ruta.to_owned(), c));
             self.ganado = None;
-            self.mostrar_fin(fin);
+            self.apagar(fin);
             return;
         }
         self.terminar_sesion();
@@ -1521,6 +1577,15 @@ impl App for Visor {
             self.sonidos.bombear();
             return;
         }
+        if let Pantalla::Apagando { vsync, fin } = &mut self.pantalla {
+            *vsync += 2;
+            if *vsync >= VSYNC_APAGADO {
+                let fin = fin.take();
+                self.mostrar_fin(fin);
+            }
+            self.sonidos.bombear();
+            return;
+        }
         if let Pantalla::Fin { pasos, .. } = &mut self.pantalla {
             let saltar = [Key::Enter, Key::Space, Key::Escape]
                 .iter()
@@ -1579,9 +1644,10 @@ impl App for Visor {
             }
             return;
         }
-        if input.pressed(Key::Escape)
+        if (input.pressed(Key::Escape)
             || input.pressed(Key::KeyP)
-            || input.pulsado_mando(boton::START)
+            || input.pulsado_mando(boton::START))
+            && !self.fundiendo()
         {
             self.window.set_grab(false);
             if self.escena.is_some() && !matches!(self.sesion.modo, Modo::Reproduciendo { .. }) {
@@ -1639,6 +1705,11 @@ impl App for Visor {
     }
 
     fn frame(&mut self, alpha: f32) {
+        // Mientras se apaga, la imagen del juego queda quieta.
+        let (alpha, apagado) = match self.pantalla {
+            Pantalla::Apagando { vsync, .. } => (1.0, Some(brillo_apagado(vsync, alpha))),
+            _ => (alpha, None),
+        };
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = self.captura.take() {
             // En red, cuando el mundo ha llegado a `pasos`.
@@ -1714,7 +1785,16 @@ impl App for Visor {
         let mut anim = Vec::new();
         let frame = self.frame_desc(&camera, &draws, &mut anim);
         self.window.pre_present_notify();
-        let prims = self.hud();
+        let mut prims = self.hud();
+        // `Screen_FadeOut`: la imagen por su brillo (de 0x80, tal cual).
+        if let Some(b) = apagado {
+            let k = (u32::from(b) * 255 / 0x80).min(255) as u8;
+            prims.push(render::Prim2d::F4 {
+                xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
+                color: [k; 3],
+                blend: Some(render::MULTIPLICA),
+            });
+        }
         self.renderer.render_with_hud(&frame, &prims);
     }
 
@@ -2005,6 +2085,7 @@ mod tests {
                     sky: None,
                     fog: None,
                     anim_colors: None,
+                    luz: None,
                     draws: &draws,
                 },
                 320,

@@ -4,6 +4,7 @@
 const CARA_CIELO: u32 = 4u;
 const CARA_SIN_ANIM: u32 = 8u;
 const CARA_MODELO: u32 = 16u;
+const CARA_LUZ: u32 = 32u;
 
 struct Frame {
     view_proj: mat4x4<f32>,
@@ -15,6 +16,9 @@ struct Frame {
     fog: vec4<f32>,
     // x: distinto de 0 si hay colores animados.
     anim: vec4<u32>,
+    // La luz dinámica: posición y radio al cuadrado; color y, en w, 1 si la hay.
+    luz_pos: vec4<f32>,
+    luz_color: vec4<f32>,
     anim_colors: array<vec4<f32>, 40>,
 }
 
@@ -63,6 +67,16 @@ fn vs_main(in: VsIn) -> VsOut {
     let anim_ok = (flags & CARA_SIN_ANIM) == 0u && ((flags & CARA_MODELO) == 0u || in.color.g == 0u);
     if frame.anim.x != 0u && anim_ok && in.color.b == 0u && in.color.r < 40u {
         c = frame.anim_colors[in.color.r].rgb;
+    }
+    // La luz dinámica en los vértices de los compartimentos (`CompTri_Shade`): su color por
+    // 1 − d² / radio², truncado, hasta 255.
+    if frame.luz_color.w > 0.0 && (flags & CARA_LUZ) != 0u {
+        let d = world.xyz - frame.luz_pos.xyz;
+        let d2 = dot(d, d);
+        if d2 <= frame.luz_pos.w {
+            let f = 1.0 - d2 / frame.luz_pos.w;
+            c = min(c + floor(f * frame.luz_color.rgb), vec3<f32>(255.0));
+        }
     }
     // Niebla por vértice, como DPCT con SetFogNear(fogDist, 0x190): p = 1,25 · (1 − fogDist / SZ).
     if frame.fog.x > 0.0 && !cielo {

@@ -19,10 +19,10 @@ use std::fmt;
 
 pub use camara::{Camera, TAN_HALF_FOV_Y};
 pub use glam;
-pub use hud::{HudViewport, Prim2d, Tex2d};
+pub use hud::{HudViewport, MULTIPLICA, Prim2d, Tex2d};
 pub use mundo::{
-    Draw, FACE_MODEL, FACE_NO_ANIM, FACE_SEMI, FACE_SKY, FACE_UNTEXTURED, Fog, Frame, MeshData,
-    MeshId, Tri, TriTex, Vertex,
+    Draw, FACE_LIT, FACE_MODEL, FACE_NO_ANIM, FACE_SEMI, FACE_SKY, FACE_UNTEXTURED, Fog, Frame,
+    LuzDinamica, MeshData, MeshId, Tri, TriTex, Vertex,
 };
 
 use hud::Hud;

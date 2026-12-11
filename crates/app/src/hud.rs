@@ -47,32 +47,55 @@ const MIRA_COLOR: [u8; 3] = [0x80, 0x20, 0x20];
 /// El modelo de la máscara de la mira telescópica (`Player_Init`: `ObjDef_Find(0x3C8662)`).
 pub const MODELO_MASCARA: u32 = 0x3C_8662;
 
-/// Las primitivas del HUD del jugador `yo`, de la de debajo a la de encima. En `pausa`, sin el anillo,
-/// las flechas ni la aguja (`HitIndicator_Draw`: `g_Paused`). `mascara` es el modelo de la máscara de
-/// la mira telescópica del nivel ([`MODELO_MASCARA`]), si lo tiene.
+/// Lo que tapa la pantalla entera encima del icono, del panel de la pausa y del anillo, y debajo de
+/// los textos: el fundido a negro de `InitNewLife` y el destello.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pantalla {
+    /// Quedan pasos del fundido de `InitNewLife` (`ScreenFade_Create(FADE_ON, 0, 0xF, 0, 0xFF…)`):
+    /// en LEVEL resta blanco hasta que se borra.
+    pub negro: bool,
+    /// El gris del destello (`ScreenFlash_Draw`), que suma.
+    pub destello: Option<u8>,
+}
+
+/// Las primitivas del HUD del jugador `yo`, de la de debajo a la de encima, en el orden de la entrada
+/// 0 de la tabla de orden (lo último que se enlaza se dibuja primero: `Player_DrawHud` con el icono y
+/// el panel, `Obj_DrawAll` y `Text_Draw`). En `pausa`, el panel y sus textos, y sin el anillo, las
+/// flechas ni la aguja (`HitIndicator_Draw`: `g_Paused`), ni el aviso ni los textos de los guiones
+/// (`SaveLayers`). `mascara` es el modelo de la máscara de la mira telescópica del nivel
+/// ([`MODELO_MASCARA`]), si lo tiene.
+#[allow(clippy::too_many_arguments)]
 pub fn primitivas(
     mundo: &Mundo,
     esc: &Escenario,
     tablas: &Tables,
     yo: usize,
-    pausa: bool,
-    destello: Option<u8>,
+    pausa: Option<&crate::pausa::Pausa>,
+    pantalla: Pantalla,
     mascara: Option<&ObjDef>,
 ) -> Vec<Prim2d> {
     let mut out = Vec::new();
-    // El destello de pantalla (`ScreenFlash_Draw`): toda la pantalla sumando su gris, en la escena,
-    // debajo del HUD.
-    if let Some(k) = destello {
-        out.push(Prim2d::F4 {
-            xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
-            color: [k; 3],
-            blend: Some(1),
-        });
-    }
-    let Some(j) = mundo.jugadores.get(yo) else {
-        return out;
+    let tapar = |out: &mut Vec<Prim2d>| {
+        if pantalla.negro {
+            out.push(restar(0xFF));
+        }
+        // El destello: hasta viewW − 1 y viewH − 1 (`ScreenFlash_Create`).
+        if let Some(k) = pantalla.destello {
+            out.push(Prim2d::F4 {
+                xy: [[0, 0], [511, 0], [0, 239], [511, 239]],
+                color: [k; 3],
+                blend: Some(1),
+            });
+        }
     };
-    let Some(e) = mundo.entidad_jugador(yo) else {
+    let (Some(j), Some(e)) = (mundo.jugadores.get(yo), mundo.entidad_jugador(yo)) else {
+        if let Some(p) = pausa {
+            out.extend(p.panel());
+        }
+        tapar(&mut out);
+        if let Some(p) = pausa {
+            out.extend(p.textos(mundo, tablas));
+        }
         return out;
     };
     let arma = j.armas.arma(&esc.armas).map(|d| d.tipo);
@@ -92,21 +115,19 @@ pub fn primitivas(
         }
         mira(&mut out, arma, cruz);
     }
-    // Entrada 0: lo último que se enlaza se dibuja primero. El icono, la aguja, las flechas, el anillo,
-    // el fundido y encima los textos.
+    // Entrada 0: el icono, el panel de la pausa, la aguja, las flechas, el anillo, el fundido, el
+    // destello y encima los textos. El fundido de la muerte no se ve: en LEVEL su color no llega a la
+    // pantalla hasta acabar sus pasos, y entonces se borra (`ScreenFade_Update` con `hold` 0).
     let ranura = usize::from(j.armas.ranura);
     icono(&mut out, ranura);
-    if !pausa {
+    if let Some(p) = pausa {
+        out.extend(p.panel());
+    } else {
         aguja(&mut out, tablas, e.rot[1].unidades());
         flechas(&mut out, &j.golpes);
         anillo(&mut out, j.vida);
     }
-    // El fundido a negro de la muerte antes de la vida nueva (`Player_UpdateDead`,
-    // `ScreenFade_Update`): en LEVEL el color no llega a la pantalla hasta acabar la espera y los
-    // pasos, y entonces resta blanco de golpe.
-    if mundo.jugadores.len() == 1 && j.fundido > NEGRO {
-        out.push(pantalla(0xFF));
-    }
+    tapar(&mut out);
     let mut textos: Vec<([i16; 2], String, [u8; 3], bool)> = Vec::new();
     // Los textos de la munición siempre están; el saludo los deja en blanco.
     if arma != Some(tipo::SALUDO) {
@@ -115,7 +136,8 @@ pub fn primitivas(
         textos.push((RESERVA, cifras(i32::from(reserva), 3), GRIS, false));
         textos.push((CARGADOR, cifras(i32::from(cargador), 2), GRIS, false));
     }
-    if let Some(a) = j.aviso
+    if pausa.is_none()
+        && let Some(a) = j.aviso
         && let Some(c) = esc.recogibles.get(usize::from(a.clase))
         && let Some(texto) = aviso(tablas, c.efecto)
     {
@@ -124,7 +146,7 @@ pub fn primitivas(
         textos.push((AVISO, texto, color, true));
     }
     // Los textos de los guiones (`ShowScriptText`): gris 0x80, semitransparentes.
-    for t in &mundo.guiones.textos {
+    for t in mundo.guiones.textos.iter().filter(|_| pausa.is_none()) {
         if let Some(s) = usize::try_from(t.indice)
             .ok()
             .and_then(|k| tablas.script_texts.get(k))
@@ -135,15 +157,14 @@ pub fn primitivas(
     for (xy, s, color, semi) in &textos {
         texto(&mut out, tablas, *xy, s, *color, *semi);
     }
+    if let Some(p) = pausa {
+        out.extend(p.textos(mundo, tablas));
+    }
     out
 }
 
-/// Pasos desde que empieza el fundido de la muerte hasta que la pantalla se va a negro: la espera y
-/// los pasos del fundido (`ScreenFade_Create(FADE_ON, 0x32, 0xF, …)`).
-const NEGRO: u16 = sim::jugador::FUNDIDO;
-
 /// Toda la pantalla restando `k` (modo de mezcla 2): a 255, negro.
-fn pantalla(k: u8) -> Prim2d {
+fn restar(k: u8) -> Prim2d {
     Prim2d::F4 {
         xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
         color: [k; 3],

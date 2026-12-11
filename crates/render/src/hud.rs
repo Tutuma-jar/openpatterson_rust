@@ -26,8 +26,13 @@ pub struct Tex2d {
     pub tpage: u16,
 }
 
+/// Mezcla que no es de la PS1: multiplica lo que hay por el color (255, igual). Sirve para apagar la
+/// imagen de la pantalla como `Screen_ShowImage`, que la vuelve a pintar con su brillo.
+pub const MULTIPLICA: u8 = 4;
+
 /// Una primitiva 2D en píxeles de la pantalla del HUD (512 × 240). `color` modula la textura como en
-/// el mundo (0x80, neutro); `blend`, el modo de mezcla (0–3) si es semitransparente. En una primitiva
+/// el mundo (0x80, neutro); `blend`, el modo de mezcla (0–3, o [`MULTIPLICA`]) si es
+/// semitransparente. En una primitiva
 /// texturizada semitransparente solo se mezclan los téxeles con el bit STP, y el téxel 0x0000 no se
 /// dibuja, como en la PS1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,11 +161,29 @@ fn build(prims: &[Prim2d]) -> (Vec<HudVertex>, Vec<Run>) {
                 if textured {
                     push_run(None, range.clone());
                 }
-                push_run(Some(m & 3), range);
+                push_run(Some(if m == MULTIPLICA { m } else { m & 3 }), range);
             }
         }
     }
     (verts, runs)
+}
+
+/// La mezcla de [`MULTIPLICA`]: fondo × cara.
+fn multiplica() -> wgpu::BlendState {
+    use wgpu::BlendFactor as F;
+    let c = wgpu::BlendComponent {
+        src_factor: F::Zero,
+        dst_factor: F::Src,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: c,
+        alpha: wgpu::BlendComponent {
+            src_factor: F::Zero,
+            dst_factor: F::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    }
 }
 
 fn flags(blend: Option<u8>, textured: bool) -> u8 {
@@ -319,7 +342,7 @@ fn line(a: [i16; 2], b: [i16; 2]) -> [[f32; 2]; 4] {
 /// Pipelines y búferes del pase 2D.
 pub(crate) struct Hud {
     opaque: wgpu::RenderPipeline,
-    blend: [wgpu::RenderPipeline; 4],
+    blend: [wgpu::RenderPipeline; 5],
     screen_buf: wgpu::Buffer,
     group: wgpu::BindGroup,
     vertices: Option<wgpu::Buffer>,
@@ -426,9 +449,15 @@ impl Hud {
             "hud: suma",
             "hud: resta",
             "hud: suma de un cuarto",
+            "hud: multiplica",
         ];
         let blend = std::array::from_fn(|modo| {
-            pipeline(labels[modo], 1, modo as u32, Some(psx_blend(modo as u8)))
+            let estado = if modo == usize::from(MULTIPLICA) {
+                multiplica()
+            } else {
+                psx_blend(modo as u8)
+            };
+            pipeline(labels[modo], 1, modo as u32, Some(estado))
         });
         Self {
             opaque,

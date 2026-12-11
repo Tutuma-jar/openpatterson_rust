@@ -5,7 +5,7 @@ use assets::bsd::{ObjDef, SkinMesh};
 use assets::tsp::{Face, FaceTex, Tsp};
 use glam::{Mat3, Mat4, Vec3};
 
-use crate::mundo::{FACE_MODEL, FACE_NO_ANIM, MeshData, Tri, TriTex};
+use crate::mundo::{FACE_LIT, FACE_MODEL, FACE_NO_ANIM, MeshData, Tri, TriTex};
 
 /// Un triángulo de un compartimento.
 pub fn tsp_tri(tsp: &Tsp, face: &Face) -> Option<Tri> {
@@ -62,7 +62,7 @@ pub fn tsp_mesh_con(tsp: &Tsp, fotogramas: &[Option<i32>]) -> MeshData {
     let mut mesh = MeshData::new();
     for (face, t) in tsp.faces.iter().zip(tex) {
         if let Some(tri) = tsp_tri_con(tsp, face, t) {
-            mesh.push(&tri);
+            mesh.push_flags(&tri, FACE_LIT);
         }
     }
     mesh

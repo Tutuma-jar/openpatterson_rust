@@ -3,10 +3,12 @@
 //! cuánto dura) y aquí, con un generador aparte, salen sus imágenes como en el original. Cada una crece
 //! en brillo, se mantiene y se apaga; el fuego se hincha y, al apagarse, sube y tira a rojo, y el humo
 //! sale después, más grande y más despacio. Y los restos (`Debris_Create`, `Debris_UpdateParts`,
-//! `Debris_Draw`): trozos que saltan, caen y giran, y las nubecillas de humo de las esquirlas.
+//! `Debris_Draw`): trozos que saltan, caen y giran, y las nubecillas de humo de las esquirlas. Y la
+//! luz dinámica de la escena (`g_DynLight`), que es de la última explosión, cohete o V2 que la tomó.
 
 use render::glam::{EulerRot, Mat3, Vec3};
-use sim::proyectil::Restos;
+use sim::fijo::Vec3Fx;
+use sim::proyectil::{Clase, Restos};
 
 /// Estados de una imagen (`SPR_*`).
 const CRECE: u8 = 3;
@@ -54,9 +56,35 @@ struct Grupo {
 struct Estallido {
     fuego: Grupo,
     humo: Grupo,
-    /// El sitio y la dispersión de la explosión de la simulación, para no crearla dos veces.
-    origen: ([i32; 3], i32),
+    /// Su número, para saber si tiene la luz, y su sitio (16.16).
+    id: u32,
+    centro: [i32; 3],
 }
+
+/// De quién es la luz dinámica (`g_pDynLightObj`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Dueno {
+    /// Una explosión, por su número.
+    Explosion(u32),
+    /// Un cohete, por su sitio en este paso.
+    Cohete(Vec3Fx),
+    /// El V2 del objeto de ese índice.
+    V2(usize),
+}
+
+/// La luz dinámica (`g_DynLight`): color, radio y, la de una explosión, los pasos que lleva creciendo
+/// (`g_ExplosionLightAge`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Luz {
+    dueno: Dueno,
+    color: [u8; 3],
+    radio: i16,
+    edad: u8,
+}
+
+/// La luz de una explosión al crearla (`Explosion_Create`) y la de un cohete (`Rocket_Create`).
+const LUZ_EXPLOSION: ([u8; 3], i16) = ([0x50, 0x28, 0xA], 0x96);
+const LUZ_COHETE: ([u8; 3], i16) = ([0xB4, 0xA0, 0x10], 0x1F4);
 
 /// Cómo es la imagen de un grupo en la VRAM: su esquina en la página x 0x3C0, su lado y su CLUT.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,8 +248,11 @@ pub struct Estallidos {
     rafagas: Vec<Rafaga>,
     /// Pasos desde el último destello de pantalla (el de la explosión grande de los guiones).
     destello: Option<u8>,
-    /// Las explosiones de la simulación del paso anterior.
-    vistas: Vec<([i32; 3], i32)>,
+    /// El número de la explosión siguiente.
+    siguiente: u32,
+    luz: Option<Luz>,
+    /// Dónde estaban los cohetes en el paso anterior, para ver cuáles son nuevos.
+    cohetes: Vec<Vec3Fx>,
     azar: u32,
 }
 
@@ -244,13 +275,17 @@ impl Estallidos {
         a + ((self.rand() * n) >> 15)
     }
 
-    /// Un paso: crea las de las explosiones y los restos nuevos de la simulación y avanza las imágenes
-    /// y los trozos.
-    pub fn paso(
-        &mut self,
-        explosiones: &[sim::proyectil::Explosion],
-        restos: &[(sim::fijo::Vec3Fx, Restos)],
-    ) {
+    /// Vuelve a empezar (`InitNewLife` borra todos los objetos): sin imágenes, restos, estelas,
+    /// destello ni luz. El generador sigue.
+    pub fn reiniciar(&mut self) {
+        let azar = self.azar;
+        *self = Self::new();
+        self.azar = azar;
+    }
+
+    /// Un paso: crea las imágenes de las explosiones nuevas de la simulación (cada `Explosion_Create`
+    /// es un objeto aparte) y sus restos, y avanza las imágenes, los trozos y la luz de su dueña.
+    pub fn paso(&mut self, nuevas: &[sim::proyectil::Estallido], restos: &[(Vec3Fx, Restos)]) {
         for &(pos, r) in restos {
             let r = self.crear_restos([pos.x.0, pos.y.0, pos.z.0], r);
             self.restos.push(r);
@@ -268,10 +303,6 @@ impl Estallidos {
         }
         lista.retain(|r| r.trozos.vivo || r.humo.as_ref().is_some_and(|h| h.vivo));
         self.restos = lista;
-        let ahora: Vec<([i32; 3], i32)> = explosiones
-            .iter()
-            .map(|e| ([e.pos.x.0, e.pos.y.0, e.pos.z.0], e.dispersion))
-            .collect();
         for r in &mut self.rafagas {
             r.vida -= 1;
         }
@@ -280,19 +311,24 @@ impl Estallidos {
             .and_then(|d| d.checked_add(1))
             .filter(|&d| d < 6);
         self.rafagas.retain(|r| r.vida > 0);
-        for &o in &ahora {
-            if !self.vistas.contains(&o) && !self.lista.iter().any(|e| e.origen == o) {
-                let e = self.crear(o);
-                self.lista.push(e);
-                let r = self.crear_rafaga(o.0, largo_estelas(o.1));
-                self.rafagas.push(r);
-                // El efecto 4 de los guiones, el único de dispersión 0x320, destella.
-                if o.1 == 0x320 {
-                    self.destello = Some(0);
-                }
+        for n in nuevas {
+            let centro = [n.pos.x.0, n.pos.y.0, n.pos.z.0];
+            let e = self.crear(centro, n.dispersion);
+            let (color, radio) = LUZ_EXPLOSION;
+            self.luz = Some(Luz {
+                dueno: Dueno::Explosion(e.id),
+                color,
+                radio,
+                edad: 0,
+            });
+            self.lista.push(e);
+            let r = self.crear_rafaga(centro, n.normal, largo_estelas(n.dispersion));
+            self.rafagas.push(r);
+            // El efecto 4 de los guiones, el único de dispersión 0x320, destella.
+            if n.dispersion == 0x320 {
+                self.destello = Some(0);
             }
         }
-        self.vistas = ahora;
         let mut lista = std::mem::take(&mut self.lista);
         for e in &mut lista {
             if e.fuego.vivo {
@@ -301,9 +337,94 @@ impl Estallidos {
             if e.humo.vivo {
                 self.avanzar(&mut e.humo);
             }
+            if let Some(l) = &mut self.luz
+                && l.dueno == Dueno::Explosion(e.id)
+                && avanzar_luz(l, !e.fuego.vivo)
+            {
+                self.luz = None;
+            }
         }
         lista.retain(|e| e.fuego.vivo || e.humo.vivo);
+        // Al borrar la explosión que la tiene, la luz se apaga (`Obj_Delete`).
+        if let Some(Luz {
+            dueno: Dueno::Explosion(id),
+            ..
+        }) = self.luz
+            && !lista.iter().any(|e| e.id == id)
+        {
+            self.luz = None;
+        }
         self.lista = lista;
+    }
+
+    /// La luz de los cohetes y del V2 en este paso: el cohete nuevo la toma (`Rocket_Create`) y se
+    /// apaga al borrarse el que la tiene; el V2 la toma mientras dura su estallido o su luz
+    /// (`V2_Update`), y se apaga al borrarse.
+    pub fn seguir_luz(&mut self, mundo: &sim::Mundo) {
+        let cohetes: Vec<(Vec3Fx, Vec3Fx)> = mundo
+            .proyectiles
+            .iter()
+            .filter(|p| p.clase == Clase::Cohete)
+            .map(|p| (p.previo, p.pos))
+            .collect();
+        if let Some(l) = &mut self.luz
+            && let Dueno::Cohete(pos) = l.dueno
+        {
+            match cohetes.iter().find(|c| c.0 == pos || c.1 == pos) {
+                Some(c) => l.dueno = Dueno::Cohete(c.1),
+                None => self.luz = None,
+            }
+        }
+        for &(previo, pos) in &cohetes {
+            if !self.cohetes.iter().any(|&a| a == previo || a == pos) {
+                let (color, radio) = LUZ_COHETE;
+                self.luz = Some(Luz {
+                    dueno: Dueno::Cohete(pos),
+                    color,
+                    radio,
+                    edad: 0,
+                });
+            }
+        }
+        self.cohetes = cohetes.into_iter().map(|c| c.1).collect();
+        if let Some(Luz {
+            dueno: Dueno::V2(k),
+            ..
+        }) = self.luz
+            && mundo.objetos.get(k).and_then(|o| o.v2.as_ref()).is_none()
+        {
+            self.luz = None;
+        }
+        for (k, o) in mundo.objetos.iter().enumerate() {
+            if let Some((color, radio)) = o.v2.as_ref().and_then(|v| v.luz_escena) {
+                self.luz = Some(Luz {
+                    dueno: Dueno::V2(k),
+                    color,
+                    radio: radio as i16,
+                    edad: 0,
+                });
+            }
+        }
+    }
+
+    /// La luz dinámica de este paso, si la hay: dónde está su dueño, su color y su radio al cuadrado
+    /// (`radiusSq`, del radio de 16 bits).
+    pub fn luz(&self, mundo: &sim::Mundo) -> Option<render::LuzDinamica> {
+        let l = self.luz?;
+        let pos = match l.dueno {
+            Dueno::Explosion(id) => {
+                let e = self.lista.iter().find(|e| e.id == id)?;
+                e.centro.map(|c| (c >> 16) as f32)
+            }
+            Dueno::Cohete(p) => [p.x.0, p.y.0, p.z.0].map(|c| (c >> 16) as f32),
+            Dueno::V2(k) => mundo.objetos.get(k)?.v2.as_ref()?.boca.map(f32::from),
+        };
+        let r = i32::from(l.radio);
+        (r != 0).then(|| render::LuzDinamica {
+            pos,
+            color: l.color,
+            radio2: (r * r) as f32,
+        })
     }
 
     /// `Debris_Create` con los argumentos de cada caso: los trozos salen de ±`spread` con velocidad de
@@ -366,7 +487,8 @@ impl Estallidos {
             let mut v = Vec::new();
             for j in 0..nubes {
                 let vida = ((self.rand() * 2) >> 15) + 0x14;
-                let sube = (-((self.rand() * 2) >> 15) - 2) << 16;
+                // Así en el original: el signo va antes del desplazamiento (−2, −3 o −4).
+                let sube = ((-(self.rand() * 2) >> 15) - 2) << 16;
                 v.push(Trozo {
                     pos,
                     vel: [0, sube, 0],
@@ -406,11 +528,13 @@ impl Estallidos {
         }
     }
 
-    /// `Burst_Create` con 5 de cada imagen: cada estela sale de ±8 del centro y va a lo largo de la
-    /// normal de la explosión (de `largo`) girada al azar en los tres ejes y multiplicada por 0x80 a
-    /// 0x47C / 4096. La normal da igual (el giro la lleva a cualquier sitio): se toma una horizontal.
-    fn crear_rafaga(&mut self, pos: [i32; 3], largo: i32) -> Rafaga {
+    /// `Burst_Spawn` y `Burst_Create` con 5 de cada imagen: cada estela sale de ±8 del centro y va a lo
+    /// largo de la normal de la explosión (`inl_SetHitNormal`, de 0x28: la de su giro o la del choque)
+    /// llevada a `largo` (`VectorNormalSS` y por `largo` / 4096), girada al azar en los tres ejes y
+    /// multiplicada por 0x80 a 0x47C / 4096.
+    fn crear_rafaga(&mut self, pos: [i32; 3], normal: [i32; 3], largo: i32) -> Rafaga {
         let centro = Vec3::from(pos.map(|c| (c >> 16) as f32));
+        let n = Vec3::from(normal.map(|c| c as f32)).normalize_or(Vec3::Z) * largo as f32;
         let mut a = Vec::with_capacity(5);
         let mut b = Vec::with_capacity(5);
         for _ in 0..5 {
@@ -427,7 +551,7 @@ impl Estallidos {
                 let giro = [(r & 0x1F) << 7, (r << 2) & 0xF80, (r >> 3) & 0xF80]
                     .map(|g| g as f32 * std::f32::consts::TAU / 4096.0);
                 let m = Mat3::from_euler(EulerRot::XYZ, giro[0], giro[1], giro[2]);
-                let d = m * Vec3::new(0.0, 0.0, largo as f32) * (s as f32 / 4096.0);
+                let d = m * n * (s as f32 / 4096.0);
                 v.push(Estela {
                     desde,
                     hasta: desde + d,
@@ -443,12 +567,13 @@ impl Estallidos {
     }
 
     /// El gris del destello de pantalla, que suma (`ScreenFlash_Create(1, 1, 2, 2, 0xC0…, 0x80…)`):
-    /// tras un paso de espera, 0xC0, 0xA0 y 0x80 tres pasos más.
+    /// tras un paso de espera, 0xC0 dos pasos, 0xA0 y 0x80 dos más. `ScreenFlash_Update` colorea la
+    /// primitiva del búfer que se acaba de dibujar, así que cada color se ve un fotograma tarde.
     pub fn destello(&self) -> Option<u8> {
         match self.destello? {
-            1 => Some(0xC0),
-            2 => Some(0xA0),
-            3..=5 => Some(0x80),
+            1 | 2 => Some(0xC0),
+            3 => Some(0xA0),
+            4 | 5 => Some(0x80),
             _ => None,
         }
     }
@@ -459,8 +584,10 @@ impl Estallidos {
     }
 
     /// Los trozos que se ven (`Debris_Draw`): un cuadrado (o triángulo) de ±ancho × ±alto girado con su
-    /// ángulo (`RotMatrixYXZ`) y a la escala del grupo, con su gris.
-    pub fn trozos(&self) -> Vec<DibujoTrozo> {
+    /// ángulo (`RotMatrixYXZ`) y a la escala del grupo, con su gris. `hondo` da la profundidad en la
+    /// vista: no se dibuja el de la tercera esquina detrás de la cámara o a 0x1000 o más (su SZ, al
+    /// doble, de 0x2000).
+    pub fn trozos(&self, hondo: impl Fn(Vec3) -> f32) -> Vec<DibujoTrozo> {
         let mut out = Vec::new();
         for r in &self.restos {
             let g = &r.trozos;
@@ -483,6 +610,10 @@ impl Estallidos {
                     c + m * Vec3::new(w, -h, 0.0),
                     c + m * Vec3::new(-w, h, 0.0),
                 ];
+                let z = hondo(esquinas[2]) * 2.0;
+                if z < 0.0 || (z as i32 >> 4) >= 0x200 {
+                    continue;
+                }
                 if !t.tri {
                     esquinas.push(c + m * Vec3::new(w, h, 0.0));
                 }
@@ -498,8 +629,7 @@ impl Estallidos {
 
     /// `Explosion_Create`: las imágenes de fuego, todas a la vez, y las de humo, que salen de 8 a 27
     /// pasos después, repartidas en ±`dispersion`.
-    fn crear(&mut self, origen: ([i32; 3], i32)) -> Estallido {
-        let (pos, d) = origen;
+    fn crear(&mut self, pos: [i32; 3], d: i32) -> Estallido {
         let (fuegos, humos, escala) = clase(d);
         let cerca = |s: &mut Self| -> [i32; 3] {
             std::array::from_fn(|k| pos[k].wrapping_add(s.rango(-d, d << 1) << 16))
@@ -566,7 +696,11 @@ impl Estallidos {
                 fuego: false,
                 vivo: true,
             },
-            origen,
+            id: {
+                self.siguiente = self.siguiente.wrapping_add(1);
+                self.siguiente
+            },
+            centro: pos,
         }
     }
 
@@ -638,9 +772,10 @@ impl Estallidos {
     }
 
     /// Lo que se ve (`Explosion_Draw`): las imágenes que han salido y no han acabado, el fuego y luego
-    /// el humo. El tamaño en el mundo es el de la imagen a la escala del grupo, × 2 por las filas de la
-    /// matriz de la cámara, y el alto, a 0x600/960. El fuego que se apaga tira a rojo. `alpha` es lo
-    /// que va del paso al siguiente, para que suban suaves.
+    /// el humo. El medio tamaño en el mundo es la mitad de la imagen a la escala del grupo, × 2 por las
+    /// filas de la matriz de la cámara (`Sprite_Draw`: el alto, a 0x600/960 en la vista, pasa por la
+    /// fila de 5/4 y sale igual que el ancho). El fuego que se apaga tira a rojo. `alpha` es lo que va
+    /// del paso al siguiente, para que suban suaves.
     pub fn dibujos(&self, alpha: f32) -> Vec<Dibujo> {
         let mut out = Vec::new();
         // Las nubecillas de las esquirlas, con el doble de lo que les queda de vida de gris.
@@ -656,10 +791,7 @@ impl Estallidos {
                 out.push(Dibujo {
                     pos: Vec3::from(t.pos.map(|c| c as f32 / 65536.0))
                         + Vec3::Y * (t.vel[1] as f32 / 65536.0 * alpha),
-                    medio: [
-                        t.ancho as f32 * escala,
-                        t.alto as f32 * escala * 0x600 as f32 / 960.0,
-                    ],
+                    medio: [medio(t.ancho, escala), medio(t.alto, escala)],
                     angulo: 0.0,
                     color: [(t.vida << 1).clamp(0, 255) as u8; 3],
                     textura: h.textura,
@@ -689,10 +821,7 @@ impl Estallidos {
                     out.push(Dibujo {
                         pos: Vec3::from(p.pos.map(|c| c as f32 / 65536.0))
                             + Vec3::Y * (p.vel_y as f32 / 65536.0 * alpha),
-                        medio: [
-                            p.ancho as f32 * escala,
-                            p.alto as f32 * escala * 0x600 as f32 / 960.0,
-                        ],
+                        medio: [medio(p.ancho, escala), medio(p.alto, escala)],
                         angulo: p.angulo as f32 * std::f32::consts::TAU / 4096.0,
                         color,
                         textura,
@@ -701,6 +830,33 @@ impl Estallidos {
             }
         }
         out
+    }
+}
+
+/// Medio lado en el mundo de una imagen de lado `lado` a `escala`: `lado >> 1` en la vista, × 2 por
+/// la matriz de la cámara (`Sprite_Draw`).
+pub fn medio(lado: i32, escala: f32) -> f32 {
+    ((lado >> 1) * 2) as f32 * escala
+}
+
+/// Un paso de la luz de una explosión (`Explosion_Update`): 8 pasos crece y luego se apaga; con el
+/// fuego acabado, la suelta (devuelve `true`). Los colores son bytes y el radio, de 16 bits.
+fn avanzar_luz(l: &mut Luz, fuego_acabado: bool) -> bool {
+    if l.edad < 8 {
+        l.edad += 1;
+        l.radio = l.radio.wrapping_add(0xAF);
+        l.color[0] = l.color[0].wrapping_add(8);
+        l.color[1] = l.color[1].wrapping_add(3);
+        l.color[2] = l.color[2].wrapping_add(1);
+        false
+    } else {
+        l.color[0] = l.color[0].wrapping_sub(4);
+        l.color[1] = l.color[1].wrapping_sub(3);
+        if l.color[2] != 0 {
+            l.color[2] -= 1;
+        }
+        l.radio = l.radio.wrapping_sub(0x4B);
+        fuego_acabado
     }
 }
 
@@ -740,30 +896,22 @@ fn avanzar_restos(g: &mut GrupoRestos) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::fijo::Vec3Fx;
-    use sim::proyectil::Explosion;
+    use sim::proyectil::Estallido as Nueva;
 
-    fn explosion(dispersion: i32) -> Explosion {
-        Explosion {
-            pos: Vec3Fx::de_unidades([0, -100, 500]),
-            radio: 0,
+    fn explosion(pos: [i16; 3], dispersion: i32) -> Nueva {
+        Nueva {
+            pos: Vec3Fx::de_unidades(pos),
             dispersion,
-            dano: 0,
-            fuego: 0,
-            edad: 0,
-            arma: None,
-            contado: false,
+            normal: [0, 0, 0x28],
         }
     }
 
     #[test]
     fn el_fuego_crece_se_apaga_y_luego_el_humo() {
         let mut e = Estallidos::new();
-        let ex = [explosion(0x4B)];
-        e.paso(&ex, &[]);
+        e.paso(&[explosion([0, -100, 500], 0x4B)], &[]);
         assert_eq!(e.lista.len(), 1);
-        // La misma explosión en el paso siguiente no crea otra.
-        e.paso(&ex, &[]);
+        e.paso(&[], &[]);
         assert_eq!(e.lista.len(), 1);
         // El fuego sale enseguida; el humo, a partir del paso 8.
         let fuego = e
@@ -791,14 +939,28 @@ mod tests {
         assert!((60..=90).contains(&pasos), "{pasos}");
     }
 
+    /// Dos explosiones en el mismo sitio, una tras otra, son dos.
+    #[test]
+    fn la_misma_explosion_dos_veces_se_ve_dos_veces() {
+        let mut e = Estallidos::new();
+        let ex = [explosion([0, 0, 0], 0x55)];
+        e.paso(&ex, &[]);
+        e.paso(&ex, &[]);
+        assert_eq!(e.lista.len(), 2);
+    }
+
     #[test]
     fn los_restos_saltan_caen_y_se_acaban() {
         let mut e = Estallidos::new();
         let pos = Vec3Fx::de_unidades([0, 0, 0]);
+        let hondo = |_: Vec3| 100.0;
         e.paso(&[], &[(pos, Restos::Explosion { escala: 0x1_7FFF })]);
-        let n = e.trozos().len();
+        let n = e.trozos(hondo).len();
         assert!((15..=19).contains(&n), "{n}");
-        assert!(e.trozos().iter().all(|t| t.textura == TEXTURA_TROZO));
+        assert!(e.trozos(hondo).iter().all(|t| t.textura == TEXTURA_TROZO));
+        // Lejos (o detrás) no se ven.
+        assert!(e.trozos(|_| 4096.0).is_empty());
+        assert!(e.trozos(|_| -1.0).is_empty());
         // Las esquirlas echan humo, una nube más por paso (ya han dado uno).
         e.paso(&[], &[(pos, Restos::Esquirlas)]);
         let humo = |e: &Estallidos| {
@@ -812,7 +974,7 @@ mod tests {
         assert_eq!(humo(&e), 3);
         // Al principio suben; luego caen.
         let alto = |e: &Estallidos| {
-            e.trozos()
+            e.trozos(hondo)
                 .iter()
                 .filter(|t| t.textura == TEXTURA_TROZO)
                 .map(|t| t.esquinas[0].y)
@@ -832,23 +994,13 @@ mod tests {
     #[test]
     fn el_estallido_echa_diez_estelas_por_tres_pasos() {
         let mut e = Estallidos::new();
-        let ex = [sim::proyectil::Explosion {
-            pos: Vec3Fx::de_unidades([0, 0, 0]),
-            radio: 0x55 * 5,
-            dispersion: 0x55,
-            dano: 0,
-            fuego: 1,
-            edad: 0,
-            arma: None,
-            contado: false,
-        }];
-        e.paso(&ex, &[]);
+        e.paso(&[explosion([0, 0, 0], 0x55)], &[]);
         assert_eq!(e.estelas().count(), 10);
         for t in e.estelas() {
             let l = (t.hasta - t.desde).length();
             assert!((120.0..1160.0).contains(&l), "{l}");
         }
-        e.paso(&ex, &[]);
+        e.paso(&[], &[]);
         e.paso(&[], &[]);
         assert_eq!(e.estelas().count(), 10);
         e.paso(&[], &[]);
@@ -858,19 +1010,11 @@ mod tests {
     #[test]
     fn la_explosion_grande_destella() {
         let mut e = Estallidos::new();
-        let ex = [sim::proyectil::Explosion {
-            pos: Vec3Fx::de_unidades([0, 0, 0]),
-            radio: 0x320 * 5,
-            dispersion: 0x320,
-            dano: 0,
-            fuego: 0,
-            edad: 0,
-            arma: None,
-            contado: false,
-        }];
         let mut grises = Vec::new();
-        for _ in 0..8 {
-            e.paso(&ex, &[]);
+        e.paso(&[explosion([0, 0, 0], 0x320)], &[]);
+        grises.push(e.destello());
+        for _ in 0..7 {
+            e.paso(&[], &[]);
             grises.push(e.destello());
         }
         assert_eq!(
@@ -878,13 +1022,40 @@ mod tests {
             [
                 None,
                 Some(0xC0),
+                Some(0xC0),
                 Some(0xA0),
-                Some(0x80),
                 Some(0x80),
                 Some(0x80),
                 None,
                 None
             ]
         );
+    }
+
+    /// La luz de una explosión crece 8 pasos (de 0x96 a 0x60E de radio) y se apaga con el fuego.
+    #[test]
+    fn la_explosion_ilumina_y_se_apaga() {
+        let mut e = Estallidos::new();
+        let m = sim::Mundo::new(1);
+        e.paso(&[explosion([10, 20, 30], 0x55)], &[]);
+        let l = e.luz(&m).expect("luz");
+        assert_eq!(l.pos, [10.0, 20.0, 30.0]);
+        assert_eq!(l.color, [0x58, 0x2B, 0xB]);
+        assert_eq!(l.radio2, ((0x96 + 0xAF) * (0x96 + 0xAF)) as f32);
+        for _ in 0..7 {
+            e.paso(&[], &[]);
+        }
+        let l = e.luz(&m).expect("luz");
+        assert_eq!(l.color, [0x90, 0x40, 0x12]);
+        assert_eq!(l.radio2, (0x60E * 0x60E) as f32);
+        let mut pasos = 0;
+        while e.luz(&m).is_some() {
+            e.paso(&[], &[]);
+            pasos += 1;
+            assert!(pasos < 100);
+        }
+        assert!(!e.lista.is_empty());
+        e.reiniciar();
+        assert!(e.lista.is_empty());
     }
 }

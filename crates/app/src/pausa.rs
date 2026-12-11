@@ -83,18 +83,22 @@ impl Pausa {
         Salida::Nada
     }
 
-    /// El panel y sus textos (`ShowMain`, `ShowConfirm`), encima del HUD.
-    pub fn primitivas(&self, mundo: &Mundo, tablas: &Tables) -> Vec<Prim2d> {
-        let mut out = Vec::new();
-        // `Panel_Create(0, 0, 0x200, 0xF0, 1, 0x6D, 0x77, 0x52, 2, 0, 1)`: dos capas semitransparentes
-        // (mezcla 0) de toda la pantalla; el bisel queda fuera.
-        for _ in 0..2 {
-            out.push(Prim2d::F4 {
+    /// El panel (`Panel_Create(0, 0, 0x200, 0xF0, 1, 0x6D, 0x77, 0x52, 2, 0, 1)`): dos capas
+    /// semitransparentes (mezcla 0) de toda la pantalla; el bisel queda fuera. `Panel_DrawAll` lo enlaza
+    /// tras los textos y los objetos: queda encima del icono y debajo de lo demás.
+    pub fn panel(&self) -> Vec<Prim2d> {
+        (0..2)
+            .map(|_| Prim2d::F4 {
                 xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
                 color: [0x6D, 0x77, 0x52],
                 blend: Some(0),
-            });
-        }
+            })
+            .collect()
+    }
+
+    /// Los textos del panel (`ShowMain`, `ShowConfirm`), encima de todo el HUD.
+    pub fn textos(&self, mundo: &Mundo, tablas: &Tables) -> Vec<Prim2d> {
+        let mut out = Vec::new();
         let t = |k: T| {
             tablas
                 .pause_texts

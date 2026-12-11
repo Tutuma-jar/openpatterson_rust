@@ -12,8 +12,6 @@ use sim::proyectil::Clase;
 const TAU_4096: f32 = std::f32::consts::TAU / 4096.0;
 /// Mezcla de la PS1 que suma (B + F).
 const SUMA: u8 = 1;
-/// Lado de un fogonazo de soldado, en unidades del mundo.
-const LADO_FOGONAZO: f32 = 40.0;
 /// La imagen del agujero de bala (`Decal_Add`: 7 de ancho en la VRAM, 28 texels en 4 bits, por 0x1F
 /// en (0x3E0, 0xC0); CLUT en (0x3E0, 0xFC)) y su gris (`Decal_InitPrim`).
 const MARCA_UV: [u8; 2] = [((0x3E0u16 & 0x3F) << 2) as u8, 0xC0];
@@ -48,15 +46,27 @@ struct Chispa {
     base: Vec3,
     punta: Vec3,
     color: [u8; 3],
-    /// Pasos que le quedan.
+    /// Su vida (`life`): se ve con 4 a 0 y se borra en el paso que la encuentra en 0.
     vida: u8,
 }
 
-/// Chispas por impacto, pasos que viven y su color (`Projectile_Sparks`, `Sparks_Spawn`,
-/// `Sparks_Create`).
+/// Chispas por impacto, su vida y su color (`Projectile_Sparks`, `Sparks_Spawn`, `Sparks_Create`).
 const CHISPAS: usize = 8;
 const VIDA_CHISPA: u8 = 4;
 const COLOR_CHISPA: [u8; 3] = [0xF0, 0x48, 0];
+/// La imagen de las chispas (`Sparks_Create`): el téxel (0xFC, 0) de la página x 0x3C0 en 4 bits, con
+/// la CLUT de (0x3E0, 0xFD), y su página con la mezcla B + F/4.
+const CHISPA_UV: [u8; 2] = [0xFC, 0];
+const CHISPA_CLUT: u16 = (0x3E0 >> 4) | (0xFD << 6);
+const CHISPA_TPAGE: u16 = (0x3C0 >> 6) | (CUARTO as u16) << 5;
+/// Lo que se adelantan en la tabla de orden las chispas y las estelas (`Sparks_Draw`, `Burst_Draw`):
+/// con el SZ de la punta menos esto por debajo de 0 o de 0x2000 o más, no se dibujan.
+const ADELANTO_CHISPA: i32 = 0x96;
+const ADELANTO_ESTELA: i32 = 0x80;
+/// El ancho de las estelas: su largo en la pantalla >> 2 a cada lado (`Burst_Spawn`).
+const ANCHO_ESTELA: i32 = 2;
+/// Las imágenes (`Sprite_Draw`) no se dibujan con el SZ por debajo de esto.
+const SZ_IMAGEN: f32 = 128.0;
 /// La distancia de proyección del original (`projDist`).
 const PROYECCION: i32 = 400;
 
@@ -66,6 +76,81 @@ const CUARTO: u8 = 3;
 const RESTA: u8 = 2;
 /// La CLUT de la luz de la tobera del V2, en (0x3F0, 0xF8).
 const LUZ_V2_CLUT: u16 = (0x3F0 >> 4) | (0xF8 << 6);
+
+/// La pantalla del original vista con la cámara del port: 240 líneas de alto y la x a 1,6 por unidad
+/// de la y (512 de ancho en 4:3), en píxeles enteros como los da la GTE.
+struct Vista {
+    pos: Vec3,
+    derecha: Vec3,
+    vertical: Vec3,
+    adelante: Vec3,
+    /// Píxeles de la y por unidad a la distancia 1.
+    k: f32,
+}
+
+impl Vista {
+    fn new(camara: &Camera) -> Self {
+        let derecha = camara.right();
+        let adelante = camara.forward();
+        Self {
+            pos: camara.pos,
+            derecha,
+            vertical: adelante.cross(derecha).normalize_or(Vec3::Y),
+            adelante,
+            k: 120.0 / camara.tan_half_fov_y,
+        }
+    }
+
+    /// La profundidad de `p` en la vista.
+    fn hondo(&self, p: Vec3) -> f32 {
+        (p - self.pos).dot(self.adelante)
+    }
+
+    /// El SZ de `p` en el original (la matriz de la cámara dobla la profundidad).
+    fn sz(&self, p: Vec3) -> i32 {
+        (self.hondo(p) * 2.0) as i32
+    }
+
+    /// El píxel de `p`, si está delante.
+    fn pixel(&self, p: Vec3) -> Option<[i32; 2]> {
+        let d = p - self.pos;
+        let z = d.dot(self.adelante);
+        (z > 0.0).then(|| {
+            [
+                (d.dot(self.derecha) * self.k * 1.6 / z).floor() as i32,
+                (d.dot(self.vertical) * self.k / z).floor() as i32,
+            ]
+        })
+    }
+
+    /// Un desplazamiento `o` en píxeles, en el mundo a la profundidad `z`.
+    fn al_mundo(&self, o: [i32; 2], z: f32) -> Vec3 {
+        self.derecha * (o[0] as f32 * z / (self.k * 1.6)) + self.vertical * (o[1] as f32 * z / self.k)
+    }
+
+    /// Lo que se abren a cada lado los extremos de una línea de `a` a `b` en la pantalla
+    /// (`Sparks_Draw`, `Burst_Draw`): el largo en píxeles >> `shift`, en perpendicular.
+    fn abrir(&self, a: Vec3, b: Vec3, shift: i32) -> Option<(Vec3, Vec3)> {
+        let (pa, pb) = (self.pixel(a)?, self.pixel(b)?);
+        let dx = (pa[0] - pb[0]) >> shift;
+        let dy = (pa[1] - pb[1]) >> shift;
+        let o = [dy, -dx];
+        Some((
+            self.al_mundo(o, self.hondo(a)),
+            self.al_mundo(o, self.hondo(b)),
+        ))
+    }
+}
+
+/// Los semiejes de una imagen de medio ancho `mx` y medio alto `my` girada `angulo` en la pantalla
+/// (`Sprite_Draw`: escala, gira y luego estira la y): la esquina (W, H) va a (cW − sH, sW + cH).
+fn semiejes(derecha: Vec3, arriba: Vec3, angulo: f32, mx: f32, my: f32) -> (Vec3, Vec3) {
+    let (s, c) = angulo.sin_cos();
+    (
+        derecha * (c * mx) + arriba * (s * mx),
+        arriba * (c * my) - derecha * (s * my),
+    )
+}
 
 /// Las imágenes del V2 (`V2_DrawParticles`): las del estallido mientras dura, con el fuego que se
 /// apaga tirando a rojo, y las del humo, grises con su brillo; como las de las explosiones, con su
@@ -103,8 +188,8 @@ fn dibujos_v2(mundo: &Mundo, alpha: f32) -> Vec<crate::estallidos::Dibujo> {
                 out.push(Dibujo {
                     pos,
                     medio: [
-                        f32::from(p.ancho) * escala,
-                        f32::from(p.alto) * escala * 0x600 as f32 / 960.0,
+                        crate::estallidos::medio(i32::from(p.ancho), escala),
+                        crate::estallidos::medio(i32::from(p.alto), escala),
                     ],
                     angulo: f32::from(p.angulo) * TAU_4096,
                     color,
@@ -141,16 +226,21 @@ impl Efectos {
         ((self.azar >> 16) & 0x7FFF) as i32
     }
 
-    /// Un paso de los efectos que viven más de un paso: las chispas de los impactos de este paso.
+    /// Un paso de los efectos que viven más de un paso: las explosiones y los restos nuevos, la luz y
+    /// las chispas de los impactos de este paso.
     pub fn paso(&mut self, mundo: &Mundo) {
-        self.estallidos.paso(&mundo.explosiones, &mundo.restos);
-        // `Sparks_Update`: en sus tres últimos pasos el color baja a la mitad en cada uno.
+        self.estallidos.paso(&mundo.estallidos, &mundo.restos);
+        self.estallidos.seguir_luz(mundo);
+        // `Sparks_Update`: la que llega a 0 se borra; al bajar de 3, el color baja a la mitad.
         self.chispas.retain_mut(|c| {
+            if c.vida == 0 {
+                return false;
+            }
             c.vida -= 1;
             if c.vida < 3 {
                 c.color = c.color.map(|k| k >> 1);
             }
-            c.vida > 0
+            true
         });
         for &(punto, normal) in &mundo.impactos {
             let n = Vec3::from(normal.map(f32::from)).normalize_or_zero() * 0.75;
@@ -164,7 +254,8 @@ impl Efectos {
                 let largo = ((self.rand() & 0x4B) + 0x10) as f32;
                 let r = self.rand();
                 let giro = |k: i32| (((r >> k) & 0x1F) - 0x10) as f32 * 32.0 * TAU_4096;
-                let rot = Mat3::from_euler(EulerRot::ZYX, giro(10), giro(5), giro(0));
+                // `RotMatrix` de libgte: Rx · Ry · Rz.
+                let rot = Mat3::from_euler(EulerRot::XYZ, giro(0), giro(5), giro(10));
                 let dir = rot * n * largo;
                 self.chispas.push(Chispa {
                     base,
@@ -174,6 +265,18 @@ impl Efectos {
                 });
             }
         }
+    }
+
+    /// Vuelve a empezar con la vida nueva (`InitNewLife` borra los objetos): sin chispas, explosiones,
+    /// restos ni luz. Los generadores siguen.
+    pub fn reiniciar(&mut self) {
+        self.chispas.clear();
+        self.estallidos.reiniciar();
+    }
+
+    /// La luz dinámica de la escena en este paso.
+    pub fn luz(&self, mundo: &Mundo) -> Option<render::LuzDinamica> {
+        self.estallidos.luz(mundo)
     }
 
     /// El gris del destello de pantalla de este paso, si lo hay.
@@ -196,8 +299,10 @@ impl Efectos {
         alpha: f32,
     ) {
         let mut m = MeshData::new();
-        let derecha = camara.right();
-        let arriba = camara.forward().cross(derecha).normalize_or(Vec3::Y);
+        let vista = Vista::new(camara);
+        let derecha = vista.derecha;
+        let arriba = vista.vertical;
+        let cerca = |p: Vec3| (vista.sz(p) as f32) < SZ_IMAGEN;
         // El fuego y el humo de las explosiones y del V2, girados en el plano de la pantalla.
         for d in self
             .estallidos
@@ -205,24 +310,23 @@ impl Efectos {
             .into_iter()
             .chain(dibujos_v2(mundo, alpha))
         {
-            let (s, c) = d.angulo.sin_cos();
+            if cerca(d.pos) {
+                continue;
+            }
             let [mx, my] = d.medio;
-            let u = derecha * (c * mx) + arriba * (s * my);
-            let v = arriba * (c * my) - derecha * (s * mx);
+            let (u, v) = semiejes(derecha, arriba, d.angulo, mx, my);
             let t = d.textura;
             imagen(&mut m, d.pos, u, v, t.uv, t.lado, t.clut, d.color);
         }
-        for &p in fogonazos {
-            let r = LADO_FOGONAZO / 2.0;
-            cuadro(&mut m, p, derecha * r, arriba * r, [0xC0, 0xA0, 0x40], SUMA);
-        }
-        // El del arma del jugador y los de las ametralladoras fijas (`Flash_Draw`): su imagen, de cara a
-        // la cámara y girada en la pantalla un ángulo que cambia con el paso.
-        for &p in propios {
+        // Los fogonazos (`Flash_Draw`), del arma del jugador, de las ametralladoras fijas y de los
+        // soldados: su imagen, de cara a la cámara y girada en la pantalla un ángulo que cambia con el
+        // paso.
+        for &p in propios.iter().chain(fogonazos) {
+            if cerca(p) {
+                continue;
+            }
             let ang = (((mundo.paso & 7) << 9) + 0x80) as f32 * std::f32::consts::TAU / 4096.0;
-            let (s, c) = ang.sin_cos();
-            let u = (derecha * c + arriba * s) * FOGONAZO_MEDIO;
-            let v = (arriba * c - derecha * s) * FOGONAZO_MEDIO;
+            let (u, v) = semiejes(derecha, arriba, ang, FOGONAZO_MEDIO, FOGONAZO_MEDIO);
             let gris = [FOGONAZO_GRIS; 3];
             imagen(
                 &mut m,
@@ -236,18 +340,16 @@ impl Efectos {
             );
         }
         // Las estelas de los estallidos (`Burst_Draw`): de la base a la punta, abiertas a cada lado una
-        // cuarta parte de su largo en la pantalla, sumando.
+        // cuarta parte de su largo en la pantalla (lo mismo en los dos extremos), sumando.
         for t in self.estallidos.estelas() {
-            let d = t.hasta - t.desde;
-            let vista = (t.desde - camara.pos).normalize_or_zero();
-            let lado = d.cross(vista) / 4.0;
-            let q = [
-                t.desde + lado,
-                t.desde - lado,
-                t.hasta + lado,
-                t.hasta - lado,
-            ]
-            .map(a_i16);
+            let z = vista.sz(t.hasta) - ADELANTO_ESTELA;
+            if z < 0 || (z >> 4) >= 0x200 {
+                continue;
+            }
+            let Some((la, lb)) = vista.abrir(t.desde, t.hasta, ANCHO_ESTELA) else {
+                continue;
+            };
+            let q = [t.desde + la, t.desde - la, t.hasta + lb, t.hasta - lb].map(a_i16);
             let [u0, v0] = t.textura.uv;
             let (u1, v1) = (u0 + t.textura.lado, v0 + t.textura.lado);
             let uv = [[u0, v1], [u1, v1], [u0, v0], [u1, v0]];
@@ -266,7 +368,7 @@ impl Efectos {
             }
         }
         // Los trozos de los restos: opacos, por las dos caras.
-        for t in self.estallidos.trozos() {
+        for t in self.estallidos.trozos(|p| vista.hondo(p)) {
             let [u0, v0] = t.textura.uv;
             let (u1, v1) = (u0 + t.textura.lado, v0 + t.textura.lado);
             let uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
@@ -328,8 +430,8 @@ impl Efectos {
         // (`Enemy_Draw`, `Dog_Draw`: el port da por visto al que tiene el centro delante de la cámara),
         // y solo entre 0x320 y 0x2320 de profundidad en la vista, al doble que en el mundo
         // (`DustPuffs_Draw`).
-        let adelante = camara.forward();
-        let hondo = |p: Vec3| (p - camara.pos).dot(adelante);
+        let adelante = vista.adelante;
+        let hondo = |p: Vec3| vista.hondo(p);
         let visibles = mundo
             .enemigos
             .iter()
@@ -358,19 +460,26 @@ impl Efectos {
                 [n.gris; 3],
             );
         }
-        // Las chispas: un triángulo de la base a la punta, de un dieciseisavo del largo a cada lado
-        // (`Sparks_Draw`).
+        // Las chispas (`Sparks_Draw`): un triángulo de la base a la punta, abierto en la base un
+        // dieciseisavo de su largo en la pantalla a cada lado, con el téxel de su imagen.
         for c in &self.chispas {
-            let lado = (c.punta - c.base)
-                .cross(c.base - camara.pos)
-                .normalize_or_zero()
-                * ((c.punta - c.base).length() / 16.0);
-            let t = [c.base - lado, c.base + lado, c.punta].map(a_i16);
+            let z = vista.sz(c.punta) - ADELANTO_CHISPA;
+            if z < 0 || (z >> 4) >= 0x200 {
+                continue;
+            }
+            let Some((lado, _)) = vista.abrir(c.base, c.punta, 4) else {
+                continue;
+            };
+            let t = [c.base + lado, c.base - lado, c.punta].map(a_i16);
             for pos in [t, [t[2], t[1], t[0]]] {
                 m.push(&Tri {
                     pos,
                     color: [c.color; 3],
-                    tex: None,
+                    tex: Some(TriTex {
+                        uv: [CHISPA_UV; 3],
+                        clut: CHISPA_CLUT,
+                        tpage: CHISPA_TPAGE,
+                    }),
                     blend: Some(CUARTO),
                 });
             }
@@ -590,6 +699,7 @@ mod tests {
                 sky: None,
                 fog: None,
                 anim_colors: None,
+                luz: None,
                 draws: &[efectos.draw()],
             },
             320,
@@ -602,7 +712,7 @@ mod tests {
         gpu.free_mesh(efectos.mesh());
     }
 
-    /// Un impacto en una pared delante de la cámara saca chispas rojizas, que se apagan a los 4 pasos.
+    /// Un impacto en una pared delante de la cámara saca chispas rojizas, que se ven 5 pasos.
     #[test]
     fn las_chispas_se_ven_y_se_apagan() {
         let mut gpu = match pollster::block_on(Gpu::headless()) {
@@ -613,7 +723,12 @@ mod tests {
             }
         };
         let mut m = Mundo::new(1);
-        m.impactos.push(([0, 0, 300], [0, 0, -0x1000]));
+        m.impactos.push(([0, 0, 300], [0x1000, 0, 0]));
+        // Su téxel (el índice 1 en (0x3FF, 0), el nibble bajo) y su CLUT, en blanco.
+        gpu.upload_vram(0x3FF, 0, 1, 1, &[1]);
+        let mut clut = [0u16; 16];
+        clut[1] = 0x7FFF;
+        gpu.upload_vram(0x3E0, 0xFD, 16, 1, &clut);
         let mut efectos = Efectos::new(&mut gpu);
         efectos.paso(&m);
         assert_eq!(efectos.chispas.len(), CHISPAS);
@@ -626,6 +741,7 @@ mod tests {
                 sky: None,
                 fog: None,
                 anim_colors: None,
+                luz: None,
                 draws: &[efectos.draw()],
             },
             320,
@@ -637,6 +753,8 @@ mod tests {
         for _ in 0..VIDA_CHISPA {
             efectos.paso(&m);
         }
+        assert_eq!(efectos.chispas.len(), CHISPAS);
+        efectos.paso(&m);
         assert!(efectos.chispas.is_empty());
         gpu.free_mesh(efectos.mesh());
     }
