@@ -50,6 +50,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   el orden del fichero, y no solo las de los compartimentos cargados en el orden en que se cargaron
   (`Zones_Collect`, `Walls_ListZones`). Lejos del jugador un soldado choca con paredes y pisa suelos
   que el original no tendría cargados, y en un empate entre zonas puede ganar otra.
+- **Los vértices animados de un modelo** (`vertFile`) se leen aparte: su número, su extensión y su caja
+  no pasan a la definición del modelo ni se escalan, como hace `ObjDef_RelocVerts`. Ningún modelo del
+  disco los trae.
 
 ## Cielo
 
@@ -233,6 +236,15 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   (`Anim_SetTrigger`, `def->triggers`) y la probabilidad de cada programa (`AnimCmd_SetAnimChance`,
   `AnimDef.chance`) son en el original una sola para todos los objetos del modelo; aquí cada uno lleva
   la suya. Con los datos da lo mismo: todos escriben los mismos valores.
+- **Más de 32 volúmenes en una celda.** `Obj_FindTriggers` marca cada volumen de la celda con
+  `1 << n`, que en la consola es `n & 31`: del 32 en adelante pisan a los primeros. Aquí cuentan los 32
+  primeros y el resto no. Solo pasa en la celda 124 de 5_4, hacia (−18100, 2900), con 34: en el
+  original saltan de más las entradas y salidas de las entidades 132, 133 y 134 y la acción de la 98
+  no responde; aquí funcionan.
+- **Dos rarezas del intérprete que no se reproducen** (`Script_Run`), porque ningún guion del disco
+  las usa: un operando con índice de 16 bits (órdenes 2 y 3) se lee bien, cuando el original lo
+  lee de la dirección equivocada y se queda sin ámbito; y `==` entre dos cadenas compara su
+  posición en el código, no su contenido (`strcmp`).
 - **Órdenes y variables que no usa ningún programa.** Ningún programa de los 24 niveles usa estas, que
   se saltan o dan 0:
   - `Spawn`, `PadClearPrevious`, y `SetOnObj` sobre otro objeto o con `QRY_SCALE` (de sí mismo sí
@@ -261,14 +273,14 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   (`Player_OnDamage`, `Player_UpdateMounted`, `FixedGun_Update`), con estas diferencias:
   - nadie más la maneja: las peticiones de los soldados (orden 63) solo llegan a los personajes y a
     las granadas, así que nunca pasa a sus programas 2 y 3 ni dispara sola al jugador;
-  - su estado y su petición no se borran tras su paso, como los de los demás objetos;
   - lleva una sola pieza de golpe, la primera del modelo, con una sola clase (que cambia su orden 12
     y vuelve a la de partida al arrancar otra animación);
   - no va encima de otro objeto (`RIDE_ON`): ni se borra cuando se va lo de debajo (`ST_GOT_OFF`) ni
     le quita y le devuelve `OBJ2_BLOCKS_SIGHT`, que la vista no mira;
-  - si la lleva y no encuentra a nadie subido, la petición de soltarla vale para el paso siguiente y
-    no dispara (en el original la petición se pierde al acabar `onUpdate` y el disparo leería un
-    jinete nulo);
+  - si la lleva y no encuentra a nadie subido (el jugador murió subido), no dispara y la petición de
+    soltarla sobrevive al borrado de tras su paso: su programa la ve en el siguiente y la suelta. En el
+    original esa petición se pierde al acabar `onUpdate`, el arma se queda tomada para siempre y el
+    disparo leería un jinete nulo;
   - la cámara montada se pone de golpe en la altura del ojo y del punto al que mira, sin el
     acercamiento de `Camera_StepOffsets`; el cabeceo del ratón sube ese punto lo que sube el ángulo a
     200 en planta.
@@ -307,7 +319,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   `g_TitleCount`).
 - **Pantallas de la shell que faltan**: dos jugadores, galería, contraseñas, trucos, mando, nombre del
   jugador y créditos de DreamWorks. Sus entradas del título y de opciones están deshabilitadas; la
-  partida se llama «noname» y guardar no pide nombre.
+  partida se llama «noname» y guardar no pide nombre. Sin trucos, las texturas del nivel son siempre
+  las de serie (`{nivel}0.TAF`), nunca la variante del truco (`CHEAT_TAF`, `g_TafVariant`).
 - **Partidas guardadas**: una sola ranura con el progreso (`GameOpts` sin la parte de los mandos) en
   postcard con firma y versión propias, en vez de los bloques de 8 KB de la tarjeta de memoria; no se
   leen partidas de tarjeta reales. `m_save` y `m_load` guardan o cargan al aceptar, sin la lista de
