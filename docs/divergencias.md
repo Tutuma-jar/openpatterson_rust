@@ -345,6 +345,16 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La pantalla de fin de nivel** (`Level_ShowEndScreen`) se ve 90 pasos (o hasta pulsar Intro, espacio
   o Esc) y su barra de carga crece en ese tiempo; en el original dura lo que tarda en cargarse el nivel
   siguiente. En red no sale: el nivel cambia en el mismo paso en todos los equipos.
+- **Las imágenes fijas de carga de la shell** (`Shell_ShowStill`): el aviso legal al encender y la de
+  misión nueva o fase siguiente al dejar la shell se quedan 90 pasos (o hasta pulsar Intro, espacio o
+  Esc) entre sus fundidos; en el original duran lo que tarda en cargarse la shell o el nivel. La barra
+  de la de misión crece en ese tiempo de 0x18 a 0xF1 en el color de `Shell_Exit`; allí crece a saltos
+  (`Shell_Exit`, `LoadScene`, `Level_Run`). Al volver de un nivel, la de fin se apaga en 7 pasos con
+  lo que acumula cada búfer, como si los cuadros de `Still_DrawFrame` (con la página y la CLUT 0 de un
+  `g_Still` recién creado) no dibujaran nada, y antes no hay los pasos de barra de `Shell_StepBar`.
+  Con `--pantalla` no sale el aviso legal.
+- **Un enlace roto** de una pantalla de la shell lleva al título; en el original deja la pantalla nula.
+  Con los guiones del disco no pasa.
 - **Los vídeos** se leen sector a sector al ritmo que marca su audio XA (los sectores de audio por
   segundo por cada cuántos viene uno), no con la velocidad del lector de `MenuMovie.doubleSpeed`, que
   solo vale para los vídeos sin audio; el resultado es el mismo. Se muestra el último fotograma completo
@@ -363,12 +373,16 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   postcard con firma y versión propias, en vez de los bloques de 8 KB de la tarjeta de memoria; no se
   leen partidas de tarjeta reales. `m_save` y `m_load` guardan o cargan al aceptar, sin la lista de
   bloques de la tarjeta.
-- **Opciones de sonido**: se guardan y el volumen de efectos se aplica a los de la shell; los niveles
-  aún usan sus volúmenes por defecto.
+- **Opciones de sonido**: se guardan y en la shell se aplican: el volumen de efectos, el silencio de
+  `sfxStatus` 2 (también a lo que ya suena, `Snd_ApplyOptions`) y la mezcla en mono del audio de los
+  vídeos con `sfxStatus` 1 (`Snd_SetCdMix`). Los efectos de la shell van al centro, así que en mono
+  suenan igual; el silencio no calla los vídeos (el `SsSetMute` de la SPU no toca la entrada del CD).
+  Los niveles aún usan sus volúmenes por defecto.
 - **La salud entre niveles** no pasa: cada nivel empieza con 128 (el original lleva la que quedaba,
   `Progress_SaveWeapons`); la munición sí.
-- **El tono de los efectos de la shell** sale de la tabla de notas de LEVEL (`k_VabPitch`); la de SHELL
-  (`g_ToneRateTbl`) se da por igual sin comprobarlo.
+- **El tono de los efectos de la shell** sale de la tabla de notas de LEVEL (`k_VabPitch`, 0x80090FD0)
+  en vez de la de SHELL (`g_ToneRateTbl`, 0x8007C110): comprobado en el disco, sus 140 valores son los
+  mismos.
 - **Las imágenes a pantalla completa** (pantallas fijas y vídeos) se dibujan como una textura RGBA
   ajustada al área 4:3, con filtro bilineal, en vez de copiarse al búfer de pantalla.
 
