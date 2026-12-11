@@ -150,8 +150,8 @@ impl Acople {
             )
         } else if flags & orden::AL_AZAR != 0 {
             let r = d.rapidez >> 16;
-            let x = signo(rand, r) << 16;
-            let z = signo(rand, r) << 16;
+            let x = rand.con_signo(r) << 16;
+            let z = rand.con_signo(r) << 16;
             (x, d.vel_y, z)
         } else {
             let s = d.rapidez >> 16;
@@ -163,9 +163,9 @@ impl Acople {
         };
         self.vel = [vx, vy, vz];
         if flags & orden::CAER == 0 {
-            let x = signo(rand, d.giro);
-            let y = signo(rand, d.giro);
-            let z = signo(rand, d.giro);
+            let x = rand.con_signo(d.giro);
+            let y = rand.con_signo(d.giro);
+            let z = rand.con_signo(d.giro);
             self.giro = [x, y, z];
         }
         self.vida = d.vida;
@@ -260,15 +260,6 @@ fn acercar(v: &mut i32, meta: i32) -> bool {
     false
 }
 
-/// `RAND_SIGNED(r)`: sin azar con `r · 2 == 0`.
-fn signo(rand: &mut Rand, r: i32) -> i32 {
-    if r.wrapping_mul(2) == 0 {
-        -r
-    } else {
-        rand.hasta(r * 2) - r
-    }
-}
-
 /// `WRAP_ANGLE` en 16.16.
 fn envolver(mut a: i32) -> i32 {
     while a < -0x800_0000 {
@@ -307,14 +298,6 @@ mod tests {
         }
         assert_eq!(a.rot[0], 0x400_0000);
         assert_eq!(n, 0x400_0000 / PASO_REPOSO + 1);
-    }
-
-    #[test]
-    fn azar_con_signo_sin_alcance() {
-        let mut r = Rand::new(1);
-        let antes = r.clone();
-        assert_eq!(signo(&mut r, 0), 0);
-        assert_eq!(r, antes);
     }
 
     #[test]

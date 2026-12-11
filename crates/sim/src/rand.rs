@@ -26,9 +26,13 @@ impl Rand {
         ((i64::from(self.rand()) * i64::from(r)) >> 15) as i32
     }
 
-    /// `RAND_SIGNED(r)` de `inlines.h`: en [−r, r).
+    /// `RAND_SIGNED(r)` de `inlines.h`: en [−r, r); con `r · 2 == 0`, −r sin gastar el generador.
     pub fn con_signo(&mut self, r: i32) -> i32 {
-        self.hasta(2 * r) - r
+        if r.wrapping_mul(2) == 0 {
+            -r
+        } else {
+            self.hasta(r.wrapping_mul(2)) - r
+        }
     }
 }
 
@@ -50,5 +54,12 @@ mod tests {
             assert!((0..10).contains(&r.hasta(10)));
             assert!((-5..5).contains(&r.con_signo(5)));
         }
+    }
+
+    #[test]
+    fn con_signo_sin_alcance_no_gasta() {
+        let mut r = Rand::new(1);
+        assert_eq!(r.con_signo(0), 0);
+        assert_eq!(r, Rand::new(1));
     }
 }
