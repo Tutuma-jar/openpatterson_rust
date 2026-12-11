@@ -667,6 +667,12 @@ impl Mundo {
         let ojo_alto = j.ojo;
         let truco_dano = j.truco_dano;
         let tirador = Tirador::Jugador(i as u8);
+        // `Player_UseWeapon`: la vibración de cada arma; las granadas no vibran.
+        let vibracion = match d.tipo {
+            tipo::GRANADA | tipo::GRANADA_ALEMANA => None,
+            tipo::BAZOOKA | tipo::ESCOPETA => Some(7),
+            _ => Some(3),
+        };
         let r = &mut self.rand;
         let mut nuevos = Vec::new();
         let bala = |clase, rapidez: i32, dano, g: i32, c: i32| {
@@ -752,6 +758,9 @@ impl Mundo {
         {
             let objetivos = self.objetivos(esc);
             colocar_granada(esc, &objetivos, p, pos_jugador, suelo, guinada, cabeceo);
+        }
+        if let (Some(n), Some(j)) = (vibracion, self.jugadores.get_mut(i)) {
+            j.vibrar(false, 0x64, n, 0);
         }
         for mut p in nuevos {
             // `Projectile_Create`: con el truco del daño, el del proyectil por cuatro.
@@ -1096,7 +1105,9 @@ impl Mundo {
             let q = unidades(e.pos);
             let d = largo([q[0] - p[0], 0, q[2] - p[2]]);
             if d < 3000 {
-                j.sacudir(((3000 - d) >> 4) as i16, 10);
+                let k = (3000 - d) >> 4;
+                j.sacudir(k as i16, 10);
+                j.vibrar(false, k as u8, 10, 1);
             }
         }
     }
@@ -1402,6 +1413,7 @@ impl Mundo {
         j.empuje = Vec3Fx::new(Fx(g.dir[0] * 96), Fx(g.dir[1] * 96), Fx(g.dir[2] * 96));
         j.empuje_pasos = PASOS_EMPUJE;
         j.sacudir(SACUDIDA.0, SACUDIDA.1);
+        j.vibrar(true, 0xFF, 2, 0);
         // Un quejido el 30 % de las veces y el golpe.
         let h = j.entidad;
         use crate::sonido::{Sonido, snd0};
@@ -1935,6 +1947,35 @@ mod tests {
         assert!(herido.sacudida_pasos > 0 || herido.temblor != 0);
         // A sí mismo no se da.
         assert_eq!(m.jugadores[0].vida, crate::armas::VIDA_MAX);
+    }
+
+    #[test]
+    fn disparar_y_recibir_vibran() {
+        use crate::jugador::Vibracion;
+        let esc = escenario();
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.add_jugador(inicio(1500, 2048));
+        m.paso(&esc, &[Comando::default(); 2]);
+        m.jugadores[0].armas.municion[0] = 30;
+        let (mut tiro, mut golpe) = (None, None);
+        for _ in 0..30 {
+            let mut c = [Comando::default(); 2];
+            c[0].acciones = accion::DISPARAR;
+            m.paso(&esc, &c);
+            tiro = tiro.or(m.jugadores[0].vibracion);
+            golpe = golpe.or(m.jugadores[1].vibracion);
+        }
+        let v = |pequeno, grande, pasos, bits| {
+            Some(Vibracion {
+                pequeno,
+                grande,
+                pasos,
+                bits,
+            })
+        };
+        assert_eq!(tiro, v(false, 0x64, 3, 0));
+        assert_eq!(golpe, v(true, 0xFF, 2, 0));
     }
 
     #[test]

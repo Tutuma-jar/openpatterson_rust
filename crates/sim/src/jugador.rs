@@ -170,6 +170,17 @@ pub(crate) const GUINADA: usize = 2;
 pub(crate) const CABECEO: usize = 3;
 const BASE: [i32; 4] = [VELOCIDAD, VELOCIDAD, GIRO, GIRO];
 
+/// Una vibración del mando (`PadSetVibration`): el motor pequeño encendido o no, la fuerza del
+/// grande, los pasos que dura y el patrón con que el grande baja a la mitad (`(1 << bits) − 1`: en
+/// los pasos en que la cuenta que queda tiene alguno de esos bits).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Vibracion {
+    pub pequeno: bool,
+    pub grande: u8,
+    pub pasos: u8,
+    pub bits: u8,
+}
+
 /// Un jugador: su entidad y lo que es solo suyo.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Jugador {
@@ -247,6 +258,10 @@ pub struct Jugador {
     pub fundido: u16,
     /// La animación de muerte del arma ha acabado (`PL_DEATH_FADE_OUT`): ya no se dibuja.
     pub arma_caida: bool,
+    /// La vibración del mando que pidió este paso, si pidió alguna: la última sustituye a las demás.
+    /// Es solo salida: no se guarda ni cuenta en la huella.
+    #[serde(skip)]
+    pub vibracion: Option<Vibracion>,
     /// El truco del salto (`PL_CHEAT_JUMP`): salta y cae despacio.
     pub truco_salto: bool,
     /// El truco del daño (`PL_CHEAT_DAMAGE`): sus balas y sus golpes quitan cuatro veces más.
@@ -316,6 +331,7 @@ impl Jugador {
             camara: None,
             fundido: 0,
             arma_caida: false,
+            vibracion: None,
             truco_salto: false,
             truco_dano: false,
             empuje: Vec3Fx::CERO,
@@ -392,6 +408,18 @@ impl Jugador {
         };
         e.pos = self.inicio.pos;
         e.rot[1] = self.inicio.guinada;
+        // `Player_UpdateDead`: al pedir la reaparición, la vibración se para.
+        self.vibrar(false, 0, 0, 0);
+    }
+
+    /// Pide una vibración del mando (`PadSetVibration`).
+    pub fn vibrar(&mut self, pequeno: bool, grande: u8, pasos: u8, bits: u8) {
+        self.vibracion = Some(Vibracion {
+            pequeno,
+            grande,
+            pasos,
+            bits,
+        });
     }
 
     /// Un paso del jugador con su comando `c` y las acciones `pulsadas` en este paso. Devuelve lo que

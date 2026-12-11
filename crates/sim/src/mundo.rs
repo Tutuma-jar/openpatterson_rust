@@ -153,6 +153,7 @@ impl Mundo {
             let pulsadas = c.acciones & !j.previo.acciones;
             j.previo = c;
             j.desmontado = false;
+            j.vibracion = None;
             // Los trucos se quedan puestos con su combinación mantenida (`PlayerApplyOptions`).
             j.truco_salto |= c.acciones & accion::TRUCO_SALTO != 0;
             j.truco_dano |= c.acciones & accion::TRUCO_DANO != 0;

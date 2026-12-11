@@ -431,6 +431,8 @@ impl crate::Mundo {
             }
             if let Some(j) = self.jugadores.get_mut(i) {
                 j.sacudir(SACUDIDA.0, SACUDIDA.1);
+                // `PadSetVibration(pad, 0, 0xFF, 3, 1)`.
+                j.vibrar(false, 0xFF, 3, 1);
             }
             self.estadisticas.disparos += 1;
         }
