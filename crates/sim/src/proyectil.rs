@@ -572,7 +572,8 @@ impl Mundo {
     }
 
     /// Lo que hay bajo la mira de cada jugador (`Player_UpdateAim`), en los modos de control que la
-    /// miran (tiro a tiro y automática, apuntando o no) y sin la mira telescópica: el soldado o perro
+    /// miran (tiro a tiro y automática, apuntando o no), sin la mira telescópica y sin una animación
+    /// del arma que la suelte: el soldado o perro
     /// vivo más cercano cuya esfera de límites corta la recta del ojo por la mira (también detrás) y
     /// queda antes que el escenario, a 0x4B0 o más, frena el giro, y a 0xABE o más, lo frena más.
     pub(crate) fn mirar_enemigos(&mut self, esc: &Escenario) {
@@ -582,7 +583,13 @@ impl Mundo {
                 j.modo_previo,
                 modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA | modo::TIRO | modo::AUTOMATICA
             );
-            if j.muerte > 0 || j.vuelo || !mira || (j.armas.zoom > 0x190 && !j.armas.zoom_suave) {
+            // Con la animación que suelta la mira se queda lo que había (`PL_ANIM_NO_AIM`).
+            if j.muerte > 0
+                || j.vuelo
+                || j.sin_mira
+                || !mira
+                || (j.armas.zoom > 0x190 && !j.armas.zoom_suave)
+            {
                 continue;
             }
             let Some(e) = self.entidades.get(j.entidad) else {
@@ -1356,12 +1363,16 @@ impl Mundo {
             dano = DANO_CERCA;
         }
         let antes = j.vida;
-        if j.muerte == 0 {
+        let dano = escalar(dano, g.clase);
+        // `Obj_Hurt` cuenta el golpe (`Player_CountHitTaken`) hasta que `Player_Die` le quita el
+        // `onDamage` (el paso siguiente al de morir); los de una pieza (la explosión), solo si hacen
+        // daño, y los de un proyectil, siempre.
+        if j.muerte <= 1 && (g.explosion.is_none() || dano != 0) {
             self.estadisticas.recibidos += 1;
         }
         let j = &mut self.jugadores[i];
         j.causa = g.tipo;
-        j.herir(escalar(dano, g.clase));
+        j.herir(dano);
         // `HitIndicator_Show` (`Obj_Hurt`): de dónde venía el causante, en el espacio de la vista;
         // también sin perder salud.
         let m = rot_yxz([0, -guinada, 0]);

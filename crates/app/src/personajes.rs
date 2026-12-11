@@ -434,9 +434,9 @@ pub struct ArmaFp {
 }
 
 impl ArmaFp {
-    /// Rehace la malla si el arma o su pose han cambiado. Sin arma, muerto, apuntando con mira, en
-    /// vuelo o subido a una ametralladora fija, no se dibuja (`Player_Draw`: solo con el zum normal y
-    /// sin `PL_MOUNTED`).
+    /// Rehace la malla si el arma o su pose han cambiado. Sin arma, con la animación de muerte acabada,
+    /// apuntando con mira, en vuelo o subido a una ametralladora fija, no se dibuja (`Player_Draw`:
+    /// solo con el zum normal y sin `PL_MOUNTED` ni `PL_DEATH_FADE_OUT`).
     pub fn sync(
         &mut self,
         gpu: &mut Gpu,
@@ -453,7 +453,7 @@ impl ArmaFp {
         let Some(d) = j.armas.arma(&esc.armas) else {
             return;
         };
-        if j.muerte > 0 || j.vuelo || j.montado.is_some() || j.armas.zoom != sim::armas::ZOOM_NORMAL
+        if j.arma_caida || j.vuelo || j.montado.is_some() || j.armas.zoom != sim::armas::ZOOM_NORMAL
         {
             return;
         }

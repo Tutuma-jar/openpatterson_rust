@@ -170,8 +170,10 @@ impl Mundo {
                 continue;
             };
             antes.push(e.pos);
-            // Subido a una ametralladora fija (`Player_UpdateMounted`): ni se mueve ni usa sus armas.
-            if j.montado.is_some() && !j.vuelo {
+            // Subido a una ametralladora fija (`Player_UpdateMounted`): ni se mueve ni usa sus armas,
+            // pero las flechas de los golpes y el aviso se apagan y su arma sigue animándose.
+            let montado = j.montado.is_some() && !j.vuelo;
+            if montado {
                 let pide =
                     crate::arma_fija::paso_montado(j, e, arma.map(|(_, p, r)| (p, r)), pulsadas);
                 if let Some((h, ..)) = arma
@@ -183,10 +185,10 @@ impl Mundo {
                 {
                     a.peticion |= pide;
                 }
-                j.sobre = false;
-                continue;
-            }
-            if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
+                j.descontar_avisos();
+                let s = j.armas.sistema(&esc.armas, false, j.agachado);
+                j.armas.animar(&esc.armas, &s, &mut self.rand);
+            } else if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
                 disparos.push((i, d));
             }
             self.estadisticas.golpes += std::mem::take(&mut j.armas.golpes);
@@ -234,7 +236,7 @@ impl Mundo {
             }
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
             j.sobre = false;
-            if !j.vuelo {
+            if !j.vuelo && !montado {
                 actua.push((j.entidad, e.pos, pulsadas & accion::USAR != 0));
             }
         }
@@ -1008,7 +1010,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x8757_B3A6_4AF2_7B69);
+        assert_eq!(m.huella(), 0xBAB9_8FF2_BA77_DDA1);
     }
 
     #[test]

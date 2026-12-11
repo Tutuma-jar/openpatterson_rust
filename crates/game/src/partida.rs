@@ -207,7 +207,7 @@ pub fn pasar(
 
 /// Pasos desde que empieza el fundido a negro de la muerte del único jugador (al acabar la cámara de
 /// la muerte, `Player_UpdateDead`) hasta la vida nueva: el fundido y un rato en negro (aproximado).
-pub const PASOS_MUERTE: u16 = sim::jugador::FUNDIDO + 25;
+pub const PASOS_MUERTE: u16 = sim::jugador::PASOS_MUERTE;
 
 /// Si toca vida nueva (`LVL_RESPAWN`): con un solo jugador, con el fundido de su muerte empezado hace
 /// [`PASOS_MUERTE`] pasos. Con varios, cada uno reaparece por su cuenta (lo hace la simulación).

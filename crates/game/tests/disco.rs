@@ -976,7 +976,7 @@ fn un_soldado_por_cobertura() {
 
 /// La cámara de la muerte (`Player_Die`, `MODEL_CAMERA`): al morir, el ojo sale de la animación de
 /// muerte de la cámara, baja hacia el suelo y, al acabar la animación, empieza el fundido y luego la
-/// vida nueva.
+/// vida nueva. El arma hace su animación de muerte (`PANIM_DEATH`) y se ve hasta que acaba.
 #[test]
 fn la_camara_de_la_muerte() {
     let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
@@ -1005,6 +1005,9 @@ fn la_camara_de_la_muerte() {
         m.jugadores[0].herir(i32::MAX);
         let mut ojos = Vec::new();
         let mut pasos = 0;
+        m.paso(&esc, &[Comando::default()]);
+        assert_eq!(m.jugadores[0].armas.anim.programa(0), Some(0xF), "{causa}");
+        assert!(!m.jugadores[0].arma_caida, "{causa}");
         while !partida::toca_vida_nueva(&m) {
             m.paso(&esc, &[Comando::default()]);
             pasos += 1;
@@ -1017,6 +1020,9 @@ fn la_camara_de_la_muerte() {
         }
         let c = m.jugadores[0].camara.as_ref().expect("la cámara");
         assert!(c.acabada(), "{causa}: la animación no acabó");
+        assert!(m.jugadores[0].arma_caida, "{causa}: el arma sigue a la vista");
+        // La vida nueva llega antes que la reaparición por su cuenta de varios jugadores.
+        assert!(m.jugadores[0].muerte > 1, "{causa}");
         // El ojo empieza a la altura del jugador y acaba cerca del suelo de la cámara (como poco, a
         // 0x55).
         let (primero, ultimo) = (ojos[0], *ojos.last().unwrap());
@@ -1031,6 +1037,7 @@ fn la_camara_de_la_muerte() {
 
 /// Un soldado bajo la mira, a 0x4B0 o más, frena el giro (`Player_UpdateAim`: `PL_ON_ENEMY`); más
 /// cerca, no; mirando de lado, tampoco (de espaldas, sí: la recta también cuenta detrás del ojo).
+/// Mientras saca el arma (`PL_ANIM_NO_AIM`) no se mira.
 #[test]
 fn la_mira_frena_sobre_un_soldado() {
     let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
@@ -1053,7 +1060,12 @@ fn la_mira_frena_sobre_un_soldado() {
         let mut m = partida::crear(&nivel, &a);
         m.add_enemigo(&esc, 0);
         m.paso(&esc, &[Comando::default()]);
+        assert!(m.jugadores[0].sin_mira);
         m.enemigos.truncate(1);
+        for _ in 0..60 {
+            m.paso(&esc, &[Comando::default()]);
+        }
+        assert!(!m.jugadores[0].sin_mira);
         let objetivo = m.enemigos[0].c.pos;
         let j = m.jugadores[0].entidad;
         let e = m.entidades.get_mut(j).unwrap();

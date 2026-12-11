@@ -52,6 +52,14 @@ const MUERTE_MAX: u16 = 600;
 /// El fundido a negro de la muerte (`ScreenFade_Create(FADE_ON, 0x32, 0xF…)`): espera y pasos, tras
 /// los que resta blanco de golpe.
 pub const FUNDIDO: u16 = 0x32 + 0xF;
+/// Pasos desde que empieza el fundido a negro de la muerte hasta la vida nueva (`LVL_RESPAWN`): el
+/// fundido y un rato en negro (aproximado).
+pub const PASOS_MUERTE: u16 = FUNDIDO + 25;
+/// La animación del arma al morir (`PANIM_DEATH`, `Player_Die`).
+const ANIM_MUERTE: i32 = 0xF;
+/// La variable del arma cuyo bit 2 marca `ST_BUMPED` al aterrizar o estando en el suelo
+/// (`Player_Update`, `Player_OnCollide`).
+const VAR_CHOQUE: i32 = 3;
 /// Los modos de control (`CMODE_*`, `Player_GetCtlMode`): apuntando o no, según el arma.
 pub mod modo {
     /// Apuntando con un arma de tiro a tiro o automática: la mira se mueve por la pantalla.
@@ -217,6 +225,9 @@ pub struct Jugador {
     pub desvio: [i32; 2],
     /// Si hay un enemigo bajo la mira ([`bajo_mira`]), que frena el giro.
     pub sobre_enemigo: u8,
+    /// La animación del arma suelta la mira (`PL_ANIM_NO_AIM`): sacar, recargar o guardar el arma,
+    /// disparar esperando el siguiente y las 0xD y 0x10. Mientras, no se mira lo que hay bajo ella.
+    pub sin_mira: bool,
     /// Dónde se quedan los pies al apuntar (`aimAnchor`), mientras apunta.
     pub ancla: Option<Vec3Fx>,
     /// Lo que se asoma de lado apuntando (`aimStrafe`).
@@ -229,6 +240,8 @@ pub struct Jugador {
     /// Pasos desde que empezó el fundido a negro de la muerte (0, todavía no): al acabar la cámara de
     /// la muerte o, sin ella, al morir.
     pub fundido: u16,
+    /// La animación de muerte del arma ha acabado (`PL_DEATH_FADE_OUT`): ya no se dibuja.
+    pub arma_caida: bool,
     /// Empujón del último golpe, que se suma al movimiento `empuje_pasos` pasos (`PlayerCtl.knock`).
     pub empuje: Vec3Fx,
     pub empuje_pasos: u8,
@@ -287,11 +300,13 @@ impl Jugador {
             cruz: [i32::from(armas::MIRA.0), i32::from(armas::MIRA.1)],
             desvio: [0; 2],
             sobre_enemigo: 0,
+            sin_mira: false,
             ancla: None,
             asomo: 0,
             causa: 0,
             camara: None,
             fundido: 0,
+            arma_caida: false,
             empuje: Vec3Fx::CERO,
             empuje_pasos: 0,
             sacudida: 0,
@@ -315,6 +330,20 @@ impl Jugador {
         if self.vida <= 0 {
             self.vida = 0;
             self.muerte = 1;
+        }
+    }
+
+    /// Las flechas del indicador de golpes y el aviso de lo cogido se apagan con el tiempo (se
+    /// descuentan al dibujarlos, también subido a la ametralladora fija).
+    pub(crate) fn descontar_avisos(&mut self) {
+        for g in &mut self.golpes {
+            *g = g.saturating_sub(1);
+        }
+        if let Some(a) = &mut self.aviso {
+            a.pasos += 1;
+            if a.pasos >= crate::recogible::PASOS_AVISO {
+                self.aviso = None;
+            }
         }
     }
 
@@ -365,22 +394,24 @@ impl Jugador {
             self.reaparecer(e);
             return None;
         }
-        for g in &mut self.golpes {
-            *g = g.saturating_sub(1);
-        }
-        if let Some(a) = &mut self.aviso {
-            a.pasos += 1;
-            if a.pasos >= crate::recogible::PASOS_AVISO {
-                self.aviso = None;
-            }
-        }
+        self.descontar_avisos();
         // Muerto: la cámara de la muerte y el fundido; reaparece en su inicio, con la salud y las armas
         // de partida nueva.
         if self.muerte > 0 {
-            if self.muerte == 1
-                && let Some(m) = &esc.camara
-            {
-                self.camara = Some(Box::new(crate::camara::CamaraMuerte::new(m, self, e, rand)));
+            if self.muerte == 1 {
+                // `Player_Die`: sale de apuntar y de la mira y, con la cámara de la muerte, el arma
+                // hace su animación de muerte.
+                self.armas.apuntando = false;
+                self.armas.mira = false;
+                self.armas.zoom_suave = false;
+                if let Some(m) = &esc.camara {
+                    self.camara =
+                        Some(Box::new(crate::camara::CamaraMuerte::new(m, self, e, rand)));
+                    self.armas.poner_anim(&esc.armas, ANIM_MUERTE, false);
+                }
+            } else if self.camara.is_some() && self.armas.anim.canales[0].hasta == -1 {
+                // `Player_UpdateDead`: acabada la animación del arma, deja de dibujarse.
+                self.arma_caida = true;
             }
             if let (Some(c), Some(m)) = (&mut self.camara, &esc.camara) {
                 c.paso(esc, m, rand);
@@ -396,8 +427,13 @@ impl Jugador {
             if self.fundido > 0 {
                 self.fundido = self.fundido.saturating_add(1);
             }
+            // La animación del arma sigue (`Player_UpdateDead`).
+            let s = self.armas.sistema(&esc.armas, false, self.agachado);
+            self.armas.animar(&esc.armas, &s, rand);
             self.muerte = self.muerte.saturating_add(1);
-            if self.muerte > ESPERA_REAPARECER {
+            // Con varios jugadores, cada uno reaparece por su cuenta; nunca antes de acabar el fundido,
+            // que con uno solo lleva a la vida nueva.
+            if self.muerte > ESPERA_REAPARECER && self.fundido > PASOS_MUERTE {
                 self.reaparecer(e);
             }
             return None;
@@ -442,6 +478,14 @@ impl Jugador {
         let s = self
             .armas
             .sistema(&esc.armas, mandos.disparar, self.agachado);
+        // `PL_ANIM_NO_AIM`, con la animación del arma y la espera de antes de este paso.
+        self.sin_mira = self.armas.anim.programa(0).is_some_and(|n| {
+            matches!(n, 0x2 | 0x9 | 0xA | 0xD | 0x10) || (n == 8 && self.armas.espera > 0)
+        });
+        // En el suelo, `ST_BUMPED` si el arma lo pide en su variable 3.
+        if self.en_suelo && self.armas.anim.var(VAR_CHOQUE, &s) & 2 != 0 {
+            self.armas.anim.estado |= crate::anim::st::CHOCO;
+        }
         self.armas
             .antes(&esc.armas, &mandos, self.en_suelo, &s, rand);
         // La escalera actualiza antes que el jugador: le deja su tope si está a su alcance.
@@ -842,11 +886,16 @@ impl Jugador {
                     && !(d < 0 && d.abs() > mv[1].min(0x30) + 0x10)
                     && mv[1] >= 0
                 {
-                    // Aterriza (y Player_OnCollide lo para del todo).
+                    // Aterriza (y Player_OnCollide lo para del todo, con `ST_BUMPED` si el arma lo
+                    // pide en su variable 3).
                     e.pos.y = Fx::ent(h);
                     self.mov.y = Fx::CERO;
                     self.vel = Vec3Fx::CERO;
                     self.en_suelo = true;
+                    let s = self.armas.sistema(&esc.armas, false, self.agachado);
+                    if self.armas.anim.var(VAR_CHOQUE, &s) & 2 != 0 {
+                        self.armas.anim.estado |= crate::anim::st::CHOCO;
+                    }
                 }
             }
         }
