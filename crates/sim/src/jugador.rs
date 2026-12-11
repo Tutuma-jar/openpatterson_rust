@@ -491,7 +491,7 @@ impl Jugador {
             self.escalera = dentro;
         }
         self.dentro = dentro;
-        self.armas.usar(&esc.armas, &s, rand)
+        self.armas.usar(&esc.armas, &s)
     }
 
     /// Salto, agacharse y la altura del ojo (`Player_Update`, 0x8007A6B0).

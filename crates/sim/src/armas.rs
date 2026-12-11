@@ -599,7 +599,7 @@ impl Armas {
 
     /// Lo que pide la animación del arma (`Player_UseWeapon`), después de moverse: un disparo, un
     /// saludo o una granada.
-    pub fn usar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand) -> Option<Disparo> {
+    pub fn usar(&mut self, defs: &[DefArma], s: &Sistema) -> Option<Disparo> {
         let fuego = self.anim.var(i32::from(pvar::DISPARO), s);
         let d = self.arma(defs)?;
         let r = if d.es_granada() {
@@ -611,7 +611,7 @@ impl Armas {
             }
             None
         } else if !d.sin_cargador() {
-            self.disparar(d, (fuego & 0xFF) as u8, rand)
+            self.disparar(d, (fuego & 0xFF) as u8)
         } else {
             None
         };
@@ -620,7 +620,7 @@ impl Armas {
     }
 
     /// `Player_Fire`: una bala menos y la espera al siguiente.
-    fn disparar(&mut self, d: &DefArma, fuego: u8, rand: &mut Rand) -> Option<Disparo> {
+    fn disparar(&mut self, d: &DefArma, fuego: u8) -> Option<Disparo> {
         let r = usize::from(self.ranura);
         if fuego == 0 || self.cargador[r] <= 0 {
             return None;
@@ -630,10 +630,6 @@ impl Armas {
         }
         if !(self.mira || self.zoom_suave) {
             self.fogonazo = true;
-        }
-        // La mitad de las veces suenan los casquillos al caer: gasta un número al azar.
-        if d.banderas & banderas::SILENCIOSA == 0 {
-            let _ = rand.rand();
         }
         self.cargador[r] -= 1;
         if self.cargador[r] == 0 {
@@ -809,7 +805,7 @@ pub(crate) mod pruebas {
         let s = a.sistema(defs, c.disparar, false);
         a.antes(defs, &c, true, &s, rand);
         a.despues(defs, false, &s, rand);
-        a.usar(defs, &s, rand)
+        a.usar(defs, &s)
     }
 
     fn nuevo(defs: &[DefArma]) -> (Armas, Rand) {
