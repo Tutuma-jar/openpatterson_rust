@@ -1,8 +1,11 @@
 //! El HUD del jugador que mira (`docs/motor/hud.md` del decomp): el anillo de salud con las flechas de
 //! golpe y la aguja (`hit_indicator.c`), el icono del arma con las balas del cargador y la reserva
 //! (`Player_InitHud`, `Player_SetHudIcon`, `Player_UpdateAmmoText`), el aviso de lo recogido y la mira
-//! al apuntar (`Player_DrawCrosshair`). Todo sale del estado de la simulación; las imágenes, de la VRAM
-//! del nivel (páginas de x 0x3C0).
+//! al apuntar (`Player_DrawCrosshair`). En un mapa de partida (LEVEL2P), en vez del anillo, la aguja y
+//! las flechas, el radar (`radar.c`), y además el marcador, los resultados, la lista de potenciadores
+//! y el nombre de lo recogido (`Player_ShowScore`, `Match_ShowResults`, `Powerups_ShowList`,
+//! `Powerup_Announce`). Todo sale del estado de la simulación; las imágenes, de la VRAM del nivel
+//! (páginas de x 0x3C0).
 
 use assets::armas::Tables;
 use assets::bsd::ObjDef;
@@ -43,6 +46,38 @@ const AVISO_PASOS: u16 = 0xB;
 const AVISO_COLOR: [u8; 3] = [10, 8, 4];
 /// Centro de la mira (`crossX`, `crossY`) y su color.
 const MIRA_COLOR: [u8; 3] = [0x80, 0x20, 0x20];
+
+/// Radios del anillo de salud del radar (`Radar_InitRing`), con el mismo centro.
+const RADAR_FUERA: i32 = 0x10;
+const RADAR_DENTRO: i32 = 0xC;
+/// Pasado esto (en planta, `Obj_ApproxDistXZ`), el rival se queda en el borde del radar.
+const RADAR_LEJOS: i32 = 0x1400;
+/// Colores de la cruz propia y de la del rival (`Radar_InitFrame`; el rojo y el verde de la del rival
+/// cambian con la altura).
+const RADAR_PROPIA: [u8; 3] = [0x40, 0x40, 0xDC];
+const RADAR_RIVAL_AZUL: u8 = 0x20;
+/// El marcador (`Player_ShowScore`): una fila cada 12 desde (0xAA, 0x30), gris 0x80.
+const MARCADOR: [i16; 2] = [0xAA, 0x30];
+const MARCADOR_FILA: i16 = 0xC;
+/// Los resultados (`Match_ShowResults`): el nombre y las bajas, y cómo salir.
+const RESULTADO: [i16; 2] = [0xAD, 0x28];
+const RESULTADO_SALIR: [i16; 2] = [0x87, 0x50];
+const RESULTADO_COLOR: [u8; 3] = [0x80, 0x80, 0x20];
+/// La lista de potenciadores (`Powerups_ShowList`): desde (0x50, 0x12), cada uno 10 más abajo y a la
+/// derecha.
+const POTENCIADORES: [i16; 2] = [0x50, 0x12];
+/// El nombre de lo recogido (`Powerup_Announce`) y el rechazo (`Powerup_ShowRefused`): su color, que
+/// baja cada paso lo que dicen sus pasos de fundido.
+const ANUNCIO_COLOR: [u8; 3] = [0x7F, 0x7F, 0xFF];
+
+/// Lo de la partida que el HUD no saca del mundo: las tablas de LEVEL2P, el nombre del personaje de
+/// cada jugador (`Match_CharacterName`) y las líneas del marcador que se enseñan (vacío, ninguna), que
+/// se escriben al enseñarlo y no cambian hasta que se vuelve a enseñar.
+pub struct Partida<'a> {
+    pub tablas2p: &'a assets::dos_jugadores::Tables2p,
+    pub nombres: &'a [String],
+    pub marcador: &'a [String],
+}
 
 /// El modelo de la máscara de la mira telescópica (`Player_Init`: `ObjDef_Find(0x3C8662)`).
 pub const MODELO_MASCARA: u32 = 0x3C_8662;
@@ -92,7 +127,9 @@ pub fn primitivas(
     pausa: Option<&crate::pausa::Pausa>,
     pantalla: Pantalla,
     mascara: Option<&ObjDef>,
+    partida: Option<&Partida>,
 ) -> Vec<Prim2d> {
+    let partida = partida.filter(|_| esc.partida.activa);
     let mut out = Vec::new();
     let tapar = |out: &mut Vec<Prim2d>| {
         if pantalla.negro {
@@ -150,10 +187,12 @@ pub fn primitivas(
     icono(&mut out, ranura);
     if let Some(p) = pausa {
         out.extend(p.panel());
+    } else if partida.is_some() {
+        radar(&mut out, mundo, yo, j.vida);
     } else {
         aguja(&mut out, tablas, e.rot[1].unidades());
         flechas(&mut out, &j.golpes);
-        anillo(&mut out, j.vida);
+        anillo(&mut out, j.vida, RADIO_FUERA, RADIO_DENTRO);
     }
     tapar(&mut out);
     let mut textos: Vec<([i16; 2], String, [u8; 3], bool)> = Vec::new();
@@ -173,6 +212,11 @@ pub fn primitivas(
         let color = AVISO_COLOR.map(|s| s.saturating_mul(k));
         textos.push((AVISO, texto, color, true));
     }
+    if pausa.is_none()
+        && let Some(p) = partida
+    {
+        textos.extend(textos_partida(mundo, esc, p, yo));
+    }
     // Los textos de los guiones (`ShowScriptText`): gris 0x80, semitransparentes.
     for t in mundo.guiones.textos.iter().filter(|_| pausa.is_none()) {
         if let Some(s) = usize::try_from(t.indice)
@@ -189,6 +233,129 @@ pub fn primitivas(
         out.extend(p.textos(mundo, tablas));
     }
     out
+}
+
+/// Los textos de la partida del jugador `yo`: el marcador o los resultados, sus potenciadores y lo
+/// último que cogió.
+fn textos_partida(
+    mundo: &Mundo,
+    esc: &Escenario,
+    p: &Partida,
+    yo: usize,
+) -> Vec<([i16; 2], String, [u8; 3], bool)> {
+    let mut out = Vec::new();
+    let Some(j) = mundo.jugadores.get(yo) else {
+        return out;
+    };
+    if mundo.partida.acabada {
+        // Cada uno ve sus bajas.
+        let nombre = p.nombres.get(yo).map_or("", String::as_str);
+        let linea = assets::dos_jugadores::linea_marcador(nombre, i32::from(j.partida.bajas));
+        out.push((RESULTADO, linea, RESULTADO_COLOR, false));
+        out.push((
+            RESULTADO_SALIR,
+            p.tablas2p.press_select.clone(),
+            RESULTADO_COLOR,
+            false,
+        ));
+    } else {
+        for (k, l) in p.marcador.iter().enumerate() {
+            let y = MARCADOR[1] + MARCADOR_FILA * k as i16;
+            out.push(([MARCADOR[0], y], l.clone(), [0x80; 3], false));
+        }
+    }
+    // Los pausados en gris; los que se acaban (200 pasos o menos) se apagan, semitransparentes.
+    let [mut x, mut y] = POTENCIADORES;
+    for q in &j.partida.potenciadores {
+        let nombre = p.tablas2p.powerup_name(q.poder.clase()).to_owned();
+        let (color, semi) = match q.tiempo {
+            t if t < 0 => ([0x20; 3], false),
+            t if t <= 0xC8 => ([t as u8; 3], true),
+            _ => ([0xC8; 3], false),
+        };
+        out.push(([x, y], nombre, color, semi));
+        x += 10;
+        y += 10;
+    }
+    if let Some(a) = j.partida.anuncio {
+        let n = i32::from(a.pasos);
+        // `Text_AddFading(…, 0, 0, 1, 1, 2)` y, el rechazo, `(…, 0, 0, 4, 4, 8)`: baja desde el primer
+        // paso.
+        let (texto, k) = match a.clase {
+            Some(c) => {
+                let nombre = esc
+                    .recogibles
+                    .get(usize::from(c))
+                    .and_then(|c| p.tablas2p.pickup(c.tipo))
+                    .map(|k| k.name.clone());
+                (nombre, 1)
+            }
+            None => (Some(p.tablas2p.refused_text.clone()), 4),
+        };
+        if let Some(t) = texto {
+            let pasos = [k, k, 2 * k];
+            let color =
+                std::array::from_fn(|c| (i32::from(ANUNCIO_COLOR[c]) - pasos[c] * n).max(0) as u8);
+            out.push(([a.x, a.y], t, color, true));
+        }
+    }
+    out
+}
+
+/// El radar del jugador `yo` (`Radar_Draw`): el anillo de salud pequeño, la cruz propia en el centro y
+/// una cruz por cada otro jugador (`Radar_DrawBlip`, que en LEVEL2P es el rival) en su sitio en planta
+/// visto desde `yo`, a 1:256 en X y 1:512 en Y hasta 5120 (más lejos, en el borde). Su color dice la
+/// altura: más rojo si está por encima, más verde si está por debajo.
+fn radar(out: &mut Vec<Prim2d>, mundo: &Mundo, yo: usize, vida: i32) {
+    anillo(out, vida, RADAR_FUERA, RADAR_DENTRO);
+    let Some(o) = mundo.entidad_jugador(yo) else {
+        return;
+    };
+    let cruz = |x: i16, y: i16, color: [u8; 3]| {
+        let linea = |a: [i16; 2], b: [i16; 2]| Prim2d::LineF2 {
+            a,
+            b,
+            color,
+            blend: None,
+        };
+        // En el orden en que se enlazan (la horizontal y la vertical): se dibujan al revés.
+        [linea([x - 1, y], [x + 1, y]), linea([x, y - 1], [x, y + 1])]
+    };
+    let guinada = o.rot[1].unidades();
+    let (s, c) = (rsin(-guinada), rcos(-guinada));
+    let mut rivales = Vec::new();
+    for k in (0..mundo.jugadores.len()).filter(|&k| k != yo) {
+        let Some(q) = mundo.entidad_jugador(k) else {
+            continue;
+        };
+        let dx = q.pos.x.0.wrapping_sub(o.pos.x.0) >> 16;
+        let dz = q.pos.z.0.wrapping_sub(o.pos.z.0) >> 16;
+        // `Obj_ApproxDistXZ`.
+        let (ax, az) = (
+            q.pos.x.0.wrapping_sub(o.pos.x.0).wrapping_abs(),
+            q.pos.z.0.wrapping_sub(o.pos.z.0).wrapping_abs(),
+        );
+        let dist = ax.wrapping_add(az).wrapping_sub(ax.min(az) >> 1) >> 16;
+        let (ix, iz) = if dist > RADAR_LEJOS {
+            (((dx * 5) << 10) / dist, ((dz * 5) << 10) / dist)
+        } else {
+            (dx, dz)
+        };
+        // `RotMatrixY(−guiñada)` aplicada a (ix, 0, iz).
+        let rx = (c * ix + s * iz) >> 12;
+        let rz = (-s * ix + c * iz) >> 12;
+        let x = (rx >> 8) as i16 + ANILLO.0 as i16;
+        let y = (-rz >> 9) as i16 + ANILLO.1 as i16;
+        let alto = (o.pos.y.0.wrapping_sub(q.pos.y.0) >> 18).clamp(-100, 100);
+        let h = (100 - alto) as u8;
+        rivales.push(cruz(x, y, [!h, h.wrapping_add(0x20), RADAR_RIVAL_AZUL]));
+    }
+    // Las cruces se enlazan antes que el anillo, la propia primero: se dibujan encima, al revés.
+    for r in rivales.iter().rev() {
+        out.extend(r.iter().rev().copied());
+    }
+    let propia = cruz(ANILLO.0 as i16, ANILLO.1 as i16, RADAR_PROPIA);
+    out.extend(propia.iter().rev().copied());
 }
 
 /// Toda la pantalla restando `k` (modo de mezcla 2): a 255, negro.
@@ -212,7 +379,9 @@ fn aviso(tablas: &Tables, efecto: sim::recogible::Efecto) -> Option<String> {
             let i = sim::recogible::SALUD.iter().position(|&x| x == s)?;
             tablas.health_texts.get(i).cloned()
         }
-        Efecto::Mensaje => None,
+        Efecto::Mensaje | Efecto::Suelta | Efecto::Potenciador(..) | Efecto::MunicionInicial => {
+            None
+        }
     }
 }
 
@@ -360,9 +529,10 @@ fn flechas(out: &mut Vec<Prim2d>, golpes: &[u8; 4]) {
     }
 }
 
-/// El anillo de salud (`HealthRing_Init`, `HitIndicator_Draw`): 32 segmentos, uno casi negro por cada 4
-/// de salud perdidos y el resto en degradado de verde a rojo.
-fn anillo(out: &mut Vec<Prim2d>, vida: i32) {
+/// El anillo de salud (`HealthRing_Init`, `HitIndicator_Draw`; en LEVEL2P, `Radar_InitRing` y
+/// `Radar_Draw`, más pequeño): 32 segmentos entre los radios `fuera` y `dentro`, uno casi negro por cada
+/// 4 de salud perdidos y el resto en degradado de verde a rojo.
+fn anillo(out: &mut Vec<Prim2d>, vida: i32, fuera: i32, dentro: i32) {
     let quedan = ((vida.max(0) >> 16) >> 2) as usize;
     let (mut r, mut g) = (0i8, 0x40i8);
     let mut segmentos = Vec::with_capacity(32);
@@ -382,10 +552,10 @@ fn anillo(out: &mut Vec<Prim2d>, vida: i32) {
         let a = i as i32 * 0x80;
         segmentos.push(Prim2d::F4 {
             xy: [
-                punto(a, RADIO_FUERA, 0x800),
-                punto(a, RADIO_DENTRO, 0x800),
-                punto(a + 0x80, RADIO_FUERA, 0x800),
-                punto(a + 0x80, RADIO_DENTRO, 0x800),
+                punto(a, fuera, 0x800),
+                punto(a, dentro, 0x800),
+                punto(a + 0x80, fuera, 0x800),
+                punto(a + 0x80, dentro, 0x800),
             ],
             color,
             blend: None,
@@ -484,7 +654,7 @@ mod tests {
     #[test]
     fn anillo_lleno_y_vacio() {
         let mut v = Vec::new();
-        anillo(&mut v, 0x80_0000);
+        anillo(&mut v, 0x80_0000, RADIO_FUERA, RADIO_DENTRO);
         assert_eq!(v.len(), 32);
         assert!(v.iter().all(|p| !matches!(
             p,
@@ -494,7 +664,7 @@ mod tests {
             }
         )));
         v.clear();
-        anillo(&mut v, 0x40_0000);
+        anillo(&mut v, 0x40_0000, RADIO_FUERA, RADIO_DENTRO);
         let negros = v
             .iter()
             .filter(|p| {

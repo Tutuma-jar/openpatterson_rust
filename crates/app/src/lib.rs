@@ -6,7 +6,8 @@
 //! levantarse, V para el modo vuelo (sin gravedad ni choques: ahí E y Q suben y bajan y Mayús va
 //! rápido), Retroceso para volver al inicio, N y B para el nivel siguiente y el anterior, F para quitar
 //! o poner la niebla y M para pasar los personajes a su siguiente animación. Con el ratón capturado, el
-//! botón izquierdo dispara y el derecho (o X) apunta; R recarga y Tab cambia de arma.
+//! botón izquierdo dispara y el derecho (o X) apunta; R recarga y Tab cambia de arma. En un mapa de
+//! partida, T (SELECT en el mando) enseña o quita el marcador y, acabada la partida, sale.
 //!
 //! Parámetros (`--nombre valor` en escritorio, `?nombre=valor` en web): `nivel` (`1_1`), `disco`
 //! (escritorio: la imagen, o `OPENPATTERSON_DISC`; web: una dirección de donde descargarla, para
@@ -98,6 +99,12 @@ struct Escena {
     /// El fotograma de cada textura animada que tienen las mallas de los compartimentos
     /// (`Escenario::texturas`, en su orden).
     texturas: Vec<i32>,
+    /// En un mapa de partida, el nombre del personaje de cada jugador (`Match_CharacterName`).
+    nombres: Vec<String>,
+    /// Las líneas del marcador del propio mientras se enseña (`Player_ShowScore`), que se escriben
+    /// al enseñarlo, y si lo enseñaba la simulación en el último paso.
+    marcador: Vec<String>,
+    marcador_sim: bool,
 }
 
 impl Escena {
@@ -330,7 +337,32 @@ fn arranque_de_parametros() -> Arranque {
         animacion: platform::arg("animacion").and_then(|a| a.parse().ok()),
         vista: platform::arg("vista").as_deref().and_then(parse_vista),
         municion_llena: platform::arg("municion").is_some(),
+        partida: opciones_partida(),
     }
+}
+
+/// Las opciones de la partida entre jugadores de la línea de órdenes (o de la dirección):
+/// `limite` (0 a 7, la opción de límites de la shell), `armas` (0 a 4), `personajes` (`1,0`) y
+/// `soltar` (el truco de los potenciadores que suelta un jugador).
+fn opciones_partida() -> sim::OpcionesPartida {
+    let mut o = sim::OpcionesPartida {
+        limite: platform::arg("limite").and_then(|s| s.parse().ok()),
+        ..Default::default()
+    };
+    if let Some(a) = platform::arg("armas").and_then(|s| s.parse().ok()) {
+        o.armas = a;
+    }
+    if let Some(p) = platform::arg("personajes") {
+        for (k, v) in p.split(',').take(2).enumerate() {
+            if let Ok(v) = v.trim().parse() {
+                o.personajes[k] = v;
+            }
+        }
+    }
+    if platform::arg("soltar").is_some() {
+        o.trucos |= sim::grabacion::truco::SOLTAR;
+    }
+    o
 }
 
 /// La cámara en el ojo del jugador `yo`, con los giros `giro` (guiñada, cabeceo; los del ratón que aún
@@ -487,7 +519,8 @@ impl Visor {
     fn cargar(&mut self, arranque: &Arranque) {
         let id = arranque.nivel.as_str();
         let t0 = platform::time::Instant::now();
-        let nivel = match nivel::cargar(&mut self.disc, id) {
+        let o = &arranque.partida;
+        let nivel = match nivel::cargar_con(&mut self.disc, id, o.armas, o.personajes) {
             Ok(n) => n,
             Err(e) => {
                 log::error!("no se pudo cargar el nivel {id}: {e}");
@@ -495,6 +528,18 @@ impl Visor {
             }
         };
         let mundo = game::partida::crear(&nivel, arranque);
+        // Los demás jugadores llevan el personaje de su paridad.
+        let nombres = (0..mundo.jugadores.len())
+            .map(|k| {
+                let c = o.personajes[k % 2];
+                nivel
+                    .tablas2p
+                    .char_names
+                    .get(usize::from(c))
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect();
         self.sonidos.nivel(&nivel);
         let escenario = game::escenario::escenario(&nivel);
         let gpu = self.renderer.gpu();
@@ -571,10 +616,13 @@ impl Visor {
             .iter()
             .map(|c| rigido(c.modelo?))
             .collect();
+        // Con los modelos de lo que suelta un jugador con el truco de soltar.
         let recogibles_arma = escenario
             .armas_enemigo
             .iter()
-            .map(|w| (w.modelo, rigido(w.modelo)))
+            .map(|w| w.modelo)
+            .chain(sim::partida::MODELOS_SUELTA)
+            .map(|m| (m, rigido(m)))
             .collect();
         let proyectiles = MODELOS_PROYECTIL.map(&mut rigido);
         log::debug!(
@@ -632,13 +680,15 @@ impl Visor {
             negro: NEGRO_VIDA,
             reaparicion: None,
             texturas: Vec::new(),
+            nombres,
+            marcador: Vec::new(),
+            marcador_sim: false,
         });
         if let Some(e) = &mut self.escena {
             e.texturas = vec![0; e.escenario.texturas.len()];
             e.sync_texturas(gpu);
             // Lo que suena al crear la partida (el sonido de entrada del último nivel).
-            self.sonidos
-                .paso(&e.nivel, &e.mundo, self.yo, &self.camera);
+            self.sonidos.paso(&e.nivel, &e.mundo, self.yo, &self.camera);
         }
     }
 
@@ -773,6 +823,19 @@ impl Visor {
         let muerto = e.mundo.jugadores.get(self.yo).is_some_and(|j| j.muerte > 0);
         e.mundo.paso(&e.escenario, c);
         e.negro = e.negro.saturating_sub(1);
+        // El marcador del propio: la simulación lo enseña al morir y lo quita al volver o al acabar.
+        let sim = e
+            .mundo
+            .jugadores
+            .get(self.yo)
+            .is_some_and(|j| j.partida.marcador);
+        if sim != e.marcador_sim {
+            e.marcador_sim = sim;
+            e.marcador = if sim { marcador(e) } else { Vec::new() };
+        }
+        if e.mundo.partida.acabada {
+            e.marcador.clear();
+        }
         // Con varios jugadores, al reaparecer el propio, sus fundidos (`Player_UpdateDead` de LEVEL2P).
         let vuelve = muerto
             && e.mundo.jugadores.len() > 1
@@ -827,8 +890,14 @@ impl Visor {
             && let Some(en) = e.mundo.entidades.get(j.entidad)
         {
             self.sonidos.pedir(
-                sim::sonido::Sonido::new(0, sim::sonido::snd0::TRUENO, Some(j.entidad), en.pos, 0x8000)
-                    .tono(0x8000, 0x199A),
+                sim::sonido::Sonido::new(
+                    0,
+                    sim::sonido::snd0::TRUENO,
+                    Some(j.entidad),
+                    en.pos,
+                    0x8000,
+                )
+                .tono(0x8000, 0x199A),
             );
         }
         let giro = self.red.as_ref().map_or((0, 0), |r| r.cliente.prediccion());
@@ -977,8 +1046,7 @@ impl Visor {
             self.camera = c;
             self.prev = c;
         }
-        self.sonidos
-            .paso(&e.nivel, &e.mundo, self.yo, &self.camera);
+        self.sonidos.paso(&e.nivel, &e.mundo, self.yo, &self.camera);
     }
 
     /// Un paso de lógica en red: lo que llega del servidor, el comando local hacia él y los pasos que
@@ -1107,7 +1175,11 @@ impl Visor {
         let s = &e.nivel.bsd.scene;
         // La distancia de la niebla del archivo, o la que puso un guion (`Level_SetState(0, …)`), sin
         // signo (`Compartment_DrawPolys` la lee con LHU). Con 0, el color lejano es el de fondo.
-        let dist = e.mundo.guiones.niebla.map_or(s.fog_dist as u16, |v| v as u16);
+        let dist = e
+            .mundo
+            .guiones
+            .niebla
+            .map_or(s.fog_dist as u16, |v| v as u16);
         let fog = self.fog.then_some(Fog {
             dist,
             far_color: if s.fog_gray != 0 && dist != 0 {
@@ -1132,7 +1204,11 @@ impl Visor {
             },
             // Con el cabeceo del jugador (`PlayerCtl.pitch`), no el de la mirada.
             sky: (s.sky_color != [0; 3]).then(|| {
-                let cabeceo = e.mundo.jugadores.get(self.yo).map_or(0, |j| j.cabeceo.0 >> 16);
+                let cabeceo = e
+                    .mundo
+                    .jugadores
+                    .get(self.yo)
+                    .map_or(0, |j| j.cabeceo.0 >> 16);
                 let base = e.tormenta.as_ref().map_or(0, |t| t.base);
                 render::cielo::sky_bands(s.sky_color, cabeceo, base)
             }),
@@ -1161,8 +1237,32 @@ impl Visor {
                     reaparicion: e.reaparicion,
                 },
                 e.nivel.bsd.obj_def(hud::MODELO_MASCARA),
+                Some(&hud::Partida {
+                    tablas2p: &e.nivel.tablas2p,
+                    nombres: &e.nombres,
+                    marcador: &e.marcador,
+                }),
             )
         })
+    }
+
+    /// SELECT en un mapa de partida (`MainLoop` de LEVEL2P): acabada la partida, sale
+    /// (`Match_End`); si no, enseña o quita el marcador del propio (`Player_ShowScore`,
+    /// `Player_HideScore`).
+    fn select(&mut self) {
+        let Some(e) = &mut self.escena else { return };
+        if !e.escenario.partida.activa {
+            return;
+        }
+        if e.mundo.partida.acabada {
+            self.abandonar();
+            return;
+        }
+        if e.marcador.is_empty() {
+            e.marcador = marcador(e);
+        } else {
+            e.marcador.clear();
+        }
     }
 
     /// Hay un fundido de pantalla vivo (`ScreenFade_Find`): el de `InitNewLife`, el de la muerte del
@@ -1305,34 +1405,43 @@ impl Visor {
         };
         let eye = camera.pos;
         let vista = vista_lejos(camera, e.nivel.bsd.scene.view_dist);
-        let recogibles = e.mundo.recogibles.iter().filter_map(|r| {
-            // El del arma que soltó un soldado o el de su clase.
-            let arma = r
-                .modelo
-                .and_then(|m| e.recogibles_arma.iter().find(|x| x.0 == m));
-            let (mesh, scale) = match arma {
-                Some(&(_, m)) => m?,
-                None => (*e.recogibles.get(usize::from(r.clase))?)?,
-            };
-            let pos = [r.pos.x, r.pos.y, r.pos.z].map(|c| c.entero() as i16);
-            let rot = r.rot.map(|a| a.unidades() as i16);
-            let model = render::escena::obj_matrix(pos, rot, scale);
-            // La esfera de límites del modelo del arma o la de su clase.
-            let (centro, radio) = match r.modelo {
-                Some(m) => e
-                    .escenario
-                    .armas_enemigo
-                    .iter()
-                    .find(|w| w.modelo == m)
-                    .and_then(|w| w.limites)?,
-                None => {
-                    let c = e.escenario.recogibles.get(usize::from(r.clase))?;
-                    (c.centro, c.radio)
-                }
-            };
-            let centro = model.transform_point3(Vec3::from(centro.map(f32::from)));
-            vista(centro, radio as f32).then_some(Draw { mesh, model })
-        });
+        // Los escondidos hasta reaparecer no se ven.
+        let recogibles = e
+            .mundo
+            .recogibles
+            .iter()
+            .filter(|r| r.oculto == 0)
+            .filter_map(|r| {
+                // El del arma que soltó un soldado o el de su clase.
+                let arma = r
+                    .modelo
+                    .and_then(|m| e.recogibles_arma.iter().find(|x| x.0 == m));
+                let (mesh, scale) = match arma {
+                    Some(&(_, m)) => m?,
+                    None => (*e.recogibles.get(usize::from(r.clase))?)?,
+                };
+                let pos = [r.pos.x, r.pos.y, r.pos.z].map(|c| c.entero() as i16);
+                let rot = r.rot.map(|a| a.unidades() as i16);
+                let model = render::escena::obj_matrix(pos, rot, scale);
+                // La esfera de límites del modelo del arma o la de su clase.
+                // (lo que suelta un jugador, la de su clase).
+                let arma = r.modelo.and_then(|m| {
+                    e.escenario
+                        .armas_enemigo
+                        .iter()
+                        .find(|w| w.modelo == m)
+                        .map(|w| w.limites)
+                });
+                let (centro, radio) = match arma {
+                    Some(l) => l?,
+                    None => {
+                        let c = e.escenario.recogibles.get(usize::from(r.clase))?;
+                        (c.centro, c.radio)
+                    }
+                };
+                let centro = model.transform_point3(Vec3::from(centro.map(f32::from)));
+                vista(centro, radio as f32).then_some(Draw { mesh, model })
+            });
         let proyectiles = e.mundo.proyectiles.iter().filter_map(|p| {
             let (i, rot) = match p.clase {
                 Clase::Granada if p.arma == sim::armas::tipo::GRANADA_ALEMANA => {
@@ -1357,45 +1466,51 @@ impl Visor {
             mesh,
             model: Mat4::IDENTITY,
         }))
-        .chain(e.objetos.iter().filter_map(|&(k, d, scale, (centro, radio))| {
-            let ver = |d: Draw| vista(d.model.transform_point3(centro), radio).then_some(d);
-            let Some(k) = k else {
-                return ver(d);
-            };
-            let h = e.mundo.guiones.objetos.get(k).copied().flatten()?;
-            let Some(en) = e.mundo.entidades.get(h) else {
-                return ver(d);
-            };
-            let mut pos = [en.pos.x, en.pos.y, en.pos.z].map(|c| c.entero() as i16);
-            let mut rot = en.rot.map(|r| r.unidades() as i16);
-            // La ametralladora fija, con el retroceso del disparo (`FixedGun_Draw`): hacia atrás en
-            // su eje, torcida en los dos giros y sin alabeo.
-            if let Some(a) = e
-                .mundo
-                .objetos
+        .chain(
+            e.objetos
                 .iter()
-                .find(|o| o.entidad == h)
-                .and_then(|o| {
-                    e.escenario
+                .filter_map(|&(k, d, scale, (centro, radio))| {
+                    let ver = |d: Draw| vista(d.model.transform_point3(centro), radio).then_some(d);
+                    let Some(k) = k else {
+                        return ver(d);
+                    };
+                    let h = e.mundo.guiones.objetos.get(k).copied().flatten()?;
+                    let Some(en) = e.mundo.entidades.get(h) else {
+                        return ver(d);
+                    };
+                    let mut pos = [en.pos.x, en.pos.y, en.pos.z].map(|c| c.entero() as i16);
+                    let mut rot = en.rot.map(|r| r.unidades() as i16);
+                    // La ametralladora fija, con el retroceso del disparo (`FixedGun_Draw`): hacia atrás en
+                    // su eje, torcida en los dos giros y sin alabeo.
+                    if let Some(a) = e
+                        .mundo
                         .objetos
-                        .get(usize::from(o.def))?
-                        .arma_fija
-                        .and(o.anim.as_ref())
-                })
-            {
-                use sim::arma_fija::gvar;
-                let atras = render::escena::obj_matrix(pos, rot, [0x1_0000; 3])
-                    .transform_point3(Vec3::new(0.0, 0.0, a.vars[gvar::RETROCESO_Z] as f32));
-                pos = atras.to_array().map(|c| c.round() as i16);
-                rot[0] = rot[0].wrapping_add(a.vars[gvar::RETROCESO_X] as i16);
-                rot[1] = rot[1].wrapping_add(a.vars[gvar::RETROCESO_Y] as i16);
-                rot[2] = 0;
-            }
-            ver(Draw {
-                model: render::escena::obj_matrix(pos, rot, scale),
-                ..d
-            })
-        }))
+                        .iter()
+                        .find(|o| o.entidad == h)
+                        .and_then(|o| {
+                            e.escenario
+                                .objetos
+                                .get(usize::from(o.def))?
+                                .arma_fija
+                                .and(o.anim.as_ref())
+                        })
+                    {
+                        use sim::arma_fija::gvar;
+                        let atras =
+                            render::escena::obj_matrix(pos, rot, [0x1_0000; 3]).transform_point3(
+                                Vec3::new(0.0, 0.0, a.vars[gvar::RETROCESO_Z] as f32),
+                            );
+                        pos = atras.to_array().map(|c| c.round() as i16);
+                        rot[0] = rot[0].wrapping_add(a.vars[gvar::RETROCESO_X] as i16);
+                        rot[1] = rot[1].wrapping_add(a.vars[gvar::RETROCESO_Y] as i16);
+                        rot[2] = 0;
+                    }
+                    ver(Draw {
+                        model: render::escena::obj_matrix(pos, rot, scale),
+                        ..d
+                    })
+                }),
+        )
         .chain(e.personajes.draws(alpha, &vista))
         .chain(e.cuerpos.draws(alpha))
         .chain(recogibles)
@@ -1771,6 +1886,12 @@ impl App for Visor {
                 return;
             }
         }
+        if input.pressed(Key::KeyT) || input.pulsado_mando(boton::SELECT) {
+            self.select();
+            if self.escena.is_none() {
+                return;
+            }
+        }
         if input.pressed(Key::KeyN) {
             self.cambiar_nivel(1);
         }
@@ -1932,6 +2053,27 @@ impl Drop for Visor {
 /// Punto de entrada común a escritorio y web.
 pub fn run() {
     platform::run::<Visor>(Options::from_env("openpatterson"));
+}
+
+/// Las líneas del marcador (`Player_ShowScore`): las bajas de cada jugador y, con límite de tiempo, lo
+/// que queda (a 30 pasos por segundo).
+fn marcador(e: &Escena) -> Vec<String> {
+    let mut out: Vec<String> = e
+        .mundo
+        .jugadores
+        .iter()
+        .enumerate()
+        .map(|(k, j)| {
+            let nombre = e.nombres.get(k).map_or("", String::as_str);
+            assets::dos_jugadores::linea_marcador(nombre, i32::from(j.partida.bajas))
+        })
+        .collect();
+    let limite = e.mundo.partida.limite_tiempo;
+    if limite != -1 {
+        let d = (limite as u32).saturating_sub(e.mundo.paso);
+        out.push(assets::dos_jugadores::linea_tiempo(d / 1800, d % 1800 / 30));
+    }
+    out
 }
 
 /// Por debajo de esto, un stick se toma por suelto (la calibración de `CtlAxisDefaultCalibration`).
