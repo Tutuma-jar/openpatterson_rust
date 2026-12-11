@@ -270,8 +270,17 @@ fn disparar_a_un_soldado_de_1_1() {
         ..Comando::default()
     };
     let mut sonidos = Vec::new();
+    let mut nubes = Vec::new();
     for _ in 0..200 {
         sonidos.extend(m.sonidos.iter().copied());
+        nubes.extend(
+            m.enemigos[0]
+                .c
+                .polvo
+                .iter()
+                .filter(|n| n.vida > 0)
+                .map(|n| n.pos),
+        );
         if m.enemigos[0].muerto() {
             break;
         }
@@ -300,6 +309,11 @@ fn disparar_a_un_soldado_de_1_1() {
             .any(|s| s.banco == 0 && s.muestra == snd0::CARNE_A)
     );
     assert!(m.oidos.iter().any(|o| o.emisor == Some(j)));
+    // Los impactos levantan polvo de su cuerpo (la violencia del disco es 0: nada de sangre), a la
+    // altura del pecho o por ahí.
+    assert!(!nubes.is_empty());
+    let alto = (objetivo.y.0 >> 16) - nubes[0][1];
+    assert!((0..300).contains(&alto), "{alto} {nubes:?}");
     // Al acabar de caer, el arma suelta su munición donde se queda, junto al cuerpo.
     let pos = m.enemigos[0].c.pos;
     let n = m.recogibles.len();

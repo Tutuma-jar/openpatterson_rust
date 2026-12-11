@@ -162,6 +162,8 @@ pub mod evar {
 
 /// El rumbo del perro mientras corre su programa (`DVAR_YAW`).
 pub const DVAR_GUINADA: i32 = 0xE;
+/// El efecto de un impacto en el perro (`DVAR_HIT_FX`).
+pub const DVAR_EFECTO: i32 = 0x13;
 
 /// Modos de fuego (`EFIRE_*`).
 pub mod efire {
@@ -281,6 +283,26 @@ pub fn envolver(a: i32) -> i32 {
 
 fn unidades(p: Vec3Fx) -> [i32; 3] {
     [p.x.0 >> 16, p.y.0 >> 16, p.z.0 >> 16]
+}
+
+/// Dónde está en el mundo el centro de la pieza de golpe `k` con la pose de ahora (`ObjPart.pos`).
+fn centro_pieza(
+    esc: &Escenario,
+    modelo: u32,
+    anim: &Animador,
+    c: &Cuerpo,
+    k: i32,
+) -> Option<[i32; 3]> {
+    let pose = anim.pose;
+    let centro = *esc
+        .golpe(modelo)?
+        .centros
+        .get(usize::try_from(pose.anim).ok()?)?
+        .get(usize::try_from(pose.fotograma).ok()?)?
+        .get(usize::try_from(k).ok()?)?;
+    let w = girar(&rot_yxz(c.rot.map(|r| r >> 16)), centro);
+    let p = unidades(c.pos);
+    Some(std::array::from_fn(|i| p[i] + w[i]))
 }
 
 fn resta(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
@@ -403,6 +425,64 @@ pub struct Cuerpo {
     pub voz: u32,
     /// Ha disparado en este paso (`Flash_Trigger`).
     pub fogonazo: bool,
+    /// Las nubes de polvo de los impactos (`EnemyCtl.dust`).
+    pub polvo: [Nube; 5],
+}
+
+/// Una nube de polvo de un impacto en un personaje (`DustPuff`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Nube {
+    /// Pasos que le quedan (0: libre).
+    pub vida: u8,
+    /// Giro en la pantalla y lo que gana por paso, 4096 por vuelta.
+    pub angulo: i32,
+    pub giro: i32,
+    /// Posición en unidades del mundo; sube una por paso.
+    pub pos: [i32; 3],
+    /// Gris, que pierde un octavo por paso.
+    pub gris: u8,
+}
+
+/// Pasos que dura una nube de polvo, y su gris al salir.
+const VIDA_NUBE: u8 = 60;
+const GRIS_NUBE: u8 = 60;
+
+impl Cuerpo {
+    /// Una nube de polvo en `pos` en el primer hueco libre (`DustPuff_Add`); sin hueco, nada. El giro
+    /// y su ritmo, que el original saca de `rand()`, salen aquí de la posición: son solo para verla y
+    /// no gastan el generador de la partida.
+    fn nube(&mut self, pos: [i32; 3]) {
+        if let Some(n) = self.polvo.iter_mut().find(|n| n.vida == 0) {
+            let mezcla =
+                (pos[0] ^ pos[1].rotate_left(11) ^ pos[2].rotate_left(22)).wrapping_mul(0x9E37);
+            let angulo = (mezcla >> 4) & 0xFFF;
+            let giro = (mezcla >> 16).rem_euclid(25) + 8;
+            *n = Nube {
+                vida: VIDA_NUBE,
+                angulo,
+                giro,
+                pos,
+                gris: GRIS_NUBE,
+            };
+        }
+    }
+
+    /// Avanza las nubes (`DustPuffs_Update`).
+    fn paso_polvo(&mut self) {
+        for n in &mut self.polvo {
+            if n.vida == 0 {
+                continue;
+            }
+            n.vida -= 1;
+            if n.vida == 0 {
+                *n = Nube::default();
+            } else {
+                n.pos[1] -= 1;
+                n.angulo += n.giro;
+                n.gris -= n.gris >> 3;
+            }
+        }
+    }
 }
 
 /// Un soldado o un perro.
@@ -764,6 +844,7 @@ impl Enemigo {
                 acoples: if perro { Vec::new() } else { acoples(esc, d) },
                 voz: 0,
                 fogonazo: false,
+                polvo: Default::default(),
             },
         })
     }
@@ -851,6 +932,21 @@ impl Enemigo {
         anim.poner_var_en(var, rot, &mut cx);
         anim.avanzar(&actor.anim, &mut cx, rand);
         cx.c.rot[1] = anim.var(var, &cx);
+        // El efecto del impacto que pide el programa (`Enemy_SpawnHitFx`) en la pieza golpeada. El disco
+        // pone la violencia a 0 (`Level_ReadOptions`), que lo vuelve todo polvo y deja la variable a 0.
+        let var_efecto = if cx.clase == ClaseActor::Perro {
+            DVAR_EFECTO
+        } else {
+            evar::EFECTO
+        };
+        if anim.var(var_efecto, &cx) != 0 {
+            let pieza = anim.var(evar::PIEZA, &cx);
+            let pos =
+                centro_pieza(esc, *modelo, anim, cx.c, pieza).unwrap_or_else(|| unidades(cx.c.pos));
+            cx.c.nube(pos);
+            anim.poner_var_en(var_efecto, 0, &mut cx);
+        }
+        cx.c.paso_polvo();
     }
 
     /// Lo que hace `Entity_SpawnPosed` tras crearlo: su primera animación (`firstAnim`), forzada, y un

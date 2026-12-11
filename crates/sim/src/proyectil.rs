@@ -675,6 +675,7 @@ impl Mundo {
                         .alcance(3),
                 );
                 self.marcas.poner(c.punto, c.normal);
+                self.impactos.push((c.punto, c.normal));
             }
             return false;
         }

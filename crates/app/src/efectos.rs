@@ -3,11 +3,13 @@
 //! profundidad), semitransparentes como en la PS1: el fuego y los fogonazos suman y las marcas restan.
 //! No copian las partículas del original: solo dicen dónde y cuándo pasa algo.
 
-use render::glam::Vec3;
+use render::glam::{EulerRot, Mat3, Vec3};
 use render::{Camera, Draw, Gpu, MeshData, MeshId, Tri, TriTex};
 use sim::Mundo;
 use sim::proyectil::Clase;
 
+/// Radianes de una unidad de ángulo de 4096 por vuelta.
+const TAU_4096: f32 = std::f32::consts::TAU / 4096.0;
 /// Mezcla de la PS1 que suma (B + F) y que resta (B − F).
 const SUMA: u8 = 1;
 const RESTA: u8 = 2;
@@ -22,22 +24,94 @@ const TRAZADORA: [[u8; 3]; 2] = [[0xE6, 0xB4, 0x46], [0x28, 0x14, 0x0A]];
 /// La imagen del fogonazo del arma del jugador (`Flash_Init`: 31×31 en (0x3F0, 0x80) de la VRAM, en 4
 /// bits, CLUT en (0x3E0, 0xF9), sumando): coordenadas en su página (x 0x3C0), CLUT y página.
 const FOGONAZO_UV: [u8; 2] = [0xC0, 0x80];
-const FOGONAZO_LADO: u8 = 0x1F;
 const FOGONAZO_CLUT: u16 = (0x3E0 >> 4) | (0xF9 << 6);
-const FOGONAZO_TPAGE: u16 = (0x3C0 >> 6) | (SUMA as u16) << 5;
-/// Medio lado del fogonazo en el mundo: la imagen a escala 0x800 (`Flash_Draw`).
-const FOGONAZO_MEDIO: f32 = 7.5;
+/// Lado de las imágenes de los efectos (de 0 a 0x1F) y su página: x 0x3C0, 4 bits, sumando.
+const LADO_IMAGEN: u8 = 0x1F;
+const TPAGE_IMAGENES: u16 = (0x3C0 >> 6) | (SUMA as u16) << 5;
+/// Medio lado del fogonazo en el mundo: la imagen de 31 a escala 0x800, × 2 por las filas de la
+/// matriz de la cámara (`Flash_Draw`, `Sprite_Draw`).
+const FOGONAZO_MEDIO: f32 = 15.0;
+/// La imagen de las nubes de polvo de los impactos en los personajes (`DustPuffs_Draw`: 32×32 en
+/// (0xC0, 0) de la página x 0x3C0, CLUT en (0x3F0, 0xFB), sumando).
+const POLVO_UV: [u8; 2] = [0xC0, 0];
+const POLVO_CLUT: u16 = (0x3F0 >> 4) | (0xFB << 6);
+/// Medio lado de una nube en la pantalla, en unidades del mundo a su distancia: un cuadrado de 15 a
+/// escala 2 en la vista, con la x al doble y las filas de la cámara × 2 (y × 5/4 la de arriba).
+const POLVO_MEDIO: f32 = 30.0;
 /// Gris del fogonazo con un fotograma por delante (0x80 − 0x20).
 const FOGONAZO_GRIS: u8 = 0x60;
 
+/// Una chispa de un impacto (`Spark`): un triángulo de la base a la punta.
+struct Chispa {
+    base: Vec3,
+    punta: Vec3,
+    color: [u8; 3],
+    /// Pasos que le quedan.
+    vida: u8,
+}
+
+/// Chispas por impacto, pasos que viven y su color (`Projectile_Sparks`, `Sparks_Spawn`,
+/// `Sparks_Create`).
+const CHISPAS: usize = 8;
+const VIDA_CHISPA: u8 = 4;
+const COLOR_CHISPA: [u8; 3] = [0xF0, 0x48, 0];
+/// Mezcla de las chispas: B + F/4.
+const CUARTO: u8 = 3;
+
 pub struct Efectos {
     mesh: MeshId,
+    chispas: Vec<Chispa>,
+    /// Generador de lo que es solo para verse (las chispas salen al azar en el original), aparte del
+    /// de la simulación.
+    azar: u32,
 }
 
 impl Efectos {
     pub fn new(gpu: &mut Gpu) -> Self {
         Self {
             mesh: gpu.create_mesh(&MeshData::new()),
+            chispas: Vec::new(),
+            azar: 1,
+        }
+    }
+
+    /// `rand()` aparte: 0–0x7FFF.
+    fn rand(&mut self) -> i32 {
+        self.azar = self.azar.wrapping_mul(0x41C6_4E6D).wrapping_add(12345);
+        ((self.azar >> 16) & 0x7FFF) as i32
+    }
+
+    /// Un paso de los efectos que viven más de un paso: las chispas de los impactos de este paso.
+    pub fn paso(&mut self, mundo: &Mundo) {
+        // `Sparks_Update`: en sus tres últimos pasos el color baja a la mitad en cada uno.
+        self.chispas.retain_mut(|c| {
+            c.vida -= 1;
+            if c.vida < 3 {
+                c.color = c.color.map(|k| k >> 1);
+            }
+            c.vida > 0
+        });
+        for &(punto, normal) in &mundo.impactos {
+            let n = Vec3::from(normal.map(f32::from)).normalize_or_zero() * 0.75;
+            let p = Vec3::from(punto.map(f32::from));
+            for _ in 0..CHISPAS {
+                // Sale de ±8 del punto, hacia la normal desviada hasta 45° por eje y de 16 a 0x5B de
+                // 4096 de largo (× 0xC00 de la normal).
+                let r = self.rand();
+                let jitter = |k: i32| ((r >> k) & 0xF) as f32 - 8.0;
+                let base = p + Vec3::new(jitter(0), jitter(4), jitter(8));
+                let largo = ((self.rand() & 0x4B) + 0x10) as f32;
+                let r = self.rand();
+                let giro = |k: i32| (((r >> k) & 0x1F) - 0x10) as f32 * 32.0 * TAU_4096;
+                let rot = Mat3::from_euler(EulerRot::ZYX, giro(10), giro(5), giro(0));
+                let dir = rot * n * largo;
+                self.chispas.push(Chispa {
+                    base,
+                    punta: base + dir,
+                    color: COLOR_CHISPA,
+                    vida: VIDA_CHISPA,
+                });
+            }
         }
     }
 
@@ -87,7 +161,36 @@ impl Efectos {
             let (s, c) = ang.sin_cos();
             let u = (derecha * c + arriba * s) * FOGONAZO_MEDIO;
             let v = (arriba * c - derecha * s) * FOGONAZO_MEDIO;
-            imagen(&mut m, p, u, v, FOGONAZO_GRIS);
+            imagen(&mut m, p, u, v, FOGONAZO_UV, FOGONAZO_CLUT, FOGONAZO_GRIS);
+        }
+        // Las nubes de polvo de los personajes, giradas en el plano de la pantalla.
+        for n in mundo.enemigos.iter().flat_map(|en| &en.c.polvo) {
+            if n.vida == 0 {
+                continue;
+            }
+            let ang = n.angulo as f32 * std::f32::consts::TAU / 4096.0;
+            let (s, c) = ang.sin_cos();
+            let u = derecha * (c * POLVO_MEDIO) + arriba * (s * POLVO_MEDIO * 0.8);
+            let v = arriba * (c * POLVO_MEDIO * 0.8) - derecha * (s * POLVO_MEDIO);
+            let p = Vec3::from(n.pos.map(|k| k as f32));
+            imagen(&mut m, p, u, v, POLVO_UV, POLVO_CLUT, n.gris);
+        }
+        // Las chispas: un triángulo de la base a la punta, de un dieciseisavo del largo a cada lado
+        // (`Sparks_Draw`).
+        for c in &self.chispas {
+            let lado = (c.punta - c.base)
+                .cross(c.base - camara.pos)
+                .normalize_or_zero()
+                * ((c.punta - c.base).length() / 16.0);
+            let t = [c.base - lado, c.base + lado, c.punta].map(a_i16);
+            for pos in [t, [t[2], t[1], t[0]]] {
+                m.push(&Tri {
+                    pos,
+                    color: [c.color; 3],
+                    tex: None,
+                    blend: Some(CUARTO),
+                });
+            }
         }
         // Las trazadoras: una línea de un punto de la pantalla de 240 de la posición anterior a la de
         // ahora (`Projectile_DrawTracer`).
@@ -155,11 +258,12 @@ fn a_i16(p: Vec3) -> [i16; 3] {
     ]
 }
 
-/// La imagen del fogonazo en un cuadro con centro `c` y semiejes `u` (derecha) y `v` (arriba).
-fn imagen(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, gris: u8) {
+/// Una imagen de 32×32 de la página x 0x3C0 en 4 bits, sumando, en un cuadro con centro `c` y semiejes
+/// `u` (derecha) y `v` (arriba).
+fn imagen(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, uv0: [u8; 2], clut: u16, gris: u8) {
     let q = [c - u + v, c + u + v, c + u - v, c - u - v].map(a_i16);
-    let [u0, v0] = FOGONAZO_UV;
-    let (u1, v1) = (u0 + FOGONAZO_LADO, v0 + FOGONAZO_LADO);
+    let [u0, v0] = uv0;
+    let (u1, v1) = (u0 + LADO_IMAGEN, v0 + LADO_IMAGEN);
     let uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
     for t in [[0, 1, 2], [0, 2, 3], [2, 1, 0], [3, 2, 0]] {
         m.push(&Tri {
@@ -167,8 +271,8 @@ fn imagen(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, gris: u8) {
             color: [[gris; 3]; 3],
             tex: Some(TriTex {
                 uv: t.map(|i| uv[i]),
-                clut: FOGONAZO_CLUT,
-                tpage: FOGONAZO_TPAGE,
+                clut,
+                tpage: TPAGE_IMAGENES,
             }),
             blend: Some(SUMA),
         });
@@ -305,6 +409,45 @@ mod tests {
         let fila = |x: usize| (0..240).map(|y| img.rgba[(y * 320 + x) * 4]).max().unwrap();
         assert!(fila(200) > 100, "{}", fila(200));
         assert!(fila(200) > fila(120), "{} {}", fila(200), fila(120));
+        gpu.free_mesh(efectos.mesh());
+    }
+
+    /// Un impacto en una pared delante de la cámara saca chispas rojizas, que se apagan a los 4 pasos.
+    #[test]
+    fn las_chispas_se_ven_y_se_apagan() {
+        let mut gpu = match pollster::block_on(Gpu::headless()) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("prueba saltada: {e}");
+                return;
+            }
+        };
+        let mut m = Mundo::new(1);
+        m.impactos.push(([0, 0, 300], [0, 0, -0x1000]));
+        let mut efectos = Efectos::new(&mut gpu);
+        efectos.paso(&m);
+        assert_eq!(efectos.chispas.len(), CHISPAS);
+        let camara = Camera::default();
+        efectos.actualizar(&mut gpu, &m, &[], None, &camara, 0.0);
+        let img = gpu.capture(
+            &render::Frame {
+                camera: &camara,
+                clear: [0; 3],
+                sky: None,
+                fog: None,
+                anim_colors: None,
+                draws: &[efectos.draw()],
+            },
+            320,
+            240,
+        );
+        let rojo = img.rgba.chunks(4).map(|p| p[0]).max().unwrap();
+        assert!(rojo > 20, "{rojo}");
+        m.impactos.clear();
+        for _ in 0..VIDA_CHISPA {
+            efectos.paso(&m);
+        }
+        assert!(efectos.chispas.is_empty());
         gpu.free_mesh(efectos.mesh());
     }
 }

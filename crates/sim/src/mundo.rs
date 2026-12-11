@@ -47,6 +47,10 @@ pub struct Mundo {
     pub sonidos: Vec<crate::sonido::Sonido>,
     pub oidos: Vec<crate::sonido::Oido>,
     pub casquillos: Vec<(u8, Vec3Fx, i32)>,
+    /// Dónde han dado las balas en el escenario en este paso, con la normal de lo tocado
+    /// (`Projectile_Sparks`): solo para dibujar las chispas, fuera del estado guardado.
+    #[serde(skip)]
+    pub impactos: Vec<([i16; 3], [i16; 3])>,
 }
 
 /// La voz de alerta (`g_AlertQueue`): quién la da, los compañeros que aún pueden oírla (el último
@@ -81,6 +85,7 @@ impl Mundo {
             sonidos: Vec::new(),
             oidos: Vec::new(),
             casquillos: Vec::new(),
+            impactos: Vec::new(),
         }
     }
 
@@ -112,6 +117,7 @@ impl Mundo {
             self.add_jugador(esc.inicio(j));
         }
         self.paso = self.paso.wrapping_add(1);
+        self.impactos.clear();
         self.paso_sonidos(esc);
         let mut siguiente = false;
         let mut antes = Vec::with_capacity(self.jugadores.len());

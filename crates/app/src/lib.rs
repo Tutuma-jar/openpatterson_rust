@@ -622,6 +622,7 @@ impl Visor {
                 a.numero()
             );
         }
+        e.efectos.paso(&e.mundo);
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.arma
@@ -749,6 +750,7 @@ impl Visor {
             &e.mundo,
         );
         self.sonidos.callar();
+        e.efectos.paso(&e.mundo);
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.cuerpos.sync(&e.mundo, self.yo);
@@ -841,6 +843,7 @@ impl Visor {
             self.vida_nueva_si_muerto();
         }
         let Some(e) = &mut self.escena else { return };
+        e.efectos.paso(&e.mundo);
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.arma
