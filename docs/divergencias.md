@@ -30,7 +30,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 
 - **El arma en primera persona** se dibuja con el mundo, con x e y escaladas en el espacio de la vista a
   la proyección de las manos (0x85 en vez de 0x190, lo mismo que proyectarla aparte), pero sin borrar la
-  profundidad: una pared más cerca que el cañón lo tapa. Sin fogonazo ni semitransparencia al apuntar.
+  profundidad: una pared más cerca que el cañón lo tapa. Sin semitransparencia al desvanecerse
+  (`OBJ2_SEMITRANS`). De `Player_UpdateAim` solo se toma lo que el retroceso la sube: el arma no gira
+  hacia el blanco trazado contra el escenario y los objetos, no se retrasa al girar y no se suelta con
+  `PL_ANIM_NO_AIM`.
 - **La aguja del HUD** se coloca suponiendo el centro de la pantalla en (256, 120), el desplazamiento
   del GTE que no se ve en `HitIndicator_SetQuad`.
 
@@ -63,7 +66,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Dos generadores aleatorios.** El original tiene uno solo, el `rand` de PSY-Q, y lo usan a la vez
   la lógica, el dibujo (`Sky_DrawStars`, `Stars_Init`) y el sonido, así que lo que se dibuja cambia la
   partida. Aquí la simulación lleva el suyo en el estado y lo cosmético usa otro, con la misma
-  fórmula.
+  fórmula. También son cosméticos el sitio de las chispas (`Sparks_Create`) y el giro de las nubes de
+  polvo de los impactos (`DustPuff_Add`), que en el original salen del `rand` común.
 - **Semilla de la grabación.** El original siembra una vez con `srand(g_TitleCount)` en `Shell_Init`,
   un número que depende de lo pulsado en los menús, y el estado sigue corriendo entre niveles. Aquí
   cada partida empieza con la semilla de su arranque (`--semilla`, 1 por defecto) y la grabación la
@@ -113,6 +117,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La granada**, con física simplificada: cae, rebota en el triángulo que toca perdiendo un tercio y
   rueda frenando por el suelo, sin el reparto de `Obj_Move` entre paredes y suelo. Estalla a los 90
   pasos (`Player_ThrowGrenade`) o si toca a alguien.
+- **Los soldados no ven las granadas.** Una granada que rueda avisa en el original a los soldados y
+  perros a menos de 1200 (`REQ_GRENADE_NEAR`) y pide al más cercano tirarse al suelo o cogerla; sus
+  programas de animación la cogen, la devuelven o la sueltan (`Grenade_HandleRequests`). Aquí la
+  granada no es una entidad a la que pedir nada: nadie la ve y sigue rodando hasta estallar.
+- **El giro de la granada en vuelo** es cosmético y a ritmo fijo: el original lo sortea al lanzarla
+  (`spinVel`) con el `rand` de la partida.
 - **La explosión** hace daño 25 pasos (su fuego) y se ve 90; en el original los dos dependen de sus
   partículas.
 - **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido y a la primera pieza que
@@ -155,8 +165,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   de nuevo): así una grabación sigue siendo una sola secuencia de pasos. Dentro de una misión cada arma
   empieza el nivel con la munición que le quedaba (`Progress_SaveWeapons`) y la salud vuelve a 128, como
   en el original sin código de medallas.
-- **La vida nueva** (`InitNewLife`) llega 90 pasos después de morir, con un fundido a negro en los 15
-  últimos; en el original, al acabar la animación de la cámara de la muerte. Solo con un jugador: con
+- **La vida nueva** (`InitNewLife`) llega 90 pasos después de morir, y la pantalla pasa a negro de golpe
+  a los 65 (la espera y los pasos del `ScreenFade_Create` sin cámara animada, que en LEVEL no muestra
+  la rampa); en el original, al acabar la animación de la cámara de la muerte. Solo con un jugador: con
   varios, cada uno reaparece por su cuenta (ver **Red**).
 - **Las estadísticas del nivel** son del nivel entero, como en el original (`g_Level*`), aunque haya
   varios jugadores. Un acierto se cuenta por golpe que quita salud a un soldado, no por proyectil; los de
@@ -205,6 +216,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La música empieza de una vez**: se decodifica la pista entera al pedirla el guion, sin el flujo del
   CD por medios búferes; en la vida nueva vuelve a empezar desde la copia ya decodificada.
 - **En la pausa** todo calla y se queda donde estaba, sin los sonidos de mover y aceptar del menú.
+- **Al cambiar de arma** no se apagan las voces del jugador (`Sound_FadeOutObj`): solo suena la de
+  sacar la nueva.
 - **Los sonidos en bucle** se cortan cuando desaparece quien los emite; en el original siguen hasta que
   alguien para su voz.
 
@@ -247,8 +260,11 @@ Lo que falta mientras no lleguen las fases que lo hacen:
 - Sin la máscara de la mira telescópica (`Player_DrawScope`): con el francotirador apuntado solo cambia
   el zum.
 - Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación corre, pero no mueve su caja.
-- Los efectos de los disparos son cuadros de color (el fuego de las explosiones, los fogonazos de los
-  soldados, las marcas de bala), sin las partículas, los restos, el humo ni la sangre del original.
+- Los efectos de los disparos: hay trazadoras, el fogonazo propio, chispas y el polvo de los impactos
+  en los soldados, pero el fuego de las explosiones, los fogonazos de los soldados y las marcas de bala
+  son cuadros de color de tamaño fijo (sin ajustarse al triángulo, `Decal_SetQuad`), y faltan los
+  restos (`Debris_Create`), el humo y las partículas de las explosiones y la estela de humo y la luz
+  del cohete.
 - Apuntar deja los pies quietos sin asomarse de lado (`aimStrafe`), y sin la mira móvil de los modos de
   apuntar (`PlayerScaleAim`, `Player_UpdateAim`).
 - De los programas de animación de los objetos del escenario solo corren los sonidos y los mensajes; los
