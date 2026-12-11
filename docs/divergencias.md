@@ -248,7 +248,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **«El jugador» es el más cercano.** El original tiene un solo jugador (`g_pPlayerObj`), al que miran
   todas las consultas de los soldados, su fuego y sus granadas. Aquí cada soldado atiende al jugador
   vivo más cercano, y el jugador que guarda su programa (la variable 0x1F de su primera animación)
-  pasa a ser ese mismo. Con un jugador es lo mismo que el original.
+  pasa a ser ese mismo. Con un jugador es lo mismo que el original. El `NearestPlayer` de LEVEL2P
+  mira la distancia exacta en planta, también a los muertos, y con empate se queda con el primero;
+  allí no hay enemigos, así que nunca se usa. Aquí, la distancia aproximada en 3D y solo los vivos.
 - **Se dan por dibujados.** `SYS_DRAWN` dice si la cámara dibujó al soldado en el fotograma anterior;
   la simulación no tiene cámara (y con varios jugadores no habría una), así que vale siempre 1. Por
   lo mismo, lo que les queda fuera de la vista antes de borrarse (`QRY_OFFSCREEN`) vale 0.
@@ -425,6 +427,36 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 - **Dos jugadores pueden subirse a la misma ametralladora fija.** `montar` no mira si ya hay alguien,
   como el original, donde no puede pasar: en LEVEL hay un solo jugador y en LEVEL2P no hay armas
   fijas. Se quedan los dos en el mismo sitio detrás del arma.
+- **La partida entre jugadores (LEVEL2P) con N jugadores.** En los mapas de partida (`12_n`) cuentan
+  las bajas, los potenciadores, los recogibles que caducan y reaparecen, lo que se suelta al morir, los
+  puntos de salida, el radar, el marcador y el locutor. Donde el original dice «el otro jugador», aquí
+  es el rival: el otro más cercano en planta (con empate, el primero; con dos, el otro). Así, los
+  potenciadores malos van al rival del dueño del recogible, se pausan mientras el rival está muerto y
+  el truco de soltar alterna el dueño entre todos. Las voces de los personajes son dos, en los bancos
+  4 y 5: cada jugador lleva la del personaje de su paridad, el grito al morir es solo de los dos
+  primeros y el anuncio del líder compara las bajas de los dos primeros. El marcador lista las bajas de
+  todos y el radar pone una cruz por cada otro jugador.
+- **La salud de la partida es la de LEVEL.** En LEVEL2P la salud llena es 32; aquí es la de LEVEL (128),
+  así que la salud que da un recogible es la misma parte de la llena (`0x200000 >> (8 − param)` de 32
+  pasa a `VIDA_MAX >> (8 − param)`) y el anillo del radar apaga un segmento cada 4, como el de LEVEL.
+- **El talón de Aquiles no tiene talón.** Con ese potenciador cada golpe quita 1, salvo en las piezas
+  de la zona 0x200 con lo que no es una explosión, que quitan el doble. Las piezas del jugador son las
+  del modelo de su arma (no las de su cuerpo, que en red no hay), y ninguna tiene esa zona: siempre 1.
+- **Los mandos cambiados son los ejes del comando.** `CtlLoadSchemeAltered` cambia los sticks y la
+  cruceta del esquema de control; aquí andar, ir de lado, mirar y girar del comando hacen de sticks:
+  al revés se invierten los cuatro y al azar se reparten como allí los sticks. El ratón, que el
+  original no tiene, gira y cabecea del revés si su eje lo está. La burla mira la cruceta en los ejes
+  de andar y de lado del comando sin cambiar.
+- **El empujón solo mueve a los jugadores** que lo tienen, en la dirección que salió al darlo; lo
+  demás del mundo no se entera (en el original tampoco: solo lo lee `Player_Update`).
+- **Sin límite, la partida no acaba.** La opción de límites de la shell (`g_MultLimit`) se elige con
+  `--limite` (0 a 7); sin ella no hay límite de bajas ni de tiempo. SELECT es la T en el teclado. El
+  marcador se escribe al enseñarlo (al morir o con SELECT) y no cambia hasta que se vuelve a enseñar,
+  como en el original; cada equipo ve el suyo y sus resultados.
+- **Nada se borra fuera de la vista.** El original borra los objetos con `OBJ_DELETE_OFFSCREEN` tras
+  unos fotogramas sin que los vea ninguna de las dos cámaras (`Obj_TickOffscreen`); aquí no se borra
+  nada por no verse (ver **Combate**). Si se hace, con varios jugadores tiene que mirar las vistas de
+  todos.
 - **La pausa no para la partida en red**: el panel se superpone y el jugador se queda quieto mientras
   los demás siguen. Salir desde ella deja la partida en red y se sigue en local.
 - **Quien se va deja su cuerpo quieto** donde estaba; quien entra después ocupa la primera plaza libre
