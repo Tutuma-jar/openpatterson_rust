@@ -273,6 +273,13 @@ pub fn aprox(v: [i32; 3]) -> i32 {
     c[2] + ((c[0] + c[1]) >> 2)
 }
 
+/// `Obj_DistXZ` entre dos posiciones (16.16): |dx| + |dz| − la menor / 2, en unidades.
+pub fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
+    let dx = b.x.0.wrapping_sub(a.x.0).wrapping_abs();
+    let dz = b.z.0.wrapping_sub(a.z.0).wrapping_abs();
+    (dx >> 16) + (dz >> 16) - (dx.min(dz) >> 17)
+}
+
 /// Un ángulo de 16 bits a ±media vuelta (`Angle_Wrap`).
 pub fn envolver(a: i32) -> i32 {
     let mut a = i32::from(a as i16);
@@ -2458,11 +2465,9 @@ impl Ctx<'_> {
         }
     }
 
-    /// `Obj_DistXZ` hasta un punto: |dx| + |dz| − la mayor / 2.
+    /// `Obj_DistXZ` hasta un punto.
     fn distancia_xz(&self, p: Vec3Fx) -> i32 {
-        let dx = p.x.0.wrapping_sub(self.c.pos.x.0).wrapping_abs();
-        let dz = p.z.0.wrapping_sub(self.c.pos.z.0).wrapping_abs();
-        (dx >> 16) + (dz >> 16) - (dx.max(dz) >> 17)
+        distancia_xz(self.c.pos, p)
     }
 
     /// Una granada de la mano `junta` (`Grenade_Create` con el giro del soldado): `rapidez` en su
