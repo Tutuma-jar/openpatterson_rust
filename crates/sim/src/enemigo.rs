@@ -584,10 +584,11 @@ pub fn blanco(vista: &Vista, pos: Vec3Fx) -> Option<usize> {
         .enumerate()
         .filter(|(_, o)| o.jugador.is_some() && o.vivo)
         .min_by_key(|(_, o)| {
+            // Como en release: la resta da la vuelta en 32 bits.
             aprox([
-                (o.pos.x.0 - pos.x.0) >> 16,
-                (o.pos.y.0 - pos.y.0) >> 16,
-                (o.pos.z.0 - pos.z.0) >> 16,
+                o.pos.x.0.wrapping_sub(pos.x.0) >> 16,
+                o.pos.y.0.wrapping_sub(pos.y.0) >> 16,
+                o.pos.z.0.wrapping_sub(pos.z.0) >> 16,
             ])
         })
         .map(|(i, _)| i)
@@ -1447,9 +1448,9 @@ impl Ctx<'_> {
                 continue;
             }
             let d = [
-                (p.x.0 - o.pos.x.0) >> 16,
-                (p.y.0 - o.pos.y.0) >> 16,
-                (p.z.0 - o.pos.z.0) >> 16,
+                p.x.0.wrapping_sub(o.pos.x.0) >> 16,
+                p.y.0.wrapping_sub(o.pos.y.0) >> 16,
+                p.z.0.wrapping_sub(o.pos.z.0) >> 16,
             ];
             let dist = aprox(d) as u16;
             if dist < bd && i32::from(d[1] as i16).abs() < 1000 {
@@ -2089,9 +2090,9 @@ impl Entorno for Ctx<'_> {
                     .filter(|o| o.tipo == tipo::SOLDADO && o.h != self.yo && o.vivo)
                     .filter(|o| {
                         let d = [
-                            (p.x.0 - o.pos.x.0) >> 16,
-                            (p.y.0 - o.pos.y.0) >> 16,
-                            (p.z.0 - o.pos.z.0) >> 16,
+                            p.x.0.wrapping_sub(o.pos.x.0) >> 16,
+                            p.y.0.wrapping_sub(o.pos.y.0) >> 16,
+                            p.z.0.wrapping_sub(o.pos.z.0) >> 16,
                         ];
                         (aprox(d) as u16) < 0xBB8 && i32::from(d[1] as i16).abs() < 0x3E8
                     })

@@ -715,6 +715,17 @@ impl Shell {
     // ---- dibujar ------------------------------------------------------------------------------
 
     fn antes_de_dibujar(&mut self) {
+        if self.nombre() == "m_war" {
+            // La pregunta de partida nueva: el cartel (3) y la casilla marcada, «no» (4) o «sí» (5).
+            let (pregunta, si) = (self.guerra_pregunta, self.guerra_si);
+            if let Some(f) = &mut self.p().fondo {
+                for (k, ver) in [(3, pregunta), (4, pregunta && !si), (5, pregunta && si)] {
+                    if let Some(o) = f.opciones.get_mut(k) {
+                        o.oculta = !ver;
+                    }
+                }
+            }
+        }
         if self.nombre() == "m_title" {
             let c = self.cursor();
             let v = self.variante;
@@ -1537,8 +1548,16 @@ impl Shell {
             fav.oculto = mejor.1 == 0;
             fav.opcion = mejor.0;
         }
+        // Las cifras son un elemento oculto que hace de letra.
+        if let Some(cifras) = e.get_mut(0) {
+            cifras.oculto = true;
+        }
+        // `PmEval_ShowMission`: solo el rótulo de la misión y el nivel (sus `w` y `h` hacen de marca).
         if let Some(mis) = e.get_mut(1) {
             let t = (l.mision as i32 + 1, l.nivel as i32 + 1);
+            for o in &mut mis.opciones {
+                o.oculta = (o.w, o.h) != t;
+            }
             mis.opcion = mis
                 .opciones
                 .iter()
@@ -1623,6 +1642,9 @@ impl Shell {
         let foto = usize::from(self.progreso.foto);
         let largo = self.numeros[2].0.len() as i32;
         let p = self.p();
+        if let Some(cifras) = p.elementos.get_mut(0) {
+            cifras.oculto = true;
+        }
         if let Some(fav) = p.elementos.get_mut(1) {
             fav.oculto = mejor.1 == 0;
             fav.opcion = mejor.0;

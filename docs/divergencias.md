@@ -172,6 +172,23 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   solo vale para los vídeos sin audio; el resultado es el mismo. Se muestra el último fotograma completo
   de cada paso y el audio se remuestrea a la salida. Con una imagen `.iso`, sin los sectores en bruto,
   los vídeos se saltan.
+- **La shell** se dibuja con sus TIM en la VRAM y los estilos de elemento de `menu_draw.c`, pero sin
+  los modelos 3D ni los actores animados (el empleado y el oficial del título, los modelos de algunas
+  pantallas): solo las imágenes. El título es siempre `mtitle1` (el original alterna con `mtitle2` según
+  `g_TitleCount`).
+- **Pantallas de la shell que faltan**: dos jugadores, galería, contraseñas, trucos, mando, nombre del
+  jugador y créditos de DreamWorks. Sus entradas del título y de opciones están deshabilitadas; la
+  partida se llama «noname» y guardar no pide nombre.
+- **Partidas guardadas**: una sola ranura con el progreso (`GameOpts` sin la parte de los mandos) en
+  postcard con firma y versión propias, en vez de los bloques de 8 KB de la tarjeta de memoria; no se
+  leen partidas de tarjeta reales. `m_save` y `m_load` guardan o cargan al aceptar, sin la lista de
+  bloques de la tarjeta.
+- **Opciones de sonido**: se guardan y el volumen de efectos se aplica a los de la shell; los niveles
+  aún usan sus volúmenes por defecto.
+- **La salud entre niveles** no pasa: cada nivel empieza con 128 (el original lleva la que quedaba,
+  `Progress_SaveWeapons`); la munición sí.
+- **El tono de los efectos de la shell** sale de la tabla de notas de LEVEL (`k_VabPitch`); la de SHELL
+  (`g_ToneRateTbl`) se da por igual sin comprobarlo.
 - **Las imágenes a pantalla completa** (pantallas fijas y vídeos) se dibujan como una textura RGBA
   ajustada al área 4:3, con filtro bilineal, en vez de copiarse al búfer de pantalla.
 
@@ -225,7 +242,8 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 Lo que falta mientras no lleguen las fases que lo hacen:
 
 - Al morir, el jugador se queda quieto hasta la vida nueva, sin la animación de la cámara de la muerte.
-- Salir desde la pausa vuelve a empezar el nivel de la sesión: falta la shell (menús).
+- Salir desde la pausa sin la shell (con `nivel`, `reproducir` o `video`) vuelve a empezar el nivel de
+  la sesión; con la shell se vuelve al título, como en el original.
 - Sin la máscara de la mira telescópica (`Player_DrawScope`): con el francotirador apuntado solo cambia
   el zum.
 - Un `TYPE_SOLID_PROP` choca en su pose inicial: su programa de animación corre, pero no mueve su caja.

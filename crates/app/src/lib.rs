@@ -27,6 +27,7 @@ mod efectos;
 mod hud;
 mod pausa;
 mod personajes;
+mod shell;
 mod sonido;
 mod video;
 
@@ -108,8 +109,10 @@ enum Pantalla {
     /// La imagen de fin de nivel, los pasos que le quedan y el color de la barra de carga; al acabar,
     /// el nivel siguiente.
     Fin { pasos: u16, color: [u8; 3] },
-    /// Un vídeo; al acabar, el nivel.
+    /// Un vídeo; al acabar, el nivel o la shell.
     Video(Box<video::Video>),
+    /// Los menús.
+    Shell,
 }
 
 /// Pasos que se ve la imagen de fin de nivel (en el original, lo que tarda en cargarse el siguiente).
@@ -138,6 +141,11 @@ pub struct Visor {
     /// El menú de pausa abierto (Esc o P). Con un jugador fuera de red la partida se para; en red el
     /// panel solo se superpone.
     pausa: Option<pausa::Pausa>,
+    /// La shell, si se arrancó en ella (sin nivel, reproducción, servidor ni vídeo pedidos): tras cada
+    /// nivel se vuelve a ella.
+    shell: Option<shell::ShellApp>,
+    /// El resultado del nivel ganado, mientras se ve la pantalla de fin.
+    ganado: Option<game::partida::ResultadoNivel>,
     #[cfg(not(target_arch = "wasm32"))]
     captura: Option<String>,
 }
@@ -201,6 +209,25 @@ fn parse_vista(s: &str) -> Option<[i32; 5]> {
         ang(*yaw),
         ang(*pitch),
     ])
+}
+
+/// Guarda una captura en PNG.
+#[cfg(not(target_arch = "wasm32"))]
+fn guardar_png(path: &str, img: &render::Image) {
+    let res = std::fs::File::create(path)
+        .map_err(|e| e.to_string())
+        .and_then(|f| {
+            let mut enc = png::Encoder::new(std::io::BufWriter::new(f), img.width, img.height);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .and_then(|mut w| w.write_image_data(&img.rgba))
+                .map_err(|e| e.to_string())
+        });
+    match res {
+        Ok(()) => log::info!("captura: {path}"),
+        Err(e) => log::error!("no se pudo guardar {path}: {e}"),
+    }
 }
 
 /// El arranque de los parámetros de la línea de órdenes (o de la dirección).
@@ -624,6 +651,7 @@ impl Visor {
             );
             self.renderer.gpu().set_image(img.as_ref());
             self.sonidos.callar();
+            self.ganado = Some(r);
             self.pantalla = Pantalla::Fin {
                 pasos: PASOS_FIN,
                 color,
@@ -851,6 +879,10 @@ impl Visor {
     fn abandonar(&mut self) {
         let Some(e) = &self.escena else { return };
         log::info!("partida abandonada en {}", e.nivel.id);
+        if self.shell.is_some() && self.red.is_none() {
+            self.volver_a_shell(None);
+            return;
+        }
         self.terminar_sesion();
         // En red se deja la partida y se sigue en local con el mundo como está.
         if self.red.take().is_some() {
@@ -863,6 +895,89 @@ impl Visor {
             traza: None,
         };
         self.cargar(&a);
+    }
+
+    /// Deja el nivel y vuelve a la shell, con el resultado si se ganó.
+    fn volver_a_shell(&mut self, r: Option<game::partida::ResultadoNivel>) {
+        self.terminar_sesion();
+        self.escena = None;
+        self.pausa = None;
+        self.sonidos.callar();
+        self.renderer.gpu().set_image(None);
+        self.window.set_grab(false);
+        if let Some(sh) = &mut self.shell {
+            sh.shell.volver(r);
+        }
+        self.pantalla = Pantalla::Shell;
+    }
+
+    /// Lo que pide la shell en el último paso.
+    fn atender_shell(&mut self) {
+        use game::shell::flujo::Salida;
+        loop {
+            let Some(sh) = &mut self.shell else { return };
+            let salidas = std::mem::take(&mut sh.shell.salidas);
+            if salidas.is_empty() {
+                return;
+            }
+            for o in salidas {
+                let Some(sh) = &mut self.shell else { return };
+                match o {
+                    Salida::Recursos(rutas) => {
+                        sh.cargar(&mut self.disc, self.renderer.gpu(), &rutas);
+                    }
+                    Salida::Sonido { id, tono } => sh.sonar(&mut self.sonidos, id, tono),
+                    Salida::Video {
+                        ruta,
+                        ultimo,
+                        doble,
+                    } => match video::Video::abrir(&mut self.disc, &ruta, ultimo, doble) {
+                        Ok(v) => self.pantalla = Pantalla::Video(Box::new(v)),
+                        Err(e) => {
+                            log::warn!("sin vídeo: {e}");
+                            sh.shell.video_acabado(false);
+                        }
+                    },
+                    Salida::Jugar(l) => {
+                        let dotacion = sh.shell.progreso.dotacion(&l);
+                        let a = Arranque {
+                            nivel: l.id(),
+                            ..self.sesion.grabacion.arranque.clone()
+                        };
+                        log::info!("shell: al nivel {}", a.nivel);
+                        self.sesion = Sesion {
+                            modo: Modo::Libre,
+                            grabacion: Grabacion::new(a.clone()),
+                            traza: None,
+                        };
+                        self.pantalla = Pantalla::Nivel;
+                        self.cargar(&a);
+                        if let (Some(e), Some(d)) = (&mut self.escena, dotacion)
+                            && let Some(j) = e.mundo.jugadores.first_mut()
+                        {
+                            j.dotacion = d;
+                        }
+                        self.window.set_grab(true);
+                    }
+                    Salida::Guardar => {
+                        let datos = sh.shell.progreso.guardar();
+                        match platform::almacen::guardar("partida", &datos) {
+                            Ok(()) => log::info!("partida guardada ({} bytes)", datos.len()),
+                            Err(e) => log::warn!("no se pudo guardar: {e}"),
+                        }
+                    }
+                    Salida::Cargar => {
+                        let p = platform::almacen::leer("partida")
+                            .and_then(|d| game::shell::progreso::Progreso::leer(&d));
+                        if p.is_none() {
+                            log::warn!("no hay partida guardada");
+                        }
+                        sh.shell.cargado(p);
+                    }
+                    Salida::Opciones => {}
+                }
+            }
+        }
     }
 
     /// Los compartimentos, los objetos, los recogibles, los personajes, centrados en el ojo las
@@ -908,6 +1023,23 @@ impl Visor {
         let pasos: u32 = platform::arg("pasos")
             .and_then(|p| p.parse().ok())
             .unwrap_or(0);
+        if let Pantalla::Shell = self.pantalla {
+            let vacio = Input::default();
+            for _ in 0..pasos {
+                if let Some(sh) = &mut self.shell {
+                    sh.paso(&vacio);
+                }
+                self.atender_shell();
+            }
+            let prims = self
+                .shell
+                .as_ref()
+                .map(|s| s.primitivas())
+                .unwrap_or_default();
+            let img = self.renderer.capture_2d([0; 3], &prims);
+            guardar_png(path, &img);
+            std::process::exit(0);
+        }
         // En red los pasos llegan del servidor: se espera a tenerlos (ver `frame`).
         for _ in 0..if self.red.is_some() { 0 } else { pasos } {
             let s = &mut self.sesion;
@@ -933,20 +1065,7 @@ impl Visor {
         let frame = self.frame_desc(&camera, &draws, &mut anim);
         let prims = self.hud();
         let img = self.renderer.capture_with_hud(&frame, &prims);
-        let res = std::fs::File::create(path)
-            .map_err(|e| e.to_string())
-            .and_then(|f| {
-                let mut enc = png::Encoder::new(std::io::BufWriter::new(f), img.width, img.height);
-                enc.set_color(png::ColorType::Rgba);
-                enc.set_depth(png::BitDepth::Eight);
-                enc.write_header()
-                    .and_then(|mut w| w.write_image_data(&img.rgba))
-                    .map_err(|e| e.to_string())
-            });
-        match res {
-            Ok(()) => log::info!("captura: {path}"),
-            Err(e) => log::error!("no se pudo guardar {path}: {e}"),
-        }
+        guardar_png(path, &img);
         std::process::exit(if self.escena.is_some() { 0 } else { 1 });
     }
 }
@@ -1045,6 +1164,8 @@ impl App for Visor {
             sonidos: sonido::Sonidos::new(),
             pantalla: Pantalla::Nivel,
             pausa: None,
+            shell: None,
+            ganado: None,
             #[cfg(not(target_arch = "wasm32"))]
             captura: platform::arg("captura").filter(|p| !p.is_empty()),
         };
@@ -1053,6 +1174,50 @@ impl App for Visor {
             match video::Video::abrir(&mut visor.disc, &ruta, u32::MAX, true) {
                 Ok(v) => visor.pantalla = Pantalla::Video(Box::new(v)),
                 Err(e) => log::warn!("sin vídeo: {e}"),
+            }
+        }
+        // Sin nada pedido, la shell, como el juego.
+        let pedido_nivel = ["nivel", "reproducir", "video"]
+            .iter()
+            .any(|p| platform::arg(p).is_some());
+        if visor.red.is_none() && !pedido_nivel {
+            match shell::ShellApp::new(&mut visor.disc) {
+                Ok(mut sh) => {
+                    match platform::arg("pantalla")
+                        .filter(|p| !p.is_empty())
+                        .as_deref()
+                    {
+                        // La evaluación tras ganar el 1_1 con unas estadísticas de ejemplo.
+                        Some(p @ ("m_pmeval" | "m_postmis")) => {
+                            sh.shell.de_campana = true;
+                            sh.shell.volver(Some(game::partida::ResultadoNivel {
+                                municion: vec![-1; 13],
+                                bajas_arma: vec![0, 12, 0, 3, 0, 0, 9, 0, 0, 0, 0, 0, 0],
+                                cumplidos: 2,
+                                objetivos: 3,
+                                completo: true,
+                                salud: 0x50_0000,
+                                estadisticas: sim::estadisticas::Estadisticas {
+                                    disparos: 412,
+                                    aciertos: 187,
+                                    recibidos: 23,
+                                    bajas: 24,
+                                    rotos: 7,
+                                    zonas: [9, 3, 1, 0, 0, 2, 4, 30, 5, 2, 2, 1, 1, 0, 3, 1, 0],
+                                    ..Default::default()
+                                },
+                            }));
+                            if p == "m_postmis" {
+                                sh.shell.empezar_en(p);
+                            }
+                        }
+                        Some(p) => sh.shell.empezar_en(p),
+                        None => {}
+                    }
+                    visor.shell = Some(sh);
+                    visor.pantalla = Pantalla::Shell;
+                }
+                Err(e) => log::warn!("sin shell: {e}"),
             }
         }
         // `pausa`: se empieza con el menú de pausa abierto (para capturas).
@@ -1091,6 +1256,15 @@ impl App for Visor {
             if saltar || v.acabado {
                 self.sonidos.flujo(None);
                 self.renderer.gpu().set_image(None);
+                if let Some(sh) = &mut self.shell {
+                    // `g_MovieSkipped`: solo con START.
+                    let start = input.pressed(Key::Enter) || input.pressed(Key::NumpadEnter);
+                    sh.shell.video_acabado(saltar && start);
+                    self.pantalla = Pantalla::Shell;
+                    self.atender_shell();
+                    self.sonidos.bombear();
+                    return;
+                }
                 self.pantalla = Pantalla::Nivel;
                 if self.escena.is_none() && self.red.is_none() {
                     let a = self.sesion.grabacion.arranque.clone();
@@ -1109,6 +1283,12 @@ impl App for Visor {
                 .escena
                 .as_ref()
                 .is_some_and(|e| game::campana::siguiente(&e.nivel.id).is_some());
+            if *pasos == 0 && self.shell.is_some() {
+                let r = self.ganado.take();
+                self.volver_a_shell(r);
+                self.sonidos.bombear();
+                return;
+            }
             // Tras el último nivel, la imagen de victoria se queda.
             if *pasos == 0 && hay_siguiente {
                 self.pantalla = Pantalla::Nivel;
@@ -1119,6 +1299,14 @@ impl App for Visor {
             return;
         }
 
+        if let Pantalla::Shell = self.pantalla {
+            if let Some(sh) = &mut self.shell {
+                sh.paso(input);
+            }
+            self.atender_shell();
+            self.sonidos.bombear();
+            return;
+        }
         if input.clicked(MouseButton::Left) && !self.window.grabbed() {
             self.window.set_grab(true);
         }
@@ -1228,6 +1416,12 @@ impl App for Visor {
         if let Pantalla::Video(_) = self.pantalla {
             self.window.pre_present_notify();
             self.renderer.render_2d([0; 3], &[]);
+            return;
+        }
+        if let (Pantalla::Shell, Some(sh)) = (&self.pantalla, &self.shell) {
+            let prims = sh.primitivas();
+            self.window.pre_present_notify();
+            self.renderer.render_2d([0; 3], &prims);
             return;
         }
         if let Pantalla::Fin { pasos, color } = self.pantalla {

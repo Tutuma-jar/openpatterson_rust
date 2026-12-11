@@ -274,6 +274,29 @@ impl Sonidos {
             .collect();
     }
 
+    /// Un efecto suelto (los de la shell, `Sfx_KeyOn`): `pcm` a `tono` de la SPU (0x1000, 44 100 Hz)
+    /// con `volumen` (0–1) a los dos lados, en la primera voz libre.
+    pub fn efecto(&mut self, pcm: Arc<[i16]>, tono: f64, volumen: f32) {
+        let Some(audio) = &self.audio else { return };
+        let avance = tono / f64::from(0x1000) * HZ_SPU / f64::from(audio.frecuencia());
+        if let Ok(mut m) = self.mezcla.lock() {
+            let libre = (0..VOCES).find(|&k| {
+                self.voces[k].is_none() && m.voces[k].as_ref().is_none_or(|v| v.acabada)
+            });
+            if let Some(k) = libre {
+                m.voces[k] = Some(VozAudio {
+                    pcm,
+                    cursor: 0.0,
+                    avance,
+                    bucle: false,
+                    meta: [volumen; 2],
+                    actual: [volumen; 2],
+                    acabada: false,
+                });
+            }
+        }
+    }
+
     /// Empieza la música `pcm`, en bucle (`Music_Start`).
     pub fn musica(&mut self, pcm: Vec<i16>) {
         let pcm: Arc<[i16]> = Arc::from(pcm);

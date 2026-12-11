@@ -42,3 +42,38 @@ pub fn menus_de(datos: &[u8], titulo: u8) -> Result<Menus, String> {
     m.enlazar();
     Ok(m)
 }
+
+/// El banco de efectos de la shell (`global\sound\Shell.VAB` de `GLOBAL.RSC`, `Sfx_LoadBank`): cada
+/// efecto ya decodificado y su tono de la SPU (`Vab_TonePitch` con `g_ToneRateTbl`, que se toma igual a
+/// la `k_VabPitch` de LEVEL).
+pub struct Efectos {
+    pub pcm: Vec<Vec<i16>>,
+    pub tonos: Vec<u16>,
+}
+
+/// Lee el banco de efectos de la shell.
+pub fn efectos<R: Read + Seek>(disc: &mut Disc<R>) -> Result<Efectos, String> {
+    let datos = crate::nivel::leer(disc, r"DATA\GLOBAL.RSC")?;
+    let rsc = Rsc::parse(&datos).map_err(|e| format!("GLOBAL.RSC: {e}"))?;
+    let e = rsc
+        .find(r"global\sound\Shell.VAB")
+        .ok_or("GLOBAL.RSC: falta Shell.VAB")?;
+    let vab = assets::vab::Vab::parse(e.bytes(&datos)).map_err(|e| format!("Shell.VAB: {e}"))?;
+    let exe = crate::nivel::leer(disc, "LEVEL.BIN")?;
+    let notas = assets::exe::Overlay::parse(&exe)
+        .and_then(|ov| assets::armas::Tables::read(&ov.image()))
+        .map(|t| t.vab_pitch)
+        .map_err(|e| format!("LEVEL.BIN: {e}"))?;
+    Ok(Efectos {
+        pcm: (0..vab.vags.len()).map(|k| vab.decode(k)).collect(),
+        tonos: (0..vab.vags.len())
+            .map(|k| vab.tone_pitch(k, &notas))
+            .collect(),
+    })
+}
+
+/// Una imagen de un `.rsc` de la shell: su primera TIM (`TexList_Create` solo dibuja `tex->first`).
+pub fn tim_de(datos: &[u8], rsc: &Rsc, nombre: &str) -> Option<assets::tim::Tim> {
+    let e = rsc.find(nombre)?;
+    assets::tim::Tim::parse(e.bytes(datos)).ok().map(|(t, _)| t)
+}

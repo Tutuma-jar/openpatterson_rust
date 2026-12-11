@@ -1,0 +1,219 @@
+//! La shell en la aplicación: carga las texturas de cada pantalla en la VRAM, convierte su dibujo en
+//! primitivas de la GPU, lee el teclado como el mando y suena sus efectos. La lógica está en
+//! [`game::shell`].
+
+use std::collections::HashMap;
+use std::io::{Read, Seek};
+use std::sync::Arc;
+
+use assets::rsc::Rsc;
+use assets::tim::Depth;
+use disc::Disc;
+use game::shell::flujo::{Boton, Shell, botones};
+use game::shell::{Efectos, Imagen};
+use platform::{Input, Key};
+use render::{Prim2d, Tex2d};
+
+/// Una textura cargada (`Tex`): su página, su CLUT y dónde está dentro de la página.
+#[derive(Debug, Clone, Copy)]
+struct Textura {
+    tex: Tex2d,
+    u0: u8,
+    v0: u8,
+    /// En píxeles.
+    w: i32,
+    h: i32,
+}
+
+/// Los efectos de la shell ya decodificados y su tono de la SPU.
+type Banco = (Vec<Arc<[i16]>>, Vec<u16>);
+
+/// La shell con lo que necesita de la aplicación.
+pub struct ShellApp {
+    pub shell: Shell,
+    efectos: Option<Banco>,
+    texturas: HashMap<String, Textura>,
+    global2: Option<(Vec<u8>, Rsc)>,
+}
+
+fn leer_rsc<R: Read + Seek>(disc: &mut Disc<R>, ruta: &str) -> Option<(Vec<u8>, Rsc)> {
+    let datos = disc.read_file(ruta).ok()?;
+    let rsc = Rsc::parse(&datos).ok()?;
+    Some((datos, rsc))
+}
+
+impl ShellApp {
+    /// Monta las pantallas del disco y empieza por los vídeos de arranque.
+    pub fn new<R: Read + Seek>(disc: &mut Disc<R>) -> Result<Self, String> {
+        let menus = game::shell::cargar(disc, 1)?;
+        let efectos = match game::shell::efectos(disc) {
+            Ok(Efectos { pcm, tonos }) => Some((pcm.into_iter().map(Arc::from).collect(), tonos)),
+            Err(e) => {
+                log::warn!("sin efectos de la shell: {e}");
+                None
+            }
+        };
+        Ok(Self {
+            shell: Shell::new(menus, 1),
+            efectos,
+            texturas: HashMap::new(),
+            global2: leer_rsc(disc, r"DATA\GLOBAL2.RSC"),
+        })
+    }
+
+    /// Un paso con el teclado como mando: flechas o WASD, Intro (START), espacio (X) y Esc o
+    /// retroceso (triángulo).
+    pub fn paso(&mut self, input: &Input) {
+        let b = botones(|b| {
+            let teclas: &[Key] = match b {
+                Boton::Arriba => &[Key::ArrowUp, Key::KeyW],
+                Boton::Abajo => &[Key::ArrowDown, Key::KeyS],
+                Boton::Izquierda => &[Key::ArrowLeft, Key::KeyA],
+                Boton::Derecha => &[Key::ArrowRight, Key::KeyD],
+                Boton::Cruz => &[Key::Space],
+                Boton::Start => &[Key::Enter, Key::NumpadEnter],
+                Boton::Triangulo => &[Key::Escape, Key::Backspace],
+            };
+            teclas.iter().any(|&k| input.held(k))
+        });
+        self.shell.paso(b);
+    }
+
+    /// Carga las texturas de la pantalla en curso (`Screen_Enter`): del primer `.rsc` de `rutas`
+    /// que exista o, las marcadas, de `GLOBAL2.RSC`; cada TIM en su sitio de la VRAM.
+    pub fn cargar<R: Read + Seek>(
+        &mut self,
+        disc: &mut Disc<R>,
+        gpu: &mut render::Gpu,
+        rutas: &[String],
+    ) {
+        let propio = rutas.iter().find_map(|r| leer_rsc(disc, r));
+        if propio.is_none() {
+            log::warn!("shell: no está {}", rutas.join(" ni "));
+        }
+        let p = &self.shell.menus.pantallas[self.shell.actual];
+        // El orden del original: fondo, primer plano y elementos (rótulo y opciones).
+        let mut imagenes: Vec<&Imagen> = Vec::new();
+        for e in p.fondo.iter().chain(&p.primer_plano) {
+            imagenes.extend(&e.opciones);
+        }
+        for e in &p.elementos {
+            imagenes.extend(e.rotulo.iter().chain(&e.opciones));
+        }
+        let mut faltan = 0;
+        for img in imagenes {
+            if img.vacia() {
+                continue;
+            }
+            let clave = img.nombre.to_ascii_lowercase();
+            let (primero, segundo) = if img.alt {
+                (self.global2.as_ref(), propio.as_ref())
+            } else {
+                (propio.as_ref(), self.global2.as_ref())
+            };
+            let tim = primero
+                .or(segundo)
+                .and_then(|(d, r)| game::shell::tim_de(d, r, &img.nombre));
+            let Some(tim) = tim else {
+                faltan += 1;
+                continue;
+            };
+            let t = &tim.pixels;
+            gpu.upload_vram(
+                u32::from(t.x),
+                u32::from(t.y),
+                u32::from(t.w),
+                u32::from(t.h),
+                &t.data,
+            );
+            if let Some(c) = &tim.clut {
+                gpu.upload_vram(
+                    u32::from(c.x),
+                    u32::from(c.y),
+                    u32::from(c.w),
+                    u32::from(c.h),
+                    &c.data,
+                );
+            }
+            let (modo, mul) = match tim.depth {
+                Depth::Bpp4 => (0u16, 4i32),
+                Depth::Bpp8 => (1, 2),
+                _ => (2, 1),
+            };
+            let (px, py) = (t.x, t.y);
+            let tpage =
+                (modo << 7) | ((py & 0x100) >> 4) | ((px & 0x3FF) >> 6) | ((py & 0x200) << 2);
+            let clut = tim.clut.as_ref().map_or(0, |c| (c.y << 6) | (c.x >> 4));
+            let tex = Textura {
+                tex: Tex2d { clut, tpage },
+                u0: ((i32::from(px % 64) * mul).min(255)) as u8,
+                v0: (py % 256) as u8,
+                w: i32::from(t.w) * mul,
+                h: i32::from(t.h),
+            };
+            self.shell.tamanos.insert(clave.clone(), [tex.w, tex.h]);
+            self.texturas.insert(clave, tex);
+        }
+        if faltan > 0 {
+            log::warn!("shell: {faltan} imágenes de {} sin textura", p.nombre);
+        }
+    }
+
+    /// Suena el efecto `id` con `tono` (0x10000, el suyo) al volumen de las opciones.
+    pub fn sonar(&self, sonidos: &mut crate::sonido::Sonidos, id: u16, tono: u32) {
+        let Some((pcm, tonos)) = &self.efectos else {
+            return;
+        };
+        let Some(p) = pcm.get(usize::from(id)) else {
+            return;
+        };
+        let t = f64::from(tonos[usize::from(id)]) * f64::from(tono) / 65536.0;
+        // `Snd_ApplyOptions`: el volumen del banco es `sfxVolume · 21` (de 127).
+        let v = f32::from(self.shell.progreso.volumen_efectos) * 21.0 / 127.0;
+        sonidos.efecto(Arc::clone(p), t, v * 0.8);
+    }
+
+    /// Lo que se ve: las imágenes en su orden y el fundido (un cuadro que resta, `Fade_Draw`).
+    pub fn primitivas(&self) -> Vec<Prim2d> {
+        let s = &self.shell;
+        if s.negro {
+            return Vec::new();
+        }
+        let mut v = Vec::with_capacity(s.dibujos.len() + 1);
+        for d in &s.dibujos {
+            let Some(t) = self.texturas.get(&d.nombre.to_ascii_lowercase()) else {
+                continue;
+            };
+            let (w, h) = match (d.tam, d.girada) {
+                (Some([w, h]), _) => (w, h),
+                (None, false) => (t.w, t.h),
+                (None, true) => (t.h, t.w),
+            };
+            let u1 = (i32::from(t.u0) + t.w - 1).clamp(0, 255) as u8;
+            let v1 = (i32::from(t.v0) + t.h - 1).clamp(0, 255) as u8;
+            let (u0, v0) = (t.u0, t.v0);
+            let uv = if d.girada {
+                [[u0, v1], [u0, v0], [u1, v1], [u1, v0]]
+            } else {
+                [[u0, v0], [u1, v0], [u0, v1], [u1, v1]]
+            };
+            let (x0, y0) = (d.x as i16, d.y as i16);
+            let (x1, y1) = ((d.x + w - 1) as i16, (d.y + h - 1) as i16);
+            v.push(Prim2d::Ft4 {
+                xy: [[x0, y0], [x1, y0], [x0, y1], [x1, y1]],
+                uv,
+                tex: t.tex,
+                color: d.color,
+                blend: None,
+            });
+        }
+        if s.resta > 0 {
+            v.push(Prim2d::F4 {
+                xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
+                color: [s.resta; 3],
+                blend: Some(2),
+            });
+        }
+        v
+    }
+}

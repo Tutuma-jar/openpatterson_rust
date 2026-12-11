@@ -242,7 +242,8 @@ local (con CORS) en vez de pedirlo.
 
 | parámetro | qué hace |
 |---|---|
-| `nivel` | nivel con el que empieza, `misión_nivel` (`1_1` por defecto); el registro lista los que hay |
+| `nivel` | nivel con el que empieza, `misión_nivel`; el registro lista los que hay. Sin él (ni `reproducir`, `video` o `servidor`) se arranca en la shell, como el juego: vídeos de arranque, título y campaña |
+| `pantalla` | arranca la shell en esa pantalla (`m_title`, `m_war`, `m_mission`, `m_brief`, `m_option`…); `m_pmeval` y `m_postmis`, tras ganar el 1_1 con unas estadísticas de ejemplo (para capturas) |
 | `disco` | escritorio: la imagen (`.cue`, `.bin` o `.iso`); navegador: una dirección de donde descargarla |
 | `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados); el jugador arranca ahí en modo vuelo |
 | `animacion` | número de la animación de pose con la que arrancan los personajes que la tienen |
@@ -251,14 +252,20 @@ local (con CORS) en vez de pedirlo.
 | `reproducir` | una grabación (`.opgrab`) que se reproduce en vez de leer la entrada, con su nivel, semilla, animación y vista; escritorio: su archivo; navegador: una dirección. Al acabar, el registro muestra la última línea de la traza y vuelve el control |
 | `grabar` | solo escritorio: guarda la sesión en esa grabación al salir o al cambiar de nivel (la grabación es de un nivel) |
 | `traza` | solo escritorio: escribe la traza de la sesión o de la reproducción (una línea por paso con la huella del estado y, de cada jugador, la posición, los ángulos, la salud, la ranura, el cargador y la munición) |
-| `captura` | solo escritorio: dibuja un fotograma en ese PNG y sale |
+| `captura` | solo escritorio: dibuja un fotograma en ese PNG y sale (también de la shell) |
 | `pausa` | empieza con el menú de pausa abierto (para capturas) |
 | `video` | antes del nivel, ese vídeo del disco (`MOVIE\INTRO\MEDAL.STR`); se salta con Intro, espacio o Esc |
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
 | `bot` | el jugador propio juega solo con comandos al azar desde esa semilla, para probar la red sin manos |
 
-**Controles:**
+**Controles de la shell** (el mando del original): flechas o W, A, S, D para moverse; espacio, la X
+(elegir, pasar página); Intro, START (aceptar; salta los vídeos de arranque); Esc o retroceso, el
+triángulo (volver). La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
+escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
+`OPENPATTERSON_DATOS` cambia la carpeta); en el navegador, en `localStorage`.
+
+**Controles del nivel:**
 
 | tecla | qué hace |
 |---|---|
