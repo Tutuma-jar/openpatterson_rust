@@ -74,7 +74,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   la lógica, el dibujo (`Sky_DrawStars`, `Stars_Init`) y el sonido, así que lo que se dibuja cambia la
   partida. Aquí la simulación lleva el suyo en el estado y lo cosmético usa otro, con la misma
   fórmula. También son cosméticos el sitio de las chispas (`Sparks_Create`) y el giro de las nubes de
-  polvo de los impactos (`DustPuff_Add`), que en el original salen del `rand` común.
+  polvo de los impactos (`DustPuff_Add`), que en el original salen del `rand` común. El humo, el
+  estallido y la luz del V2, en cambio, corren en la simulación con el de la partida, como en el
+  original.
 - **El jugador se mueve antes que los soldados.** En `Obj_UpdateAll` los soldados, que se crean
   después de la cámara y entran en la lista delante del jugador (`ObjList_InsertAfterCamera`), se
   actualizan antes que él. Aquí cada paso mueve primero a los jugadores (su arma incluida) y después
@@ -154,10 +156,15 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   la mano como en el original (`throwPoint` del modelo, unas 336 por delante del ojo, traída hacia el
   cuerpo si hay pared en medio), pero con la pose del arma de la simulación en ese paso, no con la
   del último dibujo.
-- **Los soldados no ven las granadas.** Una granada que rueda avisa en el original a los soldados y
-  perros a menos de 1200 (`REQ_GRENADE_NEAR`) y pide al más cercano tirarse al suelo o cogerla; sus
-  programas de animación la cogen, la devuelven o la sueltan (`Grenade_HandleRequests`). Aquí la
-  granada no es una entidad a la que pedir nada: nadie la ve y sigue rodando hasta estallar.
+- **Los soldados y las granadas.** Cada granada tiene una entidad que ven los programas de los
+  personajes (tipo 0x13F3) y a la que mandan sus peticiones (orden 63); avisa una vez a los soldados
+  y perros a menos de 1200 y pide al más cercano cogerla o tirarse al suelo, y entonces ya no estalla
+  al tocar a nadie, como en el original (`Projectile_OnCollide`, `Grenade_HandleRequests`). El aviso
+  llega con el choque con el que empieza a rodar o con el primero contra una pared ya rodando: aquí la
+  granada que rueda sigue el suelo sin chocar con él. Al despedirla o devolverla sale con el giro del
+  personaje y su rapidez en línea recta, sin el reparto de `Obj_Move`, y se gasta el azar de su giro
+  en el aire, que no se usa. Las búsquedas por tipo de los programas (`Obj_FindNearestOfType`, órdenes
+  46 y 50) ven a los jugadores, los soldados, los perros y las granadas, no a los demás objetos.
 - **El giro de la granada en vuelo** es cosmético y a ritmo fijo: el original lo sortea al lanzarla
   (`spinVel`) con el `rand` de la partida.
 - **La explosión** hace daño 25 pasos (su fuego) y se ve 90; en el original los dos dependen de sus
@@ -176,8 +183,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   lo que tenga esa memoria, sin comprobar).
 - **`ratan2`** (libgte) sale en el original de una tabla de arcotangentes; aquí se busca en la del
   seno. Puede diferir en una unidad.
-- **Lo que sueltan los enemigos** cae siempre a sus pies (el original deja las armas donde estaba la
-  pieza que se suelta) y no se borra al quedar fuera de la vista (`OBJ_DELETE_OFFSCREEN`, 150 pasos).
+- **Lo que sueltan los enemigos** no se borra al quedar fuera de la vista (`OBJ_DELETE_OFFSCREEN`,
+  150 pasos).
+- **La ayuda al apuntar va siempre puesta.** El original la trae de serie (`p1AutoAim`) y entonces
+  dobla las piezas de golpe de soldados y perros (`RENDER_WIDE_PARTS`); aquí no hay opción para
+  quitarla.
 - **Los centros de las piezas de golpe** de los enemigos se calculan al cargar, con las poses del disco,
   para cada fotograma de cada animación; el desplazamiento de la pieza se gira con `Quat_ToMatrix`.
 
@@ -195,7 +205,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   y borra los que quedan fuera de la vista (`OBJ_DELETE_OFFSCREEN`); un guion que pide uno más lo pone en
   cola. Aquí se crean todos los que piden los guiones, en el momento, y no se borran por no verse.
 - **Los acoples se colocan en la simulación** (arma en la mano, casco, granada): su posición depende de
-  la pose, que aquí calcula la simulación en vez de quien dibuja. Lo que sueltan cae a sus pies.
+  la pose, que aquí calcula la simulación en vez de quien dibuja.
+- **Los objetos rotos cuentan como muertos** (`ENT_DEAD`) para la alarma y los puntos de cobertura
+  desde que se rompen: en el original cuentan al borrarse, y aquí sus programas no los borran.
 - **Las explosiones de los guiones** (`Entity_SpawnEffect`) no hacen daño: se ven, suenan, sueltan sus
   restos y la grande (efecto 4) destella la pantalla. Las fuentes de humo (efecto 2) no se crean.
 - **Los recogibles de mensaje** (clases 15–19) mandan su mensaje con su entidad como emisor: el objeto
@@ -209,8 +221,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   las explosiones lo dañan si su esfera toca la caja.
 - **La ametralladora fija** (`FIXED_GUN`) se monta, gira, cabecea y dispara como en el original
   (`Player_OnDamage`, `Player_UpdateMounted`, `FixedGun_Update`), con estas diferencias:
-  - nadie más la maneja: las peticiones de los soldados (orden 63) solo llegan a los personajes, así
-    que nunca pasa a sus programas 2 y 3 ni dispara sola al jugador;
+  - nadie más la maneja: las peticiones de los soldados (orden 63) solo llegan a los personajes y a
+    las granadas, así que nunca pasa a sus programas 2 y 3 ni dispara sola al jugador;
+  - su estado y su petición no se borran tras su paso, como los de los demás objetos;
   - lleva una sola pieza de golpe, la primera del modelo, con una sola clase (que cambia su orden 12
     y vuelve a la de partida al arrancar otra animación);
   - no va encima de otro objeto (`RIDE_ON`): ni se borra cuando se va lo de debajo (`ST_GOT_OFF`) ni
@@ -222,8 +235,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
     acercamiento de `Camera_StepOffsets`; el cabeceo del ratón sube ese punto lo que sube el ángulo a
     200 en planta.
 - **El V2 cae en línea recta** hacia su meta (`V2_StartDive`), a 300 unidades por paso desde el punto
-  15000 por encima al otro lado de ella, sin el bamboleo ni el giro de `V2_Update`, ni el temblor y
-  la vibración de sus estallidos.
+  15000 por encima al otro lado de ella, con el morro hacia ella, pero sin el bamboleo ni el giro de
+  `V2_Update` (solo avanza la fase del bamboleo, su variable 6).
+- **La consulta 46 no corre en los programas de los objetos.** En el disco solo la usa la
+  ametralladora fija, para guardar al jugador y a sí misma (consultas 8 y 13); ningún objeto pregunta
+  si ve a alguien (`Ai_HasLineOfSight`).
 - **Al pasar de nivel y en la vida nueva** el paso sigue contando desde el anterior (el original empieza
   de nuevo): así una grabación sigue siendo una sola secuencia de pasos. Dentro de una misión cada arma
   empieza el nivel con la munición que le quedaba (`Progress_SaveWeapons`) y la salud vuelve a 128, como
@@ -326,9 +342,11 @@ Lo que falta mientras no lleguen las fases que lo hacen:
 - Los efectos de los disparos: hay trazadoras, el fogonazo propio, chispas, el polvo de los impactos
   en los soldados y el fuego y el humo de las explosiones (con un generador aparte del de la
   simulación) y las marcas de bala con su imagen, encajadas en el triángulo como en `Decal_SetQuad`;
-  pero los fogonazos de los soldados son cuadros de color de tamaño fijo, y faltan las luces
-  dinámicas: la de las explosiones y la amarilla de 500 de radio que lleva el cohete
-  (`Rocket_Create`). La estela de humo del cohete corre en la simulación (gasta el azar de la
+  pero los fogonazos de los soldados son cuadros de color de tamaño fijo, el polvo de un personaje
+  vivo se pinta si tiene el centro delante de la cámara (el original, si se dibujó), y faltan las luces
+  dinámicas: la de las explosiones, la amarilla de 500 de radio que lleva el cohete
+  (`Rocket_Create`) y la que sigue a la tobera del V2 (la simulación la calcula, con su azar, pero no
+  se dibuja). La estela de humo del cohete corre en la simulación (gasta el azar de la
   partida y borra el cohete al acabarse), pero sus bocanadas se dibujan como cuadros grises sin su
   imagen (`Projectile_DrawSmoke`: en (0x278, 0x1EC), que no está en la VRAM que cargan los niveles). Las estelas del estallido (`Burst_Spawn`) salen en
   cualquier dirección como en el original, pero de una normal horizontal fija, no la del choque (el
