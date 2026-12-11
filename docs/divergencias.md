@@ -30,10 +30,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 
 - **El arma en primera persona** se dibuja con el mundo, con x e y escaladas en el espacio de la vista a
   la proyección de las manos (0x85 en vez de 0x190, lo mismo que proyectarla aparte), pero sin borrar la
-  profundidad: una pared más cerca que el cañón lo tapa. Sin semitransparencia al desvanecerse
-  (`OBJ2_SEMITRANS`). De `Player_UpdateAim` solo se toma lo que el retroceso la sube: el arma no gira
-  hacia el blanco trazado contra el escenario y los objetos, no se retrasa al girar y no se suelta con
-  `PL_ANIM_NO_AIM`.
+  profundidad: una pared más cerca que el cañón lo tapa. De `Player_UpdateAim` solo se toma lo que
+  el retroceso la sube: el arma no gira hacia el blanco trazado contra el escenario y los objetos, no
+  se retrasa al girar y no se suelta con `PL_ANIM_NO_AIM`.
 - **Las marcas de bala** se adelantan 1,5 unidades por su normal para quedar por delante de la
   pared; el original las adelanta 0x23 en la tabla de ordenación (`Decals_Draw`). Se ven igual de
   pegadas, pero se cruzan de otra forma con los polígonos cercanos.
@@ -67,6 +66,18 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Articulaciones fuera de la pose.** `Skin_TransformBones` deja pasar la articulación igual al
   número de articulaciones (lee un cuaternión de más) y el grupo de vértices igual al número de
   grupos. Aquí las dos cortan ese hueso como las mayores.
+- **Entre dos pasos se interpola la pose.** El original dibuja una pose por paso de lógica, a 30 por
+  segundo. Aquí el dibujo va a la frecuencia de la pantalla. Igual que la cámara y los cuerpos, los
+  soldados, los perros y el arma en primera persona se dibujan a medio camino entre la pose del paso
+  anterior y la del actual: cada cuaternión va en línea recta por el camino corto, con su longitud, y
+  la raíz también en línea recta. En cada paso la pose es la del original, con su mezcla de 4
+  fotogramas al cambiar de animación.
+- **La pose de los soldados y perros se calcula en cada paso**, se vean o no. En el original
+  `Obj_PoseSkeleton` solo corre al dibujar, así que una mezcla que arranca fuera de la vista parte de
+  la última pose dibujada, que puede ser de hace muchos pasos; aquí parte de la del paso anterior. El
+  arma en primera persona sí la calcula solo cuando se dibuja. Fuera de las mezclas, la raíz es la del
+  fotograma; en el original es la que dejó `Obj_ApplyAnimMotion` al avanzar el fotograma, la misma
+  salvo justo tras una mezcla.
 
 ## Simulación
 
@@ -96,7 +107,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   simulación. El mando usa siempre el esquema de serie (el 1), sin elegir otro ni invertir la vista,
   y si es digital no pasa al esquema 5. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick; gira siempre la
   vista, sin mover la mira ni frenarse con un enemigo debajo. Las opciones de control son las de serie
-  del original: sin FAST AIM (la mira móvil a 3/8) y con ZOOM AIM.
+  del original: sin FAST AIM (la mira móvil a 3/8) y con ZOOM AIM. Los disparadores de botones de
+  los programas de animación (`Obj_CheckAnimTriggers`) miran los botones que darían en el esquema 1
+  las acciones del jugador 0 en este paso y en el anterior. Los de los objetos también: el original
+  mira el mando del jugador que maneja el objeto.
 
 ## Jugador y colisiones
 
@@ -204,8 +218,32 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Sin límite de soldados vivos.** El original deja vivos 5 como mucho (`g_MaxEnemies`, con colas de 4)
   y borra los que quedan fuera de la vista (`OBJ_DELETE_OFFSCREEN`); un guion que pide uno más lo pone en
   cola. Aquí se crean todos los que piden los guiones, en el momento, y no se borran por no verse.
-- **Los acoples se colocan en la simulación** (arma en la mano, casco, granada): su posición depende de
-  la pose, que aquí calcula la simulación en vez de quien dibuja.
+- **La simulación coloca con la pose sin mezclar** el ojo de los soldados (lo que ven), la salida de
+  sus disparos y sus granadas, y los acoples que sueltan (arma en la mano, casco, granada). Usa la
+  pose del fotograma, sin la mezcla al cambiar de animación, porque esa mezcla se calcula al dibujar
+  (`RenderObj_JointToWorld` y `Obj_JointPos` usan la del último dibujo). Los acoples que lleva puesto
+  un soldado vivo sí se dibujan con la pose que se ve.
+- **Los mensajes, la alarma y las peticiones de un programa** (órdenes 63, 64, 72 y 73:
+  `AnimCmd_RequestTo`, `AnimCmd_StateTo`, `Msg_SendMessageDirectly` de `AnimCmd_SendMsg`,
+  `AnimCmd_Alarm`) se atienden al acabar el paso del soldado o el perro que los manda, no a media
+  orden. Los que se mueven después ya los ven, pero el resto del programa del que los manda, en ese
+  paso, todavía no. Las peticiones y los estados llegan a soldados, perros, jugadores y granadas; a
+  los demás objetos no.
+- **Lo que comparten los de un mismo modelo.** La tabla de disparadores del modelo
+  (`Anim_SetTrigger`, `def->triggers`) y la probabilidad de cada programa (`AnimCmd_SetAnimChance`,
+  `AnimDef.chance`) son en el original una sola para todos los objetos del modelo; aquí cada uno lleva
+  la suya. Con los datos da lo mismo: todos escriben los mismos valores.
+- **Órdenes y variables que no usa ningún programa.** Ningún programa de los 24 niveles usa estas, que
+  se saltan o dan 0:
+  - `Spawn`, `PadClearPrevious`, y `SetOnObj` sobre otro objeto o con `QRY_SCALE` (de sí mismo sí
+    escribe la salud, los contadores de toques e invulnerabilidad y el radio de límites);
+  - las órdenes de mundo en los objetos (3, 5, 6, 10, 18 y 31) y en la cámara de la muerte (34–37);
+  - de las variables de sistema, en el arma la 0, 1, 4, 8, 9, 11, 13, 17 y 20, y misión, nivel y
+    modelo; en los objetos la 3, 5, 7, 9, 13, 15, 17 y 20, y la 6 da 0 y no −1.
+
+  De las banderas que el programa del arma pone al jugador cuentan `OBJ_BROKEN` (al morir),
+  `OBJ2_CROUCHED` y `OBJ2_SEMITRANS`. La gravedad y el choque (`OBJ_GRAVITY`, `OBJ_COLLIDES`) los
+  lleva el jugador por su cuenta.
 - **Los objetos rotos cuentan como muertos** (`ENT_DEAD`) para la alarma y los puntos de cobertura
   desde que se rompen: en el original cuentan al borrarse, y aquí sus programas no los borran.
 - **Las explosiones de los guiones** (`Entity_SpawnEffect`) no hacen daño: se ven, suenan, sueltan sus
@@ -355,8 +393,7 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   objetos que tapan la vista, sin gastar números de la partida.
 - De los programas de animación de los objetos del escenario corren los sonidos, los mensajes, el giro
   y la velocidad (órdenes 4 y 34–37, que mueven las puertas y su caja); los que tienen esqueleto o
-  poses de vértices se dibujan en su pose inicial. Las órdenes de luces se saltan por su longitud, sin efecto. Los disparadores de botones del mando no
-  saltan (la simulación recibe acciones, no botones).
+  poses de vértices se dibujan en su pose inicial. Las órdenes de luces se saltan por su longitud, sin efecto.
 - Las animaciones de textura de los compartimentos (`TexAnim_Step`, `TexAnim_SetFrame`; los cristales
   rotos) avanzan en todos los compartimentos a la vez: el original solo mueve las de los cuatro
   cargados, y al recargar uno recupera el fotograma guardado de las de id menor que 99 y vuelve al 0
