@@ -462,6 +462,7 @@ impl crate::Mundo {
             humo: None,
             salida: None,
             contado: false,
+            rebota: false,
             granada: Default::default(),
         });
         let s = crate::sonido::Sonido::new(BANCO, MUESTRA, Some(h), pos, 0x2_0000)

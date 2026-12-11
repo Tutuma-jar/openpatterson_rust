@@ -27,6 +27,7 @@ pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
 /// [`crear`] con el escenario ya hecho.
 pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
     let mut m = Mundo::new(a.semilla);
+    m.configurar_partida(esc, &a.partida);
     for j in 0..usize::from(a.jugadores.max(1)) {
         let mut inicio = inicio(nivel, j);
         if let (0, Some([x, y, z, g, c])) = (j, a.vista) {
@@ -96,13 +97,28 @@ pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
     if let (false, Some(ents)) = (guiones, &nivel.bsd.entities) {
         for e in &ents.list {
             let d = &e.def;
-            let Some(ClassExt::Pickup { amount, kind, .. }) = d.script.as_ref().map(|s| &s.class)
-            else {
+            let Some(s) = &d.script else {
+                continue;
+            };
+            let ClassExt::Pickup { amount, kind, .. } = &s.class else {
                 continue;
             };
             let Some(c) = esc.clase_recogible(*kind) else {
                 continue;
             };
+            // En la partida, los del juego de armas (`Pickup_CreateForEntity`), sin sus ángulos.
+            if esc.partida.activa {
+                if crate::escenario::del_juego_de_armas(nivel, s) {
+                    m.poner_recogible_partida(
+                        esc,
+                        c,
+                        [d.pos[0], d.pos[1], d.pos[2]],
+                        [Angulo(0); 3],
+                        crate::escenario::reaparece(s),
+                    );
+                }
+                continue;
+            }
             m.poner_recogible(
                 esc,
                 c,
@@ -272,7 +288,8 @@ pub fn reproducir<R: std::io::Read + std::io::Seek>(
     disco: &mut disc::Disc<R>,
     g: &sim::Grabacion,
 ) -> Result<sim::Traza, String> {
-    let mut nivel = nivel::cargar(disco, &g.arranque.nivel)?;
+    let o = &g.arranque.partida;
+    let mut nivel = nivel::cargar_con(disco, &g.arranque.nivel, o.armas, o.personajes)?;
     let mut mundo = crear(&nivel, &g.arranque);
     let mut esc = crate::escenario::escenario(&nivel);
     let mut t = sim::Traza::default();

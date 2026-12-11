@@ -14,6 +14,7 @@ fn arranque(id: &str) -> Arranque {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     }
 }
 

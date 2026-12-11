@@ -1,0 +1,210 @@
+//! Tablas de `LEVEL2P.BIN`, el overlay de la partida a dos (`docs/motor/dos_jugadores.md` del decomp):
+//! datos del overlay, no de los `.BSD`.
+//!
+//! - `g_PickupKinds` (0x8009ABF8): 43 `PickupKind` de 0x34 bytes (`level.h:2101`): los recogibles de
+//!   los mapas de partida (salud, munición y la munición inicial de cada arma) y lo que suelta un
+//!   jugador al morir (su munición o, con el truco, un potenciador).
+//! - `g_KillLimits` (0x80096928) y `g_TimeLimits` (0x80096948): los límites de la partida, indexados
+//!   por la opción de la shell (`Match_ReadLimits`).
+//! - `g_CharFiles` (0x8009B694) y `g_CharNames` (0x8009B708): archivo y nombre de cada personaje.
+//! - `g_WeaponSetFiles` (0x8009B77C): los cinco juegos de armas.
+//! - Los textos del marcador, del final de la partida y de los potenciadores.
+
+use crate::Error;
+use crate::armas::{cadena, h16, text};
+use crate::exe::Image;
+
+/// `g_PickupKinds` en LEVEL2P.
+pub const G_PICKUP_KINDS: u32 = 0x8009_ABF8;
+/// Clases de recogible (`Pickup_FindKind` busca en 0x2B).
+pub const NUM_PICKUP_KINDS: usize = 0x2B;
+const PICKUP_KIND_SIZE: u32 = 0x34;
+/// `g_KillLimits` y `g_TimeLimits`: 8 opciones de la shell.
+const G_KILL_LIMITS: u32 = 0x8009_6928;
+const G_TIME_LIMITS: u32 = 0x8009_6948;
+pub const NUM_LIMITS: usize = 8;
+/// `g_CharFiles`, `g_CharNames`: 29 personajes.
+const G_CHAR_FILES: u32 = 0x8009_B694;
+const G_CHAR_NAMES: u32 = 0x8009_B708;
+pub const NUM_CHARS: usize = 29;
+/// `g_WeaponSetFiles`: `Set1` a `Set5`.
+const G_WEAPON_SET_FILES: u32 = 0x8009_B77C;
+pub const NUM_WEAPON_SETS: usize = 5;
+/// `s_PowerupFir`…`s_PowerupBlk`: los nombres cortos de los 12 potenciadores que duran, en el orden de
+/// `Powerup_Grant` (todos menos `POWER_SWAP_AMMO`).
+const S_POWERUPS: u32 = 0x8003_D288;
+/// `g_pPowerupRefusedText`: «WAITING FOR OPPONENT».
+const G_REFUSED_TEXT: u32 = 0x8009_B4B4;
+/// `s_NameScoreFmt2` (marcador), `s_TimeFmt` (tiempo que queda) y `s_PressSelectToExit`.
+const S_SCORE_FMT: u32 = 0x8003_D1B4;
+const S_TIME_FMT: u32 = 0x8003_D1C0;
+const S_PRESS_SELECT: u32 = 0x8003_C4A8;
+/// `s_PlayersDir` y `s_WeaponsDir`.
+const S_PLAYERS_DIR: u32 = 0x8003_D6CC;
+const S_WEAPONS_DIR: u32 = 0x8003_D6FC;
+
+/// Clases de recogible de LEVEL2P (`PickupKind.kind`, `POWER_*`).
+pub mod clase {
+    /// Lo que suelta un jugador al morir (`PICKUP_DROP`).
+    pub const SUELTA: u16 = 0;
+    pub const SALUD: u16 = 1;
+    pub const MUNICION: u16 = 2;
+    pub const CADENCIA: u16 = 3;
+    pub const AQUILES: u16 = 4;
+    pub const REBOTE: u16 = 5;
+    pub const MAS_DANO: u16 = 6;
+    pub const MENOS_DANO: u16 = 7;
+    pub const AIRE: u16 = 8;
+    pub const CAMBIO_MUNICION: u16 = 9;
+    pub const PARADO: u16 = 10;
+    pub const LENTO: u16 = 11;
+    pub const REVES: u16 = 12;
+    pub const AZAR: u16 = 13;
+    pub const EMPUJE: u16 = 14;
+    pub const SALTO: u16 = 15;
+    /// La munición con la que empieza un arma en la partida (`Powerup_InitWeaponAmmo`): no se crea.
+    pub const MUNICION_INICIAL: u16 = 16;
+}
+
+/// Una clase de recogible de LEVEL2P (`PickupKind`, rama `#else`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickupKind2p {
+    /// +0x0: tipo de la entidad que la pide (hash).
+    pub kind: u32,
+    /// +0x4: su modelo (hash del `ObjDef`; `0xFFFFFFFF`, ninguno).
+    pub model: u32,
+    /// +0xA: [`clase`].
+    pub class: u16,
+    /// +0xC: parámetro: el de su efecto o, en los de munición, el arma (`WPN_*`).
+    pub param: u16,
+    /// +0xE: munición que da.
+    pub ammo: u16,
+    /// +0x18: nombre (`PickupCtl.name`).
+    pub name: String,
+    /// +0x2C: muestra del banco 0 que dice su nombre (−1, ninguna).
+    pub announce: i32,
+}
+
+/// Las tablas de `LEVEL2P.BIN`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Tables2p {
+    pub pickups: Vec<PickupKind2p>,
+    /// Bajas para ganar y pasos que dura la partida por opción; −1, sin límite.
+    pub kill_limits: [i32; NUM_LIMITS],
+    pub time_limits: [i32; NUM_LIMITS],
+    /// Ruta (desde la carpeta de los personajes, sin `_p1.TAF`) y nombre de cada personaje.
+    pub char_files: Vec<String>,
+    pub char_names: Vec<String>,
+    /// Los archivos de los juegos de armas (`Set1`…), sin extensión.
+    pub weapon_sets: Vec<String>,
+    /// Las carpetas de los personajes y de los juegos de armas (`DATA\TwoPlayr\…\`).
+    pub players_dir: String,
+    pub weapons_dir: String,
+    /// Los nombres cortos de los potenciadores que duran, por clase (de [`clase::CADENCIA`] a
+    /// [`clase::SALTO`]; el de [`clase::CAMBIO_MUNICION`], vacío).
+    pub powerup_names: Vec<String>,
+    /// «WAITING FOR OPPONENT»: el potenciador que no se puede coger.
+    pub refused_text: String,
+    /// El formato de una línea del marcador (`%-10s %3ld`), del tiempo que queda
+    /// (`TIME     %2lu %02lu`) y el texto de salir al acabar.
+    pub score_fmt: String,
+    pub time_fmt: String,
+    pub press_select: String,
+}
+
+impl Tables2p {
+    /// Lee las tablas de la imagen de `LEVEL2P.BIN`.
+    pub fn read(img: &Image) -> Result<Tables2p, Error> {
+        let pickups = (0..NUM_PICKUP_KINDS as u32)
+            .map(|i| pickup_kind(img, G_PICKUP_KINDS + i * PICKUP_KIND_SIZE))
+            .collect::<Result<_, _>>()?;
+        let limits = |at: u32| -> Result<[i32; NUM_LIMITS], Error> {
+            let mut out = [0; NUM_LIMITS];
+            for (i, o) in out.iter_mut().enumerate() {
+                *o = img.u32_at(at + 4 * i as u32)? as i32;
+            }
+            Ok(out)
+        };
+        let lista = |at: u32, n: usize| -> Result<Vec<String>, Error> {
+            (0..n as u32).map(|i| text(img, at + 4 * i)).collect()
+        };
+        // Los nombres cortos van en palabras seguidas, en el orden de las clases que duran.
+        let mut powerup_names = Vec::new();
+        let mut k = 0;
+        for c in clase::CADENCIA..=clase::SALTO {
+            if c == clase::CAMBIO_MUNICION {
+                powerup_names.push(String::new());
+            } else {
+                powerup_names.push(cadena(img, S_POWERUPS + 4 * k)?);
+                k += 1;
+            }
+        }
+        Ok(Tables2p {
+            pickups,
+            kill_limits: limits(G_KILL_LIMITS)?,
+            time_limits: limits(G_TIME_LIMITS)?,
+            char_files: lista(G_CHAR_FILES, NUM_CHARS)?,
+            char_names: lista(G_CHAR_NAMES, NUM_CHARS)?,
+            weapon_sets: lista(G_WEAPON_SET_FILES, NUM_WEAPON_SETS)?,
+            players_dir: cadena(img, S_PLAYERS_DIR)?,
+            weapons_dir: cadena(img, S_WEAPONS_DIR)?,
+            powerup_names,
+            refused_text: text(img, G_REFUSED_TEXT)?,
+            score_fmt: cadena(img, S_SCORE_FMT)?,
+            time_fmt: cadena(img, S_TIME_FMT)?,
+            press_select: cadena(img, S_PRESS_SELECT)?,
+        })
+    }
+
+    /// La clase de recogible de una entidad por su tipo (`Pickup_FindKind`).
+    pub fn pickup(&self, kind: u32) -> Option<&PickupKind2p> {
+        self.pickups.iter().find(|p| p.kind == kind)
+    }
+
+    /// El nombre corto del potenciador de la clase `c` (vacío si no tiene).
+    pub fn powerup_name(&self, c: u16) -> &str {
+        usize::from(c)
+            .checked_sub(usize::from(clase::CADENCIA))
+            .and_then(|i| self.powerup_names.get(i))
+            .map_or("", String::as_str)
+    }
+}
+
+fn pickup_kind(img: &Image, at: u32) -> Result<PickupKind2p, Error> {
+    let h = |o: u32| h16(img, at + o).map(|v| v as u16);
+    let name = cadena(img, at + 0x18)?;
+    Ok(PickupKind2p {
+        kind: img.u32_at(at)?,
+        model: img.u32_at(at + 4)?,
+        class: h(0xA)?,
+        param: h(0xC)?,
+        ammo: h(0xE)?,
+        // `name[0x14]` no siempre acaba en 0 dentro de sus 20 bytes («GERMAN GRENADE AMMO» los
+        // llena): se corta ahí.
+        name: name.chars().take(0x14).collect(),
+        announce: img.u32_at(at + 0x2C)? as i32,
+    })
+}
+
+/// Formatea una línea del marcador (`s_NameScoreFmt`, `%-10s %3ld`): el nombre a la izquierda en 10
+/// columnas y las bajas a la derecha en 3.
+pub fn linea_marcador(nombre: &str, bajas: i32) -> String {
+    format!("{nombre:<10} {bajas:>3}")
+}
+
+/// Formatea el tiempo que queda (`s_TimeFmt`, `TIME     %2lu %02lu`).
+pub fn linea_tiempo(minutos: u32, segundos: u32) -> String {
+    format!("TIME     {minutos:>2} {segundos:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formatos_del_marcador() {
+        assert_eq!(linea_marcador("JIMMY", 3), "JIMMY        3");
+        assert_eq!(linea_marcador("VON BRAUN", -1), "VON BRAUN   -1");
+        assert_eq!(linea_tiempo(2, 5), "TIME      2 05");
+    }
+}

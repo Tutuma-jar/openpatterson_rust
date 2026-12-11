@@ -64,8 +64,13 @@ pub enum Crea {
     Nada,
     /// El soldado o perro de [`Escenario::soldados`].
     Soldado(u16),
-    /// Un recogible de la clase de [`Escenario::recogibles`] con su cantidad.
-    Recogible { clase: u8, cantidad: u8 },
+    /// Un recogible de la clase de [`Escenario::recogibles`] con su cantidad y, en la partida, los
+    /// pasos que tarda en reaparecer tras cogerse (si su entidad vuelve a salir: bit 3 y variable 18).
+    Recogible {
+        clase: u8,
+        cantidad: u8,
+        reaparece: Option<u16>,
+    },
     /// El objeto del escenario (clases 2 y 6) de [`Escenario::objetos`].
     Objeto(u16),
 }
@@ -815,13 +820,24 @@ impl Mundo {
                     self.colocar_en_entidad(esc, h);
                 }
             }
-            Crea::Recogible { clase, cantidad } => {
-                let rot = d
-                    .rot
-                    .map(|r| crate::fijo::Angulo::de_unidades(i32::from(r)));
-                let n = self.recogibles.len();
-                self.poner_recogible(esc, clase, Vec3Fx::de_unidades(d.pos), rot, cantidad);
-                if let Some(r) = self.recogibles.get_mut(n) {
+            Crea::Recogible {
+                clase,
+                cantidad,
+                reaparece,
+            } => {
+                let n = if esc.partida.activa {
+                    // `Pickup_Create` de LEVEL2P no le da los ángulos de la entidad.
+                    let rot = [crate::fijo::Angulo(0); 3];
+                    self.poner_recogible_partida(esc, clase, d.pos, rot, reaparece)
+                } else {
+                    let rot = d
+                        .rot
+                        .map(|r| crate::fijo::Angulo::de_unidades(i32::from(r)));
+                    let n = self.recogibles.len();
+                    self.poner_recogible(esc, clase, Vec3Fx::de_unidades(d.pos), rot, cantidad);
+                    (n < self.recogibles.len()).then_some(n)
+                };
+                if let Some(r) = n.and_then(|n| self.recogibles.get_mut(n)) {
                     r.entidad = Some(e);
                 }
             }
@@ -954,6 +970,7 @@ impl Mundo {
             normal: crate::proyectil::normal_hacia(guinada + 0x800),
         });
         self.explosiones.push(crate::proyectil::Explosion {
+            autor: None,
             pos,
             radio: dispersion * 5,
             dispersion,

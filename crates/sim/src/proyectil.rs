@@ -137,6 +137,10 @@ pub struct Proyectil {
     /// Ya ha contado un acierto del jugador (`OBJ2_HIT_COUNTED`): cuenta uno por proyectil.
     #[serde(default)]
     pub contado: bool,
+    /// Rebota en el escenario sin perder velocidad (`PROJ_FUSE | PROJ_RICOCHETS | PROJ_KEEPS_SPEED`):
+    /// las balas, los perdigones y el cohete del jugador con el potenciador de rebote (LEVEL2P).
+    #[serde(default)]
+    pub rebota: bool,
     /// Lo que solo tiene la granada.
     #[serde(default)]
     pub granada: EstadoGranada,
@@ -306,6 +310,10 @@ pub struct Explosion {
     pub arma: Option<u8>,
     #[serde(default)]
     pub contado: bool,
+    /// El jugador que la causó (`OBJ2_PLAYER1`/`2`, que hereda del proyectil): las bajas que hace
+    /// son suyas.
+    #[serde(default)]
+    pub autor: Option<u8>,
 }
 
 /// Una explosión que empieza en este paso (`Explosion_Create`), para dibujarla: dónde, su dispersión
@@ -536,6 +544,7 @@ pub(crate) fn granada(
         humo: None,
         salida: None,
         contado: false,
+        rebota: false,
         granada: EstadoGranada::default(),
     }
 }
@@ -658,6 +667,9 @@ struct Golpe {
     culatazo: bool,
     /// Es una pieza del jugador (el culatazo), no un proyectil: no cuenta como acierto.
     cuerpo: bool,
+    /// El jugador que lo causa, él o lo que disparó (`OBJ2_PLAYER1`/`2`): las bajas y los
+    /// potenciadores de daño son suyos.
+    autor: Option<u8>,
 }
 
 impl Mundo {
@@ -938,6 +950,7 @@ impl Mundo {
         let lanzado = boca.unwrap_or(ojo);
         let (pos_jugador, suelo) = (e.pos, j.suelo_y);
         let truco_dano = j.truco_dano;
+        let rebote = j.partida.tiene(crate::partida::Poder::Rebote);
         let tirador = Tirador::Jugador(i as u8);
         // `Player_UseWeapon`: la vibración de cada arma; las granadas no vibran.
         let vibracion = match d.tipo {
@@ -964,6 +977,7 @@ impl Mundo {
             humo: None,
             salida: None,
             contado: false,
+            rebota: rebote && clase != Clase::Granada,
             granada: Default::default(),
         };
         // La dirección de cada uno sin la dispersión, para el retroceso de `WEAPON_PULL_BACK`.
@@ -1428,6 +1442,10 @@ impl Mundo {
             return false;
         }
         if let Some(c) = pared {
+            if self.proyectiles[i].rebota {
+                self.rebotar(esc, i, &c);
+                return true;
+            }
             if clase == Clase::Cohete {
                 let p = self.proyectiles[i].clone();
                 self.estallar(
@@ -1476,6 +1494,38 @@ impl Mundo {
             return false;
         }
         true
+    }
+
+    /// `Projectile_OnCollide` con el potenciador de rebote (`PROJ_FUSE | PROJ_RICOCHETS |
+    /// PROJ_KEEPS_SPEED`): la bala o el perdigón deja su marca (sin esquirlas ni chispazo), suena un
+    /// rebote y el proyectil sigue desde el choque en horizontal, con su rumbo en planta reflejado en
+    /// la normal y la misma rapidez (`Vec_DirToAngles` de la dirección en planta deja el cabeceo a 0).
+    fn rebotar(&mut self, esc: &Escenario, i: usize, c: &rayo::ChoqueMundo) {
+        let mut punto = c.punto;
+        if self.proyectiles[i].clase != Clase::Cohete {
+            let tri = esc.zonas.get(c.zona).and_then(|z| {
+                let t = z.tris.get(usize::from(c.tri))?;
+                Some(t.v.map(|k| z.vertices.get(usize::from(k)).copied().unwrap_or_default()))
+            });
+            let tri = tri.unwrap_or([c.punto; 3]);
+            if let Some(q) = self.marcas.poner(c.punto, c.normal, &tri, &mut self.rand) {
+                punto = q;
+            }
+        }
+        let n = crate::sonido::snd0::REBOTE + self.rand.hasta(7) as i16;
+        let pos = Vec3Fx::de_unidades(punto);
+        self.sonar(
+            esc,
+            crate::sonido::Sonido::new(0, n, None, pos, 0x3_0000)
+                .tono(0x1_0000, 0x7FFF)
+                .alcance(3),
+        );
+        // Divergencia: sale 2 unidades por delante del plano, para que el trazo del paso siguiente no
+        // lo vuelva a encontrar en su origen.
+        let fuera = c.normal.map(|k| i32::from(k) * 4);
+        let p = &mut self.proyectiles[i];
+        p.pos = mas(pos, fuera);
+        p.vel = reflejar(p.vel, c.normal);
     }
 
     /// `Projectile_Sparks` en `pos`: una muestra de rebote al azar y las chispas hacia `normal`.
@@ -1743,6 +1793,7 @@ impl Mundo {
             edad: 0,
             arma: None,
             contado: false,
+            autor: None,
         });
         self.sacudir_cerca(pos);
     }
@@ -1754,6 +1805,7 @@ impl Mundo {
         if let Some(ex) = self.explosiones.last_mut() {
             ex.arma = arma_de(p);
             ex.contado = p.contado;
+            ex.autor = autor_de(p);
         }
         if let Some(e) = self.estallidos.last_mut() {
             let v = unidades_vel(p.vel);
@@ -1824,6 +1876,7 @@ impl Mundo {
                                 culatazo: false,
                                 cuerpo: false,
                                 contado,
+                                autor: ex.autor,
                             },
                         ) {
                             self.explosiones[x].contado = true;
@@ -2014,14 +2067,37 @@ impl Mundo {
 
     /// El daño de un golpe (`Obj_DefaultOnDamage`, `Obj_Hurt` y el `onDamage` de cada uno).
     /// Devuelve si ha contado un acierto del jugador.
-    fn danar(&mut self, esc: &Escenario, quien: Quien, g: Golpe) -> bool {
+    fn danar(&mut self, esc: &Escenario, quien: Quien, mut g: Golpe) -> bool {
         match quien {
-            Quien::Enemigo(h) => self.danar_enemigo(esc, h, g),
+            Quien::Enemigo(h) => {
+                g.dano = self.dano_del_autor(g.autor, g.dano);
+                self.danar_enemigo(esc, h, g)
+            }
             Quien::Jugador(i) => {
                 self.danar_jugador(esc, i, g);
                 false
             }
         }
+    }
+
+    /// `Obj_Hurt` de LEVEL2P: el daño sube o baja con los potenciadores de daño del jugador que lo
+    /// causa.
+    fn dano_del_autor(&self, autor: Option<u8>, dano: i32) -> i32 {
+        use crate::partida::Poder;
+        let Some(p) = autor
+            .and_then(|a| self.jugadores.get(usize::from(a)))
+            .map(|j| &j.partida)
+        else {
+            return dano;
+        };
+        let mut d = dano;
+        if p.tiene(Poder::MasDano) {
+            d = d.wrapping_shl(u32::from(p.mas_dano));
+        }
+        if p.tiene(Poder::MenosDano) {
+            d >>= u32::from(p.menos_dano).min(31);
+        }
+        d
     }
 
     /// `Obj_Hurt` con un perro, un objeto o un blanco: lo que dispara el jugador (no él mismo, con su
@@ -2146,16 +2222,43 @@ impl Mundo {
             dano = DANO_CERCA;
         }
         let antes = j.vida;
-        let dano = escalar(dano, g.clase);
+        // Con el potenciador de Aquiles (LEVEL2P), 1 de daño, salvo en las piezas del talón
+        // (zona 0x200) con lo que no es una explosión: el doble, sin la escala de la pieza.
+        let dano = if j.partida.tiene(crate::partida::Poder::Aquiles) && dano != 0 {
+            let zonas = j
+                .armas
+                .arma(&esc.armas)
+                .and_then(|d| d.partes.get(g.pieza))
+                .map_or(0, |p| p.zonas);
+            if zonas & 0x200 != 0 && g.tipo != crate::enemigo::tipo::EXPLOSION {
+                dano.wrapping_mul(2)
+            } else {
+                1
+            }
+        } else {
+            escalar(dano, g.clase)
+        };
+        let dano = self.dano_del_autor(g.autor, dano);
         // `Obj_Hurt` cuenta el golpe (`Player_CountHitTaken`) hasta que `Player_Die` le quita el
         // `onDamage` (el paso siguiente al de morir); los de una pieza (la explosión), solo si hacen
         // daño, y los de un proyectil, siempre.
-        if j.muerte <= 1 && (g.explosion.is_none() || dano != 0) {
+        if self.jugadores[i].muerte <= 1 && (g.explosion.is_none() || dano != 0) {
             self.estadisticas.recibidos += 1;
         }
         let j = &mut self.jugadores[i];
         j.causa = g.tipo;
+        let vivo = j.muerte == 0;
         j.herir(dano);
+        // `Obj_Hurt` de LEVEL2P: con varios jugadores, una baja al que mata a otro y una menos al
+        // que se mata.
+        if vivo && j.muerte > 0 && self.jugadores.len() > 1 {
+            match g.autor.map(usize::from) {
+                Some(a) if a == i => self.sumar_bajas(i, -1),
+                Some(a) => self.sumar_bajas(a, 1),
+                None => {}
+            }
+        }
+        let j = &mut self.jugadores[i];
         // `HitIndicator_Show` (`Obj_Hurt`): de dónde venía el causante, en el espacio de la vista;
         // también sin perder salud.
         // `rot.x` del jugador sigue el cabeceo de la vista (`Player_Control`, `Player_UpdateAim`).
@@ -2386,6 +2489,7 @@ impl Mundo {
                 carne: false,
                 culatazo: true,
                 cuerpo: true,
+                autor: Some(a as u8),
             },
         );
         if self.jugadores[v].vida != vida
@@ -2561,6 +2665,7 @@ impl Mundo {
                             culatazo: false,
                             cuerpo: true,
                             contado: false,
+                            autor: Some(i as u8),
                         },
                     );
                 }
@@ -2661,6 +2766,7 @@ impl Mundo {
                 cuerpo: false,
                 contado: false,
                 con_pieza: false,
+                autor: None,
             },
         );
         // El soldado deja de golpear con esa pieza.
@@ -2707,6 +2813,35 @@ fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
         carne: matches!(p.clase, Clase::Bala | Clase::Perdigon),
         culatazo: false,
         cuerpo: false,
+        autor: autor_de(p),
+    }
+}
+
+/// La velocidad `v` tras rebotar en un plano de normal `n` (1.15): en horizontal, con el rumbo en planta
+/// reflejado y la rapidez de antes.
+fn reflejar(v: Vec3Fx, n: [i16; 3]) -> Vec3Fx {
+    let (vx, vy, vz) = (i64::from(v.x.0), i64::from(v.y.0), i64::from(v.z.0));
+    let (nx, nz) = (i64::from(n[0]), i64::from(n[2]));
+    let punto = (vx * nx + vz * nz) >> 15;
+    let rx = vx - ((2 * punto * nx) >> 15);
+    let rz = vz - ((2 * punto * nz) >> 15);
+    let rapidez = crate::trig::isqrt((vx * vx + vy * vy + vz * vz) as u64) as i64;
+    let plano = crate::trig::isqrt((rx * rx + rz * rz) as u64) as i64;
+    if plano == 0 {
+        return Vec3Fx::new(Fx(-v.x.0), Fx(0), Fx(-v.z.0));
+    }
+    Vec3Fx::new(
+        Fx((rx * rapidez / plano) as i32),
+        Fx(0),
+        Fx((rz * rapidez / plano) as i32),
+    )
+}
+
+/// El jugador que disparó el proyectil `p`.
+fn autor_de(p: &Proyectil) -> Option<u8> {
+    match p.tirador {
+        Tirador::Jugador(i) => Some(i),
+        Tirador::Enemigo(_) => None,
     }
 }
 
@@ -3026,6 +3161,69 @@ mod tests {
         };
         assert_eq!(tiro, v(false, 0x64, 3, 0));
         assert_eq!(golpe, v(true, 0xFF, 2, 0));
+    }
+
+    #[test]
+    fn matar_a_otro_jugador_suma_una_baja() {
+        let esc = escenario();
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.add_jugador(inicio(1500, 2048));
+        m.paso(&esc, &[Comando::default(); 2]);
+        m.jugadores[1].vida = 0x1_0000;
+        disparar(&mut m, &esc, 30);
+        assert!(m.jugadores[1].muerte > 0);
+        assert_eq!(m.jugadores[0].partida.bajas, 1);
+        assert!(m.jugadores[0].partida.burla);
+        assert_eq!(m.jugadores[1].partida.bajas, 0);
+    }
+
+    #[test]
+    fn los_potenciadores_de_dano_y_aquiles() {
+        use crate::partida::Poder;
+        let esc = escenario();
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.add_jugador(inicio(1500, 2048));
+        m.paso(&esc, &[Comando::default(); 2]);
+        // Más daño con 1: el doble de los 0x20000 de cada bala.
+        m.conceder(0, Poder::MasDano, 1);
+        disparar(&mut m, &esc, 30);
+        let perdida = crate::armas::VIDA_MAX - m.jugadores[1].vida;
+        assert!(perdida > 0 && perdida % 0x4_0000 == 0, "{perdida:#x}");
+        // Con el talón de Aquiles (sin piezas del talón), cada golpe quita 1.
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.add_jugador(inicio(1500, 2048));
+        m.paso(&esc, &[Comando::default(); 2]);
+        m.jugadores[1]
+            .partida
+            .potenciadores
+            .push(crate::partida::Potenciador {
+                poder: Poder::Aquiles,
+                tiempo: 1000,
+            });
+        disparar(&mut m, &esc, 30);
+        let perdida = crate::armas::VIDA_MAX - m.jugadores[1].vida;
+        assert!((1..=30).contains(&perdida), "{perdida:#x}");
+    }
+
+    #[test]
+    fn el_rebote_refleja_en_planta_con_la_misma_rapidez() {
+        // Contra una pared que mira a −z, una bala que sube y va hacia +z sale hacia −z, plana.
+        let v = Vec3Fx::new(Fx(0x3_0000), Fx(-0x4_0000), Fx(0xC_0000));
+        let r = reflejar(v, [0, 0, -0x8000]);
+        assert_eq!(r.y.0, 0);
+        assert!(r.z.0 < 0 && r.x.0 > 0, "{r:?}");
+        let rapidez = |v: Vec3Fx| {
+            crate::trig::isqrt(
+                [v.x.0, v.y.0, v.z.0]
+                    .map(|c| i64::from(c) * i64::from(c))
+                    .iter()
+                    .sum::<i64>() as u64,
+            ) as i64
+        };
+        assert!((rapidez(r) - rapidez(v)).abs() <= 2);
     }
 
     #[test]

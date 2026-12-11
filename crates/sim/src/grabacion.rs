@@ -12,7 +12,7 @@ use crate::mundo::Mundo;
 
 /// Versión del formato de [`Grabacion`]. Sube cuando cambia el formato o la simulación de forma que
 /// las grabaciones viejas ya no dan lo mismo.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// Firma del principio de un archivo de grabación (`.opgrab`).
 const FIRMA: &[u8; 8] = b"OPGRAB\r\n";
@@ -33,6 +33,61 @@ pub struct Arranque {
     /// Con todas las armas del nivel cargadas al máximo (`CHEAT_AMMO`): sin él, una partida nueva
     /// empieza sin munición (`g_GameOpts.mis[].lv[].ammo` a −1).
     pub municion_llena: bool,
+    /// Las opciones de la partida (las de la pantalla de dos jugadores de la shell).
+    pub partida: OpcionesPartida,
+}
+
+/// Las opciones de la partida entre jugadores, las que LEVEL2P lee de la shell (`g_MultLimit`,
+/// `g_MultWeapons`, `g_MultChar1`/`2` y `g_GameOpts.cheatsOn`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpcionesPartida {
+    /// La opción de límites (`g_MultLimit`: índice de `g_KillLimits` y `g_TimeLimits`); sin ella, la
+    /// partida no acaba.
+    pub limite: Option<u8>,
+    /// El juego de armas (`g_MultWeapons`, 0 a 4: `Set1` a `Set5`), en los mapas de partida.
+    pub armas: u8,
+    /// Los personajes de los jugadores 0 y 1 (`g_MultChar1`, `g_MultChar2`: índices de `g_CharNames`),
+    /// en los mapas de partida. Los demás jugadores llevan el de su paridad.
+    pub personajes: [u8; 2],
+    /// Los trucos (`CHEAT_*`); solo cuenta [`truco::SOLTAR`].
+    pub trucos: u32,
+}
+
+/// Bits de [`OpcionesPartida::trucos`].
+pub mod truco {
+    /// `CHEAT_DROPS`: lo que suelta un jugador al morir es un potenciador al azar, de su dueño.
+    pub const SOLTAR: u32 = 0x1;
+}
+
+impl Default for OpcionesPartida {
+    /// Sin límites, el primer juego de armas, JIMMY contra GUNTHER y sin trucos.
+    fn default() -> Self {
+        Self {
+            limite: None,
+            armas: 0,
+            personajes: [1, 0],
+            trucos: 0,
+        }
+    }
+}
+
+/// [`Arranque`] de la versión 4, sin [`OpcionesPartida`].
+#[derive(Deserialize)]
+struct ArranqueV4 {
+    nivel: String,
+    semilla: u32,
+    jugadores: u8,
+    animacion: Option<u16>,
+    vista: Option<[i32; 5]>,
+    municion_llena: bool,
+}
+
+/// [`Grabacion`] de la versión 4.
+#[derive(Deserialize)]
+struct GrabacionV4 {
+    _version: u32,
+    arranque: ArranqueV4,
+    comandos: Vec<Vec<Comando>>,
 }
 
 /// Una grabación.
@@ -64,6 +119,28 @@ impl Grabacion {
         let datos = bytes
             .strip_prefix(FIRMA)
             .ok_or("no es una grabación (falta la firma OPGRAB)")?;
+        // La versión va la primera: las de la 4 se leen con su forma y pasan con las opciones de
+        // partida por defecto (la simulación de un jugador no ha cambiado).
+        let (version, _) = postcard::take_from_bytes::<u32>(datos)
+            .map_err(|e| format!("grabación dañada: {e}"))?;
+        if version == 4 {
+            let g: GrabacionV4 =
+                postcard::from_bytes(datos).map_err(|e| format!("grabación dañada: {e}"))?;
+            let a = g.arranque;
+            return Ok(Self {
+                version: VERSION,
+                arranque: Arranque {
+                    nivel: a.nivel,
+                    semilla: a.semilla,
+                    jugadores: a.jugadores,
+                    animacion: a.animacion,
+                    vista: a.vista,
+                    municion_llena: a.municion_llena,
+                    partida: OpcionesPartida::default(),
+                },
+                comandos: g.comandos,
+            });
+        }
         let g: Self = postcard::from_bytes(datos).map_err(|e| format!("grabación dañada: {e}"))?;
         if g.version != VERSION {
             return Err(format!(
@@ -177,6 +254,7 @@ mod tests {
             animacion: Some(4),
             vista: None,
             municion_llena: false,
+            partida: Default::default(),
         });
         for i in 0..50 {
             g.comandos.push(vec![

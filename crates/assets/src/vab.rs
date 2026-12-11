@@ -63,6 +63,20 @@ pub struct Vab {
 }
 
 impl Vab {
+    /// Un banco sin programas ni ondas: el hueco de un número de banco que no se carga.
+    pub fn vacio() -> Vab {
+        Vab {
+            version: 0,
+            id: 0,
+            file_size: 0,
+            volume: 0,
+            pan: 0,
+            programs: Vec::new(),
+            vags: Vec::new(),
+            size: 0,
+        }
+    }
+
     pub fn parse(data: &[u8]) -> Result<Vab, Error> {
         let mut r = Reader::new(data);
         if r.u32()? != MAGIC {

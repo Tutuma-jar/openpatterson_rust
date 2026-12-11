@@ -1,0 +1,1101 @@
+//! La partida entre jugadores de LEVEL2P (`level2p/powerup.c`, `level2p/player.c` y
+//! `level2p/main_loop.c`): las bajas, los límites y el fin de la partida, los potenciadores, lo que
+//! suelta el que muere, la reaparición en un punto de salida y la cola del locutor.
+//!
+//! El original es de dos jugadores; aquí, de los que haya. Donde el original mira «el otro
+//! jugador», aquí se mira su rival ([`Mundo::rival`]): con dos, el otro; con más, el más cercano en
+//! planta. Lo que es de la partida en sí (recogibles que caducan y reaparecen, potenciadores, lo que
+//! se suelta al morir, los puntos de salida y el locutor) solo corre en los mapas de partida
+//! ([`DefPartida::activa`]); las bajas, el marcador y los límites, con más de un jugador.
+
+use serde::{Deserialize, Serialize};
+
+use crate::comando::Comando;
+use crate::escenario::Escenario;
+use crate::fijo::{Angulo, Fx, Vec3Fx};
+use crate::mundo::Mundo;
+use crate::sonido::{Sonido, voz};
+
+/// Tipo de las entidades que son puntos de salida (`ETYPE_SPAWN`).
+pub const TIPO_SALIDA: u32 = 0xFD09_2133;
+/// Distancia en planta a los jugadores desde la que un punto de salida está lejos
+/// (`Player_PickSpawnPoint`: `0x07D00000`).
+pub const LEJOS_SALIDA: i32 = 2000;
+/// Pasos durante los que la primera baja no cuenta tras quedar por debajo de 0 (`Player_AddKills`).
+pub const ESPERA_BAJAS: u32 = 150;
+/// Pasos que se ve el nombre de lo cogido (`Powerup_Announce`) y el rechazo (`Powerup_ShowRefused`).
+pub const PASOS_ANUNCIO: u16 = 0x96;
+pub const PASOS_RECHAZO: u16 = 0x1E;
+/// Lo que dura un recogible de partida en el suelo sin cogerse (`Pickup_Create`: `life` 0x384).
+pub const VIDA_RECOGIBLE: u16 = 0x384;
+/// Cada cuántos pasos busca suelo el que cae (`Powerup_UpdateFalling`).
+pub const CADA_CAIDA: u32 = 0x20;
+/// Ranuras de potenciador por jugador (`PlayerCtl.powerups`).
+pub const RANURAS: usize = 4;
+/// Lo que empuja el potenciador de empujón por paso (`Obj_Move`).
+pub const EMPUJE: i32 = 0xA_0000;
+/// Los modelos de lo que suelta un jugador con el truco de soltar, según el dueño
+/// (`Player_DropPowerup`).
+pub const MODELOS_SUELTA: [u32; 2] = [0x7FC2_236C, 0xE6CB_72D6];
+
+/// Muestras del banco 0 de la partida (`SND0_*`).
+pub mod snd0 {
+    /// El salto con el potenciador del aire.
+    pub const AIRE: i16 = 0x2E;
+    /// El transporte, y la burla de la cruceta sin pulsar.
+    pub const TRANSPORTE: i16 = 0x35;
+    /// «contra» y «gana» del locutor.
+    pub const CONTRA: i16 = 0x36;
+    pub const GANA: i16 = 0x37;
+}
+
+/// Trucos de la partida (`CHEAT_*`, `g_GameOpts.cheatsOn`).
+pub mod truco {
+    /// Lo que suelta el que muere es un potenciador al azar (`CHEAT_DROPS`).
+    pub const SOLTAR: u32 = crate::grabacion::truco::SOLTAR;
+}
+
+/// Los potenciadores (`POWER_*`), en el orden de sus clases de recogible (de la 3 a la 15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Poder {
+    /// Dispara más deprisa («FIR»).
+    Cadencia,
+    /// Casi invulnerable salvo en el talón («ACH»).
+    Aquiles,
+    /// Sus balas rebotan («RFL»).
+    Rebote,
+    /// Hace más daño («DMX»).
+    MasDano,
+    /// El rival hace menos daño («DMD»).
+    MenosDano,
+    /// Salta y cae despacio («AIR»).
+    Aire,
+    /// Se queda con la munición mayor de las dos (no dura).
+    CambioMunicion,
+    /// El rival no anda («FRZ»).
+    Parado,
+    /// El rival anda más despacio («SLW»).
+    Lento,
+    /// Los mandos del rival, al revés («REV»).
+    Reves,
+    /// Los mandos del rival, al azar («RND»).
+    Azar,
+    /// Al rival lo empuja una fuerza («FRC»).
+    Empuje,
+    /// Con la acción salta a un punto de salida («BLK»).
+    Transporte,
+}
+
+impl Poder {
+    pub const TODOS: [Poder; 13] = [
+        Poder::Cadencia,
+        Poder::Aquiles,
+        Poder::Rebote,
+        Poder::MasDano,
+        Poder::MenosDano,
+        Poder::Aire,
+        Poder::CambioMunicion,
+        Poder::Parado,
+        Poder::Lento,
+        Poder::Reves,
+        Poder::Azar,
+        Poder::Empuje,
+        Poder::Transporte,
+    ];
+
+    /// El de la clase de recogible `clase` (`PickupKind.kind`, de 3 a 15).
+    pub fn de_clase(clase: u16) -> Option<Poder> {
+        Self::TODOS.get(usize::from(clase.checked_sub(3)?)).copied()
+    }
+
+    /// Su clase de recogible.
+    pub fn clase(self) -> u16 {
+        self as u16 + 3
+    }
+
+    /// Lo que dura (`Powerup_Init*`); el cambio de munición no dura.
+    pub fn duracion(self) -> i16 {
+        match self {
+            Poder::Rebote | Poder::Transporte => 0x708,
+            Poder::Parado | Poder::Reves | Poder::Azar => 0x258,
+            Poder::CambioMunicion => 0,
+            _ => 0x4B0,
+        }
+    }
+
+    /// Perjudica: va al rival del dueño del recogible (`Powerup_Grant`).
+    pub fn malo(self) -> bool {
+        matches!(
+            self,
+            Poder::MenosDano
+                | Poder::Parado
+                | Poder::Lento
+                | Poder::Reves
+                | Poder::Azar
+                | Poder::Empuje
+        )
+    }
+}
+
+/// Un potenciador en una ranura (`PowerupSlot`): su clase y lo que le queda (negativo: en pausa,
+/// mientras el jugador o su rival están muertos).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Potenciador {
+    pub poder: Poder,
+    pub tiempo: i16,
+}
+
+/// Los mandos cambiados por los potenciadores de mandos al revés o al azar (`CtlLoadSchemeAltered`).
+///
+/// El original reasigna los sticks y los botones de su esquema; aquí los ejes del comando hacen de
+/// sticks: el 3 es andar, el 2 de lado, el 1 el cabeceo y el 0 el giro (el esquema 0 del original).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MandosCambiados {
+    /// De qué eje sale andar, de lado, el cabeceo y el giro.
+    pub ejes: [u8; 4],
+    /// Andar, de lado y el giro, del revés (`inv`); el cabeceo, del revés (`flip`).
+    pub inv: bool,
+    pub flip: bool,
+}
+
+impl MandosCambiados {
+    /// Mandos al revés: todos los ejes del revés (el cabeceo, al contrario de como lo tenga el
+    /// jugador, que aquí es el normal).
+    pub const REVES: Self = Self {
+        ejes: [3, 2, 1, 0],
+        inv: true,
+        flip: true,
+    };
+
+    /// Mandos al azar: los cuatro ejes barajados sin repetir, y del revés o no al azar.
+    pub fn azar(rand: &mut crate::rand::Rand) -> Self {
+        let flip = rand.rand() & 1 != 0;
+        let inv = rand.rand() & 1 != 0;
+        let andar = (rand.rand() & 3) as u8;
+        let lado = loop {
+            let k = (rand.rand() & 3) as u8;
+            if k != andar {
+                break k;
+            }
+        };
+        let cabeceo = loop {
+            let k = (rand.rand() & 3) as u8;
+            if k != andar && k != lado {
+                break k;
+            }
+        };
+        let giro = loop {
+            let k = (rand.rand() & 3) as u8;
+            if k != andar && k != lado && k != cabeceo {
+                break k;
+            }
+        };
+        Self {
+            ejes: [andar, lado, cabeceo, giro],
+            inv,
+            flip,
+        }
+    }
+
+    /// El comando `c` con los mandos cambiados. El ratón (que el original no tiene) gira y cabecea
+    /// del revés si su eje lo está.
+    pub fn aplicar(&self, c: Comando) -> Comando {
+        let ejes = [c.girar, c.mirar, c.lateral, c.andar];
+        let eje = |k: u8, rev: bool| {
+            let v = ejes[usize::from(k & 3)];
+            if rev { v.saturating_neg() } else { v }
+        };
+        Comando {
+            andar: eje(self.ejes[0], self.inv),
+            lateral: eje(self.ejes[1], self.inv),
+            mirar: eje(self.ejes[2], self.flip),
+            girar: eje(self.ejes[3], self.inv),
+            guinada: if self.inv {
+                c.guinada.wrapping_neg()
+            } else {
+                c.guinada
+            },
+            cabeceo: if self.flip {
+                c.cabeceo.wrapping_neg()
+            } else {
+                c.cabeceo
+            },
+            ..c
+        }
+    }
+}
+
+/// El texto que se le enseña a un jugador al coger algo (`Powerup_Announce`) o al no poder
+/// quedárselo (`Powerup_ShowRefused`), con sus pasos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Anuncio {
+    /// La clase de recogible (índice en [`Escenario::recogibles`]) cuyo nombre sale; ninguna, el
+    /// rechazo («WAITING FOR OPPONENT»).
+    pub clase: Option<u8>,
+    /// Dónde, en la pantalla de 512×240: baja y va a la derecha una fila por potenciador.
+    pub x: i16,
+    pub y: i16,
+    /// Pasos desde que salió y los que dura.
+    pub pasos: u16,
+    pub dura: u16,
+}
+
+/// Lo de la partida que es de cada jugador (`PlayerCtl` de LEVEL2P).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DelJugador {
+    /// Las bajas (`kills`): +1 por cada rival que mata, −1 por matarse; nunca menos de 0.
+    pub bajas: i16,
+    /// Hasta qué paso la primera baja no cuenta tras quedar por debajo de 0 (`killsBlockUntil`).
+    pub bloqueo: u32,
+    /// Puede burlarse (`PL_CAN_TAUNT`): ha sumado una baja y no ha reaparecido su rival.
+    pub burla: bool,
+    /// Sus potenciadores, como mucho [`RANURAS`].
+    pub potenciadores: Vec<Potenciador>,
+    /// Los parámetros de los que lo tienen (`fireShift`, `damageUpShift`, `damageDownShift`,
+    /// `slowShift`).
+    pub cadencia: u8,
+    pub mas_dano: u8,
+    pub menos_dano: u8,
+    pub lento: u8,
+    /// Los mandos cambiados, si los tiene.
+    pub mandos: Option<MandosCambiados>,
+    /// La dirección del empujón de este paso (`g_PushDir` si tiene el empujón; 0, ninguna).
+    pub empuje: u8,
+    /// Enseña el marcador (`scoreShown`).
+    pub marcador: bool,
+    /// El texto de lo último que ha cogido o del rechazo.
+    pub anuncio: Option<Anuncio>,
+    /// Ha saltado con el potenciador del aire en este paso: suena (solo salida).
+    #[serde(skip)]
+    pub salto_aire: bool,
+}
+
+impl DelJugador {
+    /// Tiene el potenciador `p` (`powerFlags`).
+    pub fn tiene(&self, p: Poder) -> bool {
+        self.potenciadores.iter().any(|x| x.poder == p)
+    }
+
+    /// La velocidad `v` con el potenciador de lentitud (`>> slowShift`).
+    pub(crate) fn lento(&self, v: i32) -> i32 {
+        if self.tiene(Poder::Lento) {
+            v >> self.lento
+        } else {
+            v
+        }
+    }
+}
+
+/// Lo fijo de la partida que da el nivel.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DefPartida {
+    /// El nivel es un mapa de partida (los de la misión 12, que carga LEVEL2P).
+    pub activa: bool,
+    /// Los límites de bajas y de tiempo (en pasos) de cada opción de la partida (`g_MultLimit`;
+    /// −1, sin límite).
+    pub limites_bajas: [i32; 8],
+    pub limites_tiempo: [i32; 8],
+    /// Los puntos de salida (`ETYPE_SPAWN`), en el orden de las entidades.
+    pub salidas: Vec<Salida>,
+}
+
+/// Un punto de salida: dónde y hacia dónde.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Salida {
+    pub pos: [i16; 3],
+    pub rot: [i16; 3],
+}
+
+/// Una voz de la cola del locutor (`SoundQueueEntry`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct VozLocutor {
+    /// Pasos que espera desde que acaba la anterior; negativo, suena sin esperar a que acabe.
+    pub retardo: i32,
+    pub banco: i16,
+    pub muestra: i16,
+    pub volumen: i32,
+    pub tono: i32,
+    pub tono_azar: i32,
+}
+
+/// La cola del locutor (`g_SoundQueue`): ocho voces en círculo que suenan una tras otra.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Locutor {
+    pub voces: [Option<VozLocutor>; 8],
+    pub cabeza: u8,
+    pub cola: u8,
+    /// Ya cuenta el retardo de la voz de la cabeza, hasta el paso `cuando`.
+    pub esperando: bool,
+    pub cuando: u32,
+    /// La voz que suena acaba en este paso (`g_SoundQueueVoice`).
+    pub sonando: Option<u32>,
+}
+
+impl Locutor {
+    /// `SoundQueue_Push`: no mira si está llena.
+    pub fn meter(&mut self, v: VozLocutor) {
+        self.voces[usize::from(self.cola & 7)] = Some(v);
+        self.cola = (self.cola + 1) & 7;
+    }
+}
+
+/// Lo de la partida que cambia.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Partida {
+    /// Los límites de bajas y de tiempo (`g_MatchKillLimit`, `g_MatchTimeLimit`; −1, ninguno).
+    pub limite_bajas: i32,
+    pub limite_tiempo: i32,
+    /// Acabada (`g_MatchOver`): ya no se cuentan bajas y SELECT sale.
+    pub acabada: bool,
+    /// Los trucos ([`truco`]).
+    pub trucos: u32,
+    /// El dueño de lo último que se soltó (`g_pDropOwner`).
+    pub dueno_suelta: Option<u8>,
+    /// Hacia dónde empuja el empujón (`g_PushDir`: 2 a 5; 0, ninguno).
+    pub empuje: u8,
+    pub locutor: Locutor,
+    /// Ya ha anunciado el comienzo.
+    pub empezada: bool,
+}
+
+impl Default for Partida {
+    fn default() -> Self {
+        Self {
+            limite_bajas: -1,
+            limite_tiempo: -1,
+            acabada: false,
+            trucos: 0,
+            dueno_suelta: None,
+            empuje: 0,
+            locutor: Locutor::default(),
+            empezada: false,
+        }
+    }
+}
+
+/// Distancia aproximada en planta (`Vec_ApproxDistXZ`): la suma de las dos menos la mitad de la
+/// menor, en 16.16.
+pub(crate) fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
+    let dx = b.x.0.wrapping_sub(a.x.0).wrapping_abs();
+    let dz = b.z.0.wrapping_sub(a.z.0).wrapping_abs();
+    dx.wrapping_add(dz).wrapping_sub(dx.min(dz) >> 1)
+}
+
+impl Mundo {
+    /// Pone los límites y los trucos de la partida de las opciones `o`.
+    pub fn configurar_partida(&mut self, esc: &Escenario, o: &crate::OpcionesPartida) {
+        let p = &mut self.partida;
+        p.trucos = o.trucos;
+        (p.limite_bajas, p.limite_tiempo) = match o.limite.map(usize::from) {
+            Some(k) if k < 8 => (esc.partida.limites_bajas[k], esc.partida.limites_tiempo[k]),
+            _ => (-1, -1),
+        };
+    }
+
+    /// El rival del jugador `i`: con dos, el otro; con más, el más cercano en planta (con empate, el
+    /// primero). Ninguno si juega solo.
+    pub fn rival(&self, i: usize) -> Option<usize> {
+        let p = self.pos_jugador(i);
+        (0..self.jugadores.len())
+            .filter(|&k| k != i)
+            .min_by_key(|&k| distancia_xz(p, self.pos_jugador(k)))
+    }
+
+    /// Al empezar el paso: la cola del locutor (`SoundQueue_Update`, antes de contar el paso) y, en el
+    /// primero de un mapa de partida, el anuncio del comienzo (`AnnounceMatchStart`).
+    pub(crate) fn partida_antes(&mut self, esc: &Escenario) {
+        if esc.partida.activa && !self.partida.empezada {
+            self.partida.empezada = true;
+            let l = &mut self.partida.locutor;
+            l.meter(voz_locutor(0x19, 4, 5, 0x1_0000, 0x1_0000, 0));
+            l.meter(voz_locutor(0, 0, snd0::CONTRA, 0x1_0000, 0x1_0000, 0));
+            l.meter(voz_locutor(0, 5, 5, 0x1_0000, 0x1_0000, 0));
+        }
+        let paso = self.paso;
+        let l = &mut self.partida.locutor;
+        if l.sonando.is_some_and(|h| paso >= h) {
+            l.sonando = None;
+        }
+        if l.cabeza == l.cola || l.sonando.is_some() {
+            return;
+        }
+        let Some(v) = l.voces[usize::from(l.cabeza)] else {
+            return;
+        };
+        if !l.esperando {
+            l.esperando = true;
+            l.cuando = paso.wrapping_add_signed(v.retardo);
+            return;
+        }
+        if paso < l.cuando {
+            return;
+        }
+        l.voces[usize::from(l.cabeza)] = None;
+        l.cabeza = (l.cabeza + 1) & 7;
+        l.esperando = false;
+        let dura = esc.duracion(v.banco, v.muestra, v.tono);
+        l.sonando = (dura > 0).then(|| paso.wrapping_add(dura));
+        if let Some(n) = &mut l.voces[usize::from(l.cabeza)]
+            && n.retardo < 0
+        {
+            l.sonando = None;
+            n.retardo = -n.retardo;
+        }
+        let s = Sonido::new(v.banco, v.muestra, None, Vec3Fx::CERO, v.volumen)
+            .tono(v.tono, v.tono_azar)
+            .banderas(voz::PLANO);
+        self.sonar(esc, s);
+    }
+
+    /// `Player_AddKills`: suma `n` bajas al jugador `i`.
+    pub(crate) fn sumar_bajas(&mut self, i: usize, n: i16) {
+        if self.partida.acabada {
+            return;
+        }
+        let paso = self.paso;
+        let Some(j) = self.jugadores.get_mut(i) else {
+            return;
+        };
+        let p = &mut j.partida;
+        if p.bajas == 0 && (paso.wrapping_sub(p.bloqueo) as i32) < 0 && n > 0 {
+            p.bloqueo = paso;
+        } else {
+            p.bajas = p.bajas.wrapping_add(n);
+            if n > 0 {
+                p.burla = true;
+            } else if p.bajas < 0 {
+                p.bajas = 0;
+                p.bloqueo = paso.wrapping_add(ESPERA_BAJAS);
+            }
+        }
+        let bajas = p.bajas;
+        if self.partida.limite_bajas != -1
+            && bajas as i32 as u32 >= self.partida.limite_bajas as u32
+        {
+            self.resultados();
+        }
+    }
+
+    /// `Match_ShowResults`: la partida acaba y el locutor dice quién gana (`AnnounceLeader`, con los
+    /// dos primeros jugadores, de los que hay voz).
+    fn resultados(&mut self) {
+        if self.partida.acabada {
+            return;
+        }
+        for j in &mut self.jugadores {
+            j.partida.marcador = false;
+        }
+        let bajas = |k: usize| self.jugadores.get(k).map_or(0, |j| j.partida.bajas);
+        let (a, b) = (bajas(0), bajas(1));
+        let (gana, pierde) = match a.cmp(&b) {
+            std::cmp::Ordering::Greater => (4, 5),
+            std::cmp::Ordering::Less => (5, 4),
+            std::cmp::Ordering::Equal => (0, 0),
+        };
+        if gana != 0 && self.jugadores.len() > 1 {
+            let l = &mut self.partida.locutor;
+            l.meter(voz_locutor(0x19, gana, 5, 0x1_0000, 0x1_0000, 0));
+            l.meter(voz_locutor(0, 0, snd0::GANA, 0x1_0000, 0x1_0000, 0));
+            l.meter(voz_locutor(0, pierde, 5, 0x1_0000, 0x1_0000, 0));
+        }
+        self.partida.acabada = true;
+    }
+
+    /// Lo de la partida de cada jugador antes de su paso: los mandos cambiados, la cadencia de tiro
+    /// y el empujón. Devuelve el comando con el que se mueve.
+    pub(crate) fn partida_mandos(&mut self, i: usize, c: Comando) -> Comando {
+        let empuje = self.partida.empuje;
+        let j = &mut self.jugadores[i];
+        let p = &mut j.partida;
+        p.salto_aire = false;
+        p.empuje = if p.tiene(Poder::Empuje) { empuje } else { 0 };
+        j.armas.cadencia = p.tiene(Poder::Cadencia).then_some(p.cadencia);
+        match p.mandos {
+            Some(m) => m.aplicar(c),
+            None => c,
+        }
+    }
+
+    /// Lo de la partida tras el paso de los jugadores: los que acaban de morir
+    /// (`Player_StartDeath`), los que vuelven (`Player_Reset` y `Player_PickSpawnPoint`), las burlas
+    /// y el transporte con la acción, y la cuenta de los potenciadores (`Powerups_Update`).
+    pub(crate) fn partida_jugadores(&mut self, esc: &Escenario, sucesos: &[SucesoJugador]) {
+        let activa = esc.partida.activa;
+        for s in sucesos {
+            match *s {
+                SucesoJugador::Muere(i, pos) => self.empezar_muerte(esc, i, pos),
+                SucesoJugador::Vuelve(i, pos) => {
+                    self.reiniciar_potenciadores(i);
+                    if let Some(r) = self.rival(i) {
+                        self.jugadores[r].partida.burla = false;
+                    }
+                    if activa {
+                        self.elegir_salida(esc, i, pos);
+                    }
+                }
+                SucesoJugador::Accion { jugador, burla } => {
+                    if burla {
+                        self.burla(jugador);
+                    }
+                    if activa && self.jugadores[jugador].partida.tiene(Poder::Transporte) {
+                        let h = self.jugadores[jugador].entidad;
+                        let pos = self.pos_jugador(jugador);
+                        let s = Sonido::new(0, snd0::TRANSPORTE, Some(h), pos, 0x1_0000)
+                            .tono(0x8000, 0x1999);
+                        self.sonar(esc, s);
+                        self.elegir_salida(esc, jugador, pos);
+                    }
+                }
+            }
+        }
+        for i in 0..self.jugadores.len() {
+            if self.jugadores[i].partida.salto_aire {
+                let h = self.jugadores[i].entidad;
+                let pos = self.pos_jugador(i);
+                let s = Sonido::new(0, snd0::AIRE, Some(h), pos, 0x2_0000).tono(0x8000, 0x1999);
+                self.sonar(esc, s);
+            }
+            self.contar_potenciadores(i, false);
+            let p = &mut self.jugadores[i].partida;
+            if let Some(a) = &mut p.anuncio {
+                a.pasos += 1;
+                if a.pasos >= a.dura {
+                    p.anuncio = None;
+                }
+            }
+        }
+        // `MainLoop`: con límite de tiempo, al llegar a él, los resultados.
+        if !self.partida.acabada
+            && self.partida.limite_tiempo != -1
+            && self.paso >= self.partida.limite_tiempo as u32
+        {
+            self.resultados();
+        }
+    }
+
+    /// `Player_StartDeath` del jugador `i`, muerto en `pos`: el marcador de todos los que lo
+    /// enseñan y el suyo, lo que suelta, la pausa de los potenciadores de su rival y su grito.
+    fn empezar_muerte(&mut self, esc: &Escenario, i: usize, pos: Vec3Fx) {
+        if esc.partida.activa {
+            self.soltar_al_morir(esc, i, pos);
+        }
+        self.jugadores[i].partida.marcador = true;
+        if let Some(r) = self.rival(i) {
+            for x in &mut self.jugadores[r].partida.potenciadores {
+                if x.tiempo > 0 {
+                    x.tiempo = -x.tiempo;
+                }
+            }
+        }
+        // El grito, en la voz de su personaje (los bancos 4 y 5, de los dos primeros jugadores).
+        if esc.partida.activa && i < 2 {
+            let h = self.jugadores[i].entidad;
+            let n = 3 + self.rand.hasta(2) as i16;
+            let s = Sonido::new(4 + i as i16, n, Some(h), pos, 0x2_0000).tono(0x8000, 0x1999);
+            self.sonar(esc, s);
+        }
+    }
+
+    /// `Player_Reset` de LEVEL2P: los potenciadores que corren del jugador `i` se acaban y los que
+    /// estaban en pausa, suyos y de su rival, vuelven a contar; fuera el marcador.
+    fn reiniciar_potenciadores(&mut self, i: usize) {
+        self.contar_potenciadores(i, true);
+        let reanudar = |j: &mut crate::Jugador| {
+            for x in &mut j.partida.potenciadores {
+                if x.tiempo < 0 {
+                    x.tiempo = -x.tiempo;
+                }
+            }
+        };
+        reanudar(&mut self.jugadores[i]);
+        if let Some(r) = self.rival(i) {
+            reanudar(&mut self.jugadores[r]);
+        }
+        self.jugadores[i].partida.marcador = false;
+    }
+
+    /// `Powerups_Update`: descuenta los potenciadores que corren del jugador `i` y quita los que se
+    /// acaban o, con `todos`, todos los que corren; el último ocupa el hueco del que se quita.
+    fn contar_potenciadores(&mut self, i: usize, todos: bool) {
+        let mut k = 0;
+        while k < self.jugadores[i].partida.potenciadores.len() {
+            let p = &mut self.jugadores[i].partida.potenciadores[k];
+            if p.tiempo >= 0 {
+                p.tiempo -= 1;
+                if todos || p.tiempo == 0 {
+                    let poder = p.poder;
+                    self.jugadores[i].partida.potenciadores.swap_remove(k);
+                    self.acabar_potenciador(i, poder);
+                    continue;
+                }
+            }
+            k += 1;
+        }
+    }
+
+    /// `Powerup_Expire`: deshace el efecto del potenciador `p` del jugador `i`.
+    fn acabar_potenciador(&mut self, i: usize, p: Poder) {
+        match p {
+            Poder::Reves | Poder::Azar => self.jugadores[i].partida.mandos = None,
+            // El empujón se apaga si ningún otro lo tiene.
+            Poder::Empuje => {
+                let otro = self
+                    .jugadores
+                    .iter()
+                    .enumerate()
+                    .any(|(k, j)| k != i && j.partida.tiene(Poder::Empuje));
+                if !otro {
+                    self.partida.empuje = 0;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `Powerup_Grant`: apunta el potenciador `p` (con el parámetro `param`) al dueño `dueno` del
+    /// recogible o, si perjudica, a su rival. Si ya tiene uno de esa clase, lo renueva en su ranura;
+    /// si no y las 4 están ocupadas, no se lo da. Si él o su rival están muertos, empieza en pausa.
+    /// Devuelve a quién se lo ha dado.
+    pub(crate) fn conceder(&mut self, dueno: usize, p: Poder, param: u8) -> Option<usize> {
+        let a = if p.malo() { self.rival(dueno)? } else { dueno };
+        let k = {
+            let lista = &self.jugadores[a].partida.potenciadores;
+            match lista.iter().position(|x| x.poder == p) {
+                Some(k) => k,
+                None if lista.len() < RANURAS => lista.len(),
+                None => return None,
+            }
+        };
+        match p {
+            Poder::Reves => self.jugadores[a].partida.mandos = Some(MandosCambiados::REVES),
+            Poder::Azar => {
+                self.jugadores[a].partida.mandos = Some(MandosCambiados::azar(&mut self.rand))
+            }
+            Poder::Empuje => self.partida.empuje = (self.rand.rand() & 3) as u8 + 2,
+            _ => {}
+        }
+        let muerto = self.jugadores[a].muerte > 0
+            || self.rival(a).is_some_and(|r| self.jugadores[r].muerte > 0);
+        let d = &mut self.jugadores[a].partida;
+        match p {
+            Poder::Cadencia => d.cadencia = param,
+            Poder::MasDano => d.mas_dano = param,
+            Poder::MenosDano => d.menos_dano = param,
+            Poder::Lento => d.lento = param,
+            _ => {}
+        }
+        let tiempo = if muerto { -p.duracion() } else { p.duracion() };
+        let x = Potenciador { poder: p, tiempo };
+        if k == d.potenciadores.len() {
+            d.potenciadores.push(x);
+        } else {
+            d.potenciadores[k] = x;
+        }
+        Some(a)
+    }
+
+    /// `Player_PickSpawnPoint`: el jugador `i` (que estaba en `desde`) pasa a un punto de salida al
+    /// azar de los que quedan a 2000 o más en planta de todos los jugadores o, si no hay ninguno, al
+    /// primero; posado en el suelo y mirando como él. Sin puntos de salida, a su inicio.
+    fn elegir_salida(&mut self, esc: &Escenario, i: usize, desde: Vec3Fx) {
+        let salidas = &esc.partida.salidas;
+        if salidas.is_empty() {
+            return;
+        }
+        let otros: Vec<Vec3Fx> = (0..self.jugadores.len())
+            .map(|k| if k == i { desde } else { self.pos_jugador(k) })
+            .collect();
+        let lejos = |s: &Salida| {
+            let v = Vec3Fx::de_unidades(s.pos);
+            otros
+                .iter()
+                .all(|&o| distancia_xz(v, o) >= LEJOS_SALIDA << 16)
+        };
+        let n = salidas.iter().filter(|s| lejos(s)).count() as i32;
+        let mut elegido = self.rand.hasta(n);
+        let Some(s) = salidas.iter().find(|s| {
+            if n == 0 || lejos(s) {
+                if elegido == 0 {
+                    return true;
+                }
+                elegido -= 1;
+            }
+            false
+        }) else {
+            return;
+        };
+        let mut pos = Vec3Fx::de_unidades(s.pos);
+        if let Some(f) = crate::suelo::suelo(esc, pos) {
+            pos.y = Fx::ent(f.altura);
+        }
+        let rot = s.rot.map(|r| Angulo::de_unidades(i32::from(r)));
+        let j = &mut self.jugadores[i];
+        let Some(e) = self.entidades.get_mut(j.entidad) else {
+            return;
+        };
+        e.pos = pos;
+        e.rot[1] = rot[1];
+        j.cabeceo = rot[0];
+        j.pos_segura = pos;
+        j.suelo_y = pos.y;
+        j.vel = Vec3Fx::CERO;
+        j.mov = Vec3Fx::CERO;
+    }
+
+    /// `Player_Taunt`: la burla según la cruceta (aquí, los ejes de andar y de lado del comando sin
+    /// cambiar), por la cola del locutor con la voz del rival.
+    fn burla(&mut self, i: usize) {
+        let c = self.jugadores[i].previo;
+        // La voz del rival (`(pad ^ 1) + 4`): cada jugador tiene la del personaje de su paridad.
+        let otro = self.rival(i).unwrap_or(i ^ 1) as i16 % 2 + 4;
+        let k = if c.lateral < 0 {
+            4
+        } else if c.lateral > 0 {
+            3
+        } else if c.andar > 0 {
+            1
+        } else if c.andar < 0 {
+            5
+        } else {
+            2
+        };
+        let l = &mut self.partida.locutor;
+        match k {
+            1 => l.meter(voz_locutor(0, otro, 5, 0x2_0000, 0x1_6666, 0)),
+            2 => {
+                l.meter(voz_locutor(0, 0, snd0::TRANSPORTE, 0x2_0000, 0x7333, 0));
+                l.meter(voz_locutor(
+                    -0x1D,
+                    0,
+                    snd0::TRANSPORTE,
+                    0x2_0000,
+                    0x8CCC,
+                    0x666,
+                ));
+            }
+            3 => {
+                l.meter(voz_locutor(0, otro, 5, 0x2_0000, 0x1_1999, 0));
+                l.meter(voz_locutor(3, 0, 0xC, 0x2_0000, 0x1_4CCC, 0));
+                l.meter(voz_locutor(-4, 0, 0xD, 0x2_0000, 0x1_4CCC, 0));
+                l.meter(voz_locutor(2, 0, 0xD, 0x2_0000, 0x1_8000, 0));
+            }
+            4 => {
+                l.meter(voz_locutor(0, otro, 5, 0x2_0000, 0x1_1999, 0));
+                l.meter(voz_locutor(6, 0, snd0::TRANSPORTE, 0x2_0000, 0x7333, 0));
+                l.meter(voz_locutor(
+                    -0x1E,
+                    0,
+                    snd0::TRANSPORTE,
+                    0x2_0000,
+                    0x8CCC,
+                    0x666,
+                ));
+            }
+            _ => l.meter(voz_locutor(0, otro, 5, 0x2_0000, 0xB333, 0)),
+        }
+        self.jugadores[i].partida.burla = false;
+    }
+
+    /// Puede burlarse con la acción (`Player_Update`): si puede (`PL_CAN_TAUNT`) o, acabada la
+    /// partida, si va por delante de su rival.
+    pub(crate) fn puede_burlarse(&self, i: usize) -> bool {
+        let p = &self.jugadores[i].partida;
+        p.burla
+            || (self.partida.acabada
+                && self
+                    .rival(i)
+                    .is_some_and(|r| self.jugadores[r].partida.bajas < p.bajas))
+    }
+
+    /// `Player_DropPowerup`: lo que suelta el jugador `i` al morir en `pos`: la munición que llevaba
+    /// o, con el truco de soltar, un potenciador al azar (1 de cada 32, la munición). El dueño
+    /// empieza siendo su rival y luego va pasando de un jugador al siguiente.
+    fn soltar_al_morir(&mut self, esc: &Escenario, i: usize, pos: Vec3Fx) {
+        use crate::recogible::Efecto;
+        let trucos = self.partida.trucos & truco::SOLTAR != 0;
+        let clase = if trucos {
+            let poder = match self.rand.rand() & 0x1F {
+                0 | 14 => Some(Poder::Cadencia),
+                1 | 15 => Some(Poder::Aquiles),
+                2 | 16 | 27 => Some(Poder::Rebote),
+                3 | 17 | 20 => Some(Poder::MasDano),
+                4 | 18 => Some(Poder::MenosDano),
+                5 | 19 | 28 => Some(Poder::Aire),
+                6 => Some(Poder::CambioMunicion),
+                7 | 21 => Some(Poder::Parado),
+                8 | 22 | 29 => Some(Poder::Lento),
+                9 | 23 => Some(Poder::Reves),
+                10 | 24 | 31 => Some(Poder::Azar),
+                11 | 25 => Some(Poder::Empuje),
+                12 | 26 | 30 => Some(Poder::Transporte),
+                _ => None,
+            };
+            esc.recogibles.iter().position(|c| match (c.efecto, poder) {
+                (Efecto::Potenciador(p, _), Some(q)) => p == q,
+                (Efecto::Suelta, None) => true,
+                _ => false,
+            })
+        } else {
+            esc.recogibles
+                .iter()
+                .position(|c| c.efecto == Efecto::Suelta)
+        };
+        let n = self.jugadores.len();
+        let dueno = match self.partida.dueno_suelta {
+            Some(d) => (usize::from(d) + 1) % n.max(1),
+            None => self.rival(i).unwrap_or(i),
+        };
+        self.partida.dueno_suelta = Some(dueno as u8);
+        let Some(clase) = clase else {
+            return;
+        };
+        let a = &self.jugadores[i].armas;
+        let suelta = esc.recogibles[clase].efecto == Efecto::Suelta;
+        let municion: Vec<(u8, i16)> = if suelta {
+            (0..esc.armas.len().min(RANURAS))
+                .map(|r| {
+                    let m = a.municion.get(r).copied().unwrap_or(-1);
+                    let c = a.cargador.get(r).copied().unwrap_or(0);
+                    let t = m.wrapping_add(c);
+                    if t > 0 { (r as u8, t) } else { (0, 0) }
+                })
+                .chain(std::iter::repeat((0, 0)))
+                .take(RANURAS)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let modelo = trucos.then(|| MODELOS_SUELTA[dueno.min(1)]);
+        let u = [pos.x.0 >> 16, pos.y.0 >> 16, pos.z.0 >> 16].map(|c| c as i16);
+        if let Some(r) = self.poner_recogible_partida(esc, clase as u8, u, [Angulo(0); 3], None) {
+            let r = &mut self.recogibles[r];
+            r.dueno = Some(dueno as u8);
+            r.suelta = municion;
+            if modelo.is_some() {
+                r.modelo = modelo;
+            }
+        }
+    }
+}
+
+/// Lo que pasa a un jugador en su paso que la partida tiene que atender después.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SucesoJugador {
+    /// Acaba de morir (el paso de `Player_Die`), donde estaba.
+    Muere(usize, Vec3Fx),
+    /// Ha vuelto (`Player_NewLife`), desde donde estaba muerto.
+    Vuelve(usize, Vec3Fx),
+    /// Ha pulsado la acción vivo: se burla si puede y el cargador no se puede recargar.
+    Accion { jugador: usize, burla: bool },
+}
+
+/// Una voz para la cola del locutor (los argumentos de `SoundQueue_Push` que se usan).
+fn voz_locutor(
+    retardo: i32,
+    banco: i16,
+    muestra: i16,
+    volumen: i32,
+    tono: i32,
+    tono_azar: i32,
+) -> VozLocutor {
+    VozLocutor {
+        retardo,
+        banco,
+        muestra,
+        volumen,
+        tono,
+        tono_azar,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::comando::Comando;
+    use crate::jugador::Inicio;
+    use crate::recogible::{ClaseRecogible, Efecto};
+    use crate::suelo::pruebas::{suelo_plano, zona};
+
+    fn escenario() -> Escenario {
+        Escenario {
+            zonas: vec![zona(
+                [-5000, -5000, 5000, 5000],
+                &suelo_plano(-5000, -5000, 5000, 5000, 0),
+            )],
+            armas: crate::armas::pruebas::ranuras(),
+            recogibles: vec![ClaseRecogible {
+                tipo: 0x10,
+                modelo: None,
+                efecto: Efecto::Potenciador(Poder::MasDano, 1),
+                centro: [0, -20, 0],
+                radio: 30,
+                cantidad: 0,
+                anuncio: -1,
+            }],
+            partida: DefPartida {
+                activa: true,
+                limites_bajas: [3; 8],
+                limites_tiempo: [-1; 8],
+                salidas: vec![
+                    Salida {
+                        pos: [0, 0, 0],
+                        rot: [0; 3],
+                    },
+                    Salida {
+                        pos: [4000, 0, 4000],
+                        rot: [0; 3],
+                    },
+                ],
+            },
+            ..Default::default()
+        }
+    }
+
+    fn mundo(esc: &Escenario) -> Mundo {
+        let mut m = Mundo::new(1);
+        for x in [0, 3000] {
+            m.add_jugador(Inicio {
+                pos: Vec3Fx::de_unidades([x, 0, 0]),
+                guinada: Angulo(0),
+                cabeceo: Angulo(0),
+            });
+        }
+        m.paso(esc, &[Comando::default(); 2]);
+        m
+    }
+
+    #[test]
+    fn las_bajas_y_el_limite() {
+        let esc = escenario();
+        let mut m = mundo(&esc);
+        m.configurar_partida(
+            &esc,
+            &crate::OpcionesPartida {
+                limite: Some(0),
+                ..Default::default()
+            },
+        );
+        assert_eq!(m.partida.limite_bajas, 3);
+        m.sumar_bajas(0, 1);
+        assert_eq!(m.jugadores[0].partida.bajas, 1);
+        assert!(m.jugadores[0].partida.burla);
+        // Matarse a sí mismo con 0 se queda en 0 y la primera baja siguiente no cuenta.
+        m.sumar_bajas(1, -1);
+        assert_eq!(m.jugadores[1].partida.bajas, 0);
+        m.sumar_bajas(1, 1);
+        assert_eq!(m.jugadores[1].partida.bajas, 0);
+        m.sumar_bajas(1, 1);
+        assert_eq!(m.jugadores[1].partida.bajas, 1);
+        // Al límite, la partida acaba y no se cuentan más.
+        m.sumar_bajas(0, 1);
+        assert!(!m.partida.acabada);
+        m.sumar_bajas(0, 1);
+        assert!(m.partida.acabada);
+        m.sumar_bajas(0, 1);
+        assert_eq!(m.jugadores[0].partida.bajas, 3);
+        // El locutor anuncia al que va delante.
+        assert_ne!(m.partida.locutor.cabeza, m.partida.locutor.cola);
+    }
+
+    #[test]
+    fn los_potenciadores_van_al_dueno_o_al_rival_y_caben_cuatro() {
+        let esc = escenario();
+        let mut m = mundo(&esc);
+        assert_eq!(m.conceder(0, Poder::MasDano, 2), Some(0));
+        assert_eq!(m.jugadores[0].partida.mas_dano, 2);
+        // Los malos, al rival.
+        assert_eq!(m.conceder(0, Poder::Lento, 1), Some(1));
+        assert!(m.jugadores[1].partida.tiene(Poder::Lento));
+        for p in [Poder::Cadencia, Poder::Rebote, Poder::Aire] {
+            assert_eq!(m.conceder(0, p, 1), Some(0));
+        }
+        assert_eq!(m.conceder(0, Poder::Aquiles, 0), None);
+        // El que ya tiene se renueva en su ranura.
+        m.jugadores[0].partida.potenciadores[0].tiempo = 5;
+        assert_eq!(m.conceder(0, Poder::MasDano, 2), Some(0));
+        assert_eq!(
+            m.jugadores[0].partida.potenciadores[0].tiempo,
+            Poder::MasDano.duracion()
+        );
+        // Se acaban al llegar a 0.
+        m.jugadores[0].partida.potenciadores[0].tiempo = 1;
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert!(!m.jugadores[0].partida.tiene(Poder::MasDano));
+        assert_eq!(m.jugadores[0].partida.potenciadores.len(), 3);
+    }
+
+    #[test]
+    fn con_el_rival_muerto_se_pausan() {
+        let esc = escenario();
+        let mut m = mundo(&esc);
+        m.conceder(0, Poder::Rebote, 0);
+        let t = m.jugadores[0].partida.potenciadores[0].tiempo;
+        m.empezar_muerte(&esc, 1, Vec3Fx::CERO);
+        assert!(m.jugadores[1].partida.marcador);
+        assert_eq!(m.jugadores[0].partida.potenciadores[0].tiempo, -t);
+        m.contar_potenciadores(0, false);
+        assert_eq!(m.jugadores[0].partida.potenciadores[0].tiempo, -t);
+        m.reiniciar_potenciadores(1);
+        assert_eq!(m.jugadores[0].partida.potenciadores[0].tiempo, t);
+        assert!(!m.jugadores[1].partida.marcador);
+    }
+
+    #[test]
+    fn el_recogible_se_esconde_y_reaparece() {
+        let esc = escenario();
+        let mut m = mundo(&esc);
+        let k = m
+            .poner_recogible_partida(&esc, 0, [0, 0, 0], [Angulo(0); 3], Some(5))
+            .unwrap();
+        assert_eq!(m.recogibles[k].cuenta, Some(VIDA_RECOGIBLE));
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert!(m.jugadores[0].partida.tiene(Poder::MasDano));
+        assert!(m.jugadores[0].partida.anuncio.is_some());
+        assert_eq!(m.recogibles[k].oculto, 5);
+        for _ in 0..4 {
+            m.paso(&esc, &[Comando::default(); 2]);
+        }
+        assert_eq!(m.recogibles[k].oculto, 1);
+        // Sin reaparecer, se borra al cogerlo; lejos de todos, caduca.
+        let n = m.recogibles.len();
+        m.poner_recogible_partida(&esc, 0, [0, 0, 0], [Angulo(0); 3], None);
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert!(m.recogibles.len() <= n);
+        let k = m
+            .poner_recogible_partida(&esc, 0, [-3000, 0, -3000], [Angulo(0); 3], None)
+            .unwrap();
+        m.recogibles[k].cuenta = Some(2);
+        let n = m.recogibles.len();
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert_eq!(m.recogibles.len(), n);
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert_eq!(m.recogibles.len(), n - 1);
+    }
+
+    #[test]
+    fn al_volver_sale_lejos_de_los_demas() {
+        let esc = escenario();
+        let mut m = mundo(&esc);
+        // El rival está en (3000, 0, 0): la salida del origen está a 3000 en planta, la otra a más.
+        m.elegir_salida(&esc, 0, Vec3Fx::CERO);
+        let p = m.pos_jugador(0);
+        assert!(
+            distancia_xz(p, Vec3Fx::CERO) >= LEJOS_SALIDA << 16
+                || distancia_xz(p, Vec3Fx::de_unidades([4000, 0, 4000])) == 0,
+            "{p:?}"
+        );
+    }
+
+    #[test]
+    fn los_mandos_al_reves() {
+        let c = Comando {
+            andar: 100,
+            lateral: -50,
+            girar: 20,
+            mirar: -10,
+            ..Default::default()
+        };
+        let r = MandosCambiados::REVES.aplicar(c);
+        assert_eq!((r.andar, r.lateral, r.girar, r.mirar), (-100, 50, -20, 10));
+    }
+}

@@ -10,6 +10,7 @@
 pub mod adpcm;
 pub mod armas;
 pub mod bsd;
+pub mod dos_jugadores;
 pub mod exe;
 pub mod gfx;
 pub mod movie;

@@ -24,6 +24,7 @@ pub mod jugador;
 pub mod mundo;
 pub mod objetos;
 pub mod paredes;
+pub mod partida;
 pub mod proyectil;
 pub mod rand;
 pub mod rayo;
@@ -35,6 +36,6 @@ pub mod v2;
 
 pub use comando::{Comando, accion};
 pub use escenario::Escenario;
-pub use grabacion::{Arranque, Grabacion, Traza};
+pub use grabacion::{Arranque, Grabacion, OpcionesPartida, Traza};
 pub use jugador::{Inicio, Jugador};
 pub use mundo::Mundo;

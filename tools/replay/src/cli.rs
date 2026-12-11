@@ -36,7 +36,29 @@ const USO: &str = "uso:
   replay <imagen> <grabación.opgrab> [--traza salida.txt] [--comparar esperada.txt]
   replay todas <imagen> <carpeta>
   replay generar <salida.opgrab> [--nivel 1_1] [--pasos 900] [--semilla 1] [--jugadores 1] [--municion 1]
-                 [--piloto <imagen>]";
+                 [--limite 0-7] [--armas 0-4] [--soltar 1] [--piloto <imagen>]";
+
+/// Las opciones de la partida entre jugadores: `--limite` (la opción de límites de la shell),
+/// `--armas` (el juego de armas) y `--soltar` (el truco de los potenciadores que suelta un jugador).
+fn opciones_partida(opciones: &[(&str, &str)]) -> Result<sim::OpcionesPartida, String> {
+    let mut o = sim::OpcionesPartida::default();
+    let numero = |nombre: &str| -> Result<Option<u8>, String> {
+        opcion(opciones, nombre)
+            .map(|v| {
+                v.parse()
+                    .map_err(|_| format!("--{nombre}: {v} no es un número"))
+            })
+            .transpose()
+    };
+    o.limite = numero("limite")?;
+    if let Some(a) = numero("armas")? {
+        o.armas = a;
+    }
+    if opcion(opciones, "soltar").is_some_and(|v| v != "0") {
+        o.trucos |= sim::grabacion::truco::SOLTAR;
+    }
+    Ok(o)
+}
 
 /// Los argumentos sueltos y el valor de cada `--opción`.
 type Partidos<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
@@ -178,6 +200,7 @@ fn generar(args: &[String]) -> Result<(), String> {
         animacion: None,
         vista: None,
         municion_llena: opcion(&opciones, "municion").is_some_and(|v| v != "0"),
+        partida: opciones_partida(&opciones)?,
     });
     let mut r = Rand::new(semilla);
     let mut actual = vec![(Comando::default(), 0u32); usize::from(jugadores)];
@@ -185,7 +208,9 @@ fn generar(args: &[String]) -> Result<(), String> {
     let mut partida = match opcion(&opciones, "piloto") {
         Some(imagen) => {
             let mut disco = abrir(imagen)?;
-            let nivel = game::nivel::cargar(&mut disco, &g.arranque.nivel)?;
+            let o = &g.arranque.partida;
+            let nivel =
+                game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes)?;
             let mundo = game::partida::crear(&nivel, &g.arranque);
             let esc = game::escenario::escenario(&nivel);
             let piloto = crate::piloto::Piloto::new(&esc);

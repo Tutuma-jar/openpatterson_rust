@@ -113,6 +113,42 @@ impl Bsd {
     pub fn obj_def(&self, id: u32) -> Option<&ObjDef> {
         self.obj_defs.iter().find(|d| d.id == id)
     }
+
+    /// Añade las `ObjDef` de un `.BSD` de personajes o de armas de `DATA\TWOPLAYR` detrás de las del
+    /// nivel (`LoadExtraObjDefs`): [`Bsd::obj_def`] busca antes en las del nivel, como `ObjDef_Find`.
+    /// Sus animaciones, huesos y mallas pasan detrás de los del nivel, con los índices corridos.
+    pub fn anadir_extra(&mut self, otro: Bsd) {
+        let (anims, keys, bones, meshes, sets) = (
+            self.anims.len(),
+            self.anim_keys.len(),
+            self.bones.len(),
+            self.skin_meshes.len(),
+            self.skin_vert_sets.len(),
+        );
+        self.anim_keys.extend(otro.anim_keys);
+        self.anims.extend(otro.anims.into_iter().map(|mut a| {
+            a.first_key = a.first_key.map(|k| k + keys);
+            a
+        }));
+        self.bones.extend(otro.bones.into_iter().map(|mut b| {
+            b.child = b.child.map(|k| k + bones);
+            b.sibling = b.sibling.map(|k| k + bones);
+            b
+        }));
+        self.skin_meshes.extend(otro.skin_meshes);
+        self.skin_vert_sets.extend(otro.skin_vert_sets);
+        self.obj_defs.extend(otro.obj_defs.into_iter().map(|mut d| {
+            if let Some(l) = &mut d.anim {
+                for a in l.iter_mut().flatten() {
+                    *a += anims;
+                }
+            }
+            d.skin_mesh = d.skin_mesh.map(|k| k + meshes);
+            d.skin_verts = d.skin_verts.map(|k| k + sets);
+            d.bones = d.bones.map(|k| k + bones);
+            d
+        }));
+    }
 }
 
 fn parse_body(s: &[u8], parts: Vec<u32>) -> Result<Bsd, Error> {

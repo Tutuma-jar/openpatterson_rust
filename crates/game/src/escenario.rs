@@ -81,6 +81,8 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
     (esc.cajas, esc.objetos) = cajas(nivel, &esc);
     esc.guion = guion(nivel, &esc);
     esc.duraciones = duraciones(nivel);
+    esc.partida = partida(nivel);
+    municion_inicial(nivel, &mut esc);
     esc
 }
 
@@ -232,10 +234,13 @@ pub fn guion(nivel: &Nivel, esc: &Escenario) -> sim::guion::Datos {
                         ..
                     } => {
                         x.guion_objeto = *script;
-                        if let Some(c) = esc.clase_recogible(*kind) {
+                        if let Some(c) = esc.clase_recogible(*kind)
+                            && del_juego_de_armas(nivel, s)
+                        {
                             x.crea = Crea::Recogible {
                                 clase: c,
                                 cantidad: *amount,
+                                reaparece: reaparece(s),
                             };
                         }
                     }
@@ -274,6 +279,18 @@ pub fn guion(nivel: &Nivel, esc: &Escenario) -> sim::guion::Datos {
     }
 }
 
+/// Si el recogible de la entidad `s` sale con el juego de armas de la partida
+/// (`Pickup_CreateForEntity`: la variable 5 es su número más uno, o 100). En la campaña, todos.
+pub fn del_juego_de_armas(nivel: &Nivel, s: &assets::bsd::ScriptLists) -> bool {
+    !nivel.partida || s.var5 == 100 || i32::from(s.var5) == i32::from(nivel.juego_armas) + 1
+}
+
+/// Los pasos que tarda en reaparecer el recogible de la entidad `s` tras cogerse: los de su variable
+/// 18 si vuelve a salir (bit 3, `ENTITYDEF_RESPAWNS`).
+pub fn reaparece(s: &assets::bsd::ScriptLists) -> Option<u16> {
+    (s.bits & 8 != 0).then_some(s.var18 as u16)
+}
+
 /// La esfera de límites de un recogible con el modelo `d` (`Pickup_Create`): el medio de la caja y la
 /// mitad de su lado mayor más 15.
 fn limites_recogible(d: &ObjDef) -> ([i16; 3], i32) {
@@ -289,6 +306,9 @@ fn limites_recogible(d: &ObjDef) -> ([i16; 3], i32) {
 /// (`Pickup_Create`: el medio de la caja y la mitad de su lado mayor más 15).
 pub fn recogibles(nivel: &Nivel) -> Vec<ClaseRecogible> {
     use assets::armas::PickupEffect;
+    if nivel.partida {
+        return recogibles_partida(nivel);
+    }
     nivel
         .tablas
         .pickups
@@ -308,9 +328,100 @@ pub fn recogibles(nivel: &Nivel) -> Vec<ClaseRecogible> {
                 },
                 centro,
                 radio,
+                cantidad: 0,
+                anuncio: -1,
             }
         })
         .collect()
+}
+
+/// Las clases de recogible de la partida (el `g_PickupKinds` de LEVEL2P): lo que se suelta, la salud
+/// (la parte de la llena que da `Powerup_InitHealth`: `>> (8 − param)`), la munición, los
+/// potenciadores y la munición inicial de las armas.
+fn recogibles_partida(nivel: &Nivel) -> Vec<ClaseRecogible> {
+    use assets::dos_jugadores::clase;
+    nivel
+        .tablas2p
+        .pickups
+        .iter()
+        .map(|k| {
+            let def = nivel.bsd.obj_def(k.model);
+            let (centro, radio) = def.map_or(([0; 3], 0x1E >> 1), limites_recogible);
+            let efecto = match k.class {
+                clase::SUELTA => Efecto::Suelta,
+                clase::SALUD => {
+                    Efecto::Salud(sim::armas::VIDA_MAX >> (8 - u32::from(k.param.min(8))))
+                }
+                clase::MUNICION => Efecto::Municion(k.param as u8),
+                clase::MUNICION_INICIAL => Efecto::MunicionInicial,
+                c => match sim::partida::Poder::de_clase(c) {
+                    Some(p) => Efecto::Potenciador(p, k.param as u8),
+                    None => Efecto::MunicionInicial,
+                },
+            };
+            ClaseRecogible {
+                tipo: k.kind,
+                modelo: def.map(|d| d.id),
+                efecto,
+                centro,
+                radio,
+                cantidad: k.ammo,
+                anuncio: i16::try_from(k.announce).unwrap_or(-1),
+            }
+        })
+        .collect()
+}
+
+/// Lo de la partida del nivel: si es un mapa de partida, los límites de LEVEL2P y los puntos de
+/// salida (`ETYPE_SPAWN`).
+fn partida(nivel: &Nivel) -> sim::partida::DefPartida {
+    let salidas = nivel.bsd.entities.as_ref().map_or_else(Vec::new, |ents| {
+        ents.list
+            .iter()
+            .filter(|e| e.def.kind == sim::partida::TIPO_SALIDA)
+            .map(|e| sim::partida::Salida {
+                pos: [e.def.pos[0], e.def.pos[1], e.def.pos[2]],
+                rot: [e.def.rot[0], e.def.rot[1], e.def.rot[2]],
+            })
+            .collect()
+    });
+    sim::partida::DefPartida {
+        activa: nivel.partida,
+        limites_bajas: nivel.tablas2p.kill_limits,
+        limites_tiempo: nivel.tablas2p.time_limits,
+        salidas,
+    }
+}
+
+/// `Powerup_InitWeaponAmmo`: en un mapa de partida, la munición con la que empieza cada arma es la de
+/// los recogibles de munición inicial del juego de armas.
+fn municion_inicial(nivel: &Nivel, esc: &mut Escenario) {
+    if !nivel.partida {
+        return;
+    }
+    let Some(ents) = &nivel.bsd.entities else {
+        return;
+    };
+    for e in &ents.list {
+        let Some(s) = &e.def.script else {
+            continue;
+        };
+        let ClassExt::Pickup { kind, .. } = &s.class else {
+            continue;
+        };
+        if !del_juego_de_armas(nivel, s) {
+            continue;
+        }
+        let Some(k) = nivel.tablas2p.pickup(*kind) else {
+            continue;
+        };
+        if k.class != assets::dos_jugadores::clase::MUNICION_INICIAL {
+            continue;
+        }
+        if let Some(a) = esc.armas.iter_mut().find(|a| u16::from(a.tipo) == k.param) {
+            a.municion = k.ammo as i16;
+        }
+    }
 }
 
 /// Las piezas de golpe de los modelos de los enemigos, con el centro de cada una en cada fotograma de

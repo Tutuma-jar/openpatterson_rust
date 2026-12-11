@@ -308,7 +308,7 @@ impl Tables {
     }
 }
 
-fn h16(img: &Image, addr: u32) -> Result<i16, Error> {
+pub(crate) fn h16(img: &Image, addr: u32) -> Result<i16, Error> {
     let w = img.u32_at(addr & !3)?;
     Ok(if addr & 2 != 0 {
         (w >> 16) as i16
@@ -353,7 +353,7 @@ pub enum Pausa {
 }
 
 /// La cadena que empieza en `addr`.
-fn cadena(img: &Image, addr: u32) -> Result<String, Error> {
+pub(crate) fn cadena(img: &Image, addr: u32) -> Result<String, Error> {
     let off = img
         .offset(addr)
         .ok_or_else(|| Error::bad(0, format!("texto en 0x{addr:08X} fuera de la imagen")))?;
@@ -362,7 +362,7 @@ fn cadena(img: &Image, addr: u32) -> Result<String, Error> {
 }
 
 /// La cadena a la que apunta la palabra de `addr`.
-fn text(img: &Image, addr: u32) -> Result<String, Error> {
+pub(crate) fn text(img: &Image, addr: u32) -> Result<String, Error> {
     let p = img.u32_at(addr)?;
     let off = img
         .offset(p)

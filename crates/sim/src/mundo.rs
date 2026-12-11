@@ -62,6 +62,9 @@ pub struct Mundo {
     /// Las entidades de los soldados, perros y objetos que se borraron muertos (`ENT_DEAD`): ya no
     /// vuelven en esta vida.
     pub muertas: Vec<u16>,
+    /// La partida entre jugadores: límites, fin, potenciadores y locutor.
+    #[serde(default)]
+    pub partida: crate::partida::Partida,
     /// Dónde han dado las balas en el escenario en este paso, con la normal de lo tocado
     /// (`Projectile_Sparks`): solo para dibujar las chispas, fuera del estado guardado.
     #[serde(skip)]
@@ -114,6 +117,7 @@ impl Mundo {
             siguiente_bucle: 1,
             puntos: Vec::new(),
             muertas: Vec::new(),
+            partida: Default::default(),
             impactos: Vec::new(),
             restos: Vec::new(),
             estallidos: Vec::new(),
@@ -147,6 +151,7 @@ impl Mundo {
             let j = self.jugadores.len();
             self.add_jugador(esc.inicio(j));
         }
+        self.partida_antes(esc);
         self.paso = self.paso.wrapping_add(1);
         self.impactos.clear();
         self.restos.clear();
@@ -159,11 +164,29 @@ impl Mundo {
         let mut sonidos = Vec::new();
         let mut usar = Vec::with_capacity(self.jugadores.len());
         let varios = self.jugadores.len() > 1;
-        for (i, j) in self.jugadores.iter_mut().enumerate() {
-            let c = comandos.get(i).copied().unwrap_or_default();
+        let mut sucesos = Vec::new();
+        for i in 0..self.jugadores.len() {
+            let original = comandos.get(i).copied().unwrap_or_default();
+            // Los mandos cambiados por un potenciador; la burla lee la cruceta sin cambiar.
+            let c = self.partida_mandos(i, original);
+            let burla = self.puede_burlarse(i);
+            let j = &mut self.jugadores[i];
             let pulsadas = c.acciones & !j.previo.acciones;
+            // Lo que la partida atiende tras el paso: la muerte, la vuelta y la acción.
+            let muerte_antes = j.muerte;
+            let accion = pulsadas & accion::USAR != 0 && j.muerte == 0 && !j.vuelo;
+            // La burla, con el cargador lleno o sin reserva para llenarlo (`Player_Update`).
+            let burla = burla
+                && j.armas.arma(&esc.armas).is_some_and(|d| {
+                    let r = usize::from(j.armas.ranura);
+                    let (cargador, reserva) = (
+                        j.armas.cargador.get(r).copied().unwrap_or(0),
+                        j.armas.municion.get(r).copied().unwrap_or(0),
+                    );
+                    cargador == d.cargador || reserva < d.cargador
+                });
             j.armas.mando = [c.botones(), j.previo.botones()];
-            j.previo = c;
+            j.previo = original;
             j.desmontado = false;
             j.vibracion = None;
             // Los trucos se quedan puestos con su combinación mantenida (`PlayerApplyOptions`).
@@ -186,6 +209,12 @@ impl Mundo {
                 continue;
             };
             antes.push(e.pos);
+            if muerte_antes == 1 {
+                sucesos.push(crate::partida::SucesoJugador::Muere(i, e.pos));
+            }
+            if accion && j.montado.is_none() {
+                sucesos.push(crate::partida::SucesoJugador::Accion { jugador: i, burla });
+            }
             // Subido a una ametralladora fija (`Player_UpdateMounted`): ni se mueve ni usa sus armas,
             // pero las flechas de los golpes y el aviso se apagan y su arma sigue animándose.
             let montado = j.montado.is_some() && !j.vuelo;
@@ -210,6 +239,9 @@ impl Mundo {
             // Con varios jugadores, el muerto puede volver antes con un botón (LEVEL2P).
             if varios && j.reaparece_antes(c.acciones) {
                 j.reaparecer(e);
+            }
+            if muerte_antes > 0 && j.muerte == 0 {
+                sucesos.push(crate::partida::SucesoJugador::Vuelve(i, antes[i]));
             }
             self.estadisticas.golpes += std::mem::take(&mut j.armas.golpes);
             // Lo que pidió sonar la cámara de la muerte, con el banco de su modelo.
@@ -264,6 +296,7 @@ impl Mundo {
         for s in sonidos {
             self.sonar(esc, s);
         }
+        self.partida_jugadores(esc, &sucesos);
         self.mirar_enemigos(esc);
         // La acción en los volúmenes donde estaba cada jugador (`Obj_NotifyTriggers`, en
         // `Player_Update` antes de `Obj_Move`: con la máscara del paso anterior) y luego los
@@ -298,6 +331,7 @@ impl Mundo {
         for (tipo, pos, cantidad) in sueltos {
             self.soltar(esc, tipo, pos, [Angulo(0); 3], cantidad, None);
         }
+        self.paso_recogibles(esc);
         self.recoger(esc);
         for e in self.entidades.iter_mut() {
             // Un blanco muerto se queda en su última pose.
@@ -1259,7 +1293,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xDB84_9184_C9F7_CC6F);
+        assert_eq!(m.huella(), 0xB64C_9CA6_49CB_9F83);
     }
 
     #[test]

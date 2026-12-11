@@ -699,6 +699,7 @@ mod tests {
             humo: None,
             salida: None,
             contado: false,
+            rebota: false,
             granada: Default::default(),
         });
         let efectos = Efectos::new(&mut gpu);

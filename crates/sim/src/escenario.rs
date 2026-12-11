@@ -211,6 +211,9 @@ pub struct Escenario {
     pub texturas: Vec<AnimTextura>,
     /// El modelo de la cámara de la muerte (`MODEL_CAMERA`), si el nivel lo trae.
     pub camara: Option<ModeloCamara>,
+    /// Lo de la partida entre jugadores: si es un mapa de partida, sus límites y sus puntos de
+    /// salida.
+    pub partida: crate::partida::DefPartida,
 }
 
 /// El modelo de la cámara animada (`MODEL_CAMERA`): su programa y sus fotos, la articulación del ojo
@@ -482,6 +485,7 @@ impl Default for Escenario {
             duraciones: Vec::new(),
             texturas: Vec::new(),
             camara: None,
+            partida: Default::default(),
         }
     }
 }

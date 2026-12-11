@@ -296,6 +296,9 @@ pub struct Jugador {
     pub montado: Option<crate::arma_fija::Montado>,
     /// Se ha bajado de ella en este paso (`dismountStamp`): no se vuelve a subir hasta el siguiente.
     pub desmontado: bool,
+    /// Lo de la partida entre jugadores: bajas, potenciadores, marcador.
+    #[serde(default)]
+    pub partida: crate::partida::DelJugador,
 }
 
 impl Jugador {
@@ -387,6 +390,7 @@ impl Jugador {
             dotacion: Vec::new(),
             montado: None,
             desmontado: false,
+            partida: Default::default(),
         }
     }
 
@@ -446,6 +450,8 @@ impl Jugador {
             // `Player_Init` guarda los trucos.
             truco_salto: self.truco_salto,
             truco_dano: self.truco_dano,
+            // Las bajas y los potenciadores siguen (`Player_Reset` los pone en orden aparte).
+            partida: std::mem::take(&mut self.partida),
             ..Self::new(self.entidad, self.inicio)
         };
         e.pos = self.inicio.pos;
@@ -643,6 +649,11 @@ impl Jugador {
         {
             self.en_suelo = false;
             self.vel.y = Fx(if self.truco_salto { SALTO_TRUCO } else { SALTO });
+            // Con el potenciador del aire (LEVEL2P), a la cuarta parte y suena.
+            if self.partida.tiene(crate::partida::Poder::Aire) {
+                self.vel.y = Fx(self.vel.y.0 >> 2);
+                self.partida.salto_aire = true;
+            }
         }
         // CTL_CROUCH alterna: al agacharse solo cambia la meta del ojo; al llegar, Player_Crouch.
         if pulsadas & accion::AGACHARSE != 0 {
@@ -735,10 +746,20 @@ impl Jugador {
                 self.asomo = 0;
                 self.gravedad = true;
             }
+            // Con el potenciador lento (LEVEL2P), más despacio (el eje del original es negativo
+            // hacia delante).
             if !(escalera && self.trepar(e, c)) {
-                self.avance = Fx(self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR));
+                let v = self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR);
+                self.avance = Fx(-self.partida.lento(-v));
             }
-            self.vel.x = Fx(self.ejes[LATERAL].leer(c.lateral, ACEL_ANDAR));
+            self.vel.x = Fx(self
+                .partida
+                .lento(self.ejes[LATERAL].leer(c.lateral, ACEL_ANDAR)));
+        }
+        // Con el potenciador de parado (LEVEL2P), quieto.
+        if self.partida.tiene(crate::partida::Poder::Parado) {
+            self.vel.x = Fx::CERO;
+            self.avance = Fx::CERO;
         }
         let m = self.modo(esc);
         let g = self.ejes[GUINADA].leer(c.girar, ACEL_GIRO);
@@ -897,6 +918,7 @@ impl Jugador {
         self.gravedad = false;
         // El eje del original es negativo hacia delante.
         let v = -self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR) >> 1;
+        let v = self.partida.lento(v);
         if v < 0 {
             self.en_suelo = false;
             self.vel.y = Fx(v);
@@ -914,8 +936,18 @@ impl Jugador {
     fn mover(&mut self, esc: &Escenario, e: &mut Entidad) {
         let antes_en_suelo = self.en_suelo;
         self.vel.z = self.avance;
+        // El empujón del potenciador (LEVEL2P), en el mundo.
+        match self.partida.empuje {
+            2 => self.mov.x += Fx(crate::partida::EMPUJE),
+            3 => self.mov.x -= Fx(crate::partida::EMPUJE),
+            4 => self.mov.z += Fx(crate::partida::EMPUJE),
+            5 => self.mov.z -= Fx(crate::partida::EMPUJE),
+            _ => {}
+        }
         if !self.en_suelo && self.gravedad {
-            self.vel.y = Fx(if self.truco_salto {
+            // El truco del salto o el potenciador del aire (LEVEL2P): cae despacio.
+            let aire = self.truco_salto || self.partida.tiene(crate::partida::Poder::Aire);
+            self.vel.y = Fx(if aire {
                 (self.vel.y.0 + GRAVEDAD_TRUCO).min(CAIDA_MAX_TRUCO)
             } else {
                 (self.vel.y.0 + GRAVEDAD).min(CAIDA_MAX)

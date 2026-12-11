@@ -1,6 +1,11 @@
 //! Recogibles (`pickup.c`): munición, salud y los de mensaje. Se cogen al tocarlos (su esfera de
 //! límites contra la del jugador) y desaparecen; los enemigos sueltan el suyo al morir
 //! (`Pickup_Drop`).
+//!
+//! En los mapas de partida son los de LEVEL2P (`level2p/pickup.c`, `level2p/powerup.c`): salud,
+//! munición, lo que suelta el que muere y los potenciadores. Se posan a 6 del suelo (o lo buscan cada
+//! 32 pasos si no lo tienen debajo), los que se sueltan caducan a los 900 pasos y los del mapa, al
+//! cogerse, se esconden hasta que les toca reaparecer.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +15,7 @@ use crate::fijo::{Angulo, Fx, Vec3Fx};
 use crate::jugador::Jugador;
 use crate::mundo::Mundo;
 use crate::objetos::CENTRO_DE_PIE;
+use crate::partida::{Anuncio, Poder};
 
 /// Qué da una clase de recogible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +26,12 @@ pub enum Efecto {
     Municion(u8),
     /// Manda un mensaje a los guiones (`MsgPickup_OnTouch`): sin guiones, solo desaparece.
     Mensaje,
+    /// Lo que suelta un jugador al morir (`PICKUP_DROP`): la munición que llevaba.
+    Suelta,
+    /// Un potenciador, con su parámetro (`PickupKind.param`).
+    Potenciador(crate::partida::Poder, u8),
+    /// La munición con la que empieza un arma de la partida (`Powerup_InitWeaponAmmo`): no se crea.
+    MunicionInicial,
 }
 
 /// Una clase de recogible (`g_PickupKinds`), con la esfera de límites de su modelo.
@@ -33,6 +45,10 @@ pub struct ClaseRecogible {
     /// Centro de la esfera de límites sobre su origen (`boundLocal`) y su radio (`boundRadius`).
     pub centro: [i16; 3],
     pub radio: i32,
+    /// La munición que da en la partida (`PickupKind.ammo`); en la campaña, la de la entidad.
+    pub cantidad: u16,
+    /// La muestra del banco 0 que suena al cogerlo en la partida (`announceSnd`; −1, ninguna).
+    pub anuncio: i16,
 }
 
 /// La salud de la cantimplora, el botiquín y el botiquín grande.
@@ -59,6 +75,30 @@ pub struct Recogible {
     /// que suelta un soldado (`Pickup_Drop`).
     #[serde(default)]
     pub modelo: Option<u32>,
+    /// Es de la partida (LEVEL2P): caduca, reaparece y se coge con sus reglas.
+    #[serde(default)]
+    pub partida: bool,
+    /// Pasos que le quedan en el suelo hasta caducar (`PickupCtl.timer`; ninguno, no caduca) y los
+    /// que vuelve a tener al reaparecer (`life`).
+    #[serde(default)]
+    pub cuenta: Option<u16>,
+    #[serde(default)]
+    pub vida: Option<u16>,
+    /// Pasos que tarda en reaparecer tras cogerse (`respawn`; ninguno, se borra) y los que le quedan
+    /// escondido (0, a la vista).
+    #[serde(default)]
+    pub reaparece: Option<u16>,
+    #[serde(default)]
+    pub oculto: u16,
+    /// Sin suelo debajo: lo busca cada 32 pasos (`Powerup_UpdateFalling`).
+    #[serde(default)]
+    pub cayendo: bool,
+    /// El jugador dueño de lo que se suelta (`hPlayer`): los potenciadores buenos son para él.
+    #[serde(default)]
+    pub dueno: Option<u8>,
+    /// La munición de lo que suelta un jugador: ranura y cantidad, cuatro (`DropCtl`).
+    #[serde(default)]
+    pub suelta: Vec<(u8, i16)>,
 }
 
 /// Lo último que cogió un jugador, para el aviso del HUD.
@@ -105,7 +145,116 @@ impl Mundo {
             cantidad,
             entidad: None,
             modelo: None,
+            partida: false,
+            cuenta: None,
+            vida: None,
+            reaparece: None,
+            oculto: 0,
+            cayendo: false,
+            dueno: None,
+            suelta: Vec::new(),
         });
+    }
+
+    /// `Pickup_Create` de LEVEL2P: un recogible de partida de la clase `clase` en `pos` (en unidades),
+    /// que reaparece a los `reaparece` pasos de cogerse si los tiene. Un poco más arriba (10), se
+    /// posa a 6 del suelo; sin suelo debajo, lo buscará. La munición de un arma que no está en la
+    /// partida y la munición inicial no se crean. Devuelve su índice.
+    pub fn poner_recogible_partida(
+        &mut self,
+        esc: &Escenario,
+        clase: u8,
+        pos: [i16; 3],
+        rot: [Angulo; 3],
+        reaparece: Option<u16>,
+    ) -> Option<usize> {
+        let c = esc.recogibles.get(usize::from(clase))?;
+        let vida = match c.efecto {
+            Efecto::MunicionInicial | Efecto::Mensaje => return None,
+            Efecto::Municion(t) if !esc.armas.iter().any(|d| d.tipo == t) => return None,
+            Efecto::Salud(_) | Efecto::Municion(_) => None,
+            _ => Some(crate::partida::VIDA_RECOGIBLE),
+        };
+        let mut p = Vec3Fx::de_unidades([pos[0], pos[1].wrapping_sub(10), pos[2]]);
+        let suelo = crate::suelo::suelo(esc, p);
+        if let Some(s) = suelo {
+            p.y = Fx::ent(s.altura - 6);
+        }
+        self.recogibles.push(Recogible {
+            clase,
+            pos: p,
+            rot,
+            cantidad: u8::try_from(c.cantidad).unwrap_or(u8::MAX),
+            entidad: None,
+            modelo: None,
+            partida: true,
+            cuenta: vida,
+            vida,
+            reaparece,
+            oculto: 0,
+            cayendo: suelo.is_none(),
+            dueno: None,
+            suelta: Vec::new(),
+        });
+        Some(self.recogibles.len() - 1)
+    }
+
+    /// Lo que pasa a los recogibles de partida en cada paso antes de tocarlos: los escondidos cuentan
+    /// hasta volver (`Powerup_UpdateHidden`), los que caen buscan suelo cada 32 pasos
+    /// (`Powerup_UpdateFalling`) y los que caducan cuentan hasta irse (`Powerup_Update`).
+    pub(crate) fn paso_recogibles(&mut self, esc: &Escenario) {
+        let mut k = 0;
+        while k < self.recogibles.len() {
+            let r = &mut self.recogibles[k];
+            if !r.partida {
+                k += 1;
+                continue;
+            }
+            if r.oculto > 0 {
+                r.oculto -= 1;
+                if r.oculto == 0 {
+                    r.cuenta = r.vida;
+                }
+                k += 1;
+                continue;
+            }
+            if r.cayendo
+                && self.paso % crate::partida::CADA_CAIDA == 0
+                && let Some(s) = crate::suelo::suelo(esc, r.pos)
+            {
+                r.pos.y = Fx::ent(s.altura - 6);
+                r.cayendo = false;
+            }
+            if let Some(c) = &mut r.cuenta {
+                *c = c.saturating_sub(1);
+                if *c == 0 && !self.tomar(k) {
+                    continue;
+                }
+            }
+            k += 1;
+        }
+    }
+
+    /// `Powerup_Taken`: el recogible `k` de partida, cogido o caducado, se esconde hasta que le toca
+    /// reaparecer o, si no reaparece, se borra. Devuelve si sigue en la lista.
+    fn tomar(&mut self, k: usize) -> bool {
+        let r = &mut self.recogibles[k];
+        match r.reaparece {
+            Some(n) => {
+                r.oculto = n.max(1);
+                true
+            }
+            None => {
+                let r = self.recogibles.remove(k);
+                if let Some(c) = r
+                    .entidad
+                    .and_then(|e| self.guiones.creadas.get_mut(usize::from(e)))
+                {
+                    *c = false;
+                }
+                false
+            }
+        }
     }
 
     /// Lo que suelta un enemigo (`Pickup_Drop`) o un objeto (`Pickup_DropFromProp`), con el modelo
@@ -167,6 +316,14 @@ impl Mundo {
                 ];
                 let d: i64 = (0..3).map(|q| i64::from(p[q] - centro[q]).pow(2)).sum();
                 let s = i64::from(radio_limites + radio);
+                // Los de partida, escondidos, no chocan (`collideMask` 0); los demás, con sus reglas.
+                if r.partida {
+                    if r.oculto == 0 && d < s * s && !self.tocar_partida(esc, i, k) {
+                        continue;
+                    }
+                    k += 1;
+                    continue;
+                }
                 if d < s * s && coger(&mut self.jugadores[i], esc, r.clase, c.efecto, r.cantidad) {
                     let r = self.recogibles.remove(k);
                     // Su entidad queda sin objeto (`Obj_Delete` quita `ENT_SPAWNED`): otro `Spawn`
@@ -183,7 +340,7 @@ impl Mundo {
                         Efecto::Salud(v) if v == SALUD[0] => Some((0x1F, 0x2_0000)),
                         Efecto::Salud(_) => Some((0x1E, 0x2_0000)),
                         Efecto::Municion(_) => Some((crate::sonido::snd0::MUNICION, 0x1_0000)),
-                        Efecto::Mensaje => None,
+                        _ => None,
                     };
                     let h = self.jugadores[i].entidad;
                     let pos = self.entidades.get(h).map_or(r.pos, |e| e.pos);
@@ -221,6 +378,167 @@ impl Mundo {
     }
 }
 
+impl Mundo {
+    /// `Player_AddAmmo`: suma `n` de munición a la ranura `ranura` del jugador `i` (sin el arma, se
+    /// la da con esa cantidad) y suena la recarga del arma de esa ranura, de su banco o del de su
+    /// modelo.
+    pub(crate) fn dar_municion(&mut self, esc: &Escenario, i: usize, ranura: usize, n: i16) {
+        let j = &mut self.jugadores[i];
+        j.armas.sumar_municion(ranura, n);
+        let Some(d) = esc.armas.get(ranura) else {
+            return;
+        };
+        if d.sonido_recarga[0] < 0 {
+            return;
+        }
+        let [m, banco] = d.sonido_recarga;
+        let banco = crate::sonido::banco(i32::from(banco), d.banco);
+        let banderas = j
+            .armas
+            .arma(&esc.armas)
+            .map_or(0, |a| ((a.banderas >> 3) & 2) as u8);
+        let h = j.entidad;
+        let pos = self.pos_jugador(i);
+        let s = crate::sonido::Sonido::new(banco, m, Some(h), pos, 0x1_0000);
+        self.sonar(esc, s.tono(0x7FFF, 0).banderas(banderas));
+    }
+
+    /// `Powerup_Announce`: el nombre del recogible de la clase `clase` para el jugador `a` (con
+    /// `en_lista`, una fila más abajo y a la derecha por cada potenciador que ya lleva) y su voz
+    /// desde él: la de la salud, la munición y lo que se suelta, a tono normal; la de los
+    /// potenciadores, a la mitad.
+    fn anunciar(&mut self, esc: &Escenario, a: usize, clase: u8, en_lista: bool) {
+        let Some(c) = esc.recogibles.get(usize::from(clase)) else {
+            return;
+        };
+        let j = &mut self.jugadores[a];
+        let fila = if en_lista {
+            (j.partida.potenciadores.len() as i16 - 1) * 0xA
+        } else {
+            0
+        };
+        j.partida.anuncio = Some(Anuncio {
+            clase: Some(clase),
+            x: 0x8C + fila,
+            y: 0x12 + fila,
+            pasos: 0,
+            dura: crate::partida::PASOS_ANUNCIO,
+        });
+        if c.anuncio >= 0 {
+            let tono = if matches!(c.efecto, Efecto::Potenciador(..)) {
+                0x8000
+            } else {
+                0x1_0000
+            };
+            let h = j.entidad;
+            let pos = self.pos_jugador(a);
+            let s = crate::sonido::Sonido::new(0, c.anuncio, Some(h), pos, 0x2_0000);
+            self.sonar(esc, s.tono(tono, 0x1999));
+        }
+    }
+
+    /// `Powerup_ShowRefused`: el jugador `i` no se lo puede quedar.
+    fn rechazar(&mut self, i: usize) {
+        self.jugadores[i].partida.anuncio = Some(Anuncio {
+            clase: None,
+            x: 0x8C,
+            y: 0x12,
+            pasos: 0,
+            dura: crate::partida::PASOS_RECHAZO,
+        });
+    }
+
+    /// El jugador `i` toca el recogible de partida `k` (los `Powerup_OnTouch*`). Devuelve si sigue
+    /// en la lista.
+    fn tocar_partida(&mut self, esc: &Escenario, i: usize, k: usize) -> bool {
+        let r = &self.recogibles[k];
+        let Some(c) = esc.recogibles.get(usize::from(r.clase)) else {
+            return true;
+        };
+        let (clase, cantidad, dueno) = (r.clase, c.cantidad, r.dueno.map(usize::from));
+        let suelta = r.suelta.clone();
+        let truco = self.partida.trucos & crate::partida::truco::SOLTAR != 0;
+        let muerto = |m: &Self, a: usize| m.jugadores.get(a).is_none_or(|j| j.muerte > 0);
+        match c.efecto {
+            // Hasta la salud llena; llena, no se coge.
+            Efecto::Salud(s) => {
+                let j = &mut self.jugadores[i];
+                if j.vida == j.vida_max {
+                    return true;
+                }
+                j.vida = j.vida.saturating_add(s).min(VIDA_MAX);
+                self.anunciar(esc, i, clase, false);
+            }
+            // A la ranura de su arma, aunque esté llena.
+            Efecto::Municion(t) => {
+                if let Some(ranura) = esc.armas.iter().position(|d| d.tipo == t) {
+                    self.dar_municion(esc, i, ranura, cantidad as i16);
+                }
+                self.anunciar(esc, i, clase, false);
+            }
+            // La munición va al que lo toca; con el truco de soltar se anuncia a su dueño, y si
+            // está muerto, no se coge.
+            Efecto::Suelta => {
+                let a = if truco { dueno.unwrap_or(i) } else { i };
+                if muerto(self, a) {
+                    self.rechazar(i);
+                    return true;
+                }
+                for (ranura, n) in suelta {
+                    self.dar_municion(esc, i, usize::from(ranura), n);
+                }
+                self.anunciar(esc, a, clase, false);
+            }
+            Efecto::Potenciador(Poder::CambioMunicion, _) => {
+                let a = if truco { dueno.unwrap_or(i) } else { i };
+                if muerto(self, a) {
+                    self.rechazar(i);
+                    return true;
+                }
+                self.cambiar_municion(esc, a);
+                self.anunciar(esc, a, clase, false);
+            }
+            Efecto::Potenciador(p, param) => match self.conceder(dueno.unwrap_or(i), p, param) {
+                Some(a) => self.anunciar(esc, a, clase, true),
+                None => {
+                    self.rechazar(i);
+                    return true;
+                }
+            },
+            _ => return true,
+        }
+        self.tomar(k)
+    }
+
+    /// `Powerup_OnTouchSwapAmmo`: por cada ranura, el jugador `a` se queda con el cargador y la
+    /// reserva mayores de los suyos y los de su rival, y el rival con los menores; quien se queda sin
+    /// el arma de la mano la guarda.
+    fn cambiar_municion(&mut self, esc: &Escenario, a: usize) {
+        let Some(o) = self.rival(a) else {
+            return;
+        };
+        let (mut x, mut y) = (
+            self.jugadores[a].armas.clone(),
+            self.jugadores[o].armas.clone(),
+        );
+        let n = x.municion.len().min(y.municion.len());
+        for r in 0..n.min(x.cargador.len()).min(y.cargador.len()) {
+            if x.cargador[r] < y.cargador[r] {
+                std::mem::swap(&mut x.cargador[r], &mut y.cargador[r]);
+            }
+            if x.municion[r] < y.municion[r] {
+                std::mem::swap(&mut x.municion[r], &mut y.municion[r]);
+            }
+        }
+        for (k, mut w) in [(a, x), (o, y)] {
+            if w.municion.get(usize::from(w.ranura)) == Some(&-1) {
+                w.guardar(&esc.armas);
+            }
+            self.jugadores[k].armas = w;
+        }
+    }
+}
+
 /// El jugador toca un recogible (`HealthPickup_OnTouch`, `Pickup_OnTouch`, `MsgPickup_OnTouch`):
 /// devuelve si lo coge.
 fn coger(j: &mut Jugador, esc: &Escenario, clase: u8, efecto: Efecto, cantidad: u8) -> bool {
@@ -248,6 +566,7 @@ fn coger(j: &mut Jugador, esc: &Escenario, clase: u8, efecto: Efecto, cantidad: 
             a.sumar_municion(r, i16::from(cantidad));
         }
         Efecto::Mensaje => return true,
+        _ => return false,
     }
     j.aviso = Some(Aviso { clase, pasos: 0 });
     true
@@ -268,6 +587,8 @@ mod tests {
             efecto,
             centro: [0, -20, 0],
             radio: 30,
+            cantidad: 0,
+            anuncio: -1,
         };
         Escenario {
             zonas: vec![zona(

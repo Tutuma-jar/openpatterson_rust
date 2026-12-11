@@ -374,6 +374,9 @@ pub struct Armas {
     /// Los botones del mando del jugador en este paso y en el anterior ([`crate::Comando::botones`]):
     /// los que miran los disparadores de su programa, que corre sobre él.
     pub mando: [u32; 2],
+    /// Con el potenciador de cadencia, cuánto se acorta la espera entre disparos (`fireShift`).
+    #[serde(default)]
+    pub cadencia: Option<u8>,
     /// Golpes que ha dado en este paso (`Player_CountMelee`), para las estadísticas.
     #[serde(skip)]
     pub golpes: u32,
@@ -417,6 +420,7 @@ impl Default for Armas {
             gastado: 0,
             radio_limites: crate::objetos::RADIO_LIMITES,
             mando: [0; 2],
+            cadencia: None,
             golpes: 0,
             sacada: false,
             guardada: false,
@@ -617,7 +621,7 @@ impl Armas {
     }
 
     /// Empieza a guardar el arma para cambiar a la siguiente (`Player_HolsterWeapon`).
-    fn guardar(&mut self, defs: &[DefArma]) {
+    pub(crate) fn guardar(&mut self, defs: &[DefArma]) {
         if self.siguiente().is_none() {
             return;
         }
@@ -875,8 +879,21 @@ impl Armas {
         if self.cargador[r] == 0 {
             self.anim.poner_var(i32::from(pvar::VACIO), 1);
         }
-        self.auto = d.espera;
-        self.espera = d.espera.wrapping_abs();
+        // Con el potenciador de cadencia (LEVEL2P), la espera acortada.
+        match self.cadencia {
+            Some(k) if i32::from(d.espera).abs() > 1 << k => {
+                self.auto = d.espera >> k;
+                self.espera = d.espera.wrapping_abs() >> k;
+            }
+            Some(_) => {
+                self.auto = if d.espera > 0 { 1 } else { -1 };
+                self.espera = 1;
+            }
+            None => {
+                self.auto = d.espera;
+                self.espera = d.espera.wrapping_abs();
+            }
+        }
         Some(Disparo {
             tipo: d.tipo,
             dano: d.dano,

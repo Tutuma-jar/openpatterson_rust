@@ -22,6 +22,7 @@ fn partidas_de_la_mision_1() {
             animacion: None,
             vista: None,
             municion_llena: false,
+            partida: Default::default(),
         };
         let mut m = partida::crear(&nivel, &a);
         assert_eq!(m.jugadores.len(), 2);
@@ -179,6 +180,7 @@ fn armas_de_la_mision_1() {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
     m.paso(&esc, &[Comando::default()]);
@@ -247,6 +249,7 @@ fn disparar_a_un_soldado_de_1_1() {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
     m.add_enemigo(&esc, 0);
@@ -423,6 +426,7 @@ fn guiones_de_la_mision_1() {
             animacion: None,
             vista: None,
             municion_llena: false,
+            partida: Default::default(),
         };
         let mut m = partida::crear(&nivel, &a);
         assert!(m.enemigos.is_empty(), "{id}: soldados al empezar");
@@ -544,6 +548,7 @@ fn partidas_de_la_campana() {
             animacion: None,
             vista: None,
             municion_llena: true,
+            partida: Default::default(),
         };
         let mut m = partida::crear(&nivel, &a);
         if nivel.inicio(0).is_none() {
@@ -592,6 +597,7 @@ fn guiones_de_la_campana() {
             animacion: None,
             vista: None,
             municion_llena: true,
+            partida: Default::default(),
         };
         let mut m = partida::crear(&nivel, &a);
         let mut pisados = 0;
@@ -702,6 +708,7 @@ fn vida_nueva_al_morir() {
         animacion: None,
         vista: None,
         municion_llena: true,
+        partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
     for _ in 0..10 {
@@ -868,6 +875,7 @@ fn las_puertas_de_1_1_se_abren() {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
     m.paso(&esc, &[Comando::default()]);
@@ -913,6 +921,7 @@ fn los_cristales_se_rompen() {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
     let defs: Vec<u16> = (0..esc.objetos.len() as u16)
@@ -997,6 +1006,7 @@ fn la_camara_de_la_muerte() {
             animacion: None,
             vista: None,
             municion_llena: false,
+            partida: Default::default(),
         };
         let mut m = partida::crear(&nivel, &a);
         for _ in 0..5 {
@@ -1059,6 +1069,7 @@ fn la_mira_frena_sobre_un_soldado() {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     };
     let mut vistas = Vec::new();
     for (distancia, de_lado) in [(1500, false), (600, false), (1500, true)] {
@@ -1131,6 +1142,7 @@ fn la_granada_sale_de_la_mano() {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
     m.paso(&esc, &[Comando::default()]);
@@ -1189,6 +1201,7 @@ fn la_bala_sale_de_la_boca() {
         animacion: None,
         vista: None,
         municion_llena: true,
+        partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
     for _ in 0..30 {
@@ -1248,6 +1261,7 @@ fn el_objeto_giratorio_de_1_1() {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     };
     let gira = |o: &&sim::objetos::Objeto| esc.objetos[usize::from(o.def)].gira;
     let vars = |m: &sim::Mundo| {
@@ -1313,6 +1327,7 @@ fn la_ametralladora_fija_de_1_1() {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
     let def = esc
@@ -1467,6 +1482,7 @@ fn el_culatazo_quita_salud() {
         animacion: None,
         vista: None,
         municion_llena: false,
+        partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
     m.add_enemigo(&esc, 0);

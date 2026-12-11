@@ -5,6 +5,7 @@ use std::io::{Read, Seek};
 
 use assets::armas::Tables;
 use assets::bsd::{Bsd, ObjDef};
+use assets::dos_jugadores::Tables2p;
 use assets::tim::Vram;
 use assets::tsp::Tsp;
 use assets::vab::Vab;
@@ -27,6 +28,15 @@ pub struct Nivel {
     pub tsps: Vec<Tsp>,
     /// Las tablas de armas y recogibles de `LEVEL.BIN`.
     pub tablas: Tables,
+    /// Las de `LEVEL2P.BIN` (recogibles de partida, límites, personajes y textos), que valen también
+    /// en los niveles de la campaña para lo que suelta un jugador al morir.
+    pub tablas2p: Tables2p,
+    /// Si es un mapa de partida (`DATA\MSN12`; `main` carga LEVEL2P con la misión 11 o más), con los
+    /// recogibles de LEVEL2P y las armas del juego elegido.
+    pub partida: bool,
+    /// El juego de armas de la partida (`g_MatchWeaponSet`): de sus recogibles salen los que tienen
+    /// su número más uno en la variable 5, o 100.
+    pub juego_armas: u8,
     /// Los bancos de sonido del `.TAF`, en el orden en que se cargan (`SceneDef_LoadSoundBanks`).
     pub bancos: Vec<Vab>,
 }
@@ -106,8 +116,30 @@ pub fn imagen_de_salida(tablas: &assets::armas::Tables) -> Option<(&str, [u8; 3]
         .map(|s| (s.as_str(), [0x4F, 0x4C, 0x5E]))
 }
 
-/// Carga el nivel `id` (`1_1`).
+/// Carga el nivel `id` (`1_1`); un mapa de partida, con el primer juego de armas y los dos primeros
+/// personajes por defecto ([`cargar_con`]).
 pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, String> {
+    let o = sim::OpcionesPartida::default();
+    cargar_con(disc, id, o.armas, o.personajes)
+}
+
+/// Si `id` es un mapa de partida: de la misión 11 en adelante (`main` del SLUS carga LEVEL2P con
+/// `GameOpts.mission >= 11`).
+pub fn es_partida(id: &str) -> bool {
+    id.split_once('_')
+        .and_then(|(m, _)| m.parse::<u32>().ok())
+        .is_some_and(|m| m >= 11)
+}
+
+/// Carga el nivel `id` (`1_1`). En un mapa de partida (`LoadScene` de LEVEL2P), además, el juego de
+/// armas `armas` (`g_MatchWeaponSet`: sus texturas, su banco de sonidos en el 1 y sus `ObjDef`) y los
+/// bancos de voz de los personajes `personajes` en el 4 y el 5 (los `_p1` y `_p2`).
+pub fn cargar_con<R: Read + Seek>(
+    disc: &mut Disc<R>,
+    id: &str,
+    armas: u8,
+    personajes: [u8; 2],
+) -> Result<Nivel, String> {
     let (m, l) = id
         .split_once('_')
         .ok_or_else(|| format!("nivel no válido: {id} (se espera misión_nivel, como 1_1)"))?;
@@ -121,10 +153,67 @@ pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, Str
     // g_TafVariant).
     let path = format!("{dir}\\{id}0.TAF");
     let taf = assets::taf::Taf::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
-    let bancos = taf.banks;
+    let mut bancos = taf.banks;
     let mut vram = Vram::new();
     for tim in &taf.tims {
         vram.put(tim);
+    }
+    let path = "LEVEL2P.BIN";
+    let exe = leer(disc, path)?;
+    let tablas2p = assets::exe::Overlay::parse(&exe)
+        .and_then(|ov| Tables2p::read(&ov.image()))
+        .map_err(|e| format!("{path}: {e}"))?;
+    let partida = es_partida(id);
+    if partida {
+        // Los dos personajes (bancos 4 y 5) y el juego de armas (banco 1), como `LoadScene`.
+        let char_file = |k: u8| {
+            tablas2p
+                .char_files
+                .get(usize::from(k))
+                .or(tablas2p.char_files.first())
+                .cloned()
+                .unwrap_or_default()
+        };
+        let set = tablas2p
+            .weapon_sets
+            .get(usize::from(armas))
+            .or(tablas2p.weapon_sets.first())
+            .cloned()
+            .unwrap_or_default();
+        let extras = [
+            (
+                format!("{}{}_p1", tablas2p.players_dir, char_file(personajes[0])),
+                4,
+            ),
+            (
+                format!("{}{}_p2", tablas2p.players_dir, char_file(personajes[1])),
+                5,
+            ),
+            (format!("{}{set}", tablas2p.weapons_dir), 1),
+        ];
+        for (base, banco) in &extras {
+            let path = format!("{base}.TAF");
+            let t =
+                assets::taf::Taf::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
+            for tim in &t.tims {
+                vram.put(tim);
+            }
+            // `SceneDef_LoadSoundBanks(…, banco)`: sus bancos desde ese número.
+            for (k, b) in t.banks.into_iter().enumerate() {
+                let n = banco + k;
+                if bancos.len() <= n {
+                    bancos.resize_with(n + 1, assets::vab::Vab::vacio);
+                }
+                bancos[n] = b;
+            }
+        }
+        // `LoadExtraObjDefs`: los modelos de los personajes y de las armas, detrás de los del nivel.
+        for (base, _) in &extras {
+            let path = format!("{base}.BSD");
+            let extra = Bsd::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
+            bsd.anadir_extra(extra);
+        }
+        bsd.inherit();
     }
 
     let scene = &bsd.scene;
@@ -144,6 +233,9 @@ pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, Str
         vram,
         tsps,
         tablas,
+        tablas2p,
+        partida,
+        juego_armas: armas,
         bancos,
     })
 }
