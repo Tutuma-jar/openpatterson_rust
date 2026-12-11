@@ -768,18 +768,6 @@ impl Visor {
             let r = game::partida::resultado(&e.mundo, &e.escenario);
             let fin = nivel::imagen_de_fin(&e.nivel.tablas, &e.nivel.id, r.completo)
                 .map(|(ruta, color)| (ruta.to_owned(), color));
-            let color = fin.as_ref().map_or([0; 3], |f| f.1);
-            let img = fin.and_then(|(ruta, _)| match nivel::imagen(&mut self.disc, &ruta) {
-                Ok((width, height, rgba)) => Some(render::Image {
-                    width,
-                    height,
-                    rgba,
-                }),
-                Err(err) => {
-                    log::warn!("sin pantalla de fin: {err}");
-                    None
-                }
-            });
             log::info!(
                 "nivel {} ganado: {}/{} objetivos, {} bajas",
                 e.nivel.id,
@@ -787,16 +775,34 @@ impl Visor {
                 r.objetivos,
                 r.estadisticas.bajas
             );
-            self.renderer.gpu().set_image(img.as_ref());
-            self.sonidos.callar();
             self.ganado = Some(r);
-            self.pantalla = Pantalla::Fin {
-                pasos: PASOS_FIN,
-                color,
-            };
+            self.mostrar_fin(fin);
             return;
         }
         self.pasar_nivel();
+    }
+
+    /// `Level_ShowEndScreen`: la imagen `fin` (ruta y color de su barra de carga) a pantalla completa
+    /// durante [`PASOS_FIN`], con todo callado.
+    fn mostrar_fin(&mut self, fin: Option<(String, [u8; 3])>) {
+        let color = fin.as_ref().map_or([0; 3], |f| f.1);
+        let img = fin.and_then(|(ruta, _)| match nivel::imagen(&mut self.disc, &ruta) {
+            Ok((width, height, rgba)) => Some(render::Image {
+                width,
+                height,
+                rgba,
+            }),
+            Err(err) => {
+                log::warn!("sin pantalla de fin: {err}");
+                None
+            }
+        });
+        self.renderer.gpu().set_image(img.as_ref());
+        self.sonidos.callar();
+        self.pantalla = Pantalla::Fin {
+            pasos: PASOS_FIN,
+            color,
+        };
     }
 
     /// Pasa al nivel siguiente de la campaña, si lo hay.
@@ -981,8 +987,10 @@ impl Visor {
             };
         };
         let s = &e.nivel.bsd.scene;
-        let fog = (self.fog && s.fog_dist != 0).then_some(Fog {
-            dist: s.fog_dist,
+        // La distancia de la niebla del archivo, o la que puso un guion (`Level_SetState(0, …)`).
+        let dist = e.mundo.guiones.niebla.map_or(s.fog_dist, |v| v as i16);
+        let fog = (self.fog && dist != 0).then_some(Fog {
+            dist,
             far_color: if s.fog_gray != 0 {
                 [0x80; 3]
             } else {
@@ -1027,13 +1035,17 @@ impl Visor {
         })
     }
 
-    /// Abandonar la partida desde la pausa (`LVL_QUIT`): por ahora, el nivel vuelve a empezar desde el
-    /// arranque de la sesión.
+    /// Abandonar la partida desde la pausa (`LVL_QUIT`): con la shell, la pantalla «return»
+    /// (`Level_ShowEndScreen(EXIT_MENU)`) y luego la shell; sin ella, el nivel vuelve a empezar desde
+    /// el arranque de la sesión.
     fn abandonar(&mut self) {
         let Some(e) = &self.escena else { return };
         log::info!("partida abandonada en {}", e.nivel.id);
         if self.shell.is_some() && self.red.is_none() {
-            self.volver_a_shell(None);
+            let fin =
+                nivel::imagen_de_salida(&e.nivel.tablas).map(|(ruta, c)| (ruta.to_owned(), c));
+            self.ganado = None;
+            self.mostrar_fin(fin);
             return;
         }
         self.terminar_sesion();
@@ -1191,7 +1203,7 @@ impl Visor {
             let mut pos = [en.pos.x, en.pos.y, en.pos.z].map(|c| c.entero() as i16);
             let mut rot = en.rot.map(|r| r.unidades() as i16);
             // La ametralladora fija, con el retroceso del disparo (`FixedGun_Draw`): hacia atrás en
-            // su eje y torcida en los dos giros.
+            // su eje, torcida en los dos giros y sin alabeo.
             if let Some(a) = e
                 .mundo
                 .objetos
@@ -1211,6 +1223,7 @@ impl Visor {
                 pos = atras.to_array().map(|c| c.round() as i16);
                 rot[0] = rot[0].wrapping_add(a.vars[gvar::RETROCESO_X] as i16);
                 rot[1] = rot[1].wrapping_add(a.vars[gvar::RETROCESO_Y] as i16);
+                rot[2] = 0;
             }
             Some(Draw {
                 model: render::escena::obj_matrix(pos, rot, scale),
@@ -1859,8 +1872,8 @@ mod tests {
         }
     }
 
-    /// Las imágenes de fin de nivel se leen del disco y se dibujan a pantalla completa. Con
-    /// `OPENPATTERSON_CAPTURAS=<carpeta>` se guardan en PNG para verlas.
+    /// Las imágenes de fin de nivel y la de salir al menú se leen del disco y se dibujan a pantalla
+    /// completa. Con `OPENPATTERSON_CAPTURAS=<carpeta>` se guardan en PNG para verlas.
     #[test]
     fn pantallas_de_fin() {
         let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
@@ -1876,8 +1889,11 @@ mod tests {
         };
         let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
         let nivel = nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
-        for (id, completo) in [("9_4", true), ("1_1", true), ("1_1", false)] {
-            let (ruta, _) = nivel::imagen_de_fin(&nivel.tablas, id, completo).expect("ruta");
+        let rutas = [("9_4", true), ("1_1", true), ("1_1", false)]
+            .map(|(id, completo)| nivel::imagen_de_fin(&nivel.tablas, id, completo));
+        let salida = nivel::imagen_de_salida(&nivel.tablas);
+        for fin in rutas.into_iter().chain([salida]) {
+            let (ruta, _) = fin.expect("ruta");
             let (width, height, rgba) = nivel::imagen(&mut disc, ruta).expect("imagen");
             assert_eq!((width, height), (512, 240), "{ruta}");
             gpu.set_image(Some(&render::Image {
