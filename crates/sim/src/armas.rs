@@ -37,6 +37,9 @@ pub mod banderas {
     pub const SIN_CARGADOR: u16 = 0x1;
     /// El arma a la que se vuelve sin munición en ninguna otra.
     pub const ULTIMO_RECURSO: u16 = 0x8;
+    /// El proyectil del jugador retrocede tres cuartos de lo que la boca dista del cuerpo
+    /// (`WEAPON_PULL_BACK`, `Projectile_Create`).
+    pub const RETRASAR: u16 = 0x2;
     /// No hace ruido de casquillos.
     pub const SILENCIOSA: u16 = 0x10;
 }
@@ -116,10 +119,14 @@ pub struct DefArma {
     /// modelo (`Obj_CalcHitPoints` sin la matriz ni la altura del ojo): el de las colgadas de una
     /// articulación; las demás, su desplazamiento. Vacío si el modelo no tiene esqueleto.
     pub centros: Vec<Vec<Vec<[i16; 3]>>>,
-    /// En las granadas, de dónde sale en cada fotograma de cada animación del modelo: el punto
-    /// `throwPoint[1]` en los ejes de la articulación `throwJoint2` (`Player_ThrowGrenade`), en el
-    /// espacio del modelo. Vacío si el modelo no tiene esqueleto: sale del ojo.
-    pub mano: Vec<Vec<[i16; 3]>>,
+    /// De dónde sale el proyectil en cada fotograma de cada animación del modelo: el punto
+    /// `throwPoint[1]` en los ejes de la articulación `throwJoint2` (`Weapon_GetBarrelPoints`, la
+    /// boca del arma; en las granadas, la mano de `Player_ThrowGrenade`), en el espacio del modelo.
+    /// Vacío si el modelo no tiene esqueleto: sale del ojo.
+    pub boca: Vec<Vec<[i16; 3]>>,
+    /// La cola del cañón: `throwPoint[0]` en los ejes de `throwJoint`; con la boca da el eje
+    /// del arma (`Projectile_AimAngles` sin blanco).
+    pub cola: Vec<Vec<[i16; 3]>>,
 }
 
 /// Una pieza de golpe del jugador (`ObjPart` del modelo del arma): fija respecto a sus pies o a la
@@ -960,7 +967,8 @@ pub(crate) mod pruebas {
             sonido_recarga: [-1, -1],
             sonido_guardar: [-1, -1],
             sonido_sacar: [-1, -1],
-            mano: Vec::new(),
+            boca: Vec::new(),
+            cola: Vec::new(),
             centros: Vec::new(),
             partes: vec![
                 ParteJugador {

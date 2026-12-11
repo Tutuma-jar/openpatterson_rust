@@ -431,10 +431,10 @@ pub fn camara(nivel: &Nivel) -> Option<ModeloCamara> {
     })
 }
 
-/// De dónde sale la granada en cada fotograma de cada animación del modelo del arma
-/// (`Player_ThrowGrenade`: `Obj_JointPos` de `throwJoint2` con `throwPoint[1]`), en el espacio del
-/// modelo. Vacío sin esqueleto.
-fn mano(bsd: &Bsd, def: &ObjDef) -> Vec<Vec<[i16; 3]>> {
+/// Dónde queda el punto `v` en los ejes de la articulación `junta` en cada fotograma de cada animación
+/// del modelo del arma (`Obj_JointPos`: la boca de `Weapon_GetBarrelPoints` y la mano de
+/// `Player_ThrowGrenade`), en el espacio del modelo. Vacío sin esqueleto.
+fn punto_junta(bsd: &Bsd, def: &ObjDef, junta: i16, v: [i16; 4]) -> Vec<Vec<[i16; 3]>> {
     use assets::bsd::pose::{frame_pose, quat_matrix, skin};
     if def.anim_file.is_none() || !crate::nivel::tiene_esqueleto(def) {
         return Vec::new();
@@ -445,8 +445,7 @@ fn mano(bsd: &Bsd, def: &ObjDef) -> Vec<Vec<[i16; 3]>> {
     ) else {
         return Vec::new();
     };
-    let j = usize::try_from(def.throw_joint2).unwrap_or(usize::MAX);
-    let v = def.throw_point[1];
+    let j = usize::try_from(junta).unwrap_or(usize::MAX);
     let v = [v[0], v[1], v[2]].map(i32::from);
     let n = def.anim.as_ref().map_or(0, Vec::len);
     (0..n)
@@ -775,13 +774,8 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                 } else {
                     Vec::new()
                 },
-                mano: if k == usize::from(sim::armas::tipo::GRANADA)
-                    || k == usize::from(sim::armas::tipo::GRANADA_ALEMANA)
-                {
-                    mano(bsd, d)
-                } else {
-                    Vec::new()
-                },
+                boca: punto_junta(bsd, d, d.throw_joint2, d.throw_point[1]),
+                cola: punto_junta(bsd, d, d.throw_joint, d.throw_point[0]),
             })
         })
         .collect()

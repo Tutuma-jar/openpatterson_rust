@@ -127,7 +127,7 @@ fn al_mundo(pos: Vec3Fx, rot: [Angulo; 3], v: [i16; 3]) -> [i32; 3] {
 }
 
 /// La guiñada y el cabeceo (en unidades) de `desde` hacia `hasta` (`Vec_AnglesTo`).
-fn angulos(desde: [i32; 3], hasta: [i32; 3]) -> (i32, i32) {
+pub(crate) fn angulos(desde: [i32; 3], hasta: [i32; 3]) -> (i32, i32) {
     let d: [i32; 3] = std::array::from_fn(|k| hasta[k] - desde[k]);
     let planta = isqrt((i64::from(d[0]).pow(2) + i64::from(d[2]).pow(2)) as u64) as i32;
     (ratan2(d[0], d[2]), -ratan2(d[1], planta))

@@ -1119,7 +1119,7 @@ fn la_granada_sale_de_la_mano() {
         .position(|d| d.tipo == tipo::GRANADA)
         .expect("la granada");
     assert!(
-        esc.armas[r].mano.iter().flatten().any(|p| *p != [0; 3]),
+        esc.armas[r].boca.iter().flatten().any(|p| *p != [0; 3]),
         "sin mano"
     );
     let a = Arranque {
@@ -1166,6 +1166,66 @@ fn la_granada_sale_de_la_mano() {
     let largo = d.iter().map(|c| c * c).sum::<i32>();
     assert!((300 * 300..380 * 380).contains(&largo), "{d:?}");
     assert!((40..90).contains(&d[1]), "{d:?}");
+}
+
+/// En 1_1 la bala de la pistola sale de la boca del arma cuando la mira queda lejos, no del ojo
+/// (`Player_UpdateAim`: `aimFrom`), así que su trazadora no es un punto en el centro de la pantalla.
+#[test]
+fn la_bala_sale_de_la_boca() {
+    use sim::proyectil::{Clase, Tirador};
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: true,
+    };
+    let mut m = partida::crear(&nivel, &a);
+    for _ in 0..30 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    let mut lejos = 0;
+    for _ in 0..16 {
+        m.paso(
+            &esc,
+            &[Comando {
+                guinada: 0x100,
+                ..Comando::default()
+            }],
+        );
+        for _ in 0..20 {
+            m.paso(&esc, &[Comando::default()]);
+        }
+        m.proyectiles.clear();
+        let j = &m.jugadores[0];
+        let e = m.entidades.get(j.entidad).expect("su entidad");
+        let ojo = [e.pos.x.0 >> 16, (e.pos.y.0 >> 16) + j.ojo, e.pos.z.0 >> 16];
+        let c = Comando {
+            acciones: accion::DISPARAR,
+            ..Comando::default()
+        };
+        m.paso(&esc, &[c]);
+        let Some(p) = m
+            .proyectiles
+            .iter()
+            .find(|p| p.tirador == Tirador::Jugador(0) && p.clase != Clase::Granada)
+        else {
+            continue;
+        };
+        let d: Vec<i32> = (0..3)
+            .map(|k| [p.previo.x.0, p.previo.y.0, p.previo.z.0][k] / 65536 - ojo[k])
+            .collect();
+        lejos = lejos.max(d.iter().map(|c| c * c).sum::<i32>());
+    }
+    assert!(lejos > 20 * 20, "la bala sale del ojo ({lejos})");
 }
 
 /// El objeto giratorio de 1_1 (tipo 0x1771, `AnimSpinProp_Update`) corre su programa en el modo que le

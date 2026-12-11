@@ -390,6 +390,19 @@ pub(crate) fn unitario(v: [i32; 3]) -> [i16; 3] {
     v.map(|c| ((i64::from(c) << 12) / i64::from(l)) as i16)
 }
 
+/// La guiñada y el cabeceo (en unidades) de `desde` hacia `hasta` (`Vec_AnglesTo`).
+fn angulos_hacia(desde: Vec3Fx, hasta: Vec3Fx) -> (i32, i32) {
+    let d = |a: Fx, b: Fx| b.0.wrapping_sub(a.0) >> 16;
+    crate::arma_fija::angulos(
+        [0; 3],
+        [
+            d(desde.x, hasta.x),
+            d(desde.y, hasta.y),
+            d(desde.z, hasta.z),
+        ],
+    )
+}
+
 /// Distancia en planta aproximada (`Obj_DistXZ`): |dx| + |dz| − mín/2.
 fn distancia_xz(a: [i32; 3], b: [i32; 3]) -> i32 {
     let (dx, dz) = ((b[0] - a[0]).abs(), (b[2] - a[2]).abs());
@@ -640,9 +653,12 @@ impl Mundo {
     }
 
     /// Crea los proyectiles de lo que sale del arma del jugador `i` (`Player_Fire`,
-    /// `Player_ThrowGrenade`, las creadoras de `projectile.c`). Salen del ojo: las balas hacia la mira
-    /// (`Projectile_AimFromCamera`), con el retroceso; el cohete con su giro. La granada, de la mano
-    /// (`throwPoint`) con el giro del jugador.
+    /// `Player_ThrowGrenade`, las creadoras de `projectile.c`). En los modos de mira libre las balas van
+    /// hacia la mira (`Projectile_AimFromCamera`) desde `aimFrom` (`Player_UpdateAim`): la boca del arma
+    /// si la mira queda a 80 o más en planta más allá de ella, y si no (o con el zum suave), el ojo. Con
+    /// la mira telescópica salen del ojo hacia la mira; el cohete y la granada, de la boca (la mano)
+    /// con el giro del jugador, y lo demás, de la boca por el eje del arma (`Projectile_Aim`). Las armas
+    /// con `WEAPON_PULL_BACK` los retroceden tres cuartos de lo que la boca dista del cuerpo.
     pub(crate) fn disparar(&mut self, esc: &Escenario, i: usize, d: Disparo) {
         let Some(j) = self.jugadores.get(i) else {
             return;
@@ -654,17 +670,71 @@ impl Mundo {
         let ojo = mas(e.pos, [0, j.ojo << 16, 0]);
         let guinada = e.rot[1].unidades();
         let cabeceo = j.cabeceo.unidades();
-        // Las balas van hacia la mira; las granadas y los cohetes, con la vista.
+        // La recta del ojo por la mira y lo que hay en ella (el escenario, a `zoom · 8`).
         let (guinada_mira, cabeceo_mira) = angulos_mira(j, e);
-        let zoom = j.armas.zoom;
-        // De dónde sale la granada con la pose del arma de ahora.
-        let mano = j.armas.arma(&esc.armas).and_then(|a| {
-            let pose = j.armas.anim.pose;
-            let f = a.mano.get(usize::try_from(pose.anim).ok()?)?;
-            f.get(usize::try_from(pose.fotograma).ok()?).copied()
-        });
+        let lejos = mas(
+            ojo,
+            direccion(guinada_mira, cabeceo_mira).map(|c| (c * j.armas.zoom * 8) << 4),
+        );
+        let mira = rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
+        // La boca (la mano en las granadas) y la trasera del arma con la pose de ahora
+        // (`Weapon_GetBarrelPoints`: `RenderObj_JointToWorld` con la matriz del jugador y a la altura
+        // del ojo).
+        let def = j.armas.arma(&esc.armas);
+        let pose = j.armas.anim.pose;
+        let al_mundo = |puntos: &Vec<Vec<[i16; 3]>>| {
+            let f = puntos.get(usize::try_from(pose.anim).ok()?)?;
+            let m = f.get(usize::try_from(pose.fotograma).ok()?).copied()?;
+            let g = girar(&rot_yxz([cabeceo, guinada, 0]), m);
+            let u = unidades(e.pos);
+            Some(Vec3Fx::de_unidades(
+                [u[0] + g[0], u[1] + g[1] + j.ojo, u[2] + g[2]].map(|c| c as i16),
+            ))
+        };
+        let boca = def.and_then(|a| al_mundo(&a.boca));
+        let trasera = def.and_then(|a| al_mundo(&a.cola));
+        let retrasar = def.is_some_and(|a| a.banderas & crate::armas::banderas::RETRASAR != 0);
+        let libre = matches!(
+            j.modo_previo,
+            modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA | modo::TIRO | modo::AUTOMATICA
+        );
+        let visor = j.armas.zoom > crate::armas::ZOOM_NORMAL && !j.armas.zoom_suave;
+        // `Player_UpdateAim`: la boca si la mira queda lejos (`camDist >= gunDist + 0x140000`, en
+        // 16.16 / 4), salvo con el zum suave.
+        let desde_mira = match boca {
+            Some(b) if !j.armas.zoom_suave => {
+                let xz = |p: [i32; 2]| {
+                    let (dx, dz) = (p[0].wrapping_abs(), p[1].wrapping_abs());
+                    dx + dz - (dx.min(dz) >> 1)
+                };
+                let cuarto = |a: Fx, b: Fx| (a.0.wrapping_sub(b.0)) >> 2;
+                let al_blanco = xz([
+                    cuarto(ojo.x, Fx(mira[0] << 16)),
+                    cuarto(ojo.z, Fx(mira[2] << 16)),
+                ]);
+                let al_arma = xz([cuarto(ojo.x, b.x), cuarto(ojo.z, b.z)]);
+                if al_blanco < al_arma + 0x14_0000 {
+                    ojo
+                } else {
+                    b
+                }
+            }
+            _ => ojo,
+        };
+        let mira_fx = Vec3Fx::de_unidades(mira.map(|c| c as i16));
+        // De dónde sale y hacia dónde va lo que no es granada ni cohete, antes de la dispersión.
+        let (desde, guinada_bala, cabeceo_bala) = if libre {
+            let (g, c) = angulos_hacia(desde_mira, mira_fx);
+            (desde_mira, g, c)
+        } else if visor || boca.is_none() {
+            (ojo, guinada_mira, cabeceo_mira)
+        } else {
+            let (b, t) = (boca.unwrap_or(ojo), trasera.unwrap_or(ojo));
+            let (g, c) = angulos_hacia(t, b);
+            (b, g, c)
+        };
+        let lanzado = boca.unwrap_or(ojo);
         let (pos_jugador, suelo) = (e.pos, j.suelo_y);
-        let ojo_alto = j.ojo;
         let truco_dano = j.truco_dano;
         let tirador = Tirador::Jugador(i as u8);
         // `Player_UseWeapon`: la vibración de cada arma; las granadas no vibran.
@@ -675,40 +745,39 @@ impl Mundo {
         };
         let r = &mut self.rand;
         let mut nuevos = Vec::new();
-        let bala = |clase, rapidez: i32, dano, g: i32, c: i32| {
-            let dir = direccion(g, c);
-            Proyectil {
-                clase,
-                tirador,
-                arma: d.tipo,
-                pos: ojo,
-                previo: ojo,
-                vel: velocidad(dir, rapidez),
-                vida: VIDA_BALA,
-                dano,
-                sin_choque: 0,
-                espoleta: 0,
-                gravedad: 0,
-                rodando: false,
-                choco: false,
-            }
+        let bala = |clase, rapidez: i32, dano, pos: Vec3Fx, g: i32, c: i32| Proyectil {
+            clase,
+            tirador,
+            arma: d.tipo,
+            pos,
+            previo: pos,
+            vel: velocidad(direccion(g, c), rapidez),
+            vida: VIDA_BALA,
+            dano,
+            sin_choque: 0,
+            espoleta: 0,
+            gravedad: 0,
+            rodando: false,
+            choco: false,
         };
+        // La dirección de cada uno sin la dispersión, para el retroceso de `WEAPON_PULL_BACK`.
+        let mut ejes = Vec::new();
         match d.tipo {
             tipo::GRANADA | tipo::GRANADA_ALEMANA => {
                 let rapidez = i32::from(d.carga) * 2 + 0x37;
-                let mut p = bala(Clase::Granada, rapidez, DANO_GRANADA, guinada, cabeceo);
+                let mut p = bala(
+                    Clase::Granada,
+                    rapidez,
+                    DANO_GRANADA,
+                    lanzado,
+                    guinada,
+                    cabeceo,
+                );
                 p.vida = VIDA_GRANADA;
                 p.espoleta = ESPOLETA;
                 p.gravedad = GRAVEDAD_GRANADA;
-                if let Some(m) = mano {
-                    // `RenderObj_JointToWorld`: con la matriz del jugador y a la altura del ojo.
-                    let g = girar(&rot_yxz([cabeceo, guinada, 0]), m);
-                    let u = unidades(pos_jugador);
-                    let q = [u[0] + g[0], u[1] + g[1] + ojo_alto, u[2] + g[2]];
-                    p.pos = Vec3Fx::de_unidades(q.map(|c| c as i16));
-                    p.previo = p.pos;
-                }
                 nuevos.push(p);
+                ejes.push(direccion(guinada, cabeceo));
             }
             tipo::ESCOPETA => {
                 for _ in 0..6 {
@@ -720,19 +789,28 @@ impl Mundo {
                         Clase::Perdigon,
                         rapidez,
                         DANO_PERDIGON,
-                        guinada_mira + dg,
-                        cabeceo_mira + dc,
+                        desde,
+                        guinada_bala + dg,
+                        cabeceo_bala + dc,
                     ));
+                    ejes.push(direccion(guinada_bala, cabeceo_bala));
                 }
             }
             tipo::BAZOOKA => {
-                let mut p = bala(Clase::Cohete, 200, DANO_COHETE, guinada, cabeceo);
+                let pos = if visor { ojo } else { lanzado };
+                let (g, c) = if visor {
+                    (guinada_mira, cabeceo_mira)
+                } else {
+                    (guinada, cabeceo)
+                };
+                let mut p = bala(Clase::Cohete, 200, DANO_COHETE, pos, g, c);
                 p.vida = VIDA_COHETE;
                 nuevos.push(p);
+                ejes.push(direccion(g, c));
             }
             _ => {
                 let rapidez = (r.rand() % 70) as i32 + 0x258;
-                let (mut g, mut c) = (guinada_mira, cabeceo_mira);
+                let (mut g, mut c) = (guinada_bala, cabeceo_bala);
                 let (clase, bits) = match d.tipo {
                     tipo::SUBFUSIL | tipo::THOMPSON | tipo::BAR => (Clase::Perdigon, 11),
                     _ => (Clase::Bala, 0),
@@ -743,33 +821,41 @@ impl Mundo {
                     g += off();
                     let _giro = off();
                 }
-                nuevos.push(bala(clase, rapidez, d.dano, g, c));
+                nuevos.push(bala(clase, rapidez, d.dano, desde, g, c));
+                ejes.push(direccion(guinada_bala, cabeceo_bala));
             }
         }
-        // Hasta la mira (el escenario en la línea de la vista, a `zoom · 8`) no choca con el escenario.
-        let lejos = mas(
-            ojo,
-            direccion(guinada_mira, cabeceo_mira).map(|c| (c * zoom * 8) << 4),
-        );
-        let mira = rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
-        let hasta = distancia_xz(unidades(ojo), mira);
-        if mano.is_some()
-            && let Some(p) = nuevos.iter_mut().find(|p| p.clase == Clase::Granada)
-        {
-            let objetivos = self.objetivos(esc);
-            colocar_granada(esc, &objetivos, p, pos_jugador, suelo, guinada, cabeceo);
-        }
+        // Hasta la mira no choca con el escenario (`noCollide`, desde donde sale).
+        let hasta = distancia_xz(unidades(desde), mira);
         if let (Some(n), Some(j)) = (vibracion, self.jugadores.get_mut(i)) {
             j.vibrar(false, 0x64, n, 0);
         }
-        for mut p in nuevos {
-            // `Projectile_Create`: con el truco del daño, el del proyectil por cuatro.
+        let objetivos = nuevos
+            .iter()
+            .any(|p| p.clase == Clase::Granada)
+            .then(|| self.objetivos(esc));
+        for (mut p, eje) in nuevos.into_iter().zip(ejes) {
+            // `Projectile_Create`: con el truco del daño, el del proyectil por cuatro, y con
+            // `WEAPON_PULL_BACK`, tres cuartos de lo que dista del cuerpo en planta hacia atrás por su eje.
             if truco_dano {
                 p.dano = p.dano.wrapping_mul(4);
             }
-            if p.clase != Clase::Granada && p.clase != Clase::Cohete {
+            if retrasar {
+                let (a, b) = (unidades(p.pos), unidades(pos_jugador));
+                let mut dist = distancia_aprox([a[0] - b[0], 0, a[2] - b[2]]);
+                dist -= dist >> 2;
+                p.pos = mas(p.pos, eje.map(|c| ((-c * dist) >> 12) << 16));
+                p.previo = p.pos;
+            }
+            if libre && p.clase != Clase::Granada && p.clase != Clase::Cohete {
                 let rapidez = largo(unidades_vel(p.vel)).max(1);
                 p.sin_choque = (hasta / rapidez + 1) as u16;
+            }
+            if p.clase == Clase::Granada
+                && boca.is_some()
+                && let Some(o) = &objetivos
+            {
+                colocar_granada(esc, o, &mut p, pos_jugador, suelo, guinada, cabeceo);
             }
             self.proyectiles.push(p);
         }
