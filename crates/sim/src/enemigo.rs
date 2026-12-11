@@ -2346,6 +2346,7 @@ impl Ctx<'_> {
                 choco: false,
                 humo: None,
                 salida: None,
+                contado: false,
             },
             guinada: g,
             cabeceo: c,

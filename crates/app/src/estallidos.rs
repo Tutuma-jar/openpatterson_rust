@@ -751,6 +751,8 @@ mod tests {
             dano: 0,
             fuego: 0,
             edad: 0,
+            arma: None,
+            contado: false,
         }
     }
 
@@ -837,6 +839,8 @@ mod tests {
             dano: 0,
             fuego: 1,
             edad: 0,
+            arma: None,
+            contado: false,
         }];
         e.paso(&ex, &[]);
         assert_eq!(e.estelas().count(), 10);
@@ -861,6 +865,8 @@ mod tests {
             dano: 0,
             fuego: 0,
             edad: 0,
+            arma: None,
+            contado: false,
         }];
         let mut grises = Vec::new();
         for _ in 0..8 {

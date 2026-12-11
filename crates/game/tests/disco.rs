@@ -629,7 +629,7 @@ fn guiones_de_la_campana() {
                 .iter()
                 .position(|o| !o.muerto && esc.objetos[usize::from(o.def)].danable)
             {
-                m.tocar_objeto(&esc, k, 1 << 30, true, false);
+                m.tocar_objeto(&esc, k, 1 << 30, true, false, None, false);
                 rotos += 1;
                 m.paso(&esc, &[Comando::default()]);
             }

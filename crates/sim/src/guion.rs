@@ -910,6 +910,8 @@ impl Mundo {
             dano: 0,
             fuego: 0,
             edad: 0,
+            arma: None,
+            contado: false,
         });
         self.sacudir_cerca(pos);
     }

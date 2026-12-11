@@ -59,6 +59,8 @@ const RADIO_EXPLOSION: i32 = 5;
 const DISPERSION_ESPOLETA: i32 = 0x55;
 const DISPERSION_ESCENARIO: i32 = 0x82;
 const DISPERSION_OBJETO: i32 = 0x4B;
+/// El radio de la pieza de daño de la granada (`PART_HIT5`, en su modelo).
+const RADIO_PIEZA_GRANADA: i32 = 50;
 /// Pasos que la explosión tiene fuego (y hace daño) y que se ve.
 const FUEGO: u8 = 25;
 const DURACION_EXPLOSION: u8 = 90;
@@ -132,6 +134,9 @@ pub struct Proyectil {
     /// su trazadora salga de ahí tras su primer paso; y si ya lo ha dado.
     #[serde(default)]
     pub salida: Option<(Vec3Fx, bool)>,
+    /// Ya ha contado un acierto del jugador (`OBJ2_HIT_COUNTED`): cuenta uno por proyectil.
+    #[serde(default)]
+    pub contado: bool,
 }
 
 /// Una bocanada de humo (`SmokePuff`): dónde está, su velocidad (16.16) y los pasos que le quedan.
@@ -262,6 +267,12 @@ pub struct Explosion {
     pub fuego: u8,
     /// Pasos desde que estalló.
     pub edad: u8,
+    /// El arma del proyectil que estalló, si era del jugador (`shotWeapon`), y si ya ha contado un
+    /// acierto (`OBJ2_HIT_COUNTED`, que hereda de él).
+    #[serde(default)]
+    pub arma: Option<u8>,
+    #[serde(default)]
+    pub contado: bool,
 }
 
 /// Los restos de un impacto o de una explosión (`Debris_Create`), que solo se ven: los de una explosión
@@ -469,6 +480,7 @@ pub(crate) fn granada(
         choco: false,
         humo: None,
         salida: None,
+        contado: false,
     }
 }
 
@@ -576,8 +588,10 @@ struct Golpe {
     /// da por arriba o por abajo según la altura del causante (`pos`) y no hace nada a una pieza
     /// gastada (`Obj_DefaultOnDamage`).
     con_pieza: bool,
-    /// El arma del jugador que disparó el proyectil (`shotWeapon`), para las estadísticas.
+    /// El arma del jugador que disparó el proyectil (`shotWeapon`), para las estadísticas, y si ya
+    /// contó un acierto (`OBJ2_HIT_COUNTED`).
     arma: Option<u8>,
+    contado: bool,
     /// Es un proyectil de un soldado o un perro (hereda `OBJ_ACTOR`): a otro soldado solo le quita
     /// salud, sin tiro en la cabeza ni casco (`Enemy_OnDamage`).
     de_actor: bool,
@@ -893,6 +907,7 @@ impl Mundo {
             choco: false,
             humo: None,
             salida: None,
+            contado: false,
         };
         // La dirección de cada uno sin la dispersión, para el retroceso de `WEAPON_PULL_BACK`.
         let mut ejes = Vec::new();
@@ -1064,8 +1079,9 @@ impl Mundo {
         if p.espoleta > 0 {
             p.espoleta -= 1;
             if p.espoleta == 0 {
-                let pos = p.pos;
-                self.estallar(esc, pos, DISPERSION_ESPOLETA, false);
+                let p = p.clone();
+                self.estallar(esc, p.pos, DISPERSION_ESPOLETA, false);
+                self.heredar(&p);
                 return false;
             }
         }
@@ -1109,9 +1125,12 @@ impl Mundo {
             None => hasta,
         };
         let del_jugador = matches!(p.tirador, Tirador::Jugador(_));
-        let dano = p.dano;
+        let (dano, arma) = (p.dano, arma_de(p));
         for k in self.cajas_cruzadas(esc, previo, parada) {
-            self.tocar_objeto(esc, k, dano, del_jugador, false);
+            let contado = self.proyectiles[i].contado;
+            if self.tocar_objeto(esc, k, dano, del_jugador, false, arma, contado) {
+                self.proyectiles[i].contado = true;
+            }
         }
         if let Some((k, pieza)) = blanco {
             let p = self.proyectiles[i].clone();
@@ -1121,7 +1140,12 @@ impl Mundo {
                 // `OBJ2_BULLET`), estalla ahí y además le da con su propio daño (`Obj_CollideAll`).
                 let en = mas_cercano(previo, hasta, punto);
                 self.estallar(esc, en, DISPERSION_OBJETO, true);
-                self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza));
+                self.heredar(&p);
+                if self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza))
+                    && let Some(ex) = self.explosiones.last_mut()
+                {
+                    ex.contado = true;
+                }
                 return false;
             }
             self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza));
@@ -1129,7 +1153,9 @@ impl Mundo {
         }
         if let Some((o, punto, normal)) = objeto {
             if clase == Clase::Cohete {
+                let p = self.proyectiles[i].clone();
                 self.estallar(esc, punto, DISPERSION_OBJETO, true);
+                self.heredar(&p);
                 return false;
             }
             // Todos los objetos con caja que paran una bala tapan la vista (`OBJ2_BLOCKS_SIGHT`):
@@ -1137,17 +1163,20 @@ impl Mundo {
             self.chispazo(esc, punto, normal);
             self.restos.push((punto, Restos::Esquirlas));
             // Los disparos de los enemigos no les hacen daño (`Prop_OnTouch`), pero sí suenan.
-            self.tocar_objeto(esc, o, dano, del_jugador, false);
+            let contado = self.proyectiles[i].contado;
+            self.tocar_objeto(esc, o, dano, del_jugador, false, arma, contado);
             return false;
         }
         if let Some(c) = pared {
             if clase == Clase::Cohete {
+                let p = self.proyectiles[i].clone();
                 self.estallar(
                     esc,
                     Vec3Fx::de_unidades(c.punto),
                     DISPERSION_ESCENARIO,
                     true,
                 );
+                self.heredar(&p);
             } else {
                 // `Projectile_Sparks`: un rebote al azar (el chispazo, tras la marca).
                 let n = crate::sonido::snd0::REBOTE + self.rand.hasta(7) as i16;
@@ -1213,7 +1242,12 @@ impl Mundo {
             // Estalla al tocarlo y además le da con su propio daño (`Grenade_OnDamage`).
             let p = self.proyectiles[i].clone();
             self.estallar(esc, pos, DISPERSION_OBJETO, false);
-            self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza));
+            self.heredar(&p);
+            if self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza))
+                && let Some(ex) = self.explosiones.last_mut()
+            {
+                ex.contado = true;
+            }
             return false;
         }
         let p = &mut self.proyectiles[i];
@@ -1338,6 +1372,7 @@ impl Mundo {
             };
             let t = chocar_movil(caja, &mut m);
             let (dano, del_jugador) = (p.dano, matches!(p.tirador, Tirador::Jugador(_)));
+            let (arma, contado) = (arma_de(p), p.contado);
             let p = &mut self.proyectiles[i];
             p.pos = m.pos;
             p.vel.y = Fx(m.vel_y);
@@ -1347,11 +1382,18 @@ impl Mundo {
             }
             let estalla = t.bits != 0 && !atraviesa;
             let pos = p.pos;
+            let q = p.clone();
             if estalla {
                 self.estallar(esc, pos, DISPERSION_OBJETO, false);
+                self.heredar(&q);
             }
-            if let Some(k) = k {
-                self.tocar_objeto(esc, k, dano, del_jugador, false);
+            if let Some(k) = k
+                && self.tocar_objeto(esc, k, dano, del_jugador, false, arma, contado)
+            {
+                self.proyectiles[i].contado = true;
+                if estalla && let Some(ex) = self.explosiones.last_mut() {
+                    ex.contado = true;
+                }
             }
             if estalla {
                 return false;
@@ -1414,8 +1456,19 @@ impl Mundo {
             dano: DANO_EXPLOSION,
             fuego: FUEGO,
             edad: 0,
+            arma: None,
+            contado: false,
         });
         self.sacudir_cerca(pos);
+    }
+
+    /// La explosión que acaba de crear `p` hereda su arma y si ya contó un acierto
+    /// (`Explosion_Create`: `shotWeapon` y `OBJ2_HIT_COUNTED`).
+    fn heredar(&mut self, p: &Proyectil) {
+        if let Some(ex) = self.explosiones.last_mut() {
+            ex.arma = arma_de(p);
+            ex.contado = p.contado;
+        }
     }
 
     /// El temblor de una explosión en `pos` a los jugadores a menos de 3000 en planta
@@ -1459,7 +1512,8 @@ impl Mundo {
                             Quien::Jugador(_) if pieza == 0 => 1.min(o.piezas.len() - 1),
                             _ => pieza,
                         };
-                        self.danar(
+                        let contado = self.explosiones[x].contado;
+                        if self.danar(
                             esc,
                             o.quien,
                             Golpe {
@@ -1474,13 +1528,38 @@ impl Mundo {
                                 origen: c,
                                 centro: o.piezas[k].pos,
                                 con_pieza: true,
-                                arma: None,
+                                arma: ex.arma,
                                 de_actor: false,
                                 carne: false,
                                 culatazo: false,
                                 cuerpo: false,
+                                contado,
                             },
-                        );
+                        ) {
+                            self.explosiones[x].contado = true;
+                        }
+                    }
+                }
+            }
+            if ex.fuego > 0 {
+                // Las granadas del jugador (`OBJ_GRENADE`) que toca su pieza (radio 50) estallan
+                // (`Grenade_OnDamage`).
+                let c = unidades(ex.pos);
+                let mut k = 0;
+                while k < self.proyectiles.len() {
+                    let p = &self.proyectiles[k];
+                    let g = unidades(p.pos);
+                    let d: i64 = (0..3).map(|q| i64::from(g[q] - c[q]).pow(2)).sum();
+                    let s = i64::from(ex.radio + RADIO_PIEZA_GRANADA);
+                    if p.clase == Clase::Granada
+                        && matches!(p.tirador, Tirador::Jugador(_))
+                        && d < s * s
+                    {
+                        let p = self.proyectiles.remove(k);
+                        self.estallar(esc, p.pos, DISPERSION_OBJETO, false);
+                        self.heredar(&p);
+                    } else {
+                        k += 1;
                     }
                 }
             }
@@ -1502,7 +1581,11 @@ impl Mundo {
                     .collect();
                 for h in tocados {
                     if let Some(k) = self.objetos.iter().position(|o| o.entidad == h) {
-                        self.tocar_objeto(esc, k, ex.dano, false, true);
+                        let (arma, contado) =
+                            (self.explosiones[x].arma, self.explosiones[x].contado);
+                        if self.tocar_objeto(esc, k, ex.dano, false, true, arma, contado) {
+                            self.explosiones[x].contado = true;
+                        }
                     }
                 }
             }
@@ -1575,6 +1658,7 @@ impl Mundo {
     /// [`Mundo::objetos`]. Solo los `TYPE_PROP` y las cajas reciben daño, y de los proyectiles solo el
     /// de los del jugador (`del_jugador`): `Obj_Hurt`, `MSG_HURT` a su guion y, al romperse, lo que
     /// suelta. El golpe de un proyectil suena según el modelo.
+    #[allow(clippy::too_many_arguments)]
     pub fn tocar_objeto(
         &mut self,
         esc: &Escenario,
@@ -1582,17 +1666,21 @@ impl Mundo {
         dano: i32,
         del_jugador: bool,
         explosion: bool,
-    ) {
+        arma: Option<u8>,
+        contado: bool,
+    ) -> bool {
         let Some((entidad, def)) = self.objetos.get(k).map(|o| (o.entidad, o.def)) else {
-            return;
+            return false;
         };
         let Some(d) = esc.objetos.get(usize::from(def)) else {
-            return;
+            return false;
         };
         if !d.danable {
-            return;
+            return false;
         }
+        let mut cuenta = false;
         if explosion || del_jugador {
+            cuenta = self.contar_acierto(arma, contado);
             let x = &mut self.objetos[k];
             x.vida -= dano;
             if x.vida <= 0 {
@@ -1615,7 +1703,7 @@ impl Mundo {
                 }
             }
             if explosion {
-                return;
+                return cuenta;
             }
         }
         // Cajas de munición y otros dos, 0x23; cinco más, 0x25; uno, 0x27.
@@ -1623,26 +1711,41 @@ impl Mundo {
             MODELO_CAJA_MUNICION | 0x4D68_2091 | 0x5C8D_7E20 => 0x23,
             0x4A4B_9B8A | 0xD2E7_F597 | 0xA1EB_F698 | 0xE68B_C914 | 0xEBF2_A379 => 0x25,
             0x5151_A6DA => 0x27,
-            _ => return,
+            _ => return cuenta,
         };
         if let Some(e) = self.entidades.get(entidad) {
             let s = crate::sonido::Sonido::new(0, m, Some(entidad), e.pos, 0x2_0000)
                 .tono(0x1_0000, 0x4000);
             self.sonar(esc, s);
         }
+        cuenta
     }
 
     /// El daño de un golpe (`Obj_DefaultOnDamage`, `Obj_Hurt` y el `onDamage` de cada uno).
-    fn danar(&mut self, esc: &Escenario, quien: Quien, g: Golpe) {
+    /// Devuelve si ha contado un acierto del jugador.
+    fn danar(&mut self, esc: &Escenario, quien: Quien, g: Golpe) -> bool {
         match quien {
             Quien::Enemigo(h) => self.danar_enemigo(esc, h, g),
-            Quien::Jugador(i) => self.danar_jugador(esc, i, g),
+            Quien::Jugador(i) => {
+                self.danar_jugador(esc, i, g);
+                false
+            }
         }
     }
 
+    /// `Obj_Hurt` con un perro, un objeto o un blanco: lo que dispara el jugador (no él mismo, con su
+    /// culatazo) cuenta un acierto, una vez por proyectil (`OBJ2_HIT_COUNTED`).
+    fn contar_acierto(&mut self, arma: Option<u8>, contado: bool) -> bool {
+        if arma.is_none() || contado {
+            return false;
+        }
+        self.estadisticas.aciertos += 1;
+        true
+    }
+
     /// `Enemy_OnDamage`: un tiro en la cabeza (pieza 0) que quite salud mata, salvo que la mitad de las
-    /// veces salte el casco.
-    fn danar_enemigo(&mut self, esc: &Escenario, h: Handle, g: Golpe) {
+    /// veces salte el casco. Devuelve si ha contado un acierto.
+    fn danar_enemigo(&mut self, esc: &Escenario, h: Handle, g: Golpe) -> bool {
         if let Some(k) = self.enemigos.iter().position(|e| e.entidad == h) {
             let vista = self.vista(esc);
             let blanco = crate::enemigo::blanco(&vista, self.enemigos[k].c.pos);
@@ -1663,12 +1766,17 @@ impl Mundo {
             let murio = en.danar(&herida, esc, &mut self.rand, &mut sonidos);
             // Las estadísticas (`Enemy_OnDamage`, `Obj_Hurt`).
             let explosion = g.tipo == crate::enemigo::tipo::EXPLOSION;
+            let clase = en.clase;
+            let perro = clase == crate::escenario::ClaseActor::Perro;
+            let herido = en.anim.invulnerable <= 0 && (!g.con_pieza || g.dano != 0);
+            let cambio = en.c.vida != antes;
+            // Un golpe del jugador no es un acierto (`!(other->flags & OBJ_PLAYER)`). Al soldado le
+            // cuenta `Enemy_OnDamage` si le quita salud; al perro, `Obj_Hurt` si le hiere.
+            let arma = g.arma.filter(|_| !g.cuerpo);
+            let contado =
+                if perro { herido } else { cambio } && self.contar_acierto(arma, g.contado);
             let st = &mut self.estadisticas;
-            if en.c.vida != antes {
-                // Un golpe del jugador no es un acierto (`!(other->flags & OBJ_PLAYER)`).
-                if g.arma.is_some() && !g.cuerpo {
-                    st.aciertos += 1;
-                }
+            if cambio {
                 st.zona(g.pieza, explosion);
             }
             if murio {
@@ -1676,7 +1784,7 @@ impl Mundo {
             }
             // La carne, solo en los soldados y con balas y perdigones (`rand() >> 15` siempre es 0: solo
             // la primera muestra).
-            if g.carne && en.clase == crate::escenario::ClaseActor::Soldado {
+            if g.carne && clase == crate::escenario::ClaseActor::Soldado {
                 let _ = self.rand.rand();
                 let s = crate::sonido::Sonido::new(
                     0,
@@ -1695,10 +1803,14 @@ impl Mundo {
             if (0x13F0..0x13FA).contains(&g.tipo) {
                 self.mensaje_directo(esc, Some(h), None, crate::guion::msg::HURT);
             }
-            return;
+            return contado;
         }
+        if self.entidades.get(h).is_none_or(|e| e.blanco.is_none()) {
+            return false;
+        }
+        let contado = self.contar_acierto(g.arma.filter(|_| !g.cuerpo), g.contado);
         let Some(b) = self.entidades.get_mut(h).and_then(|e| e.blanco.as_mut()) else {
-            return;
+            return contado;
         };
         let antes = b.vida;
         b.vida = b.vida.saturating_sub(escalar(g.dano, g.clase));
@@ -1713,6 +1825,7 @@ impl Mundo {
             b.vida = 0;
             b.muerto = true;
         }
+        contado
     }
 
     /// `Player_OnDamage`: daño (a menos de 300 de una explosión con fuego, 1000), empujón, temblor y la
@@ -1947,6 +2060,7 @@ impl Mundo {
                             carne: false,
                             culatazo: false,
                             cuerpo: true,
+                            contado: false,
                         },
                     );
                 }
@@ -2045,6 +2159,7 @@ impl Mundo {
                 carne: false,
                 culatazo: soldado,
                 cuerpo: false,
+                contado: false,
                 con_pieza: false,
             },
         );
@@ -2086,15 +2201,21 @@ fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
         origen: unidades(if granada { p.pos } else { p.previo }),
         centro: o.piezas[pieza].pos,
         con_pieza: granada,
-        // Las de la ametralladora fija no cuentan como aciertos ni dan arma a la baja (`shotWeapon`).
-        arma: match p.tirador {
-            Tirador::Jugador(_) if p.arma != ARMA_FIJA => Some(p.arma),
-            _ => None,
-        },
+        arma: arma_de(p),
+        contado: p.contado,
         de_actor: matches!(p.tirador, Tirador::Enemigo(_)),
         carne: matches!(p.clase, Clase::Bala | Clase::Perdigon),
         culatazo: false,
         cuerpo: false,
+    }
+}
+
+/// El arma de un proyectil del jugador (`shotWeapon`; −1, ninguna): las de la ametralladora fija no
+/// cuentan como aciertos ni dan arma a la baja.
+fn arma_de(p: &Proyectil) -> Option<u8> {
+    match p.tirador {
+        Tirador::Jugador(_) if p.arma != ARMA_FIJA => Some(p.arma),
+        _ => None,
     }
 }
 
@@ -2493,6 +2614,8 @@ mod tests {
         assert!(chispas > 0);
         assert!(m.marcas.lista.is_empty());
         assert!(m.objetos[0].vida < 100 << 16);
+        // Cada bala que lo hiere cuenta un acierto (`Obj_Hurt` con `OBJ_PROP`).
+        assert_eq!(m.estadisticas.aciertos as usize, chispas);
     }
 
     #[test]
@@ -2515,6 +2638,45 @@ mod tests {
             }
             assert_eq!(m.explosiones.is_empty(), !estalla, "{tipo:#x}");
         }
+    }
+
+    #[test]
+    fn una_explosion_hace_estallar_las_granadas_del_jugador() {
+        // Dos granadas quietas en el suelo a 300 de una explosión: la del jugador estalla, la del
+        // soldado no.
+        let esc = escenario();
+        let mut m = Mundo::new(1);
+        for (x, t) in [
+            (300, Tirador::Jugador(0)),
+            (
+                -300,
+                Tirador::Enemigo(Handle {
+                    indice: 9,
+                    generacion: 0,
+                }),
+            ),
+        ] {
+            let mut g = granada(t, Vec3Fx::de_unidades([x, -20, 0]), 0, 0, 0);
+            g.gravedad = 0;
+            m.proyectiles.push(g);
+        }
+        m.estallar(
+            &esc,
+            Vec3Fx::de_unidades([0, -20, 0]),
+            DISPERSION_ESPOLETA,
+            false,
+        );
+        m.paso(&esc, &[]);
+        assert_eq!(m.proyectiles.len(), 1);
+        assert_eq!(
+            m.proyectiles[0].tirador,
+            Tirador::Enemigo(Handle {
+                indice: 9,
+                generacion: 0
+            })
+        );
+        assert_eq!(m.explosiones.len(), 2);
+        assert_eq!(m.explosiones[1].dispersion, DISPERSION_OBJETO);
     }
 
     #[test]

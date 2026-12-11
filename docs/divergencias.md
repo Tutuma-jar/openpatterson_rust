@@ -215,8 +215,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   `ScreenFade_Create`, que en LEVEL no muestra la rampa); en el original, cuando acaba el fundido. Solo
   con un jugador: con varios, cada uno reaparece por su cuenta (ver **Red**).
 - **Las estadísticas del nivel** son del nivel entero, como en el original (`g_Level*`), aunque haya
-  varios jugadores. Un acierto se cuenta por golpe que quita salud a un soldado, no por proyectil; los de
-  las explosiones no cuentan como aciertos y sus bajas no tienen arma.
+  varios jugadores. Como allí, cuenta un acierto por proyectil del jugador que quita salud a un
+  soldado o que hiere a un perro, un objeto o un blanco, y las explosiones heredan el arma de lo que
+  estalla (aciertos y bajas con su arma).
 
 ## Pantallas
 
