@@ -333,6 +333,7 @@ pub struct Animador {
     /// Probabilidad de cada programa (`AnimDef.chance`, que cambia la orden 20).
     pub prob: Vec<u16>,
     pub semitransparente: i32,
+    /// `RenderObj.alpha` (orden 65): 0x80 es opaco.
     pub alfa: i32,
     /// Lo borró su programa (orden 23).
     pub borrado: bool,
@@ -400,7 +401,7 @@ impl Animador {
             disparadores_modelo: Vec::new(),
             prob: Vec::new(),
             semitransparente: 0,
-            alfa: 0,
+            alfa: 0x80,
             borrado: false,
         };
         for c in &mut a.canales {

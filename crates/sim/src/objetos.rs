@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::entidad::{Entidad, Handle};
 use crate::fijo::{Fx, Vec3Fx};
 use crate::gte::{Matriz, girar, punto, rot_yxz};
-use crate::jugador::{ALTURA_AGACHADO, Jugador, RADIO};
+pub use crate::jugador::RADIO;
+use crate::jugador::{ALTURA_AGACHADO, Jugador};
 use crate::trig::isqrt;
 
 /// Radio de la esfera de límites del jugador (`boundRadius`, `Player_Init`).
@@ -233,7 +234,7 @@ fn girar32(m: &Matriz, v: [i32; 3]) -> [i64; 3] {
 }
 
 /// Parte entera de una posición, recortada a 16 bits.
-fn unidades(p: Vec3Fx) -> [i16; 3] {
+pub(crate) fn unidades(p: Vec3Fx) -> [i16; 3] {
     [p.x, p.y, p.z].map(|c| (c.0 >> 16) as i16)
 }
 
@@ -373,12 +374,12 @@ fn normalizar(v: [i16; 3]) -> [i32; 3] {
     l.map(|c| (c * 4096 / n) as i32)
 }
 
-/// El jugador `j` (en `pos`) se aparta del que está en `otro` lo que se meten el uno en el otro, 65
-/// como mucho, en el paso siguiente (`Player_OnTouch` con un soldado), y se para.
-pub fn apartar(j: &mut Jugador, pos: Vec3Fx, otro: Vec3Fx) {
+/// El jugador `j` (en `pos`) se aparta del que está en `otro` (de radio `radio`) lo que se meten el
+/// uno en el otro, 65 como mucho, en el paso siguiente (`Player_OnTouch` con un soldado), y se para.
+pub fn apartar(j: &mut Jugador, pos: Vec3Fx, otro: Vec3Fx, radio: i32) {
     let (a, b) = (unidades(pos), unidades(otro));
     let d = [b[0].wrapping_sub(a[0]), 0, b[2].wrapping_sub(a[2])];
-    let pen = RADIO + RADIO - distancia(d);
+    let pen = radio + RADIO - distancia(d);
     if pen <= 0 {
         return;
     }

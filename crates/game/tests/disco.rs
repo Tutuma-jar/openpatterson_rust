@@ -453,6 +453,23 @@ fn guiones_de_la_mision_1() {
             }
         }
         assert!(!m.guiones.ganado, "{id}: ganado antes de la salida");
+        // Encima de un soldado, el jugador se aparta de él (`Player_OnTouch`).
+        if let Some(en) = m
+            .enemigos
+            .iter()
+            .find(|e| !e.muerto() && e.anim.alfa == 0x80)
+        {
+            let mut p = en.c.pos;
+            p.x.0 += 20 << 16;
+            let h = m.jugadores[0].entidad;
+            m.entidades.get_mut(h).unwrap().pos = p;
+            for _ in 0..2 {
+                m.paso(&esc, &[Comando::default()]);
+            }
+            let q = m.entidades.get(h).unwrap().pos;
+            let d = ((q.x.0 - p.x.0) >> 16).abs() + ((q.z.0 - p.z.0) >> 16).abs();
+            assert!(d >= 30, "{id}: no se aparta del soldado ({d})");
+        }
         // El ambiente de 1_2 es una voz en bucle de un guion (instrucción 19 con modo 3).
         if id == "1_2" {
             assert!(m.siguiente_bucle > 1, "{id}: sin bucle de guion");

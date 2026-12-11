@@ -855,6 +855,14 @@ impl Enemigo {
         })
     }
 
+    /// La altura del centro de su esfera de límites sobre los pies (`boundLocal.vy`).
+    pub fn centro_limites(&self) -> i16 {
+        match self.clase {
+            ClaseActor::Soldado => -0x78,
+            ClaseActor::Perro => -0x32,
+        }
+    }
+
     /// Muerto (`OBJ_DEAD`).
     pub fn muerto(&self) -> bool {
         self.anim.flags & obj::MUERTO != 0

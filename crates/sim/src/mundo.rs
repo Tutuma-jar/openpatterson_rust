@@ -222,7 +222,9 @@ impl Mundo {
     }
 
     /// La pasada de choques después de mover a todos (`Obj_CollideAll`): cada jugador con los que le
-    /// siguen y con las cajas de los objetos. Los que vuelan no chocan.
+    /// siguen, con los soldados y los perros y con las cajas de los objetos. Los que vuelan no chocan.
+    /// Los soldados no chocan entre sí ni empujan al jugador: no tienen planos de choque, así que su
+    /// `Enemy_OnTouch` no hace nada con un personaje.
     fn choques(&mut self, esc: &Escenario, antes: &[Vec3Fx]) {
         let datos: Vec<Option<([i16; 3], Vec3Fx)>> = self
             .jugadores
@@ -245,8 +247,21 @@ impl Mundo {
                     continue;
                 }
                 let (pi, pk) = (self.pos_jugador(i), self.pos_jugador(k));
-                objetos::apartar(&mut self.jugadores[i], pi, pk);
-                objetos::apartar(&mut self.jugadores[k], pk, pi);
+                objetos::apartar(&mut self.jugadores[i], pi, pk, objetos::RADIO);
+                objetos::apartar(&mut self.jugadores[k], pk, pi, objetos::RADIO);
+            }
+            // `Player_OnTouch` con un soldado o un perro opaco (vivo o muerto: el cuerpo sigue
+            // chocando mientras su esfera de límites no sea 0).
+            let pi = self.pos_jugador(i);
+            for en in &self.enemigos {
+                if en.anim.alfa != 0x80 {
+                    continue;
+                }
+                let mut c = objetos::unidades(en.c.pos);
+                c[1] = c[1].wrapping_add(en.centro_limites());
+                if objetos::se_tocan(centro, objetos::RADIO_LIMITES, c, en.c.radio_limites) {
+                    objetos::apartar(&mut self.jugadores[i], pi, en.c.pos, en.c.radio);
+                }
             }
             let j = &mut self.jugadores[i];
             let Some(e) = self.entidades.get_mut(j.entidad) else {
@@ -774,7 +789,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x2E7E_5879_5AEF_26AD);
+        assert_eq!(m.huella(), 0x423E_D1E8_FDEE_6E49);
     }
 
     #[test]
