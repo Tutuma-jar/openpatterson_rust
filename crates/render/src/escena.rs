@@ -104,7 +104,16 @@ pub fn objdef_mesh(def: &ObjDef) -> Option<MeshData> {
 /// alto, el código de primitiva) y su textura, opaco y sin los colores animados de la escena. Los
 /// polígonos con un vértice que la pose no colocó se saltan.
 pub fn skin_mesh(mesh: &SkinMesh, skinned: &Skinned) -> MeshData {
+    skin_mesh_alpha(mesh, skinned, 0, 0x80)
+}
+
+/// Como [`skin_mesh`], con la semitransparencia (`RenderObj.semiTrans`) y la opacidad
+/// (`RenderObj.alpha`) del modelo: con `semi` distinto de 0 las caras son semitransparentes (código
+/// 0x36), con el modo de mezcla de su página; con `alpha` distinto de 0x80
+/// (`RenderObj_DrawSkinMeshAlpha`), los colores van por `alpha`/128 y el modo de mezcla es `semi & 3`.
+pub fn skin_mesh_alpha(mesh: &SkinMesh, skinned: &Skinned, semi: i32, alpha: i32) -> MeshData {
     let mut out = MeshData::new();
+    let atenua = alpha != 0x80;
     for p in &mesh.polys {
         let pos = p.verts.map(|[i, g]| {
             skinned
@@ -118,8 +127,20 @@ pub fn skin_mesh(mesh: &SkinMesh, skinned: &Skinned) -> MeshData {
         };
         let color = p.colors.map(|c| {
             let [r, g, b, _] = c.to_le_bytes();
-            [r, g, b]
+            let k = |v: u8| {
+                if atenua {
+                    (u32::from(v).wrapping_mul(alpha as u32) >> 7) as u8
+                } else {
+                    v
+                }
+            };
+            [k(r), k(g), k(b)]
         });
+        let tpage = if atenua {
+            (p.tpage & 0xFF9F) | (((semi & 3) as u16) << 5)
+        } else {
+            p.tpage
+        };
         out.push_flags(
             &Tri {
                 pos: [a, b, c],
@@ -127,9 +148,9 @@ pub fn skin_mesh(mesh: &SkinMesh, skinned: &Skinned) -> MeshData {
                 tex: Some(TriTex {
                     uv: p.uv,
                     clut: p.clut,
-                    tpage: p.tpage,
+                    tpage,
                 }),
-                blend: None,
+                blend: (semi != 0).then_some(((tpage >> 5) & 3) as u8),
             },
             FACE_MODEL | FACE_NO_ANIM,
         );

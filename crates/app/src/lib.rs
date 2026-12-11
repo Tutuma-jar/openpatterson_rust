@@ -1265,6 +1265,11 @@ impl Visor {
             self.fin_de_tick();
         }
         let camera = self.camera;
+        if let Some(e) = &mut self.escena {
+            let gpu = self.renderer.gpu();
+            e.personajes.posar(gpu, &e.nivel.bsd, 1.0);
+            e.arma.posar(gpu, &e.nivel.bsd, 1.0);
+        }
         if let Some(e) = &self.escena {
             let fogonazos = &e.personajes.fogonazos;
             let propios: Vec<Vec3> = e
@@ -1641,6 +1646,11 @@ impl App for Visor {
             pitch: self.prev.pitch + (self.camera.pitch - self.prev.pitch) * alpha,
             ..self.camera
         };
+        if let Some(e) = &mut self.escena {
+            let gpu = self.renderer.gpu();
+            e.personajes.posar(gpu, &e.nivel.bsd, alpha);
+            e.arma.posar(gpu, &e.nivel.bsd, alpha);
+        }
         if let Some(e) = &self.escena {
             let fogonazos = &e.personajes.fogonazos;
             let propios: Vec<Vec3> = e
@@ -1964,6 +1974,7 @@ mod tests {
             for _ in 0..30 {
                 mundo.paso(&escenario, &[]);
                 personajes.sync(&mut gpu, &nivel.bsd, &escenario, &mundo);
+                personajes.posar(&mut gpu, &nivel.bsd, 1.0);
             }
             draws.extend(personajes.draws(1.0));
             let camera = camara(&mundo, 0, (0, 0)).expect("jugador 0");
