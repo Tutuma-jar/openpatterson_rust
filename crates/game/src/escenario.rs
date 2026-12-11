@@ -692,6 +692,7 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                 sonido_disparo: [w.fire_snd.snd, w.fire_snd.bank],
                 sonido_recarga: [w.reload_snd.snd, w.reload_snd.bank],
                 sonido_sacar: [w.draw_snd.snd, w.draw_snd.bank],
+                sonido_guardar: [w.holster_snd.snd, w.holster_snd.bank],
                 partes: d
                     .parts
                     .iter()

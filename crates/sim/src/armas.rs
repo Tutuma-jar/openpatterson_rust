@@ -99,8 +99,9 @@ pub struct DefArma {
     pub banco: i32,
     pub sonido_disparo: [i16; 2],
     pub sonido_recarga: [i16; 2],
-    /// El de sacarla (`drawSnd`, `drawBank`).
+    /// El de sacarla (`drawSnd`, `drawBank`) y el de guardarla (`holsterSnd`, `holsterBank`).
     pub sonido_sacar: [i16; 2],
+    pub sonido_guardar: [i16; 2],
     /// Las piezas de golpe del jugador con esta arma en la mano (las del modelo del arma).
     pub partes: Vec<ParteJugador>,
 }
@@ -194,6 +195,12 @@ pub struct Armas {
     /// Ha sacado un arma en este paso: suena la de sacarla (`Player_SelectWeapon`).
     #[serde(skip)]
     pub sacada: bool,
+    /// Ha empezado a guardar el arma (`Player_HolsterWeapon`) o a recargarla (`Player_Reload`) en este
+    /// paso: suenan las de guardar y recargar.
+    #[serde(skip)]
+    pub guardada: bool,
+    #[serde(skip)]
+    pub recargada: bool,
 }
 
 impl Default for Armas {
@@ -222,6 +229,8 @@ impl Default for Armas {
             anim: Animador::new(&Modelo::default(), DISPARADORES),
             sonidos: Vec::new(),
             sacada: false,
+            guardada: false,
+            recargada: false,
         }
     }
 }
@@ -383,6 +392,7 @@ impl Armas {
         let m = self.modelo(defs);
         self.anim.poner(m, ANIM_GUARDAR, false, 0);
         self.cambiando = true;
+        self.guardada = true;
     }
 
     /// Pasa munición de la reserva al cargador (`Player_Reload`). Devuelve si queda algo en él.
@@ -409,6 +419,7 @@ impl Armas {
                 }
             } else if !self.cambiando {
                 self.anim.poner(&d.anim, ANIM_RECARGAR, true, 0);
+                self.recargada = true;
             }
         }
         true
@@ -750,6 +761,7 @@ pub(crate) mod pruebas {
             banco: 0,
             sonido_disparo: [-1, -1],
             sonido_recarga: [-1, -1],
+            sonido_guardar: [-1, -1],
             sonido_sacar: [-1, -1],
             partes: vec![
                 ParteJugador {
@@ -832,6 +844,10 @@ pub(crate) mod pruebas {
         a.cargador[0] = 5;
         assert!(a.recargar(&defs));
         assert_eq!((a.cargador[0], a.municion[0]), (8, 8));
+        // Suena la de recargar; con el cargador lleno, no.
+        assert!(std::mem::take(&mut a.recargada));
+        assert!(a.recargar(&defs));
+        assert!(!a.recargada);
         a.cargador[0] = 0;
         a.municion[0] = 3;
         assert!(a.recargar(&defs));
@@ -906,9 +922,12 @@ pub(crate) mod pruebas {
             &mut rand,
         );
         assert!(a.cambiando);
+        // Suena la de guardarla, una vez.
+        assert!(std::mem::take(&mut a.guardada));
         for _ in 0..5 {
             paso(&mut a, &defs, Mandos::default(), &mut rand);
         }
+        assert!(!a.guardada);
         assert_eq!(a.ranura, 1);
         assert!(!a.cambiando);
         assert_eq!(a.anim.programa(0), Some(2));

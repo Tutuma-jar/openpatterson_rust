@@ -167,6 +167,25 @@ impl Mundo {
             for p in j.armas.sonidos.drain(..) {
                 sonidos.push(p.sonido(banco, Some(j.entidad), e.pos));
             }
+            // La de guardar el arma (como la de sacarla) y la de recargar (más fuerte y sin azar en
+            // el tono), de su banco o del de su modelo; calladas con las armas silenciosas.
+            let guardada = std::mem::take(&mut j.armas.guardada);
+            let recargada = std::mem::take(&mut j.armas.recargada);
+            if let Some(d) = j.armas.arma(&esc.armas) {
+                let banderas = ((d.banderas >> 3) & 2) as u8;
+                if guardada && d.sonido_guardar[0] >= 0 {
+                    let [n, b] = d.sonido_guardar;
+                    let b = crate::sonido::banco(i32::from(b), d.banco);
+                    let s = crate::sonido::Sonido::new(b, n, Some(j.entidad), e.pos, 0x1_0000);
+                    sonidos.push(s.tono(0x8000, 0x3334).banderas(banderas));
+                }
+                if recargada && d.sonido_recarga[0] >= 0 {
+                    let [n, b] = d.sonido_recarga;
+                    let b = crate::sonido::banco(i32::from(b), d.banco);
+                    let s = crate::sonido::Sonido::new(b, n, Some(j.entidad), e.pos, 0x2_0000);
+                    sonidos.push(s.tono(0x7FFF, 0).banderas(banderas));
+                }
+            }
             // Y la de sacar el arma nueva, de su banco o del de su modelo; callada con las armas
             // silenciosas.
             if std::mem::take(&mut j.armas.sacada)

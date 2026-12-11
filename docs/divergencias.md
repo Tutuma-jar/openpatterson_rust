@@ -271,7 +271,8 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   en los soldados y el fuego y el humo de las explosiones (con un generador aparte del de la
   simulación) y las marcas de bala con su imagen, encajadas en el triángulo como en `Decal_SetQuad`;
   pero los fogonazos de los soldados son cuadros de color de tamaño fijo, y faltan la luz de las
-  explosiones y la estela de humo del cohete. Las estelas del estallido (`Burst_Spawn`) salen en
+  explosiones y la estela de humo del cohete (`Projectile_DrawSmoke`: su imagen, en (0x278, 0x1EC),
+  no está en la VRAM que cargan los niveles). Las estelas del estallido (`Burst_Spawn`) salen en
   cualquier dirección como en el original, pero de una normal horizontal fija, no la del choque (el
   giro al azar la lleva a cualquier sitio, así que solo cambia el reparto). Los restos (`Debris_Create`) salen de las
   explosiones, de los efectos de los guiones y de los impactos que dejan marca, no de los que dan en
