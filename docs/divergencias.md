@@ -68,6 +68,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   partida. Aquí la simulación lleva el suyo en el estado y lo cosmético usa otro, con la misma
   fórmula. También son cosméticos el sitio de las chispas (`Sparks_Create`) y el giro de las nubes de
   polvo de los impactos (`DustPuff_Add`), que en el original salen del `rand` común.
+- **El jugador se mueve antes que los soldados.** En `Obj_UpdateAll` los soldados, que se crean
+  después de la cámara y entran en la lista delante del jugador (`ObjList_InsertAfterCamera`), se
+  actualizan antes que él. Aquí cada paso mueve primero a los jugadores (su arma incluida) y después
+  a los soldados; los proyectiles de los jugadores (`Player_UseWeapon`) sí se crean después de los
+  soldados, así que los números al azar del disparo salen en el mismo orden que en el original, y
+  solo cambia el de los que gastan la animación del arma y la cámara de la muerte.
 - **Semilla de la grabación.** El original siembra una vez con `srand(g_TitleCount)` en `Shell_Init`,
   un número que depende de lo pulsado en los menús, y el estado sigue corriendo entre niveles. Aquí
   cada partida empieza con la semilla de su arranque (`--semilla`, 1 por defecto) y la grabación la
