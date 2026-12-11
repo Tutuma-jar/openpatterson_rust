@@ -728,22 +728,26 @@ pub fn angulo_a(desde: Vec3Fx, rot_y: i32, hacia: Vec3Fx) -> i32 {
 }
 
 /// El jugador que atiende un personaje en `pos`: el vivo más cercano de `vista` (divergencia: el
-/// original solo tiene uno).
+/// original solo tiene uno) o, si no queda ninguno vivo, el más cercano: con uno solo, el original
+/// sigue mirando y disparando a `g_pPlayerObj` muerto.
 pub fn blanco(vista: &Vista, pos: Vec3Fx) -> Option<usize> {
-    vista
-        .otros
-        .iter()
-        .enumerate()
-        .filter(|(_, o)| o.jugador.is_some() && o.vivo)
-        .min_by_key(|(_, o)| {
-            // Como en release: la resta da la vuelta en 32 bits.
-            aprox([
-                o.pos.x.0.wrapping_sub(pos.x.0) >> 16,
-                o.pos.y.0.wrapping_sub(pos.y.0) >> 16,
-                o.pos.z.0.wrapping_sub(pos.z.0) >> 16,
-            ])
-        })
-        .map(|(i, _)| i)
+    let cercano = |vivos: bool| {
+        vista
+            .otros
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.jugador.is_some() && (o.vivo || !vivos))
+            .min_by_key(|(_, o)| {
+                // Como en release: la resta da la vuelta en 32 bits.
+                aprox([
+                    o.pos.x.0.wrapping_sub(pos.x.0) >> 16,
+                    o.pos.y.0.wrapping_sub(pos.y.0) >> 16,
+                    o.pos.z.0.wrapping_sub(pos.z.0) >> 16,
+                ])
+            })
+            .map(|(i, _)| i)
+    };
+    cercano(true).or_else(|| cercano(false))
 }
 
 /// El cuadrante en que queda un punto respecto a la cara del objeto y el ángulo (`Obj_QuadrantOf`): 0
@@ -1845,16 +1849,14 @@ impl Ctx<'_> {
     }
 
     /// `Obj_FindNearestOfType`: el vivo más cercano de un tipo, sin los que están a 1000 o más en
-    /// altura (de los jugadores, el que atiende).
+    /// altura (de los jugadores, solo el que atiende).
     fn mas_cercano(&self, t: i32) -> Sujeto {
-        if t == tipo::JUGADOR {
-            return self.blanco.map_or(Sujeto::Nada, Sujeto::Otro);
-        }
         let p = self.c.pos;
         let mut mejor = Sujeto::Nada;
         let mut bd = 0x7FFFu16;
         for (i, o) in self.vista.otros.iter().enumerate() {
-            if o.tipo != t || o.h == self.yo || !o.vivo {
+            let otro_jugador = t == tipo::JUGADOR && Some(i) != self.blanco;
+            if o.tipo != t || o.h == self.yo || !o.vivo || otro_jugador {
                 continue;
             }
             let d = [
