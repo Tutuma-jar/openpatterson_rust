@@ -180,6 +180,7 @@ impl Mundo {
         self.paso_enemigos(esc);
         self.paso_objetos(esc);
         self.choques(esc, &antes);
+        self.cuerpo_a_cuerpo(esc);
         for (i, d) in disparos {
             self.disparar(esc, i, d);
         }
@@ -640,7 +641,7 @@ impl Mundo {
         }
     }
 
-    fn pos_jugador(&self, i: usize) -> Vec3Fx {
+    pub(crate) fn pos_jugador(&self, i: usize) -> Vec3Fx {
         self.entidad_jugador(i).map_or(Vec3Fx::CERO, |e| e.pos)
     }
 

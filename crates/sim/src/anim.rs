@@ -48,6 +48,8 @@ pub mod st {
     pub const REINICIADO: u32 = 0x2_0000;
     pub const GOLPE_PIEZA9: u32 = 0x8_0000;
     pub const GOLPE_PIEZA6: u32 = 0x10_0000;
+    /// Una de sus piezas ha golpeado (`ST_LANDED_HIT`).
+    pub const GOLPE_DADO: u32 = 0x20_0000;
 }
 
 /// Bits de `Obj.request` del jugador (`REQ_*`).

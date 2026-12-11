@@ -476,6 +476,28 @@ fn guiones_de_la_mision_1() {
         }
         assert!(pisados > 20, "{id}: {pisados} volúmenes");
         assert!(m.enemigos.len() > 10, "{id}: {} soldados", m.enemigos.len());
+        // Un perro junto al jugador, sin soldados que disparen, le muerde (`PART_HIT5`).
+        if let Some(k) = m
+            .enemigos
+            .iter()
+            .position(|e| !e.muerto() && e.tipo() == sim::enemigo::tipo::PERRO)
+        {
+            let perro = m.enemigos.remove(k);
+            m.enemigos.clear();
+            m.proyectiles.clear();
+            let mut p = perro.c.pos;
+            m.enemigos.push(perro);
+            p.z.0 += 150 << 16;
+            let h = m.jugadores[0].entidad;
+            m.entidades.get_mut(h).unwrap().pos = p;
+            m.jugadores[0].vida = m.jugadores[0].vida_max;
+            let mut mordido = false;
+            for _ in 0..300 {
+                m.paso(&esc, &[Comando::default()]);
+                mordido |= m.jugadores[0].vida < m.jugadores[0].vida_max;
+            }
+            assert!(mordido, "{id}: el perro no muerde");
+        }
         assert!(entrar(&mut m, &esc, salida));
         m.paso(&esc, &[Comando::default()]);
         assert!(m.guiones.ganado, "{id}: no se gana en la salida");

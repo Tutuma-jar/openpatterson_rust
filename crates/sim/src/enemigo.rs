@@ -420,8 +420,8 @@ pub struct Cuerpo {
     pub meta_rot: i32,
     pub ia: Ia,
     pub fuego: Fuego,
-    /// Clase y radio en curso de cada pieza de golpe (`ObjPart.kind`, `radius`).
-    pub piezas: Vec<[i32; 2]>,
+    /// Clase, radio y daño en curso de cada pieza de golpe (`ObjPart.kind`, `radius`, `damage`).
+    pub piezas: Vec<[i32; 3]>,
     /// Arma, cabeza y granada (`EnemyCtl.parts`); el perro no lleva.
     pub acoples: Vec<Acople>,
     /// Pasos que le quedan de voz: lo que sigue sonando el último sonido con posición de su programa
@@ -790,7 +790,12 @@ impl Enemigo {
         let pos = Vec3Fx::de_unidades(d.pos);
         let piezas = esc
             .golpe(d.modelo)
-            .map(|g| g.partes.iter().map(|p| [p.clase, p.radio]).collect())
+            .map(|g| {
+                g.partes
+                    .iter()
+                    .map(|p| [p.clase, p.radio, p.dano])
+                    .collect()
+            })
             .unwrap_or_default();
         let (radio, radio_limites, radio_pared) = if perro {
             (0x50, 125, 0x50)
@@ -2362,6 +2367,14 @@ impl Entorno for Ctx<'_> {
                 } else {
                     0
                 };
+                let dano = if h & 0x20 != 0 {
+                    -1
+                } else if h & 0x10 != 0 {
+                    ev(a, self, 4, arg(3))
+                } else {
+                    0
+                };
+                let dano = dano.wrapping_shl(16);
                 let zonas = ev(a, self, 1, arg(0));
                 if let Some(g) = self.esc.golpe(self.modelo) {
                     for (p, base) in self.c.piezas.iter_mut().zip(&g.partes) {
@@ -2377,6 +2390,11 @@ impl Entorno for Ctx<'_> {
                             p[1] = radio;
                         } else if radio < 0 {
                             p[1] = base.radio;
+                        }
+                        if dano > 0 {
+                            p[2] = dano;
+                        } else if dano < 0 {
+                            p[2] = base.dano_base;
                         }
                     }
                 }

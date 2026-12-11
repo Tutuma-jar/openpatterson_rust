@@ -320,6 +320,8 @@ pub fn golpes(nivel: &Nivel) -> Vec<ModeloGolpe> {
                     clase: p.kind,
                     radio: p.radius,
                     zonas: p.zone_mask,
+                    dano: p.damage,
+                    dano_base: p.base_damage,
                 })
                 .collect(),
             centros,

@@ -337,6 +337,10 @@ pub struct Parte {
     pub radio: i32,
     /// Las zonas del cuerpo a las que pertenece (`zoneMask`): las que cambia la orden 12.
     pub zonas: i32,
+    /// El daño que hace si golpea (`PART_HIT*`), 16.16: el de partida y el que le devuelve la orden 12
+    /// (`damage`, `baseDamage`).
+    pub dano: i32,
+    pub dano_base: i32,
 }
 
 /// Las piezas de golpe de un modelo con esqueleto y dónde quedan en cada fotograma: el centro de cada
