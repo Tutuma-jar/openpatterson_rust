@@ -1327,6 +1327,8 @@ impl Visor {
         self.window.set_grab(false);
         if let Some(sh) = &mut self.shell {
             sh.shell.volver(r);
+            // `Shell_Init` vuelve a aplicar las opciones de sonido.
+            sh.aplicar_opciones(&mut self.sonidos);
         }
         self.pantalla = Pantalla::Shell;
     }

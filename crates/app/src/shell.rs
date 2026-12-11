@@ -35,6 +35,9 @@ pub struct ShellApp {
     efectos: Option<Banco>,
     texturas: HashMap<String, Textura>,
     global2: Option<(Vec<u8>, Rsc)>,
+    /// La SPU calla (`SsSetMute(1)`): lo pone `Snd_ApplyOptions` con `sfxStatus` 2 y dura hasta
+    /// que se vuelvan a aplicar las opciones.
+    silencio: bool,
 }
 
 fn leer_rsc<R: Read + Seek>(disc: &mut Disc<R>, ruta: &str) -> Option<(Vec<u8>, Rsc)> {
@@ -59,6 +62,8 @@ impl ShellApp {
             efectos,
             texturas: HashMap::new(),
             global2: leer_rsc(disc, r"DATA\GLOBAL2.RSC"),
+            // `Shell_Init` aplica las opciones por defecto (`sfxStatus` 0).
+            silencio: false,
         })
     }
 
@@ -162,11 +167,11 @@ impl ShellApp {
 
     /// El volumen de los efectos con las opciones (`Snd_ApplyOptions`): el del banco es
     /// `sfxVolume · 21` (de 127), por el maestro (`SsSetMVol(0x6E)`, que aquí es 0,8). Con
-    /// `sfxStatus` 2 la SPU calla (`SsSetMute(1)`); en mono (1) los efectos suenan igual, porque la
-    /// shell los pone en el centro.
+    /// `sfxStatus` 2, desde que se aplicaron las opciones, la SPU calla (`SsSetMute(1)`); en mono
+    /// (1) los efectos suenan igual, porque la shell los pone en el centro.
     fn volumen(&self) -> f32 {
         let o = &self.shell.progreso;
-        if o.sonido_mono == 2 {
+        if self.silencio {
             return 0.0;
         }
         f32::from(o.volumen_efectos) * 21.0 / 127.0 * 0.8
@@ -186,7 +191,8 @@ impl ShellApp {
 
     /// Aplica las opciones de sonido a lo que ya suena (`Snd_ApplyOptions`: `SsUtSetVVol` en las
     /// voces y `SsSetMute`).
-    pub fn aplicar_opciones(&self, sonidos: &mut crate::sonido::Sonidos) {
+    pub fn aplicar_opciones(&mut self, sonidos: &mut crate::sonido::Sonidos) {
+        self.silencio = self.shell.progreso.sonido_mono == 2;
         sonidos.volumen_voces(self.volumen());
     }
 
