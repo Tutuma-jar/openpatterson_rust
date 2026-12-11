@@ -963,7 +963,8 @@ impl Enemigo {
         let Some(actor) = esc.actor(self.modelo) else {
             return;
         };
-        if self.c.vida >> 16 <= 0 {
+        // Muerto, la salud a 0 (`Enemy_Update`; `Dog_Update` no lo hace).
+        if self.clase == ClaseActor::Soldado && self.c.vida >> 16 <= 0 {
             self.c.vida = 0;
         }
         self.c.previa = self.c.pos;
@@ -1021,13 +1022,14 @@ impl Enemigo {
         anim.avanzar(&actor.anim, &mut cx, rand);
         cx.c.rot[1] = anim.var(var, &cx);
         // El efecto del impacto que pide el programa (`Enemy_SpawnHitFx`) en la pieza golpeada. El disco
-        // pone la violencia a 0 (`Level_ReadOptions`), que lo vuelve todo polvo y deja la variable a 0.
+        // pone la violencia a 0 (`Level_ReadOptions`), que vuelve polvo las gotas (1), el polvo (2) y
+        // los chorros (4 y 8) y deja la variable a 0; con otro valor no hace nada.
         let var_efecto = if cx.clase == ClaseActor::Perro {
             DVAR_EFECTO
         } else {
             evar::EFECTO
         };
-        if anim.var(var_efecto, &cx) != 0 {
+        if matches!(anim.var(var_efecto, &cx), 1 | 2 | 4 | 8) {
             let pieza = anim.var(evar::PIEZA, &cx);
             let pos =
                 centro_pieza(esc, *modelo, anim, cx.c, pieza).unwrap_or_else(|| unidades(cx.c.pos));
