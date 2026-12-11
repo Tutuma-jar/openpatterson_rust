@@ -197,6 +197,7 @@ struct EntornoArma<'a> {
     sonidos: Vec<PideSonido>,
     piezas: &'a mut Vec<PiezaArma>,
     partes: &'a [ParteJugador],
+    radio_limites: &'a mut i32,
     /// Golpes contados (`Player_CountMelee`).
     golpes: u32,
 }
@@ -204,6 +205,10 @@ struct EntornoArma<'a> {
 impl Entorno for EntornoArma<'_> {
     fn sistema(&self, n: i32) -> i32 {
         self.s.sistema(n)
+    }
+
+    fn botones(&self) -> Option<[u32; 2]> {
+        self.s.mando
     }
 
     fn orden(&mut self, a: &mut Animador, o: &[u32], _rand: &mut Rand) -> Option<u32> {
@@ -255,6 +260,25 @@ impl Entorno for EntornoArma<'_> {
                     self.golpes += 1;
                 }
                 Some(4)
+            }
+            // `AnimCmd_SetOnObj` sobre el propio jugador (sin objeto ni tipo e instancia): los campos que
+            // lleva el arma. Ningún programa del arma escribe en otro objeto ni otros campos.
+            0x1F => {
+                let mk = (h >> 16) & 0xFF;
+                let val = a.arg(1, mk, w(1) as i32, self);
+                let t = a.arg(2, mk, w(2) as i32, self);
+                let idx = a.arg(3, mk, ((h >> 8) & 0xFF) as i32, self) as i8 as i32;
+                let o = a.arg(4, mk, w(3) as i32, self);
+                if o == 0 && (t == -1 || idx == -1) {
+                    match h & 0xFF {
+                        // `QRY_TOUCH_MUTE`, `QRY_INVULN`, `QRY_BOUND_RADIUS`.
+                        5 => a.sin_toques = val >> 16,
+                        6 => a.invulnerable = val >> 16,
+                        19 => *self.radio_limites = val >> 16,
+                        _ => {}
+                    }
+                }
+                Some(3)
             }
             _ => None,
         }
@@ -344,6 +368,12 @@ pub struct Armas {
     pub piezas: Vec<PiezaArma>,
     /// Pasos que quedan con las piezas gastadas (`spentTimer`).
     pub gastado: u8,
+    /// El radio de la esfera de límites del jugador (`boundRadius`, 200 en `Player_Init`): su programa
+    /// corre sobre el jugador y lo cambia con la orden 31 (el culatazo lo sube a 400 y lo devuelve a 200).
+    pub radio_limites: i32,
+    /// Los botones del mando del jugador en este paso y en el anterior ([`crate::Comando::botones`]):
+    /// los que miran los disparadores de su programa, que corre sobre él.
+    pub mando: [u32; 2],
     /// Golpes que ha dado en este paso (`Player_CountMelee`), para las estadísticas.
     #[serde(skip)]
     pub golpes: u32,
@@ -385,6 +415,8 @@ impl Default for Armas {
             sonidos: Vec::new(),
             piezas: Vec::new(),
             gastado: 0,
+            radio_limites: crate::objetos::RADIO_LIMITES,
+            mando: [0; 2],
             golpes: 0,
             sacada: false,
             guardada: false,
@@ -421,6 +453,7 @@ impl Armas {
             anim_jugador: self.anim.programa(0).map_or(-1, i32::from),
             fuego_mantenido: disparar,
             jugador_agachado: agachado,
+            mando: Some(self.mando),
             ..Sistema::default()
         }
     }
@@ -506,6 +539,7 @@ impl Armas {
             sonidos: Vec::new(),
             piezas: &mut self.piezas,
             partes,
+            radio_limites: &mut self.radio_limites,
             golpes: 0,
         };
         if disparadores {

@@ -9,7 +9,7 @@ use crate::escenario::Escenario;
 use crate::fijo::{Angulo, Fx, Vec3Fx};
 use crate::jugador::Jugador;
 use crate::mundo::Mundo;
-use crate::objetos::{CENTRO_DE_PIE, RADIO_LIMITES};
+use crate::objetos::CENTRO_DE_PIE;
 
 /// Qué da una clase de recogible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,6 +136,7 @@ impl Mundo {
                 continue;
             }
             let muerto = j.muerte > 0;
+            let radio_limites = j.armas.radio_limites;
             let Some(e) = self.entidades.get(j.entidad) else {
                 continue;
             };
@@ -164,7 +165,7 @@ impl Mundo {
                     (r.pos.z.0 >> 16) + i32::from(cr[2]),
                 ];
                 let d: i64 = (0..3).map(|q| i64::from(p[q] - centro[q]).pow(2)).sum();
-                let s = i64::from(RADIO_LIMITES + radio);
+                let s = i64::from(radio_limites + radio);
                 if d < s * s && coger(&mut self.jugadores[i], esc, r.clase, c.efecto, r.cantidad) {
                     let r = self.recogibles.remove(k);
                     // La cantimplora y los botiquines (`HealthPickup_OnTouch`) y la munición

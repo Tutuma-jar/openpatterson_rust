@@ -2202,7 +2202,8 @@ impl Mundo {
                 };
                 let en = &self.enemigos[k];
                 let c = en.centro();
-                if !objetos::se_tocan(centro, objetos::RADIO_LIMITES, c, en.c.radio_limites) {
+                let ri = self.jugadores[i].armas.radio_limites;
+                if !objetos::se_tocan(centro, ri, c, en.c.radio_limites) {
                     continue;
                 }
                 // Las piezas suyas que se tocan y la primera pareja (la suya y la del jugador).

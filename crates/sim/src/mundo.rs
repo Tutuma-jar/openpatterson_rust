@@ -155,6 +155,7 @@ impl Mundo {
         for (i, j) in self.jugadores.iter_mut().enumerate() {
             let c = comandos.get(i).copied().unwrap_or_default();
             let pulsadas = c.acciones & !j.previo.acciones;
+            j.armas.mando = [c.botones(), j.previo.botones()];
             j.previo = c;
             j.desmontado = false;
             j.vibracion = None;
@@ -329,8 +330,11 @@ impl Mundo {
                 let Some((otro, _)) = datos[k] else {
                     continue;
                 };
-                if !objetos::se_tocan(centro, objetos::RADIO_LIMITES, otro, objetos::RADIO_LIMITES)
-                {
+                let (ri, rk) = (
+                    self.jugadores[i].armas.radio_limites,
+                    self.jugadores[k].armas.radio_limites,
+                );
+                if !objetos::se_tocan(centro, ri, otro, rk) {
                     continue;
                 }
                 let (pi, pk) = (self.pos_jugador(i), self.pos_jugador(k));
@@ -340,12 +344,13 @@ impl Mundo {
             // `Player_OnTouch` con un soldado o un perro opaco (vivo o muerto: el cuerpo sigue
             // chocando mientras su esfera de límites no sea 0).
             let pi = self.pos_jugador(i);
+            let ri = self.jugadores[i].armas.radio_limites;
             for en in &self.enemigos {
                 if en.anim.alfa != 0x80 {
                     continue;
                 }
                 let c = en.centro();
-                if objetos::se_tocan(centro, objetos::RADIO_LIMITES, c, en.c.radio_limites) {
+                if objetos::se_tocan(centro, ri, c, en.c.radio_limites) {
                     objetos::apartar(&mut self.jugadores[i], pi, en.c.pos, en.c.radio);
                 }
             }
@@ -697,6 +702,7 @@ impl Mundo {
                 mision: esc.mision,
                 nivel: esc.nivel,
                 id_modelo: esc.objetos[usize::from(def)].modelo,
+                mando: self.mando0(),
                 ..Default::default()
             },
             sonidos: Vec::new(),
@@ -719,7 +725,7 @@ impl Mundo {
         }
         let pos = self.entidades.get(h).map(|e| e.pos).unwrap_or_default();
         for p in env.sonidos {
-            let s = p.sonido(0, Some(h), pos);
+            let s = p.sonido(esc.objetos[usize::from(def)].banco, Some(h), pos);
             self.sonar(esc, s);
         }
         for msg in env.mensajes {
@@ -768,6 +774,12 @@ impl Mundo {
         }
     }
 
+    /// Los botones del mando 0 en este paso y en el anterior: los que miran los disparadores de los
+    /// programas que no son del jugador (`Obj_CheckAnimTriggers`). Sin jugadores, ninguno salta.
+    pub(crate) fn mando0(&self) -> Option<[u32; 2]> {
+        self.jugadores.first().map(|j| j.armas.mando)
+    }
+
     /// El soldado o perro de una entidad.
     pub fn enemigo(&self, h: Handle) -> Option<&Enemigo> {
         self.enemigos.iter().find(|e| e.entidad == h)
@@ -790,10 +802,17 @@ impl Mundo {
                 alto: j.altura << 16,
                 vida: j.vida,
                 vivo: !j.vuelo && j.muerte == 0,
+                // El programa de su arma corre sobre él (`Player_SelectWeapon`): sus banderas son las suyas.
+                roto: j.armas.anim.flags & enemigo::obj::ROTO != 0,
+                sin_toques: j.armas.anim.sin_toques,
+                invulnerable: j.armas.anim.invulnerable,
                 agachado: j.agachado,
+                flags2: j.armas.anim.flags2,
+                banco: j.armas.arma(&esc.armas).map_or(0, |d| d.banco),
                 jugador: Some(i),
                 cabeceo: j.cabeceo.0,
-                arma: i32::from(j.armas.ranura),
+                // `PlayerCtl.weapon`: su número en `g_Weapons`, no la ranura.
+                arma: j.armas.arma(&esc.armas).map_or(0, |d| i32::from(d.tipo)),
                 anim_arma: j.armas.anim.programa(0).map_or(-1, i32::from),
                 bits: 0,
             });
@@ -809,7 +828,12 @@ impl Mundo {
                 alto: en.c.alto,
                 vida: en.c.vida,
                 vivo: !en.muerto(),
+                roto: en.anim.flags & enemigo::obj::ROTO != 0,
+                sin_toques: en.anim.sin_toques,
+                invulnerable: en.anim.invulnerable,
                 agachado: false,
+                flags2: en.anim.flags2,
+                banco: 0,
                 jugador: None,
                 cabeceo: 0,
                 arma: 0,
@@ -833,7 +857,12 @@ impl Mundo {
                 alto: 0,
                 vida: 0,
                 vivo: true,
+                roto: false,
+                sin_toques: 0,
+                invulnerable: 0,
                 agachado: false,
+                flags2: 0,
+                banco: 0,
                 jugador: None,
                 cabeceo: 0,
                 arma: 0,
@@ -843,6 +872,7 @@ impl Mundo {
         }
         Vista {
             otros,
+            mando: self.mando0(),
             oidos: self.oidos.clone(),
             alarma: self.alarma,
             alerta: self.alerta.pos,
@@ -853,18 +883,21 @@ impl Mundo {
 
     /// El paso de los personajes (su parte de `Obj_UpdateAll`): la voz de alerta (`Enemy_AlertStep`) y,
     /// por cada uno, su `onUpdate`, el borrado de sus bits, su movimiento y su paso de IA. Lo que hacen
-    /// a los demás (bits, alarma) se aplica al final; sus disparos salen a la lista de proyectiles.
+    /// a los demás (bits, alarma, mensajes directos) se aplica al acabar cada uno, antes del siguiente;
+    /// sus disparos salen a la lista de proyectiles. Los que crean los guiones en el paso no se mueven
+    /// hasta el siguiente (`ObjList_InsertAfterCamera` los pone delante de los ya actualizados).
     fn paso_enemigos(&mut self, esc: &Escenario) {
         if self.enemigos.is_empty() {
             return;
         }
         self.paso_alerta(esc);
         let mut vista = self.vista(esc);
-        let mut sal = Salida {
-            puntos: std::mem::take(&mut self.puntos),
-            ..Default::default()
-        };
-        for k in 0..self.enemigos.len() {
+        let orden: Vec<Handle> = self.enemigos.iter().map(|e| e.entidad).collect();
+        for h in orden {
+            // Un mensaje directo de otro puede haberlo borrado.
+            let Some(k) = self.enemigos.iter().position(|e| e.entidad == h) else {
+                continue;
+            };
             // `Enemy_AlertOthers`: mientras le dan, rehace la voz con su posición y hasta 5 compañeros
             // que pueden oírla.
             let en = &self.enemigos[k];
@@ -888,6 +921,10 @@ impl Mundo {
                 };
                 vista.alerta = self.alerta.pos;
             }
+            let mut sal = Salida {
+                puntos: std::mem::take(&mut self.puntos),
+                ..Default::default()
+            };
             let pos = self.enemigos[k].c.pos;
             let blanco = enemigo::blanco(&vista, pos);
             let en = &mut self.enemigos[k];
@@ -904,17 +941,34 @@ impl Mundo {
             if !esc.guion.celdas.is_empty() {
                 self.disparadores(esc, h, pos, false);
             }
-            let en = &self.enemigos[k];
-            if let Some(o) = vista.otros.iter_mut().find(|o| o.h == en.entidad) {
+            if let Some(en) = self.enemigos.iter().find(|e| e.entidad == h)
+                && let Some(o) = vista.otros.iter_mut().find(|o| o.h == en.entidad)
+            {
                 o.pos = en.c.pos;
                 o.centro = en.centro();
                 o.rot_y = en.c.rot[1];
                 o.vivo = !en.muerto();
+                o.roto = en.anim.flags & enemigo::obj::ROTO != 0;
+                o.sin_toques = en.anim.sin_toques;
+                o.invulnerable = en.anim.invulnerable;
+                o.flags2 = en.anim.flags2;
                 o.bits = en.anim.bits;
+            }
+            // Lo que hizo a los demás les llega ya, como en el original (`AnimCmd_RequestTo`,
+            // `AnimCmd_SendMsg`, `AnimCmd_Alarm`): los que van detrás lo ven en este paso.
+            let mensajes = !sal.mensajes.is_empty();
+            self.aplicar(esc, sal);
+            vista.alarma = self.alarma;
+            if mensajes {
+                vista.muertas = self.muertas(esc);
+                let vivos: Vec<Handle> = self.enemigos.iter().map(|e| e.entidad).collect();
+                vista.otros.retain(|o| {
+                    !matches!(o.tipo, enemigo::tipo::SOLDADO | enemigo::tipo::PERRO)
+                        || vivos.contains(&o.h)
+                });
             }
         }
         self.cerca = vista.cerca;
-        self.aplicar(esc, sal);
         // Los que borró su programa.
         let mut k = 0;
         while k < self.enemigos.len() {
@@ -936,11 +990,20 @@ impl Mundo {
             self.sonar(esc, s);
         }
         for (h, bits, estado) in sal.bits {
-            if let Some(en) = self.enemigos.iter_mut().find(|e| e.entidad == h) {
+            // Al jugador le llegan en el `Obj` sobre el que corre el programa de su arma.
+            let anim = if let Some(en) = self.enemigos.iter_mut().find(|e| e.entidad == h) {
+                Some(&mut en.anim)
+            } else {
+                self.jugadores
+                    .iter_mut()
+                    .find(|j| j.entidad == h)
+                    .map(|j| &mut j.armas.anim)
+            };
+            if let Some(a) = anim {
                 if estado {
-                    en.anim.estado |= bits;
+                    a.estado |= bits;
                 } else {
-                    en.anim.peticion |= bits;
+                    a.peticion |= bits;
                 }
             } else if !estado
                 && let Some(p) = self
@@ -1145,7 +1208,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x9442_6ACE_A02A_3E14);
+        assert_eq!(m.huella(), 0xF339_FE53_0767_9363);
     }
 
     #[test]

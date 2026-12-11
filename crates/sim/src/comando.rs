@@ -69,7 +69,34 @@ pub struct Comando {
     pub cabeceo: i32,
 }
 
+/// Los botones del mando (`PAD_*`, 1 pulsado) que leen los disparadores de botones de los programas
+/// de animación.
+pub mod boton {
+    pub const L2: u32 = 0x1;
+    pub const R2: u32 = 0x2;
+    pub const TRIANGULO: u32 = 0x10;
+    pub const CIRCULO: u32 = 0x20;
+    pub const CRUZ: u32 = 0x40;
+    pub const CUADRADO: u32 = 0x80;
+    pub const L3: u32 = 0x200;
+}
+
 impl Comando {
+    /// Los botones que darían sus acciones con el esquema de control de serie (el 1 de
+    /// `CtlLoadScheme`), que es el único: X dispara, triángulo salta, círculo cambia de arma, L2
+    /// agacha, cuadrado usa, R2 apunta y L3 centra la mira. Los ejes no dan botones.
+    pub fn botones(&self) -> u32 {
+        let a = self.acciones;
+        let b = |accion: u16, boton: u32| if a & accion != 0 { boton } else { 0 };
+        b(accion::DISPARAR, boton::CRUZ)
+            | b(accion::SALTAR, boton::TRIANGULO)
+            | b(accion::ENFUNDAR, boton::CIRCULO)
+            | b(accion::AGACHARSE, boton::L2)
+            | b(accion::USAR, boton::CUADRADO)
+            | b(accion::APUNTAR, boton::R2)
+            | b(accion::APUNTAR_LIBRE, boton::L3)
+    }
+
     /// Si mantiene la acción `a`.
     pub const fn tiene(&self, a: u16) -> bool {
         self.acciones & a != 0

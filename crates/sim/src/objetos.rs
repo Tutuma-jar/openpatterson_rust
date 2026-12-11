@@ -83,6 +83,10 @@ impl crate::anim::Entorno for EntornoObjeto {
         }
     }
 
+    fn botones(&self) -> Option<[u32; 2]> {
+        self.s.mando
+    }
+
     /// Al arrancar otra animación en el canal 0, sus piezas vuelven a su clase de partida
     /// (`Obj_SetPartKinds(obj, -1, -1, -1, -1)`).
     fn arrancada(&mut self, canal: usize) {
@@ -518,7 +522,7 @@ pub fn chocar(caja: &Caja, j: &mut Jugador, e: &mut Entidad, centro: [i16; 3], a
     let mut m = Movil {
         pos: e.pos,
         centro,
-        radio_limites: RADIO_LIMITES,
+        radio_limites: j.armas.radio_limites,
         radio_pared: RADIO_PARED,
         altura: j.altura,
         vel,

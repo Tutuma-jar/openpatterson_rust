@@ -35,6 +35,11 @@ pub mod voz {
     pub const PLANO: u8 = 0x1;
     /// No la oyen los soldados.
     pub const CALLADO: u8 = 0x2;
+    /// Empieza a un volumen plano, la cuarta parte del pedido en cada lado, y pasa a sonar con su
+    /// posición en el siguiente cálculo del volumen (la orden 2 con `b & 3`, `AnimCmd_PlaySound`).
+    pub const PLANO_AL_EMPEZAR: u8 = 0x4;
+    /// Con [`PLANO_AL_EMPEZAR`], cada lado al azar hasta esa cuarta parte (`b & 2`).
+    pub const PLANO_AL_AZAR: u8 = 0x8;
 }
 
 /// Pasos que un sonido se puede oír (`voice->age < 0x3C`) y que se tiene por voz de quien lo

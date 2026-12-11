@@ -903,6 +903,7 @@ pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
                 entidad: i as u16,
                 tipo: def.kind,
                 modelo: def.id,
+                banco: i32::from(def.sound_bank),
                 pos,
                 rot,
                 vida: *health,

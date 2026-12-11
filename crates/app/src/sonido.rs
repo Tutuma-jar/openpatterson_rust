@@ -375,6 +375,7 @@ impl Sonidos {
             let s = Sonido {
                 pos: voz.pos,
                 alcance: 0,
+                banderas: voz.pedido.banderas & !(voz::PLANO_AL_EMPEZAR | voz::PLANO_AL_AZAR),
                 ..voz.pedido
             };
             let Some(pcm) = self.muestra(nivel, &s) else {
@@ -409,6 +410,22 @@ impl Sonidos {
                 continue;
             };
             let [l, r] = match oyente {
+                // `AnimCmd_PlaySound` con `b & 3`: el primer cálculo, plano a la cuarta parte de lo
+                // pedido (al azar hasta ella con `b & 2`).
+                _ if voz.edad == 0 && voz.banderas & voz::PLANO_AL_EMPEZAR != 0 => {
+                    let q = voz.pedido.volumen >> 2;
+                    let mut lado = || {
+                        if voz.banderas & voz::PLANO_AL_AZAR == 0 {
+                            q
+                        } else if q != 0 {
+                            ((i64::from(self.rand.rand()) * i64::from(q)) >> 15) as i32
+                        } else {
+                            0
+                        }
+                    };
+                    let (l, r) = (lado(), lado());
+                    [l.min(0x3FFF), r.min(0x3FFF)]
+                }
                 Some(o) if voz.banderas & voz::PLANO == 0 => volumen_3d(voz, o, camara),
                 _ => {
                     let v = ((voz.volumen >> 10) * VOLUMEN_EFECTOS) >> 8;

@@ -148,6 +148,10 @@ pub struct Canal {
 }
 
 /// Lo que se ve: la animación de pose y el fotograma (`RenderObj.sel[0]`) y la mezcla en curso.
+///
+/// La mezcla la dibuja quien pinta (`Obj_PoseSkeleton`): al arrancar una, guarda la pose que se veía
+/// (`prevPose`, `prevRootPos`); mientras dura, en vez del fotograma dibuja esa pose (con 4 por
+/// delante) o ¼, ½ o ¾ del camino de ella a la de [`Pose::fotograma_mezcla`] (con 3, 2 o 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Pose {
     /// −1, ninguna.
@@ -155,6 +159,19 @@ pub struct Pose {
     pub fotograma: i16,
     /// Fotogramas que quedan de mezcla con la pose anterior (4 a 0; `RenderObj.blend`).
     pub mezcla: i8,
+    /// El fotograma hacia el que se mezcla: el de la última orden 0, como poco el 3 (`sel.blendFrame`).
+    pub fotograma_mezcla: i16,
+    /// Cuántas mezclas han arrancado (da la vuelta): cuando cambia, quien dibuja guarda como pose
+    /// anterior la última que dibujó.
+    pub mezclas: u8,
+}
+
+impl Pose {
+    /// Arranca una mezcla de 4 fotogramas desde la pose que se ve.
+    fn mezclar(&mut self) {
+        self.mezcla = 4;
+        self.mezclas = self.mezclas.wrapping_add(1);
+    }
 }
 
 /// Lo que el programa necesita del objeto que se anima y del mundo.
@@ -170,6 +187,11 @@ pub trait Entorno {
     }
     /// Se pone o avanza un fotograma de pose: su movimiento (`Obj_ApplyAnimMotion`).
     fn fotograma(&mut self, _a: &Animador) {}
+    /// Los botones del mando que miran sus disparadores (`g_PadButtons` y `g_PadPrevButtons`): los del
+    /// jugador en su propio objeto, los del mando 0 en los demás. `None`, ninguno salta.
+    fn botones(&self) -> Option<[u32; 2]> {
+        None
+    }
     /// Su programa ha arrancado otra animación en el canal `canal` (`Obj_SetAnim`): lo que se
     /// reinicia del objeto (`accel`; en el canal 0, sus piezas, `Obj_SetPartKinds(-1…)`).
     fn arrancada(&mut self, _canal: usize) {}
@@ -221,9 +243,18 @@ impl PideSonido {
         } else {
             self.banco
         };
+        // Del banco 0, empieza a volumen plano (`SpuSetVoiceVolume`) y el siguiente cálculo lo pasa
+        // a 3D, porque la voz no lleva `VOICE_NOT_3D`.
+        let banderas = if self.b & 3 != 0 {
+            use crate::sonido::voz;
+            voz::PLANO_AL_EMPEZAR | if self.b & 2 != 0 { voz::PLANO_AL_AZAR } else { 0 }
+        } else {
+            0
+        };
         crate::sonido::Sonido {
             volumen_azar: self.volumen_azar,
             bucle: self.b & 0x20 != 0,
+            banderas,
             ..crate::sonido::Sonido::new(
                 banco.clamp(-1, 0x7FFF) as i16,
                 self.muestra.clamp(-1, 0x7FFF) as i16,
@@ -248,6 +279,10 @@ impl Entorno for ConSonidos {
         self.s.sistema(n)
     }
 
+    fn botones(&self) -> Option<[u32; 2]> {
+        self.s.mando
+    }
+
     fn orden(&mut self, a: &mut Animador, o: &[u32], _rand: &mut Rand) -> Option<u32> {
         if o.first().is_some_and(|h| h >> 24 == 2) {
             let p = PideSonido::de(a, o, self);
@@ -270,6 +305,8 @@ pub struct Sistema {
     pub mision: i32,
     pub nivel: i32,
     pub id_modelo: u32,
+    /// Los botones del mando que miran sus disparadores, este paso y el anterior.
+    pub mando: Option<[u32; 2]>,
 }
 
 impl Entorno for Sistema {
@@ -285,11 +322,16 @@ impl Entorno for Sistema {
             _ => 0,
         }
     }
+
+    fn botones(&self) -> Option<[u32; 2]> {
+        self.mando
+    }
 }
 
 /// Variables de sistema (`SYS_*`): `VAR_SYSTEM + n`.
 pub mod sys {
     pub const BANCO_JUGADOR: i32 = 0;
+    pub const JUGADOR_DESVANECIDO: i32 = 1;
     pub const OBJETIVO: i32 = 2;
     pub const JUGADOR_DETRAS: i32 = 3;
     pub const DIBUJADO: i32 = 4;
@@ -392,6 +434,8 @@ impl Animador {
                 anim: -1,
                 fotograma: 0,
                 mezcla: 0,
+                fotograma_mezcla: 3,
+                mezclas: 0,
             },
             vars: vec![0; NUM_VARS],
             bits: 0,
@@ -504,7 +548,7 @@ impl Animador {
         };
         let c = &mut self.canales[j];
         let ok = if !forzar && p.clases & c.mezcla != 0 {
-            self.pose.mezcla = 4;
+            self.pose.mezclar();
             true
         } else if forzar
             || p.clases & c.corta != 0
@@ -595,7 +639,7 @@ impl Animador {
                     break;
                 };
                 if d.flags != 0 {
-                    if !self.cumple(d) {
+                    if !self.cumple(d, s.botones()) {
                         // Como el original: un disparador que no se cumple no mira `hecho`.
                         continue;
                     }
@@ -626,13 +670,28 @@ impl Animador {
         hecho
     }
 
-    /// Si se cumplen las condiciones de un disparador. Los botones del mando no llegan a la simulación
-    /// (los comandos son acciones): un disparador de botones o de flanco no salta.
-    fn cumple(&self, d: &Disparador) -> bool {
-        if d.flags & (trig::BOTONES | trig::FLANCO) != 0
-            && (d.flags & trig::BOTONES != 0 || d.modo & 0xC0 != 0)
-        {
-            return false;
+    /// Si se cumplen las condiciones de un disparador, con los botones `mando` (los de este paso y los
+    /// del anterior): todos los suyos pulsados (`PadButtonsPressed`; con flanco, no todos lo estaban) y,
+    /// con flanco, los otros recién soltados.
+    fn cumple(&self, d: &Disparador, mando: Option<[u32; 2]>) -> bool {
+        let flanco = d.modo & 0xC0 != 0;
+        if d.flags & trig::BOTONES != 0 {
+            let Some([b, p]) = mando else {
+                return false;
+            };
+            let m = d.botones;
+            if b & m != m || (flanco && (p & m) ^ m == 0) {
+                return false;
+            }
+        }
+        if d.flags & trig::FLANCO != 0 && flanco {
+            let Some([b, p]) = mando else {
+                return false;
+            };
+            let m = d.flanco;
+            if b & m != 0 || p & m == 0 {
+                return false;
+            }
         }
         let todos = |v: u32, x: u32| v & x == v;
         (d.flags & trig::ESTADO_TODOS == 0 || todos(d.estado_todos, self.estado))
@@ -743,6 +802,7 @@ impl Animador {
                 let total = m.fotogramas.get(anim).copied().unwrap_or(0);
                 self.pose.anim = anim as i16;
                 self.pose.fotograma = o.arg(0) as i16;
+                self.pose.fotograma_mezcla = self.pose.fotograma.max(3);
                 let ultimo = o.arg(0) >> 16;
                 let c = &mut self.canales[j];
                 c.hasta = if ultimo as i16 == -1 {
@@ -753,7 +813,7 @@ impl Animador {
                     ultimo
                 };
                 match modo {
-                    1 => self.pose.mezcla = 4,
+                    1 => self.pose.mezclar(),
                     2 => self.pose.mezcla = 0,
                     _ if self.pose.mezcla > 0 => self.pose.mezcla -= 1,
                     _ => {}
@@ -952,7 +1012,7 @@ impl Animador {
             0x3D => {
                 let var = self.arg(1, mk, o.hw(), s);
                 let v = self.canales[1].programa.map_or(-1, i32::from);
-                self.poner_var(var, v);
+                self.poner_var_en(var, v, s);
                 Sig::Avanza(0)
             }
             0x41 => {

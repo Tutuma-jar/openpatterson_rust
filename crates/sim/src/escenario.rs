@@ -119,6 +119,9 @@ pub struct DefObjeto {
     pub tipo: i32,
     /// Id del `ObjDef`.
     pub modelo: u32,
+    /// El banco de sonidos de su modelo (`ObjDef.soundBank`): el de los sonidos de su programa sin
+    /// banco (−1).
+    pub banco: i32,
     pub pos: [i16; 3],
     pub rot: [i16; 3],
     /// Vida de la entidad (`EntityDefProp.health`), en unidades enteras.

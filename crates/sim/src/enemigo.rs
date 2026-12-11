@@ -60,6 +60,7 @@ pub mod obj {
 /// Bits de `Obj.flags2` (`OBJ2_*`).
 pub mod obj2 {
     pub const EN_PUNTO: u32 = 0x80;
+    pub const SEMITRANSPARENTE: u32 = 0x400;
     pub const AGACHADO: u32 = 0x800;
     pub const CUENTA_BAJA: u32 = 0x8000;
     pub const DESARMA: u32 = 0x2_0000;
@@ -286,6 +287,15 @@ pub fn aprox(v: [i32; 3]) -> i32 {
     c[2] + ((c[0] + c[1]) >> 2)
 }
 
+/// La diferencia de dos posiciones (16.16) en unidades, restando antes de desplazar (`(a − b) >> 16`).
+fn resta_pos(a: Vec3Fx, b: Vec3Fx) -> [i32; 3] {
+    [
+        a.x.0.wrapping_sub(b.x.0) >> 16,
+        a.y.0.wrapping_sub(b.y.0) >> 16,
+        a.z.0.wrapping_sub(b.z.0) >> 16,
+    ]
+}
+
 /// `Obj_DistXZ` entre dos posiciones (16.16): |dx| + |dz| − la menor / 2, en unidades.
 pub fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
     let dx = b.x.0.wrapping_sub(a.x.0).wrapping_abs();
@@ -352,6 +362,11 @@ fn punto(a: [i32; 3], b: [i32; 3]) -> i32 {
         .sum::<i64>() as i32
 }
 
+/// El producto escalar con una dirección unitaria en 4.12 (`inl_DotSV`): [`punto`] `>> 12`.
+fn punto_sv(a: [i32; 3], b: [i32; 3]) -> i32 {
+    punto(a, b) >> 12
+}
+
 /// El bloque de IA (`AiBlock`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Ia {
@@ -415,6 +430,9 @@ pub struct Cuerpo {
     pub pos: Vec3Fx,
     /// `Obj.rot` en 16.16 de 4096 por vuelta.
     pub rot: [i32; 3],
+    /// El giro de su matriz (`Obj.m`), que `Obj_UpdateMatrix` rehace al acabar su paso: durante el
+    /// paso siguiente, el programa y la IA miran su frente en ella, sin los giros de ese paso.
+    pub rot_matriz: [i32; 3],
     /// Donde estaba al empezar el paso (`prevPos`) y la última posición segura (`safePos`).
     pub previa: Vec3Fx,
     pub segura: Vec3Fx,
@@ -548,9 +566,19 @@ pub struct Otro {
     pub alto: i32,
     pub vida: i32,
     pub vivo: bool,
-    /// Agachado (`OBJ2_CROUCHED`, `PL_CROUCHED`).
+    /// Roto (`OBJ_BROKEN`): al jugador muerto se lo pone el programa 6 de su arma.
+    pub roto: bool,
+    /// Pasos sin que cuenten los toques (`touchMuteFrames`) ni los golpes (`invulnFrames`).
+    pub sin_toques: i32,
+    pub invulnerable: i32,
+    /// El jugador agachado (`PL_CROUCHED`).
     pub agachado: bool,
-    /// El jugador: su número, su cabeceo, su ranura de arma y el programa de su arma.
+    /// `Obj.flags2`: con `OBJ2_CROUCHED` mide la mitad para quien lo mira (`Ai_CanSee`). Al jugador
+    /// solo se la cambiaría el programa de su arma, y ninguno lo hace: ni ese bit ni `OBJ2_SEMITRANS`.
+    pub flags2: u32,
+    /// El banco de sonidos del modelo del jugador, que es el de su arma (`SYS_PLAYER_BANK`).
+    pub banco: i32,
+    /// El jugador: su número, su cabeceo, su arma (el número en `g_Weapons`) y el programa de su arma.
     pub jugador: Option<usize>,
     pub cabeceo: i32,
     pub arma: i32,
@@ -563,6 +591,8 @@ pub struct Otro {
 #[derive(Debug, Clone, Default)]
 pub struct Vista {
     pub otros: Vec<Otro>,
+    /// Los botones del mando 0 en este paso y en el anterior, que miran sus disparadores.
+    pub mando: Option<[u32; 2]>,
     /// Los sonidos que se pueden oír.
     pub oidos: Vec<crate::sonido::Oido>,
     /// El punto de la alarma en marcha (−1, ninguna) y dónde se dio la última voz de alerta.
@@ -916,6 +946,7 @@ impl Enemigo {
             c: Cuerpo {
                 pos,
                 rot: [0, i32::from(d.guinada) << 16, 0],
+                rot_matriz: [0, i32::from(d.guinada) << 16, 0],
                 previa: pos,
                 segura: pos,
                 vel: [0; 3],
@@ -1005,7 +1036,6 @@ impl Enemigo {
         if self.clase == ClaseActor::Soldado && self.c.vida >> 16 <= 0 {
             self.c.vida = 0;
         }
-        self.c.previa = self.c.pos;
         let Enemigo {
             entidad,
             def,
@@ -1126,10 +1156,14 @@ impl Enemigo {
         self.anim.guion = 0;
         self.c.voz = self.c.voz.saturating_sub(1);
         self.c.fogonazo = false;
+        // `Obj_SavePrevPos`, al empezar `Obj_Move`: tras su programa.
+        self.c.previa = self.c.pos;
         if let Some(actor) = esc.actor(self.modelo) {
             self.mover(esc, actor);
         }
         self.paso_ia(esc, vista);
+        // `Obj_UpdateMatrix`.
+        self.c.rot_matriz = self.c.rot;
         // `Obj_UpdateAll`: lo de ir encima vale hasta aquí; el choque lo vuelve a poner.
         self.c.sobre = false;
         // `Obj_UpdateBounds`: el soldado centra su esfera en la articulación 0 de la pose.
@@ -1405,15 +1439,19 @@ impl Enemigo {
         self.c.ia.estado &= !ais::GIRO_OBJETO;
     }
 
-    /// La cara del objeto en planta (`m[0][2]`, `m[2][2]`).
+    /// La cara del objeto en planta (`m[0][2]`, `m[2][2]`), con la matriz del paso anterior.
     fn frente(&self) -> [i32; 3] {
-        let m = rot_yxz(angulos(self.c.rot));
+        let m = rot_yxz(angulos(self.c.rot_matriz));
         [m[0][2], 0, m[2][2]]
     }
 
     /// `Ai_Chase`: gira hacia el perseguido o, con `atras`, le da la espalda.
     fn perseguir(&mut self, vista: &Vista, atras: bool) {
-        let Some(o) = de_referencia(self.c.ia.objetivo).and_then(|h| vista.otro(h)) else {
+        // Un blanco borrado o roto (`OBJ_DELETED | OBJ_BROKEN`; el jugador muerto) se da por perdido.
+        let Some(o) = de_referencia(self.c.ia.objetivo)
+            .and_then(|h| vista.otro(h))
+            .filter(|o| !o.roto)
+        else {
             self.anim.estado |= st::SIN_BLANCO;
             return;
         };
@@ -1914,14 +1952,14 @@ impl Ctx<'_> {
         mejor
     }
 
-    /// Posición, altura y si está agachado de un sujeto.
+    /// Posición, altura y si mide la mitad (`OBJ2_CROUCHED`) de un sujeto.
     fn datos(&self, s: Sujeto) -> Option<(Vec3Fx, i32, bool)> {
         match s {
             Sujeto::Nada => None,
             Sujeto::Yo => Some((self.c.pos, self.c.alto, false)),
             Sujeto::Otro(i) => {
                 let o = &self.vista.otros[i];
-                Some((o.pos, o.alto, o.agachado))
+                Some((o.pos, o.alto, o.flags2 & obj2::AGACHADO != 0))
             }
         }
     }
@@ -2145,7 +2183,7 @@ impl Ctx<'_> {
                 if (dist < pj || mascara == 8) && pj < 10000 {
                     d[1] = 0;
                     let dir = [i32::from(pt.dir[0]), 0, i32::from(pt.dir[2])];
-                    if punto(d, dir) > 100 || mascara == 8 {
+                    if punto_sv(d, dir) > 100 || mascara == 8 {
                         mejor = i;
                         max = dist;
                     }
@@ -2646,6 +2684,10 @@ impl Ctx<'_> {
 }
 
 impl Entorno for Ctx<'_> {
+    fn botones(&self) -> Option<[u32; 2]> {
+        self.vista.mando
+    }
+
     fn arrancada(&mut self, canal: usize) {
         self.c.acel = 0;
         if canal == 0 {
@@ -2663,7 +2705,7 @@ impl Entorno for Ctx<'_> {
                     0,
                     (j.pos.z.0 >> 16) - (self.c.pos.z.0 >> 16),
                 ];
-                let m = rot_yxz(angulos(self.c.rot));
+                let m = rot_yxz(angulos(self.c.rot_matriz));
                 (punto(d, [m[0][2], 0, m[2][2]]) as u32 >> 31) as i32
             }),
             // Sin vista de cámara en la simulación: se da por dibujado.
@@ -2672,9 +2714,9 @@ impl Entorno for Ctx<'_> {
             sys::ARMA_JUGADOR => j.map_or(0, |j| j.arma),
             sys::ANIM_JUGADOR => j.map_or(-1, |j| j.anim_arma),
             sys::PUNTO_ALARMA => self.vista.alarma,
-            sys::JUGADOR_BAJO => {
-                j.map_or(0, |j| if j.agachado { obj2::AGACHADO as i32 } else { 0 })
-            }
+            sys::BANCO_JUGADOR => j.map_or(0, |j| j.banco),
+            sys::JUGADOR_DESVANECIDO => j.map_or(0, |j| (j.flags2 & obj2::SEMITRANSPARENTE) as i32),
+            sys::JUGADOR_BAJO => j.map_or(0, |j| (j.flags2 & obj2::AGACHADO) as i32),
             sys::JUGADOR_AGACHADO => j.map_or(0, |j| i32::from(j.agachado)),
             sys::SOLDADOS_CERCA => {
                 let p = self.c.pos;
@@ -3153,23 +3195,23 @@ impl Ctx<'_> {
             },
             qry::ALTURA => self.datos(s).map(|d| d.1),
             qry::FUERA => Some(0),
-            qry::SIN_TOQUES => Some(if matches!(s, Sujeto::Yo) {
-                a.sin_toques
-            } else {
-                0
-            }),
-            qry::INVULNERABLE => Some(if matches!(s, Sujeto::Yo) {
-                a.invulnerable
-            } else {
-                0
-            }),
+            qry::SIN_TOQUES => match s {
+                Sujeto::Yo => Some(a.sin_toques),
+                Sujeto::Otro(i) => Some(self.vista.otros[i].sin_toques),
+                Sujeto::Nada => Some(0),
+            },
+            qry::INVULNERABLE => match s {
+                Sujeto::Yo => Some(a.invulnerable),
+                Sujeto::Otro(i) => Some(self.vista.otros[i].invulnerable),
+                Sujeto::Nada => Some(0),
+            },
             qry::OBJETO => Some(self.ref_de(s)),
             qry::DIST => self
                 .datos(s)
-                .map(|(p, _, _)| aprox(resta(unidades(self.c.pos), unidades(p)))),
+                .map(|(p, _, _)| aprox(resta_pos(self.c.pos, p))),
             qry::DIST_ARG => self
                 .datos(self.objeto(t))
-                .map(|(p, _, _)| aprox(resta(unidades(self.c.pos), unidades(p)))),
+                .map(|(p, _, _)| aprox(resta_pos(self.c.pos, p))),
             qry::VE_CERCA | qry::VE | qry::VE_SIN_OBJETOS => {
                 let base = if ha == qry::VE_CERCA {
                     self.c.ia.alcance_oido
@@ -3375,7 +3417,7 @@ impl Ctx<'_> {
         let p = unidades(self.c.pos);
         let d = resta(p, pos);
         let dir = pt.dir.map(i32::from);
-        if pt.id >= 0x1F4 && (i32::from(d[1] as i16).abs() >= 0xC9 || punto(d, dir) >= 0x65) {
+        if pt.id >= 0x1F4 && (i32::from(d[1] as i16).abs() >= 0xC9 || punto_sv(d, dir) >= 0x65) {
             return 0x7FFE;
         }
         let dist = aprox(d);

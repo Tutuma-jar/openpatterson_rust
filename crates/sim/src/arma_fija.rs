@@ -234,7 +234,7 @@ impl crate::Mundo {
                 if clase == PIEZA_APAGADA
                     || !crate::objetos::se_tocan(
                         limites,
-                        crate::objetos::RADIO_LIMITES,
+                        j.armas.radio_limites,
                         centro,
                         RADIO_LIMITES,
                     )
