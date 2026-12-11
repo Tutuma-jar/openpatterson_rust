@@ -122,7 +122,8 @@ impl Zonas {
         let p = |i: usize| z.get(i).copied().unwrap_or(0);
         Self {
             cabeza: p(0),
-            torso: p(7),
+            // `g_LevelHitsTorso - g_LevelHitsPart8`: las piezas 3, 4 y 7.
+            torso: p(3) + p(4) + p(7),
             pieza8: p(8),
             piernas_a: p(10) + p(12) + p(14) + p(16),
             brazos_a: p(6) + p(2),

@@ -199,6 +199,8 @@ const NIVELES_MENU: [usize; 7] = [3, 4, 4, 3, 4, 3, 3];
 /// La shell.
 pub struct Shell {
     pub menus: Menus,
+    /// Las pantallas recién montadas, para volver a montarlas al volver de un nivel.
+    iniciales: Menus,
     /// La pantalla en curso.
     pub actual: usize,
     pub progreso: Progreso,
@@ -258,6 +260,7 @@ impl Shell {
     /// nueva y el vídeo de EA. `variante` es la del título (1 o 2).
     pub fn new(menus: Menus, variante: u8) -> Self {
         let mut s = Self {
+            iniciales: menus.clone(),
             menus,
             actual: 0,
             progreso: Progreso::default(),
@@ -453,6 +456,10 @@ impl Shell {
     /// Se vuelve de un nivel (`Shell_Init` al volver): con `resultado` si se ganó, sin él si se
     /// abandonó desde la pausa.
     pub fn volver(&mut self, resultado: Option<ResultadoNivel>) {
+        // `Shell_Exit` liberó las pantallas (`Menu_FreeAll`) y `Shell_Init` las crea de nuevo, con
+        // el mando a cero (`memset(g_PadBtn*)`).
+        self.menus = self.iniciales.clone();
+        self.mando = Mando::default();
         self.razon = if resultado.is_some() {
             Razon::Ganado
         } else {

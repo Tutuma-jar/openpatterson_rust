@@ -769,6 +769,29 @@ fn pantallas_de_la_shell() {
     }
 }
 
+/// Las imágenes fijas de carga de la shell: dos mitades de 256 × 240 que no son negras.
+#[test]
+fn imagenes_fijas_de_la_shell() {
+    use game::shell::{FIJA, Fija, imagen_fija};
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    for f in [Fija::Legal, Fija::MisionNueva, Fija::FaseSiguiente] {
+        let rgba = imagen_fija(&mut disc, f).expect("leer la imagen fija");
+        let (w, h) = (FIJA.0 as usize, FIJA.1 as usize);
+        assert_eq!(rgba.len(), w * h * 4);
+        for mitad in 0..2 {
+            let luz: u64 = (0..h)
+                .flat_map(|y| (0..w / 2).map(move |x| (y * w + mitad * w / 2 + x) * 4))
+                .map(|o| u64::from(rgba[o]) + u64::from(rgba[o + 1]) + u64::from(rgba[o + 2]))
+                .sum();
+            assert!(luz > 0, "{f:?}: la mitad {mitad} es negra");
+        }
+    }
+}
+
 /// El flujo de la campaña por la shell, con el mando: vídeos de arranque, título, partida nueva,
 /// vídeo e informe de la misión, nivel, evaluación, fin de misión y el nivel siguiente.
 #[test]

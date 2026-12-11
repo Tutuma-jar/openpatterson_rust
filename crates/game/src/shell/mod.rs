@@ -77,3 +77,76 @@ pub fn tim_de(datos: &[u8], rsc: &Rsc, nombre: &str) -> Option<assets::tim::Tim>
     let e = rsc.find(nombre)?;
     assets::tim::Tim::parse(e.bytes(datos)).ok().map(|(t, _)| t)
 }
+
+/// Las imágenes fijas de carga de la shell (`Shell_ShowStill`, `s_Still*` de SHELL.BIN 0x8003B044):
+/// el aviso legal al encender y la de misión nueva o fase siguiente al dejar la shell hacia un nivel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fija {
+    Legal,
+    MisionNueva,
+    FaseSiguiente,
+}
+
+impl Fija {
+    /// La de salir hacia un nivel: misión nueva en el primer nivel de una misión o en la partida
+    /// entre jugadores (`g_GameOpts.level == 0 || g_GameOpts.mission == 0xB`), si no fase siguiente.
+    pub fn de_salida(p: &progreso::Progreso) -> Self {
+        if p.nivel == 0 || p.mision == 0xB {
+            Fija::MisionNueva
+        } else {
+            Fija::FaseSiguiente
+        }
+    }
+
+    /// El `.rsc` y sus dos mitades.
+    fn rutas(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Fija::Legal => (
+                r"DATA\SCR1\MSTILL\MLEGAL.RSC",
+                r"mstill\mlegal\legal_l.tim",
+                r"mstill\mlegal\legal_r.tim",
+            ),
+            Fija::MisionNueva => (
+                r"DATA\SCR1\MSTILL\MSG.RSC",
+                r"mstill\msg\newml.tim",
+                r"mstill\msg\newmr.tim",
+            ),
+            Fija::FaseSiguiente => (
+                r"DATA\SCR1\MSTILL\MSG2.RSC",
+                r"mstill\msg2\nextml.tim",
+                r"mstill\msg2\nextmr.tim",
+            ),
+        }
+    }
+}
+
+/// Ancho y alto de una imagen fija: dos mitades de 256 × 240 (`Shell_ShowStill`: `setUV4(0, 0, 0xFF,
+/// 0xEF)` en `(0, 0)` y en `(0x100, 0)`).
+pub const FIJA: (u32, u32) = (512, 240);
+
+/// Lee la imagen fija `f` en RGBA, con sus dos mitades una al lado de la otra (`Still_DrawFrame`).
+/// Opaca: lo que la TIM deja transparente queda sobre el negro de la VRAM borrada.
+pub fn imagen_fija<R: Read + Seek>(disc: &mut Disc<R>, f: Fija) -> Result<Vec<u8>, String> {
+    let (ruta, izq, der) = f.rutas();
+    let datos = crate::nivel::leer(disc, ruta)?;
+    let rsc = Rsc::parse(&datos).map_err(|e| format!("{ruta}: {e}"))?;
+    let (w, h) = (FIJA.0 as usize, FIJA.1 as usize);
+    let mut rgba = vec![0u8; w * h * 4];
+    for (k, nombre) in [izq, der].into_iter().enumerate() {
+        let tim = tim_de(&datos, &rsc, nombre).ok_or_else(|| format!("{ruta}: falta {nombre}"))?;
+        let px = tim.to_rgba(0);
+        let (tw, th) = (tim.width(), tim.height());
+        for y in 0..h.min(th) {
+            for x in 0..(w / 2).min(tw) {
+                let o = (y * w + k * w / 2 + x) * 4;
+                let i = (y * tw + x) * 4;
+                // Un texel 0 (transparente) es negro: lo que hay debajo.
+                rgba[o..o + 3].copy_from_slice(&px[i..i + 3]);
+            }
+        }
+    }
+    for p in rgba.chunks_exact_mut(4) {
+        p[3] = 255;
+    }
+    Ok(rgba)
+}
