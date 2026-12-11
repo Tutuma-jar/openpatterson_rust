@@ -70,8 +70,9 @@ struct Escena {
     /// Mallas de los modelos y los objetos que las usan.
     model_meshes: Vec<MeshId>,
     /// Con la entidad de los objetos del escenario, que solo se dibujan mientras existen, en el sitio
-    /// y con el giro de su entidad (las puertas giran), y la escala de su modelo.
-    objetos: Vec<(Option<usize>, Draw, [i32; 3])>,
+    /// y con el giro de su entidad (las puertas giran), la escala de su modelo y su esfera de límites
+    /// (centro en el modelo y radio).
+    objetos: Vec<(Option<usize>, Draw, [i32; 3], (Vec3, f32))>,
     personajes: personajes::Personajes,
     /// Los demás jugadores.
     cuerpos: personajes::Cuerpos,
@@ -84,6 +85,8 @@ struct Escena {
     /// Las mallas de la granada, la granada alemana y el cohete en vuelo, con su escala.
     proyectiles: [Rigido; 3],
     sky: Option<cielo::SkyMeshes>,
+    /// Los relámpagos de la misión 2, nivel 3.
+    tormenta: Option<cielo::Tormenta>,
     efectos: efectos::Efectos,
     /// Pasos que le quedan al fundido a negro de `InitNewLife` (`ScreenFade_Create(FADE_ON, 0, 0xF, 0,
     /// 0xFF…)`), al empezar el nivel y cada vida: en LEVEL se ve negro hasta que se borra en su paso
@@ -335,17 +338,25 @@ fn arranque_de_parametros() -> Arranque {
 fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
     let (e, j) = (m.entidad_jugador(yo)?, m.jugadores.get(yo)?);
     let fov = render::TAN_HALF_FOV_Y * sim::armas::ZOOM_NORMAL as f32 / j.armas.zoom.max(1) as f32;
-    // La cámara de la muerte (`CAM_ANIM`): el ojo y lo que mira, que salen de su animación.
+    // La cámara de la muerte (`CAM_ANIM`): el ojo, lo que mira y el punto de al lado, que salen de
+    // su animación (el temblor ya va en la mirada y el punto de al lado). Abajo en la pantalla queda
+    // la mirada × la dirección al punto de al lado (`Camera_BuildMatrix`).
     if let Some(c) = &j.camara {
-        let [ox, oy, oz] = c.vista_ojo.map(|v| v as f32);
-        let [mx, my, mz] = c.vista_mira.map(|v| v as f32);
-        let (dx, dy, dz) = (mx - ox, my - oy, mz - oz);
-        return Some(Camera {
-            pos: Vec3::new(ox, oy + f32::from(j.temblor), oz),
-            yaw: dx.atan2(dz),
-            pitch: (-dy).atan2(dx.hypot(dz)),
+        let ojo = Vec3::from_array(c.vista_ojo.map(|v| v as f32));
+        let d = Vec3::from_array(c.vista_mira.map(|v| v as f32)) - ojo;
+        let lado = Vec3::from_array(c.vista_lado.map(|v| v as f32)) - ojo;
+        let mut cam = Camera {
+            pos: ojo,
+            yaw: d.x.atan2(d.z),
+            pitch: (-d.y).atan2(d.x.hypot(d.z)),
             tan_half_fov_y: fov,
-        });
+            roll: 0.0,
+        };
+        let abajo = d.normalize_or_zero().cross(lado.normalize_or_zero());
+        if abajo.length_squared() > 1e-6 {
+            cam.roll = cam.roll_to(abajo);
+        }
+        return Some(cam);
     }
     let [x, y, z] = e.pos.to_f32();
     // En una ametralladora fija, el ojo a su altura y mirando a la altura que mueve el cabeceo, a 200
@@ -356,6 +367,7 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
             yaw: e.rot[1].radianes(),
             pitch: (subida as f32).atan2(sim::arma_fija::MIRA_LEJOS as f32),
             tan_half_fov_y: fov,
+            roll: 0.0,
         });
     }
     let cabeceo = Angulo(
@@ -372,7 +384,30 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
         pitch: subida.atan2(200.0),
         // El zum es la distancia de proyección (`SetGeomScreen(zoom)`, 0x190 sin apuntar).
         tan_half_fov_y: fov,
+        roll: 0.0,
     })
+}
+
+/// `g_TspNearZ` con el jugador `j`: 250 de pie y 300 agachado (en la misión 5, nivel 4, no cambia), y
+/// lo que ha subido el zum de la mira (`zoomStep` por paso, lo mismo que el zum).
+fn tsp_near_z(j: &sim::jugador::Jugador, esc: &Escenario) -> u16 {
+    let base = if j.agachado && !(esc.mision == 5 && esc.nivel == 4) {
+        300
+    } else {
+        250
+    };
+    (base + (j.armas.zoom - sim::armas::ZOOM_NORMAL).max(0)).clamp(0, 0xFFFF) as u16
+}
+
+/// Si una esfera de límites (centro en el mundo y radio) puede verse por distancia
+/// (`Obj_BoundsInView`): la esquina más cercana de su caja no pasa de la distancia de visión de la
+/// escena (`SceneDef.viewDist`, 4500 si no la da) en la profundidad SZ del GTE, que es el doble de la
+/// distancia a lo largo de la mirada. Los bordes de la pantalla y el plano cercano los recorta la GPU.
+fn vista_lejos(camera: &Camera, view_dist: i32) -> impl Fn(Vec3, f32) -> bool + use<> {
+    let lejos = if view_dist <= 0 { 0x1194 } else { view_dist } as f32;
+    let (eye, f) = (camera.pos, camera.forward());
+    let ancho = f.abs().element_sum();
+    move |centro: Vec3, radio: f32| 2.0 * ((centro - eye).dot(f) - radio * ancho) <= lejos
 }
 
 /// Los modelos de la granada, la granada alemana (`Player_ThrowGrenade`: MODEL_GRENADE,
@@ -513,6 +548,7 @@ impl Visor {
                 o.del_escenario.then_some(o.entidad),
                 Draw { mesh, model },
                 def.scale,
+                personajes::limites_caja(def),
             ));
         }
         // Los recogibles y los proyectiles con modelo: rígidos.
@@ -573,6 +609,7 @@ impl Visor {
         }
         self.camera = camara(&mundo, self.yo, (0, 0)).unwrap_or_default();
         self.prev = self.camera;
+        let tormenta = cielo::Tormenta::new(escenario.mision, escenario.nivel);
         self.escena = Some(Escena {
             nivel,
             mundo,
@@ -587,6 +624,7 @@ impl Visor {
             recogibles_arma,
             proyectiles,
             sky,
+            tormenta,
             efectos,
             negro: NEGRO_VIDA,
             texturas: Vec::new(),
@@ -761,6 +799,18 @@ impl Visor {
             .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
         if let Some(s) = &mut e.sky {
             s.tick(gpu);
+        }
+        // El trueno, desde el jugador (`Sound_Play(0, SND0_THUNDER, g_pPlayerObj, 0x8000, 0, 0x8000,
+        // 0x199A, …)`).
+        if let Some(t) = &mut e.tormenta
+            && t.tick()
+            && let Some(j) = e.mundo.jugadores.first()
+            && let Some(en) = e.mundo.entidades.get(j.entidad)
+        {
+            self.sonidos.pedir(
+                sim::sonido::Sonido::new(0, sim::sonido::snd0::TRUENO, Some(j.entidad), en.pos, 0x8000)
+                    .tono(0x8000, 0x199A),
+            );
         }
         let giro = self.red.as_ref().map_or((0, 0), |r| r.cliente.prediccion());
         if let Some(c) = camara(&e.mundo, self.yo, giro) {
@@ -1019,6 +1069,7 @@ impl Visor {
         &self,
         camera: &'a Camera,
         draws: &'a [Draw],
+        encima: &'a [Draw],
         anim: &'a mut Vec<[u8; 3]>,
     ) -> Frame<'a> {
         let Some(e) = &self.escena else {
@@ -1030,18 +1081,25 @@ impl Visor {
                 anim_colors: None,
                 luz: None,
                 draws,
+                encima,
             };
         };
         let s = &e.nivel.bsd.scene;
-        // La distancia de la niebla del archivo, o la que puso un guion (`Level_SetState(0, …)`).
-        let dist = e.mundo.guiones.niebla.map_or(s.fog_dist, |v| v as i16);
-        let fog = (self.fog && dist != 0).then_some(Fog {
+        // La distancia de la niebla del archivo, o la que puso un guion (`Level_SetState(0, …)`), sin
+        // signo (`Compartment_DrawPolys` la lee con LHU). Con 0, el color lejano es el de fondo.
+        let dist = e.mundo.guiones.niebla.map_or(s.fog_dist as u16, |v| v as u16);
+        let fog = self.fog.then_some(Fog {
             dist,
-            far_color: if s.fog_gray != 0 {
+            far_color: if s.fog_gray != 0 && dist != 0 {
                 [0x80; 3]
             } else {
                 s.back_color
             },
+            near_z: e
+                .mundo
+                .jugadores
+                .get(self.yo)
+                .map_or(250, |j| tsp_near_z(j, &e.escenario)),
         });
         let colores = e.mundo.colores.as_ref();
         *anim = colores.map(|c| c.actuales()).unwrap_or_default();
@@ -1052,12 +1110,17 @@ impl Visor {
             } else {
                 s.back_color
             },
-            sky: (s.sky_color != [0; 3])
-                .then(|| render::cielo::sky_bands(s.sky_color, camera.pitch)),
+            // Con el cabeceo del jugador (`PlayerCtl.pitch`), no el de la mirada.
+            sky: (s.sky_color != [0; 3]).then(|| {
+                let cabeceo = e.mundo.jugadores.get(self.yo).map_or(0, |j| j.cabeceo.0 >> 16);
+                let base = e.tormenta.as_ref().map_or(0, |t| t.base);
+                render::cielo::sky_bands(s.sky_color, cabeceo, base)
+            }),
             fog,
             anim_colors: colores.map(|_| anim.as_slice()),
             luz: e.efectos.luz(&e.mundo),
             draws,
+            encima,
         }
     }
 
@@ -1201,13 +1264,24 @@ impl Visor {
         }
     }
 
-    /// Los compartimentos, los objetos, los recogibles, los personajes, centrados en el ojo las
-    /// estrellas y la luna, y al final el arma en primera persona.
+    /// Lo que va delante de todo el mundo: el arma en primera persona.
+    fn encima(&self, camera: &Camera) -> Vec<Draw> {
+        self.escena
+            .as_ref()
+            .and_then(|e| e.arma.draw(camera))
+            .into_iter()
+            .collect()
+    }
+
+    /// Los compartimentos, los objetos, los recogibles, los personajes y, centrados en el ojo, las
+    /// estrellas y la luna. Los objetos que el original recorta (`OBJ_CULL_DRAW`) no se dibujan con su
+    /// esfera de límites entera más allá de la distancia de visión (`Obj_BoundsInView`).
     fn draws(&self, camera: &Camera, alpha: f32) -> Vec<Draw> {
         let Some(e) = &self.escena else {
             return Vec::new();
         };
         let eye = camera.pos;
+        let vista = vista_lejos(camera, e.nivel.bsd.scene.view_dist);
         let recogibles = e.mundo.recogibles.iter().filter_map(|r| {
             // El del arma que soltó un soldado o el de su clase.
             let arma = r
@@ -1219,10 +1293,22 @@ impl Visor {
             };
             let pos = [r.pos.x, r.pos.y, r.pos.z].map(|c| c.entero() as i16);
             let rot = r.rot.map(|a| a.unidades() as i16);
-            Some(Draw {
-                mesh,
-                model: render::escena::obj_matrix(pos, rot, scale),
-            })
+            let model = render::escena::obj_matrix(pos, rot, scale);
+            // La esfera de límites del modelo del arma o la de su clase.
+            let (centro, radio) = match r.modelo {
+                Some(m) => e
+                    .escenario
+                    .armas_enemigo
+                    .iter()
+                    .find(|w| w.modelo == m)
+                    .and_then(|w| w.limites)?,
+                None => {
+                    let c = e.escenario.recogibles.get(usize::from(r.clase))?;
+                    (c.centro, c.radio)
+                }
+            };
+            let centro = model.transform_point3(Vec3::from(centro.map(f32::from)));
+            vista(centro, radio as f32).then_some(Draw { mesh, model })
         });
         let proyectiles = e.mundo.proyectiles.iter().filter_map(|p| {
             let (i, rot) = match p.clase {
@@ -1248,13 +1334,14 @@ impl Visor {
             mesh,
             model: Mat4::IDENTITY,
         }))
-        .chain(e.objetos.iter().filter_map(|&(k, d, scale)| {
+        .chain(e.objetos.iter().filter_map(|&(k, d, scale, (centro, radio))| {
+            let ver = |d: Draw| vista(d.model.transform_point3(centro), radio).then_some(d);
             let Some(k) = k else {
-                return Some(d);
+                return ver(d);
             };
             let h = e.mundo.guiones.objetos.get(k).copied().flatten()?;
             let Some(en) = e.mundo.entidades.get(h) else {
-                return Some(d);
+                return ver(d);
             };
             let mut pos = [en.pos.x, en.pos.y, en.pos.z].map(|c| c.entero() as i16);
             let mut rot = en.rot.map(|r| r.unidades() as i16);
@@ -1281,17 +1368,16 @@ impl Visor {
                 rot[1] = rot[1].wrapping_add(a.vars[gvar::RETROCESO_Y] as i16);
                 rot[2] = 0;
             }
-            Some(Draw {
+            ver(Draw {
                 model: render::escena::obj_matrix(pos, rot, scale),
                 ..d
             })
         }))
-        .chain(e.personajes.draws(alpha))
+        .chain(e.personajes.draws(alpha, &vista))
         .chain(e.cuerpos.draws(alpha))
         .chain(recogibles)
         .chain(proyectiles)
         .chain(std::iter::once(e.efectos.draw()))
-        .chain(e.arma.draw(camera))
         .collect()
     }
 
@@ -1338,6 +1424,9 @@ impl Visor {
             let gpu = self.renderer.gpu();
             e.personajes.posar(gpu, &e.nivel.bsd, 1.0);
             e.arma.posar(gpu, &e.nivel.bsd, 1.0);
+            if let Some(s) = &e.sky {
+                s.mirar(gpu, &camera);
+            }
         }
         if let Some(e) = &self.escena {
             let fogonazos = &e.personajes.fogonazos;
@@ -1357,8 +1446,9 @@ impl Visor {
             );
         }
         let draws = self.draws(&camera, 1.0);
+        let encima = self.encima(&camera);
         let mut anim = Vec::new();
-        let frame = self.frame_desc(&camera, &draws, &mut anim);
+        let frame = self.frame_desc(&camera, &draws, &encima, &mut anim);
         let prims = self.hud();
         let img = self.renderer.capture_with_hud(&frame, &prims);
         guardar_png(path, &img);
@@ -1728,12 +1818,17 @@ impl App for Visor {
             pos: self.prev.pos.lerp(self.camera.pos, alpha),
             yaw: (self.prev.yaw + (self.camera.yaw - self.prev.yaw) * alpha).rem_euclid(TAU),
             pitch: self.prev.pitch + (self.camera.pitch - self.prev.pitch) * alpha,
+            roll: self.prev.roll
+                + ((self.camera.roll - self.prev.roll + PI).rem_euclid(TAU) - PI) * alpha,
             ..self.camera
         };
         if let Some(e) = &mut self.escena {
             let gpu = self.renderer.gpu();
             e.personajes.posar(gpu, &e.nivel.bsd, alpha);
             e.arma.posar(gpu, &e.nivel.bsd, alpha);
+            if let Some(s) = &e.sky {
+                s.mirar(gpu, &camera);
+            }
         }
         if let Some(e) = &self.escena {
             let fogonazos = &e.personajes.fogonazos;
@@ -1782,8 +1877,9 @@ impl App for Visor {
             return;
         }
         let draws = self.draws(&camera, alpha);
+        let encima = self.encima(&camera);
         let mut anim = Vec::new();
-        let frame = self.frame_desc(&camera, &draws, &mut anim);
+        let frame = self.frame_desc(&camera, &draws, &encima, &mut anim);
         self.window.pre_present_notify();
         let mut prims = self.hud();
         // `Screen_FadeOut`: la imagen por su brillo (de 0x80, tal cual).
@@ -2072,7 +2168,7 @@ mod tests {
                 personajes.sync(&mut gpu, &nivel.bsd, &escenario, &mundo);
                 personajes.posar(&mut gpu, &nivel.bsd, 1.0);
             }
-            draws.extend(personajes.draws(1.0));
+            draws.extend(personajes.draws(1.0, &|_, _| true));
             let camera = camara(&mundo, 0, (0, 0)).expect("jugador 0");
             let (inicio, _) = nivel.inicio(0).expect("punto de inicio");
             assert_eq!(camera.pos.x, f32::from(inicio[0]));
@@ -2087,6 +2183,7 @@ mod tests {
                     anim_colors: None,
                     luz: None,
                     draws: &draws,
+                    encima: &[],
                 },
                 320,
                 240,

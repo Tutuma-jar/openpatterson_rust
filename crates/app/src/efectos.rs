@@ -545,17 +545,29 @@ impl Efectos {
             let [u0, v0] = MARCA_UV;
             let (u1, v1) = (u0 + MARCA_LADO[0], v0 + MARCA_LADO[1]);
             let uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
-            for c in [[0, 1, 2], [1, 3, 2], [2, 1, 0], [2, 3, 1]] {
-                m.push(&Tri {
-                    pos: c.map(|i| q[i]),
-                    color: [[MARCA_GRIS; 3]; 3],
-                    tex: Some(TriTex {
-                        uv: c.map(|i| uv[i]),
-                        clut: MARCA_CLUT,
-                        tpage: 0x3C0 >> 6,
-                    }),
-                    blend: None,
-                });
+            // De una cara (`inl_TriVisible`: NCLIP > 0): el giro que, mirado de frente, va como las
+            // agujas del reloj en la pantalla (su normal geométrica se aleja de quien mira). Sin
+            // niebla (`Decals_Draw` no la pone).
+            let p = esquinas.map(|c| c + n * 1.5);
+            let caras = if (p[1] - p[0]).cross(p[2] - p[0]).dot(n) < 0.0 {
+                [[0, 1, 2], [1, 3, 2]]
+            } else {
+                [[2, 1, 0], [2, 3, 1]]
+            };
+            for c in caras {
+                m.push_flags(
+                    &Tri {
+                        pos: c.map(|i| q[i]),
+                        color: [[MARCA_GRIS; 3]; 3],
+                        tex: Some(TriTex {
+                            uv: c.map(|i| uv[i]),
+                            clut: MARCA_CLUT,
+                            tpage: 0x3C0 >> 6,
+                        }),
+                        blend: None,
+                    },
+                    render::FACE_NO_FOG,
+                );
             }
         }
         gpu.update_mesh(self.mesh, &m);
@@ -701,6 +713,7 @@ mod tests {
                 anim_colors: None,
                 luz: None,
                 draws: &[efectos.draw()],
+                encima: &[],
             },
             320,
             240,
@@ -743,6 +756,7 @@ mod tests {
                 anim_colors: None,
                 luz: None,
                 draws: &[efectos.draw()],
+                encima: &[],
             },
             320,
             240,

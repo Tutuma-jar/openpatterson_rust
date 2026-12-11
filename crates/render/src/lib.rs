@@ -21,7 +21,8 @@ pub use camara::{Camera, TAN_HALF_FOV_Y};
 pub use glam;
 pub use hud::{HudViewport, MULTIPLICA, Prim2d, Tex2d};
 pub use mundo::{
-    Draw, FACE_LIT, FACE_MODEL, FACE_NO_ANIM, FACE_SEMI, FACE_SKY, FACE_UNTEXTURED, Fog, Frame,
+    Draw, FACE_HANDS, FACE_LIT, FACE_MODEL, FACE_NO_ANIM, FACE_NO_FOG, FACE_SEMI, FACE_SKY,
+    FACE_UNTEXTURED, Fog, Frame,
     LuzDinamica, MeshData, MeshId, Tri, TriTex, Vertex,
 };
 

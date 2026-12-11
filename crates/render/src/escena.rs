@@ -111,8 +111,10 @@ pub fn skin_mesh(mesh: &SkinMesh, skinned: &Skinned) -> MeshData {
 /// (`RenderObj.alpha`) del modelo: con `semi` distinto de 0 las caras son semitransparentes (código
 /// 0x36), con el modo de mezcla de su página; con `alpha` distinto de 0x80
 /// (`RenderObj_DrawSkinMeshAlpha`), los colores van por `alpha`/128 y el modo de mezcla es `semi & 3`.
+/// La niebla de toda la malla sale de la profundidad de su último vértice.
 pub fn skin_mesh_alpha(mesh: &SkinMesh, skinned: &Skinned, semi: i32, alpha: i32) -> MeshData {
     let mut out = MeshData::new();
+    let niebla = skinned.last.unwrap_or_default();
     let atenua = alpha != 0x80;
     for p in &mesh.polys {
         let pos = p.verts.map(|[i, g]| {
@@ -141,7 +143,7 @@ pub fn skin_mesh_alpha(mesh: &SkinMesh, skinned: &Skinned, semi: i32, alpha: i32
         } else {
             p.tpage
         };
-        out.push_flags(
+        out.push_niebla(
             &Tri {
                 pos: [a, b, c],
                 color,
@@ -153,6 +155,7 @@ pub fn skin_mesh_alpha(mesh: &SkinMesh, skinned: &Skinned, semi: i32, alpha: i32
                 blend: (semi != 0).then_some(((tpage >> 5) & 3) as u8),
             },
             FACE_MODEL | FACE_NO_ANIM,
+            niebla,
         );
     }
     out
@@ -201,6 +204,7 @@ mod tests {
         let skinned = Skinned {
             groups: vec![vec![[0, 0, 0], [5, 0, 0]], vec![[0, 5, 0]]],
             joints: vec![None, None],
+            last: Some([0, 5, 0]),
         };
         let m = skin_mesh(&mesh, &skinned);
         assert_eq!(m.triangles(), 1);

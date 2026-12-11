@@ -141,6 +141,10 @@ pub struct Skinned {
     pub groups: Vec<Vec<[i16; 3]>>,
     /// Por articulación, dónde queda (`RenderObj.jointPos`).
     pub joints: Vec<Option<[i16; 3]>>,
+    /// El último vértice colocado (en el orden del recorrido, que es el de la lista de vértices del
+    /// original): el último que proyecta `RenderObj_DrawSkinMesh`, cuya profundidad da la niebla de toda
+    /// la malla.
+    pub last: Option<[i16; 3]>,
 }
 
 /// Coloca los vértices de `set` con la pose `pose` (un cuaternión por articulación), recorriendo el
@@ -164,6 +168,7 @@ pub fn skin(
     let mut out = Skinned {
         groups: vec![Vec::new(); set.groups.len()],
         joints: vec![None; set.groups.len()],
+        last: None,
     };
     let t = root_pos.map(|c| i64::from(c) << 19);
     let mut budget = bones.len();
@@ -215,6 +220,9 @@ fn walk(
                 std::array::from_fn(|k| ((r[k] >> 12) as i32 + tr[k]) as i16)
             })
             .collect();
+        if let Some(&v) = out.groups[joint].last() {
+            out.last = Some(v);
+        }
         walk(bones, bone.child, &own, pos, pose, set, out, budget);
         out.joints[joint] = Some(tr.map(|c| c as i16));
         next = bone.sibling;

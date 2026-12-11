@@ -77,6 +77,10 @@ fn pixel_psx(flags: u32, color: vec3<f32>, uv_in: vec2<f32>, bounds: vec4<u32>, 
     // Textura × color / 128 (0x80, neutro), en los 5 bits por canal de la GPU.
     let tc = vec3<u32>(t & 31u, (t >> 5u) & 31u, (t >> 10u) & 31u);
     let m = min(tc * col / 128u, vec3<u32>(31u));
-    // De 5 a 8 bits como `assets::tim::rgba5551`.
-    return vec4<f32>(vec3<f32>((m << vec3<u32>(3u)) | (m >> vec3<u32>(2u))) / 255.0, mezcla_alfa());
+    return vec4<f32>(a_8_bits(m), mezcla_alfa());
+}
+
+// De 5 a 8 bits como `assets::tim::rgba5551`.
+fn a_8_bits(m: vec3<u32>) -> vec3<f32> {
+    return vec3<f32>((m << vec3<u32>(3u)) | (m >> vec3<u32>(2u))) / 255.0;
 }

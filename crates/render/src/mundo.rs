@@ -22,8 +22,14 @@ pub const FACE_NO_ANIM: i16 = 8;
 /// La cara es de un modelo: un color es animado si su verde también es 0 (en los compartimentos el
 /// verde no se mira).
 pub const FACE_MODEL: i16 = 16;
-/// La cara es de un compartimento: la toca la luz dinámica (`CompTri_Shade`).
+/// La cara es de un compartimento: la toca la luz dinámica (`CompTri_Shade`) y su niebla es la de
+/// `Compartment_DrawPolys`.
 pub const FACE_LIT: i16 = 32;
+/// La cara no lleva niebla (las marcas de bala, `Decals_Draw`).
+pub const FACE_NO_FOG: i16 = 64;
+/// La cara es de las manos y el arma del jugador: su niebla se calcula con la proyección 0x85
+/// (`SetGeomScreen(0x85)` en `Obj_DefaultDraw`).
+pub const FACE_HANDS: i16 = 128;
 
 /// Un vértice de una cara. Los datos de la textura se repiten en los tres vértices de la cara.
 #[repr(C)]
@@ -39,14 +45,22 @@ pub struct Vertex {
     pub bounds: [u8; 4],
     /// CLUT y página de textura en el formato de la GPU (`assets::tim::Vram::texel`).
     pub tex: [u16; 2],
+    /// Los puntos (en las coordenadas de la malla) de los que sale la niebla de la cara: en un
+    /// compartimento, los otros dos vértices de la cara, porque la niebla depende de la profundidad de
+    /// los tres (`Compartment_DrawPolys`); en un modelo, el primero es el vértice cuya profundidad da la
+    /// niebla de toda la cara (el tercero en `RenderObj_DrawTris`, el último de la malla en
+    /// `RenderObj_DrawSkinMesh`).
+    pub refs: [[i16; 4]; 2],
 }
 
-const VERTEX_ATTRS: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+const VERTEX_ATTRS: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
     0 => Sint16x4,
     1 => Uint8x4,
     2 => Uint8x4,
     3 => Uint8x4,
     4 => Uint16x2,
+    5 => Sint16x4,
+    6 => Sint16x4,
 ];
 
 /// Una cara lista para la malla.
@@ -84,8 +98,14 @@ impl MeshData {
         self.push_flags(tri, 0);
     }
 
-    /// Añade una cara con banderas `FACE_*` además de las que da la cara.
+    /// Añade una cara con banderas `FACE_*` además de las que da la cara. La niebla de un modelo sale
+    /// de su tercer vértice (`RenderObj_DrawTris`).
     pub fn push_flags(&mut self, tri: &Tri, extra: i16) {
+        self.push_niebla(tri, extra, tri.pos[2]);
+    }
+
+    /// Como [`Self::push_flags`], con la niebla de un modelo desde el punto `niebla`.
+    pub fn push_niebla(&mut self, tri: &Tri, extra: i16, niebla: [i16; 3]) {
         let mut flags = extra;
         if tri.blend.is_some() {
             flags |= FACE_SEMI;
@@ -111,17 +131,37 @@ impl MeshData {
             None => 0,
             Some(m) => 1 + (m & 3) as usize,
         };
+        let punto = |[x, y, z]: [i16; 3]| [x, y, z, 0];
         for i in 0..3 {
             let [x, y, z] = tri.pos[i];
             let [r, g, b] = tri.color[i];
+            let refs = if extra & FACE_LIT != 0 {
+                [punto(tri.pos[(i + 1) % 3]), punto(tri.pos[(i + 2) % 3])]
+            } else {
+                [punto(niebla), [0; 4]]
+            };
             self.groups[group].push(Vertex {
                 pos: [x, y, z, flags],
                 color: [r, g, b, 0],
                 uv: [uvs[i][0], uvs[i][1], 0, 0],
                 bounds,
                 tex,
+                refs,
             });
         }
+    }
+
+    /// Añade las banderas `extra` a todas las caras.
+    pub fn marcar(&mut self, extra: i16) {
+        for v in self.groups.iter_mut().flatten() {
+            v.pos[3] |= extra;
+        }
+    }
+
+    /// Los vértices de las caras opacas.
+    #[cfg(test)]
+    pub(crate) fn opacos(&self) -> &[Vertex] {
+        &self.groups[0]
     }
 
     pub fn triangles(&self) -> usize {
@@ -158,10 +198,14 @@ struct GpuMesh {
 /// Niebla de la escena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fog {
-    /// `SceneDef.fogDist`.
-    pub dist: i16,
+    /// `SceneDef.fogDist`, sin signo. Con 0 los modelos no llevan niebla, pero los compartimentos sí:
+    /// llegan al color lejano a la profundidad 2048 (`Compartment_DrawPolys`).
+    pub dist: u16,
     /// Color lejano: el de fondo, o gris 0x80 con `SceneDef.fogGray`.
     pub far_color: [u8; 3],
+    /// `g_TspNearZ`: los triángulos de los compartimentos con algún vértice a una profundidad SZ menor
+    /// que su cuádruple se parten en el original, y esos van sin niebla.
+    pub near_z: u16,
 }
 
 /// Un modelo que dibujar.
@@ -198,6 +242,9 @@ pub struct Frame<'a> {
     /// La luz dinámica, si la hay.
     pub luz: Option<LuzDinamica>,
     pub draws: &'a [Draw],
+    /// Lo que va delante de todo el mundo, ordenado solo entre sí: las manos y el arma del jugador,
+    /// que el original empalma enteras en la casilla 1 de la tabla de orden (`RenderObj_DrawSkinned`).
+    pub encima: &'a [Draw],
 }
 
 impl<'a> Frame<'a> {
@@ -211,6 +258,7 @@ impl<'a> Frame<'a> {
             anim_colors: None,
             luz: None,
             draws: &[],
+            encima: &[],
         }
     }
 }
@@ -670,10 +718,13 @@ impl World {
             let [r, g, b] = l.color.map(f32::from);
             u.luz_color = [r, g, b, 1.0];
         }
-        if let Some(fog) = frame.fog.filter(|f| f.dist > 0) {
+        if let Some(fog) = frame.fog {
             let [r, g, b] = fog.far_color.map(f32::from);
             u.far_color = [r, g, b, 0.0];
-            u.fog[0] = f32::from(fog.dist);
+            // La distancia de proyección en curso (el zum, `SetGeomScreen`), que cambia la niebla de
+            // los modelos (DPCT con la H del GTE).
+            let h = 400.0 * crate::camara::TAN_HALF_FOV_Y / frame.camera.tan_half_fov_y;
+            u.fog = [f32::from(fog.dist), h, f32::from(fog.near_z) * 4.0, 1.0];
         }
         if let Some(colors) = frame.anim_colors {
             u.anim[0] = 1;
@@ -697,8 +748,9 @@ impl World {
             queue.write_buffer(&self.sky_buf, 0, bytemuck::bytes_of(&sky));
         }
 
-        // Matrices de los objetos, una por plaza alineada.
-        let count = frame.draws.len().max(1) as u64;
+        // Matrices de los objetos, una por plaza alineada: las del mundo y detrás las de encima.
+        let todos: Vec<&Draw> = frame.draws.iter().chain(frame.encima).collect();
+        let count = todos.len().max(1) as u64;
         if count * self.object_stride > self.object_buf.size() {
             let (buf, group) = Self::object_buffer(
                 device,
@@ -710,7 +762,7 @@ impl World {
             self.object_group = group;
         }
         let mut objects = vec![0u8; (count * self.object_stride) as usize];
-        for (i, d) in frame.draws.iter().enumerate() {
+        for (i, d) in todos.iter().enumerate() {
             let at = i * self.object_stride as usize;
             objects[at..at + 64].copy_from_slice(bytemuck::bytes_of(&d.model.to_cols_array()));
         }
@@ -748,44 +800,70 @@ impl World {
                 pass.draw(0..3, 0..1);
             }
             pass.set_bind_group(0, &self.frame_group, &[]);
-
-            // Opaco: todas las caras (las semitransparentes dejan aquí sus téxeles sin STP).
-            pass.set_pipeline(&self.opaque);
-            for (i, d) in frame.draws.iter().enumerate() {
-                let mesh = &self.meshes[d.mesh.0];
-                let Some(buf) = &mesh.buffer else { continue };
-                let all = 0..mesh.ranges[4].end;
-                if all.is_empty() {
-                    continue;
-                }
-                pass.set_bind_group(
-                    1,
-                    &self.object_group,
-                    &[(i as u64 * self.object_stride) as u32],
-                );
-                pass.set_vertex_buffer(0, buf.slice(..));
-                pass.draw(all, 0..1);
-            }
-            // Semitransparente, un modo cada vez.
-            for (modo, pipeline) in self.blend.iter().enumerate() {
-                pass.set_pipeline(pipeline);
-                for (i, d) in frame.draws.iter().enumerate() {
-                    let mesh = &self.meshes[d.mesh.0];
-                    let Some(buf) = &mesh.buffer else { continue };
-                    let range = mesh.ranges[modo + 1].clone();
-                    if range.is_empty() {
-                        continue;
-                    }
-                    pass.set_bind_group(
-                        1,
-                        &self.object_group,
-                        &[(i as u64 * self.object_stride) as u32],
-                    );
-                    pass.set_vertex_buffer(0, buf.slice(..));
-                    pass.draw(range, 0..1);
-                }
-            }
+            self.draw_list(&mut pass, frame.draws, 0);
+        }
+        // Lo de encima, en otra pasada sobre el mismo color y con la profundidad limpia: queda delante
+        // de todo el mundo y se ordena solo entre sí, como la tabla de orden propia del arma.
+        if !frame.encima.is_empty() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("mundo: encima"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &self.frame_group, &[]);
+            self.draw_list(&mut pass, frame.encima, frame.draws.len());
         }
         queue.submit([encoder.finish()]);
+    }
+
+    /// Dibuja `draws` (cuyas matrices empiezan en la plaza `first`): todo lo opaco y luego lo
+    /// semitransparente, un modo de mezcla cada vez.
+    fn draw_list(&self, pass: &mut wgpu::RenderPass<'_>, draws: &[Draw], first: usize) {
+        // Opaco: todas las caras (las semitransparentes dejan aquí sus téxeles sin STP).
+        pass.set_pipeline(&self.opaque);
+        for (i, d) in draws.iter().enumerate() {
+            let mesh = &self.meshes[d.mesh.0];
+            let Some(buf) = &mesh.buffer else { continue };
+            let all = 0..mesh.ranges[4].end;
+            if all.is_empty() {
+                continue;
+            }
+            let plaza = (first + i) as u64 * self.object_stride;
+            pass.set_bind_group(1, &self.object_group, &[plaza as u32]);
+            pass.set_vertex_buffer(0, buf.slice(..));
+            pass.draw(all, 0..1);
+        }
+        // Semitransparente, un modo cada vez.
+        for (modo, pipeline) in self.blend.iter().enumerate() {
+            pass.set_pipeline(pipeline);
+            for (i, d) in draws.iter().enumerate() {
+                let mesh = &self.meshes[d.mesh.0];
+                let Some(buf) = &mesh.buffer else { continue };
+                let range = mesh.ranges[modo + 1].clone();
+                if range.is_empty() {
+                    continue;
+                }
+                let plaza = (first + i) as u64 * self.object_stride;
+                pass.set_bind_group(1, &self.object_group, &[plaza as u32]);
+                pass.set_vertex_buffer(0, buf.slice(..));
+                pass.draw(range, 0..1);
+            }
+        }
     }
 }

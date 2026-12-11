@@ -2,7 +2,8 @@
 
 use assets::tim::{Block, Vram, rgba5551};
 use render::{
-    Camera, Draw, Fog, Frame, Gpu, HudViewport, Image, MeshData, Prim2d, Tex2d, Tri, TriTex,
+    Camera, Draw, FACE_LIT, Fog, Frame, Gpu, HudViewport, Image, MeshData, Prim2d, Tex2d, Tri,
+    TriTex,
 };
 
 const W: u32 = 256;
@@ -31,6 +32,17 @@ fn upload(gpu: &Gpu, vram: &Vram) {
 /// Un cuadro que llena la imagen (4:3) con la cámara por defecto: z = 400, esquinas en ±256 × ±192, uv
 /// de 0 a 255. Los dos triángulos van en el sentido de las agujas del reloj en pantalla (de frente).
 fn quad(tex: Option<(u16, u16)>, color: [u8; 3], blend: Option<u8>, z: i16) -> MeshData {
+    quad_flags(tex, color, blend, z, 0)
+}
+
+/// Como [`quad`], con banderas `FACE_*`.
+fn quad_flags(
+    tex: Option<(u16, u16)>,
+    color: [u8; 3],
+    blend: Option<u8>,
+    z: i16,
+    flags: i16,
+) -> MeshData {
     let (l, r, t, b) = (-256, 256, -192, 192);
     let tl = ([l, t, z], [0, 0]);
     let tr = ([r, t, z], [255, 0]);
@@ -38,7 +50,7 @@ fn quad(tex: Option<(u16, u16)>, color: [u8; 3], blend: Option<u8>, z: i16) -> M
     let br = ([r, b, z], [255, 255]);
     let mut m = MeshData::new();
     for tri in [[tl, tr, bl], [tr, br, bl]] {
-        m.push(&Tri {
+        m.push_flags(&Tri {
             pos: tri.map(|v| v.0),
             color: [color; 3],
             tex: tex.map(|(clut, tpage)| TriTex {
@@ -47,7 +59,7 @@ fn quad(tex: Option<(u16, u16)>, color: [u8; 3], blend: Option<u8>, z: i16) -> M
                 tpage,
             }),
             blend,
-        });
+        }, flags);
     }
     m
 }
@@ -68,6 +80,7 @@ fn draw(gpu: &mut Gpu, mesh: &MeshData, clear: [u8; 3], fog: Option<Fog>) -> Ima
             anim_colors: None,
             luz: None,
             draws: &draws,
+            encima: &[],
         },
         W,
         H,
@@ -326,6 +339,7 @@ fn niebla_hacia_el_color_lejano() {
     let fog = Some(Fog {
         dist: 100,
         far_color: [40, 80, 120],
+        near_z: 250,
     });
     let img = draw(&mut gpu, &quad(None, white, None, 400), [0; 3], fog);
     assert!(near(img.pixel(W / 2, H / 2), [40, 80, 120, 255], 1));
@@ -333,6 +347,7 @@ fn niebla_hacia_el_color_lejano() {
     let fog = Some(Fog {
         dist: 640,
         far_color: [55, 55, 55],
+        near_z: 250,
     });
     let img = draw(&mut gpu, &quad(None, white, None, 400), [0; 3], fog);
     let want = (255.0 + 0.25 * (55.0 - 255.0)) as u8;
@@ -341,6 +356,79 @@ fn niebla_hacia_el_color_lejano() {
         "{:?}",
         img.pixel(W / 2, H / 2)
     );
+}
+
+#[test]
+fn niebla_de_los_compartimentos() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let white = [255; 3];
+    let fog = |dist, near_z| {
+        Some(Fog {
+            dist,
+            far_color: [55, 55, 55],
+            near_z,
+        })
+    };
+    let mesh = quad_flags(None, white, None, 400, FACE_LIT);
+    // A z = 400 la SZ es 800; con fogDist 288, IR0 = (800 − 288) · 2 = 1024: un cuarto del camino.
+    let img = draw(&mut gpu, &mesh, [0; 3], fog(288, 100));
+    let want = 255 - 200 / 4;
+    assert!(
+        near(img.pixel(W / 2, H / 2), [want, want, want, 255], 1),
+        "{:?}",
+        img.pixel(W / 2, H / 2)
+    );
+    // Partido (SZ 800 bajo g_TspNearZ × 4 = 1000): sin niebla.
+    let img = draw(&mut gpu, &mesh, [0; 3], fog(288, 250));
+    assert!(near(img.pixel(W / 2, H / 2), [255, 255, 255, 255], 1));
+    // La profundidad de orden × 4 (800) no pasa de fogDist: sin niebla.
+    let img = draw(&mut gpu, &mesh, [0; 3], fog(800, 100));
+    assert!(near(img.pixel(W / 2, H / 2), [255, 255, 255, 255], 1));
+    // Con fogDist 0 los compartimentos llegan al color lejano a SZ 2048, y los modelos no tienen niebla.
+    let img = draw(&mut gpu, &mesh, [0; 3], fog(0, 100));
+    let want = (255.0 - 200.0 * 1600.0 / 4096.0) as u8;
+    assert!(
+        near(img.pixel(W / 2, H / 2), [want, want, want, 255], 1),
+        "{:?}",
+        img.pixel(W / 2, H / 2)
+    );
+    let img = draw(&mut gpu, &quad(None, white, None, 400), [0; 3], fog(0, 100));
+    assert!(near(img.pixel(W / 2, H / 2), [255, 255, 255, 255], 1));
+}
+
+#[test]
+fn encima_tapa_lo_que_esta_mas_cerca() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    // Una pared roja a z = 100 y, encima, un cuadro verde a z = 400 (detrás): se ve el verde.
+    let cerca = gpu.create_mesh(&quad(None, [255, 0, 0], None, 100));
+    let lejos = gpu.create_mesh(&quad(None, [0, 255, 0], None, 400));
+    let camera = Camera::default();
+    let id = render::glam::Mat4::IDENTITY;
+    let img = gpu.capture(
+        &Frame {
+            camera: &camera,
+            clear: [0; 3],
+            sky: None,
+            fog: None,
+            anim_colors: None,
+            luz: None,
+            draws: &[Draw {
+                mesh: cerca,
+                model: id,
+            }],
+            encima: &[Draw {
+                mesh: lejos,
+                model: id,
+            }],
+        },
+        W,
+        H,
+    );
+    assert!(near(img.pixel(W / 2, H / 2), [0, 255, 0, 255], 1));
 }
 
 /// Solo el HUD sobre el color de fondo, en una ventana de `w` × `h`.
@@ -355,6 +443,7 @@ fn draw_hud(gpu: &mut Gpu, hud: &[Prim2d], clear: [u8; 3], w: u32, h: u32) -> Im
             anim_colors: None,
             luz: None,
             draws: &[],
+            encima: &[],
         },
         hud,
         w,

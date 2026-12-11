@@ -119,7 +119,12 @@ fn vestir(
     };
     let mesh = bsd.skin_meshes.get(src.skin_mesh?)?;
     let set = bsd.skin_vert_sets.get(src.skin_verts?)?;
-    let s = skin(&bsd.bones, def.bones?, &p.q, p.raiz, set);
+    // `RenderObj_SkinVerts` recorre tantas articulaciones como tiene el fotograma 0 de la animación 0
+    // del modelo, sea cual sea la pose.
+    let n = pose_anim(bsd, def, 0)
+        .and_then(|a| a.frames(&bsd.anim_keys).first())
+        .map_or(p.q.len(), |f| usize::from(f.num_joints));
+    let s = skin(&bsd.bones, def.bones?, &p.q[..n.min(p.q.len())], p.raiz, set);
     Some((
         render::escena::skin_mesh_alpha(mesh, &s, semi, alfa),
         s.joints,
@@ -236,8 +241,13 @@ struct Animado {
     cuerpo: Option<Cuerpo>,
     /// Sus acoples a la vista: la malla y dónde va.
     piezas: Vec<(MeshId, Lugar)>,
-    /// Ha disparado en este paso: el fogonazo va delante de su primer acople.
+    /// Ha disparado en este paso: el fogonazo va en la boca del arma de su primer acople.
     fogonazo: bool,
+    /// La boca del arma de su primer acople, en el espacio del modelo del arma: su vértice `barrelTip`
+    /// (`Flash_Init` con la pieza 0, `Attachment_VertWorldPos`).
+    boca: Option<Vec3>,
+    /// Su esfera de límites en el mundo (centro y radio), con la que se recorta por distancia.
+    limites: Option<(Vec3, f32)>,
 }
 
 /// Dónde se dibuja un acople.
@@ -281,6 +291,15 @@ pub struct Personajes {
     pub fogonazos: Vec<Vec3>,
     /// Y los de las ametralladoras fijas, en la boca del cañón, que llevan la imagen del fogonazo.
     pub fijas: Vec<Vec3>,
+}
+
+/// La esfera de límites de un modelo rígido por su caja (`Obj_SetBoundsFromBox`): el medio de la caja
+/// en el espacio del modelo y la mitad de su lado mayor más 15.
+pub fn limites_caja(def: &ObjDef) -> (Vec3, f32) {
+    let (a, b) = (def.corners[0], def.corners[7]);
+    let l: [i32; 3] = std::array::from_fn(|i| (i32::from(b[i]) - i32::from(a[i])).abs());
+    let c: [f32; 3] = std::array::from_fn(|i| (i32::from(a[i]) + (l[i] >> 1)) as f32);
+    (Vec3::from(c), ((l[0].max(l[1]).max(l[2]) + 0x1E) >> 1) as f32)
 }
 
 /// Una matriz de giro de la GTE (4.12, `m · v`).
@@ -352,6 +371,11 @@ impl Personajes {
             posado,
             piezas: Vec::new(),
             fogonazo: false,
+            boca: None,
+            limites: model.map(|m| {
+                let (c, r) = limites_caja(def);
+                (m.transform_point3(c), r)
+            }),
             cuerpo: model.is_none().then(|| Cuerpo {
                 escala: Vec3::from(def.scale.map(|v| v as f32 / 65536.0)),
                 antes: None,
@@ -433,6 +457,16 @@ impl Personajes {
                 a.piezas.clear();
                 if let Some(en) = mundo.enemigo(a.entidad) {
                     a.fogonazo = en.c.fogonazo;
+                    a.limites = Some((
+                        Vec3::from(en.centro().map(f32::from)),
+                        en.c.radio_limites as f32,
+                    ));
+                    // El vértice de la boca del arma que lleva en la mano.
+                    a.boca = en.c.acoples.first().and_then(|x| {
+                        let w = esc.armas_enemigo.iter().find(|w| w.modelo == x.modelo)?;
+                        let v = bsd.obj_def(x.modelo)?.verts.get(usize::try_from(w.boca).ok()?)?;
+                        Some(Vec3::new(f32::from(v[0]), f32::from(v[1]), f32::from(v[2])))
+                    });
                     for x in &en.c.acoples {
                         use sim::acople::att;
                         if x.flags & att::VISTO == 0 || x.modelo == 0 {
@@ -485,21 +519,21 @@ impl Personajes {
             {
                 gpu.update_mesh(a.mesh, &data);
             }
-            // El fogonazo, delante del arma en la mano (el primer acople) hacia donde mira.
-            let (true, Some(c), Some(&(_, Lugar::Junta(j, v)))) =
-                (a.fogonazo, &a.cuerpo, a.piezas.first())
+            // El fogonazo, en la boca del arma que lleva en la mano (el primer acople), como se dibuja.
+            let (true, Some(c), Some(&(_, lugar)), Some(boca)) =
+                (a.fogonazo, &a.cuerpo, a.piezas.first(), a.boca)
             else {
                 continue;
             };
-            let (Some(cuerpo), Some(m), Some((_, g0)), Some((_, g1))) =
-                (c.ejes(alpha), a.posado.en_junta(j, v), c.antes, c.ahora)
-            else {
-                continue;
+            let m = match lugar {
+                Lugar::Junta(j, v) => c
+                    .ejes(alpha)
+                    .and_then(|cuerpo| Some(cuerpo * a.posado.en_junta(j, v)?)),
+                Lugar::Mundo(m) => Some(m),
             };
-            let g = g0 + ((g1 - g0 + PI).rem_euclid(TAU) - PI) * alpha;
-            let arma = (cuerpo * m).transform_point3(Vec3::ZERO);
-            let frente = Vec3::new(g.sin(), 0.0, g.cos());
-            self.fogonazos.push(arma + frente * 80.0);
+            if let Some(m) = m {
+                self.fogonazos.push(m.transform_point3(boca));
+            }
         }
     }
 
@@ -511,12 +545,19 @@ impl Personajes {
     }
 
     /// Un dibujo por modelo y sus acoples; los que se mueven, a `alpha` del paso anterior al actual.
-    pub fn draws(&self, alpha: f32) -> impl Iterator<Item = Draw> + '_ {
+    /// Los que `ver` no deja ver por su esfera de límites no se dibujan, ni sus acoples.
+    pub fn draws<'a>(
+        &'a self,
+        alpha: f32,
+        ver: &'a dyn Fn(Vec3, f32) -> bool,
+    ) -> impl Iterator<Item = Draw> + 'a {
         self.list.iter().flat_map(move |a| {
+            let visto = a.limites.is_none_or(|(c, r)| ver(c, r));
             let model = match &a.cuerpo {
                 None => Some(a.model),
                 Some(c) => c.ejes(alpha),
             };
+            let model = model.filter(|_| visto);
             let cuerpo = model.map(|model| Draw {
                 mesh: a.mesh,
                 model,
@@ -524,7 +565,8 @@ impl Personajes {
             let piezas = a.piezas.iter().filter_map(move |&(mesh, lugar)| {
                 let model = match lugar {
                     Lugar::Junta(j, v) => model? * a.posado.en_junta(j, v)?,
-                    Lugar::Mundo(m) => m,
+                    Lugar::Mundo(m) if visto => m,
+                    Lugar::Mundo(_) => return None,
                 };
                 Some(Draw { mesh, model })
             });
@@ -728,17 +770,18 @@ impl ArmaFp {
         let Some(data) = self.posado.posar(bsd, def, alpha) else {
             return;
         };
+        // Su niebla va con la proyección de las manos.
+        let mut data = data;
+        data.marcar(render::FACE_HANDS);
         match self.mesh {
             Some(m) => gpu.update_mesh(m, &data),
             None => self.mesh = Some(gpu.create_mesh(&data)),
         }
+        // `RenderObj_JointToWorld`: `flashPos` girado con su articulación más la articulación.
         self.boca = self
             .posado
-            .juntas
-            .get(usize::from(self.boca_junta))
-            .copied()
-            .flatten()
-            .map(|j| Vec3::from(j.map(f32::from)) + Vec3::from(self.boca_pos.map(f32::from)));
+            .en_junta(i32::from(self.boca_junta), self.boca_pos)
+            .map(|m| m.transform_point3(Vec3::ZERO));
     }
 
     pub fn mesh(&self) -> Option<MeshId> {

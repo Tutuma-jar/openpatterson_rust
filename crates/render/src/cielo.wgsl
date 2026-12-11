@@ -25,5 +25,7 @@ fn fs_main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let i = u32(clamp(floor(up), 0.0, 7.0));
     let t = clamp(up - f32(i), 0.0, 1.0);
     let c = mix(sky.colors[2u * i].rgb, sky.colors[2u * i + 1u].rgb, t);
-    return vec4<f32>(floor(c + 0.5) / 255.0, 1.0);
+    // En el búfer de 15 bits: 5 bits por canal, truncados (sin tramado), y de vuelta a 8 como el resto.
+    let m = vec3<u32>(clamp(floor(c + 0.5), vec3<f32>(0.0), vec3<f32>(255.0))) >> vec3<u32>(3u);
+    return vec4<f32>(vec3<f32>((m << vec3<u32>(3u)) | (m >> vec3<u32>(2u))) / 255.0, 1.0);
 }

@@ -167,6 +167,8 @@ pub struct Sonidos {
     pub con_musica: bool,
     /// La música del nivel ya decodificada, para volver a empezarla en la vida nueva.
     pista: Option<Arc<[i16]>>,
+    /// Sonidos que no vienen del mundo (el trueno), para el paso siguiente.
+    pendientes: Vec<sim::sonido::Sonido>,
 }
 
 impl Sonidos {
@@ -194,6 +196,7 @@ impl Sonidos {
             rand: Rand::new(0x50_4E44),
             con_musica: false,
             pista: None,
+            pendientes: Vec::new(),
         }
     }
 
@@ -280,6 +283,11 @@ impl Sonidos {
 
     /// Un efecto suelto (los de la shell, `Sfx_KeyOn`): `pcm` a `tono` de la SPU (0x1000, 44 100 Hz)
     /// con `volumen` (0–1) a los dos lados, en la primera voz libre.
+    /// Pide un sonido que no viene del mundo; suena en el paso siguiente.
+    pub fn pedir(&mut self, s: sim::sonido::Sonido) {
+        self.pendientes.push(s);
+    }
+
     pub fn efecto(&mut self, pcm: Arc<[i16]>, tono: f64, volumen: f32) {
         let Some(audio) = &self.audio else { return };
         let avance = tono / f64::from(0x1000) * HZ_SPU / f64::from(audio.frecuencia());
@@ -387,7 +395,8 @@ impl Sonidos {
             self.voces[k] = Some(self.voz(&s));
             mezcla.voces[k] = Some(VozAudio::nueva(pcm, HZ_SPU * f64::from(tono) / 4096.0 / hz));
         }
-        for s in &mundo.sonidos {
+        let pendientes = std::mem::take(&mut self.pendientes);
+        for s in mundo.sonidos.iter().chain(&pendientes) {
             let Some(k) = self.voces.iter().position(Option::is_none) else {
                 break;
             };

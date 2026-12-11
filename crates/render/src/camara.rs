@@ -25,6 +25,9 @@ pub struct Camera {
     pub yaw: f32,
     /// Cabeceo hacia arriba, en radianes.
     pub pitch: f32,
+    /// Alabeo alrededor de la mirada, en radianes: lo que gira la vertical de la pantalla desde la de
+    /// la guiñada y el cabeceo (la cámara de la muerte, con su punto lateral, `Camera_BuildMatrix`).
+    pub roll: f32,
     /// Tangente de la mitad del campo de visión vertical.
     pub tan_half_fov_y: f32,
 }
@@ -35,6 +38,7 @@ impl Default for Camera {
             pos: Vec3::ZERO,
             yaw: 0.0,
             pitch: 0.0,
+            roll: 0.0,
             tan_half_fov_y: TAN_HALF_FOV_Y,
         }
     }
@@ -54,11 +58,32 @@ impl Camera {
         Vec3::new(cy, 0.0, -sy)
     }
 
+    /// Hacia abajo en la pantalla, en coordenadas de la PS1: sin alabeo, la mirada × la derecha.
+    pub fn down(&self) -> Vec3 {
+        let f = self.forward();
+        let d0 = f.cross(self.right()).normalize_or_zero();
+        let (s, c) = self.roll.sin_cos();
+        d0 * c + f.cross(d0) * s
+    }
+
+    /// El alabeo que pone abajo en la pantalla la dirección `down` (coordenadas de la PS1), con la guiñada y
+    /// el cabeceo de `self`.
+    pub fn roll_to(&self, down: Vec3) -> f32 {
+        let f = self.forward();
+        let d0 = f.cross(self.right()).normalize_or_zero();
+        d0.cross(down).dot(f).atan2(d0.dot(down))
+    }
+
     /// Matriz de vista: del mundo de la PS1 al espacio de la cámara (X derecha, Y arriba, Z adelante).
     pub fn view(&self) -> Mat4 {
         let eye = FLIP.transform_point3(self.pos);
         let dir = FLIP.transform_vector3(self.forward());
-        glam::camera::lh::view::look_to_mat4(eye, dir, Vec3::Y) * FLIP
+        let up = if self.roll == 0.0 {
+            Vec3::Y
+        } else {
+            FLIP.transform_vector3(-self.down())
+        };
+        glam::camera::lh::view::look_to_mat4(eye, dir, up) * FLIP
     }
 
     /// Proyección con Z invertida (1 cerca, 0 en el infinito) para una relación de aspecto ancho / alto.
@@ -124,6 +149,20 @@ mod tests {
             ..Default::default()
         };
         assert!(close(cam.forward(), Vec3::NEG_Y), "mirar arriba es −Y");
+    }
+
+    #[test]
+    fn alabeo() {
+        let cam = Camera::default();
+        assert!(close(cam.down(), Vec3::Y));
+        // Con la derecha hacia abajo (+Y), la vertical de la pantalla se tumba un cuarto de vuelta.
+        let r = cam.roll_to(Vec3::NEG_X);
+        let cam = Camera { roll: r, ..cam };
+        assert!(close(cam.down(), Vec3::NEG_X));
+        let v = cam.view();
+        // Lo que está a la derecha en el mundo sale arriba en la vista.
+        let p = v.transform_point3(Vec3::new(10.0, 0.0, 100.0));
+        assert!(p.y.abs() > 9.0 && p.x.abs() < 1e-3, "{p}");
     }
 
     #[test]
