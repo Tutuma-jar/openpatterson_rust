@@ -238,6 +238,13 @@ fn acoples(esc: &Escenario, d: &crate::escenario::DefSoldado) -> Vec<Acople> {
     g.junta = MANO_GRANADA;
     vec![a, c, g]
 }
+/// Con la ayuda al apuntar, que el original trae puesta de serie (`p1AutoAim = 1`) y aquí va siempre,
+/// los soldados y los perros se crean con las piezas de choque al doble de radio (`RENDER_WIDE_PARTS`:
+/// `radius` y `baseRadius` × 2). El original dobla también `radiusSq`, que solo vale así hasta la
+/// primera animación del canal 0, que lo rehace con el radio (`Obj_SetPartKinds`); aquí esa animación
+/// arranca al crearlo, así que las balas los ven siempre con el radio doble.
+const PIEZAS_ANCHAS: i32 = 2;
+
 /// Gravedad y caída máxima (`Obj_Move`).
 const GRAVEDAD: i32 = 0x2_0000;
 const CAIDA_MAX: i32 = 0x4B_0000;
@@ -852,7 +859,7 @@ impl Enemigo {
             .map(|g| {
                 g.partes
                     .iter()
-                    .map(|p| [p.clase, p.radio, p.dano])
+                    .map(|p| [p.clase, p.radio * PIEZAS_ANCHAS, p.dano])
                     .collect()
             })
             .unwrap_or_default();
@@ -1990,7 +1997,8 @@ impl Ctx<'_> {
     }
 
     /// `Obj_SetPartKinds`: en las piezas de las zonas `zonas`, la clase, el radio y el daño (16.16)
-    /// dados; 0, sin cambiar; negativos, los de su modelo.
+    /// dados; 0, sin cambiar; negativos, los de partida (el radio, el de su modelo por
+    /// [`PIEZAS_ANCHAS`]).
     fn poner_piezas(&mut self, zonas: i32, kind: i32, radio: i32, dano: i32) {
         let Some(g) = self.esc.golpe(self.modelo) else {
             return;
@@ -2007,7 +2015,7 @@ impl Ctx<'_> {
             if radio > 0 {
                 p[1] = radio;
             } else if radio < 0 {
-                p[1] = base.radio;
+                p[1] = base.radio * PIEZAS_ANCHAS;
             }
             if dano > 0 {
                 p[2] = dano;
