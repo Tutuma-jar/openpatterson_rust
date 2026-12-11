@@ -1003,7 +1003,7 @@ impl Enemigo {
         if cx.clase == ClaseActor::Soldado {
             let f = foto(actor, anim);
             cx.colocar_acoples(anim, f);
-            cx.paso_acoples(anim);
+            cx.paso_acoples(anim, rand);
             let orden = anim.var(evar::ACOPLE, &cx);
             if orden != 0 {
                 let arg = anim.var(evar::ACOPLE_ARG, &cx);
@@ -2437,9 +2437,10 @@ impl Ctx<'_> {
         }
     }
 
-    /// `Enemy_UpdateAttachments`: los que caen, los que se quedan donde estaban al morir y los que giran
-    /// en el suelo hasta su reposo; el arma, al pararse, suelta el recogible del soldado.
-    fn paso_acoples(&mut self, a: &Animador) {
+    /// `Enemy_UpdateAttachments`: los que caen (y suenan al botar), los que se quedan donde estaban al
+    /// morir y los que giran en el suelo hasta su reposo; el arma, al pararse, suelta el recogible del
+    /// soldado.
+    fn paso_acoples(&mut self, a: &Animador, rand: &mut Rand) {
         let muerto = a.var(evar::VIDA, self) == -1;
         let (suelta, cantidad) = self
             .esc
@@ -2451,8 +2452,24 @@ impl Ctx<'_> {
         for (i, x) in self.c.acoples.iter_mut().enumerate() {
             let d = self.esc.sueltas.get(i).copied().unwrap_or_default();
             if x.flags & att::CAYENDO != 0 {
-                // El sonido del bote llega con los sucesos de sonido.
-                x.caer(self.esc, suelo);
+                // Al botar, su sonido (con su parte al azar) del banco del soldado o del suyo, a menos
+                // volumen en cada bote.
+                if x.caer(self.esc, suelo) && d.sonido >= 0 {
+                    let mut muestra = d.sonido;
+                    if d.sonido_azar != 0 {
+                        muestra += (rand.rand() as i32 * d.sonido_azar) >> 15;
+                    }
+                    let banco = crate::sonido::banco(d.banco, self.actor.banco);
+                    let volumen = 0x1_0000 >> (x.botes - 1).max(0);
+                    let s = crate::sonido::Sonido::new(
+                        banco,
+                        muestra as i16,
+                        Some(self.yo),
+                        pies,
+                        volumen,
+                    );
+                    self.sal.sonidos.push(s.tono(0x1_0000, 0x1800));
+                }
             } else if x.flags & att::VISTO != 0 && muerto {
                 if d.modelo != 0 {
                     x.modelo = d.modelo;
