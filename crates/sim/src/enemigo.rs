@@ -1074,10 +1074,14 @@ impl Enemigo {
         ]
         .map(|x| i32::from(x as i16));
         let r = deslizar(esc, &mut c.pos, c.segura, dv, c.radio, c.alto >> 16);
+        // Lo que devuelve `Obj_Move` para `onCollide`: aterrizó o chocó (pared, vacío o borde).
+        let (mut aterriza, mut choca) = (false, false);
         if r.choque == Choque::Fuera {
             self.anim.estado |= st::PARED;
+            choca = true;
         }
         if r.planos > 0 {
+            choca = true;
             if dv[1] > 0x800 && mv[1] < 0 && c.vel[1] > 0 {
                 c.vel[1] = 0;
                 c.pos.y = c.segura.y;
@@ -1095,6 +1099,7 @@ impl Enemigo {
                 }
                 c.en_suelo = true;
                 self.anim.estado |= st::PARED | st::BORDE;
+                choca = true;
             }
             Some(s) => {
                 let h = s.altura;
@@ -1109,6 +1114,7 @@ impl Enemigo {
                         c.pos = c.segura;
                         c.en_suelo = antes_en_suelo;
                         self.anim.estado |= st::BORDE;
+                        choca = true;
                     } else {
                         c.en_suelo = false;
                         self.anim.estado |= st::DEJA_SUELO;
@@ -1120,11 +1126,19 @@ impl Enemigo {
                     c.vel[1] = 0;
                     c.en_suelo = true;
                     self.anim.estado &= !st::DEJA_SUELO;
+                    aterriza = true;
                 }
             }
         }
         c.mov = [0; 3];
         c.segura = c.pos;
+        // `Enemy_OnCollide`: al aterrizar se para; contra una pared, se lo pide a su programa.
+        if aterriza {
+            c.rapidez = 0;
+            self.anim.estado |= st::TOPA;
+        } else if choca {
+            self.anim.peticion |= req::PARED;
+        }
     }
 
     /// El paso de IA (`Ai_Step`): las conductas en marcha.
@@ -1726,6 +1740,34 @@ impl Ctx<'_> {
         Some((aproximacion, [ax, az], destino))
     }
 
+    /// `Obj_SetPartKinds`: en las piezas de las zonas `zonas`, la clase, el radio y el daño (16.16)
+    /// dados; 0, sin cambiar; negativos, los de su modelo.
+    fn poner_piezas(&mut self, zonas: i32, kind: i32, radio: i32, dano: i32) {
+        let Some(g) = self.esc.golpe(self.modelo) else {
+            return;
+        };
+        for (p, base) in self.c.piezas.iter_mut().zip(&g.partes) {
+            if base.zonas & zonas == 0 {
+                continue;
+            }
+            if kind > 0 {
+                p[0] = kind;
+            } else if kind < 0 {
+                p[0] = base.clase;
+            }
+            if radio > 0 {
+                p[1] = radio;
+            } else if radio < 0 {
+                p[1] = base.radio;
+            }
+            if dano > 0 {
+                p[2] = dano;
+            } else if dano < 0 {
+                p[2] = base.dano_base;
+            }
+        }
+    }
+
     /// `Ai_ReleaseScenePoint`: si el punto que tiene (`heldPoint`, que no se olvida) lo ocupa él, lo
     /// deja libre y deja de estar en él.
     fn soltar_punto(&mut self, a: &mut Animador) {
@@ -2235,6 +2277,13 @@ impl Ctx<'_> {
 }
 
 impl Entorno for Ctx<'_> {
+    fn arrancada(&mut self, canal: usize) {
+        self.c.acel = 0;
+        if canal == 0 {
+            self.poner_piezas(-1, -1, -1, -1);
+        }
+    }
+
     fn sistema(&self, n: i32) -> i32 {
         let j = self.jugador();
         match n {
@@ -2425,28 +2474,7 @@ impl Entorno for Ctx<'_> {
                 };
                 let dano = dano.wrapping_shl(16);
                 let zonas = ev(a, self, 1, arg(0));
-                if let Some(g) = self.esc.golpe(self.modelo) {
-                    for (p, base) in self.c.piezas.iter_mut().zip(&g.partes) {
-                        if base.zonas & zonas == 0 {
-                            continue;
-                        }
-                        if kind > 0 {
-                            p[0] = kind;
-                        } else if kind < 0 {
-                            p[0] = base.clase;
-                        }
-                        if radio > 0 {
-                            p[1] = radio;
-                        } else if radio < 0 {
-                            p[1] = base.radio;
-                        }
-                        if dano > 0 {
-                            p[2] = dano;
-                        } else if dano < 0 {
-                            p[2] = base.dano_base;
-                        }
-                    }
-                }
+                self.poner_piezas(zonas, kind, radio, dano);
                 Some(4)
             }
             0x12 => {

@@ -170,6 +170,9 @@ pub trait Entorno {
     }
     /// Se pone o avanza un fotograma de pose: su movimiento (`Obj_ApplyAnimMotion`).
     fn fotograma(&mut self, _a: &Animador) {}
+    /// Su programa ha arrancado otra animación en el canal `canal` (`Obj_SetAnim`): lo que se
+    /// reinicia del objeto (`accel`; en el canal 0, sus piezas, `Obj_SetPartKinds(-1…)`).
+    fn arrancada(&mut self, _canal: usize) {}
 }
 
 /// Lo que pide sonar la orden 2 (`AnimCmd_PlaySound`), con sus argumentos ya evaluados: muestra
@@ -537,6 +540,22 @@ impl Animador {
         true
     }
 
+    /// [`Animador::poner`] desde el propio programa, que avisa al entorno si arranca.
+    fn poner_en<E: Entorno + ?Sized>(
+        &mut self,
+        m: &Modelo,
+        n: i32,
+        forzar: bool,
+        j: usize,
+        s: &mut E,
+    ) -> bool {
+        let ok = self.poner(m, n, forzar, j);
+        if ok {
+            s.arrancada(j);
+        }
+        ok
+    }
+
     /// El programa de arriba de la pila del canal `j`: el de la subrutina o el de la animación.
     fn base<'m>(&self, m: &'m Modelo, j: usize) -> &'m [u32] {
         let c = &self.canales[j];
@@ -629,7 +648,7 @@ impl Animador {
         for j in 0..2 {
             if self.canales[j].programa.is_none() {
                 if j == 0 {
-                    self.poner(m, 0, false, 0);
+                    self.poner_en(m, 0, false, 0, s);
                 }
                 continue;
             }
@@ -668,7 +687,7 @@ impl Animador {
                         .iter()
                         .position(|&p| r < i32::from(p))
                         .unwrap_or(0);
-                    if !self.poner(m, n as i32, false, 0) {
+                    if !self.poner_en(m, n as i32, false, 0, s) {
                         break;
                     }
                     continue;
@@ -765,7 +784,7 @@ impl Animador {
             }
             8 | 0x1D => {
                 let n = self.arg(1, mk, o.hw(), s);
-                if self.poner(m, n, o.op() == 0x1D, j) {
+                if self.poner_en(m, n, o.op() == 0x1D, j, s) {
                     Sig::Ir(0)
                 } else {
                     Sig::Avanza(0)
@@ -918,7 +937,7 @@ impl Animador {
                 let v = o.hw() as u16 as i16;
                 if self.canales[1].programa.map(|p| p as i16) != Some(v) {
                     let n = self.arg(1, mk, i32::from(v), s);
-                    self.poner(m, n, false, 1);
+                    self.poner_en(m, n, false, 1, s);
                 }
                 Sig::Avanza(0)
             }
