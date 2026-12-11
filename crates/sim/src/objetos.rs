@@ -1,8 +1,8 @@
 //! El choque con los objetos fijos y entre jugadores (`src/level/obj_collide.c`). Después de mover a
 //! todos, cada pareja cuyas esferas de límites se tocan se prueba (`Obj_CollideAll`): contra la caja de
 //! seis planos de un objeto, el jugador se apoya en la cara de arriba o se le saca de los lados
-//! (`Obj_Collide`); contra otro jugador, se aparta como el original hace con los soldados
-//! (`Player_OnTouch`).
+//! (`Obj_Collide`); contra un soldado, se aparta lo que se meten (`Player_OnTouch`), y contra otro
+//! jugador, con la fórmula de la pantalla partida (`Player_OnTouch` de LEVEL2P).
 //!
 //! Todo en enteros: puntos en unidades recortadas a 16 bits (`SVECTOR`), giros con matrices 4.12 de
 //! la GTE y productos de 32 bits.
@@ -22,8 +22,13 @@ pub const RADIO_LIMITES: i32 = 200;
 pub const RADIO_PARED: i32 = 0x80;
 /// El centro de la esfera de límites sobre los pies, de pie (`boundLocal.vy`); agachado, en los pies.
 pub const CENTRO_DE_PIE: i32 = -100;
-/// Lo que se aparta como mucho un jugador de otro en un paso (`Player_OnTouch`).
+/// Lo que se aparta como mucho un jugador de un soldado en un paso (`Player_OnTouch`).
 pub const EMPUJE_MAX: i32 = 0x41;
+/// Entre jugadores (`Player_OnTouch` de LEVEL2P): a partir de qué distancia en planta (aproximada,
+/// 16.16) se separan, el numerador del empuje y su tope por eje.
+const SEPARA_LEJOS: i32 = 0x012C_0000;
+const SEPARA_K: i32 = 0x9600;
+const SEPARA_MAX: i32 = 0x32_0000;
 
 /// Un objeto del escenario creado por su guion (`Prop_Create`, `BoxProp_Create`…).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -572,6 +577,39 @@ pub fn apartar(j: &mut Jugador, pos: Vec3Fx, otro: Vec3Fx, radio: i32) {
     j.vel.z = Fx::CERO;
 }
 
+/// Distancia aproximada en planta (`inl_ApproxLen2`): |x| + |z| menos la mitad del menor.
+fn distancia_planta(x: i32, z: i32) -> i32 {
+    let (x, z) = (x.wrapping_abs(), z.wrapping_abs());
+    x.wrapping_add(z).wrapping_sub(x.min(z) >> 1)
+}
+
+/// Dos jugadores que se tocan se separan (`Player_OnTouch` de LEVEL2P, que lo resuelve el primero de
+/// la pareja, `a`, en `pa`; `b` está en `pb`): a menos de 300 en planta, los dos por igual y más cuanto
+/// más cerca, hasta 50 por eje, sin frenarlos. En el original, con menos de 1 de distancia, divide por
+/// 0; aquí cuenta como 1.
+pub fn separar(a: &mut Jugador, b: &mut Jugador, pa: Vec3Fx, pb: Vec3Fx) {
+    let dx = pa.x.0.wrapping_sub(pb.x.0);
+    let dz = pa.z.0.wrapping_sub(pb.z.0);
+    let d = distancia_planta(dx, dz);
+    if d > SEPARA_LEJOS {
+        return;
+    }
+    let k = SEPARA_K / (d >> 16).max(1);
+    let eje = |v: i32| {
+        let r = (v >> 2).wrapping_mul(k).wrapping_abs();
+        let s = (r >> 6) + (r >> 10);
+        // Con `v` negativo, `s + v/2`, que se resta al primero: hacia fuera en los dos casos.
+        let empuje = if v > 0 { s - (v >> 1) } else { s + (v >> 1) };
+        let empuje = empuje.min(SEPARA_MAX);
+        if v > 0 { empuje } else { -empuje }
+    };
+    let (ex, ez) = (eje(dx), eje(dz));
+    a.mov.x += Fx(ex);
+    a.mov.z += Fx(ez);
+    b.mov.x -= Fx(ex);
+    b.mov.z -= Fx(ez);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -744,7 +782,66 @@ mod tests {
             assert!(a[2] < b[2], "{a:?} {b:?}");
             minimo = minimo.min(b[2] - a[2]);
         }
-        assert!(minimo > 60, "{minimo}");
+        // Los dos a 35 por paso: se quedan donde la separación de los dos, 318 − d, es 70.
+        assert!((230..=270).contains(&minimo), "{minimo}");
+    }
+
+    #[test]
+    fn contra_un_jugador_quieto_se_queda_a_unos_285() {
+        // `Player_OnTouch` de LEVEL2P: lo que se separan los dos, 318 − d, es lo que anda (35).
+        let esc = con_caja(120);
+        let mut m = Mundo::new(1);
+        jugador(&mut m, -1000, 0, -1000, 0);
+        jugador(&mut m, -1000, 0, -400, 0);
+        for _ in 0..60 {
+            m.paso(&esc, &[andar(127), Comando::default()]);
+        }
+        let d = pos(&m, 1)[2] - pos(&m, 0)[2];
+        assert!((270..=300).contains(&d), "{d}");
+        // El empujado no se frena: sigue a la misma distancia mientras el otro anda.
+        let antes = pos(&m, 1)[2];
+        m.paso(&esc, &[andar(127), Comando::default()]);
+        assert!(pos(&m, 1)[2] > antes);
+    }
+
+    #[test]
+    fn un_jugador_muerto_no_aparta() {
+        let esc = con_caja(120);
+        let mut m = Mundo::new(1);
+        jugador(&mut m, -1000, 0, -1000, 0);
+        jugador(&mut m, -1000, 0, -400, 0);
+        m.jugadores[1].herir(i32::MAX);
+        for _ in 0..30 {
+            m.paso(&esc, &[andar(127), Comando::default()]);
+        }
+        assert!(m.jugadores[1].muerte > 0);
+        // Lo atraviesa, y el muerto se queda donde cayó.
+        assert!(pos(&m, 0)[2] > -400, "{:?}", pos(&m, 0));
+        assert_eq!(pos(&m, 1)[2], -400);
+    }
+
+    #[test]
+    fn la_separacion_entre_jugadores() {
+        let en = |z: i32| Vec3Fx::new(Fx::CERO, Fx::CERO, Fx::ent(z));
+        let h = Handle {
+            indice: 0,
+            generacion: 0,
+        };
+        let nuevo = || Jugador::new(h, Inicio::default());
+        let (mut a, mut b) = (nuevo(), nuevo());
+        // A más de 300 en planta, nada.
+        separar(&mut a, &mut b, en(301), en(0));
+        assert_eq!((a.mov.z, b.mov.z), (Fx::CERO, Fx::CERO));
+        // A 200: |dz|·(0x9600/200)/4·(1/64 + 1/1024) − 100 = 59, con tope de 50 por eje.
+        separar(&mut a, &mut b, en(200), en(0));
+        assert_eq!((a.mov.z, b.mov.z), (Fx::ent(50), Fx::ent(-50)));
+        // A 280, hacia el otro lado: 280·(0x9600/280 = 137)·17/4096 − 140 ≈ 19,2.
+        let (mut a, mut b) = (nuevo(), nuevo());
+        separar(&mut a, &mut b, en(0), en(280));
+        assert_eq!(a.mov.z.0 >> 16, -20);
+        assert_eq!(a.mov.z, -b.mov.z);
+        // Encima del otro no divide por 0.
+        separar(&mut a, &mut b, en(0), en(0));
     }
 
     #[test]

@@ -158,6 +158,7 @@ impl Mundo {
         let mut actua = Vec::new();
         let mut sonidos = Vec::new();
         let mut usar = Vec::with_capacity(self.jugadores.len());
+        let varios = self.jugadores.len() > 1;
         for (i, j) in self.jugadores.iter_mut().enumerate() {
             let c = comandos.get(i).copied().unwrap_or_default();
             let pulsadas = c.acciones & !j.previo.acciones;
@@ -205,6 +206,10 @@ impl Mundo {
                 j.armas.animar(&esc.armas, &s, &mut self.rand);
             } else if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
                 disparos.push((i, d));
+            }
+            // Con varios jugadores, el muerto puede volver antes con un botón (LEVEL2P).
+            if varios && j.reaparece_antes(c.acciones) {
+                j.reaparecer(e);
             }
             self.estadisticas.golpes += std::mem::take(&mut j.armas.golpes);
             // Lo que pidió sonar la cámara de la muerte, con el banco de su modelo.
@@ -274,7 +279,7 @@ impl Mundo {
         self.paso_objetos(esc);
         self.choques(esc, &antes);
         self.montar(esc, &usar);
-        self.cuerpo_a_cuerpo(esc);
+        self.cuerpo_a_cuerpo(esc, &antes);
         for (i, d) in disparos {
             self.disparar(esc, i, d);
         }
@@ -322,8 +327,9 @@ impl Mundo {
 
     /// La pasada de choques después de mover a todos (`Obj_CollideAll`): cada jugador con los que le
     /// siguen, con los soldados y los perros y con las cajas de los objetos, y los soldados y los
-    /// perros con las cajas. Los que vuelan no chocan. Los soldados no chocan entre sí ni empujan al
-    /// jugador: no tienen planos de choque, así que su `Enemy_OnTouch` no hace nada con un personaje.
+    /// perros con las cajas. Los que vuelan y los muertos no chocan. Los soldados no chocan entre sí
+    /// ni empujan al jugador: no tienen planos de choque, así que su `Enemy_OnTouch` no hace nada con
+    /// un personaje.
     fn choques(&mut self, esc: &Escenario, antes: &[Vec3Fx]) {
         let cajas = self.cajas_vivas(esc);
         let datos: Vec<Option<([i16; 3], Vec3Fx)>> = self
@@ -331,8 +337,11 @@ impl Mundo {
             .iter()
             .map(|j| {
                 let e = self.entidades.get(j.entidad)?;
-                // Muerto con la cámara de la muerte, el jugador no choca (`OBJ2_NO_TOUCH`): choca ella.
-                (!j.vuelo && j.camara.is_none()).then(|| (objetos::limites(j, e), e.pos))
+                // Muerto, el jugador no choca (`Player_Die` le pone `OBJ2_NO_TOUCH`; en LEVEL2P,
+                // `OBJ_DEAD` y sin `onTouch`) desde el paso en que lo procesa (`muerte` 2): con la
+                // cámara de la muerte, choca ella.
+                (!j.vuelo && j.muerte <= 1 && j.camara.is_none())
+                    .then(|| (objetos::limites(j, e), e.pos))
             })
             .collect();
         // `Obj_Touches` de la cámara de la muerte con los objetos (`collideMask` `OBJ_PROP | OBJ_SCENE`).
@@ -358,9 +367,10 @@ impl Mundo {
                 if !objetos::se_tocan(centro, ri, otro, rk) {
                     continue;
                 }
+                // `Player_OnTouch` de LEVEL2P, una vez por pareja y sin frenarlos.
                 let (pi, pk) = (self.pos_jugador(i), self.pos_jugador(k));
-                objetos::apartar(&mut self.jugadores[i], pi, pk, objetos::RADIO);
-                objetos::apartar(&mut self.jugadores[k], pk, pi, objetos::RADIO);
+                let (a, b) = self.jugadores.split_at_mut(k);
+                objetos::separar(&mut a[i], &mut b[0], pi, pk);
             }
             // `Player_OnTouch` con un soldado o un perro opaco (vivo o muerto: el cuerpo sigue
             // chocando mientras su esfera de límites no sea 0).
@@ -1249,7 +1259,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xF339_FE53_0767_9363);
+        assert_eq!(m.huella(), 0xDB84_9184_C9F7_CC6F);
     }
 
     #[test]

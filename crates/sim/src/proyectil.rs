@@ -2213,8 +2213,10 @@ impl Mundo {
     /// cuyas esferas de límites se tocan (`Obj_PartsTouch`). El soldado o el perro va antes en la
     /// lista de objetos (se crea después que el jugador, y `ObjList_InsertAfterCamera` lo pone
     /// delante): la primera pareja de piezas que se tocan sale por las suyas, y primero recibe él la
-    /// pieza del jugador (su `onDamage`) y luego el jugador la suya (`Player_OnDamage`).
-    pub(crate) fn cuerpo_a_cuerpo(&mut self, esc: &Escenario) {
+    /// pieza del jugador (su `onDamage`) y luego el jugador la suya (`Player_OnDamage`). Después, los
+    /// jugadores entre sí ([`Mundo::golpe_entre_jugadores`]); `antes` es dónde estaba cada jugador
+    /// al empezar el paso (`prevPos`).
+    pub(crate) fn cuerpo_a_cuerpo(&mut self, esc: &Escenario, antes: &[Vec3Fx]) {
         use crate::objetos;
         let objetivos = self.objetivos(esc);
         for oa in &objetivos {
@@ -2269,7 +2271,128 @@ impl Mundo {
                 self.golpe_al_jugador(esc, i, k, ia, ib, &tocada);
             }
         }
+        // Los jugadores entre sí (LEVEL2P): el primero de la pareja va antes en la lista, así que
+        // primero recibe él la pieza del otro y luego el otro la suya.
+        for (n, oa) in objetivos.iter().enumerate() {
+            let Quien::Jugador(i) = oa.quien else {
+                continue;
+            };
+            for ob in &objetivos[n + 1..] {
+                let Quien::Jugador(k) = ob.quien else {
+                    continue;
+                };
+                let limites = |j: usize| {
+                    let j = self.jugadores.get(j)?;
+                    let e = self.entidades.get(j.entidad)?;
+                    Some((objetos::limites(j, e), j.armas.radio_limites))
+                };
+                let (Some((ci, ri)), Some((ck, rk))) = (limites(i), limites(k)) else {
+                    continue;
+                };
+                if !objetos::se_tocan(ci, ri, ck, rk) {
+                    continue;
+                }
+                // `Obj_PartsTouch`: la primera pareja, por las piezas del primero.
+                let primera = oa.piezas.iter().enumerate().find_map(|(ia, pa)| {
+                    if pa.clase == PIEZA_APAGADA {
+                        return None;
+                    }
+                    ob.piezas.iter().enumerate().find_map(|(ib, pb)| {
+                        let d: i64 = (0..3)
+                            .map(|n| i64::from(pb.pos[n] - pa.pos[n]).pow(2))
+                            .sum();
+                        let r = i64::from(oa.radios[ia] + ob.radios[ib]);
+                        (pb.clase != PIEZA_APAGADA && r * r - d > 0).then_some((ia, ib))
+                    })
+                });
+                let Some((ia, ib)) = primera else {
+                    continue;
+                };
+                self.golpe_entre_jugadores(esc, i, ia, k, ib, antes);
+                self.golpe_entre_jugadores(esc, k, ib, i, ia, antes);
+            }
+        }
         self.culatazo_a_objetos(esc, &objetivos);
+    }
+
+    /// `Player_OnDamage` de LEVEL2P del jugador `v` (su pieza `hv`) con la pieza `ha` del jugador `a`
+    /// (`Obj_DefaultOnDamage`): nada si alguna está gastada; si la de `a` golpea, `a` da el golpe y
+    /// sus piezas que golpean se gastan, y `v` recibe su daño escalado por su pieza. Si pierde salud,
+    /// la pieza de `a` vuelve a ser normal (un golpe por movimiento) y suena el golpe (`SND0_MELEE`).
+    fn golpe_entre_jugadores(
+        &mut self,
+        esc: &Escenario,
+        v: usize,
+        hv: usize,
+        a: usize,
+        ha: usize,
+        antes: &[Vec3Fx],
+    ) {
+        let s = self.jugadores[a]
+            .armas
+            .piezas
+            .get(ha)
+            .copied()
+            .unwrap_or_default();
+        let h_clase = self.jugadores[v]
+            .armas
+            .piezas
+            .get(hv)
+            .map_or(parte::NORMAL, |p| p.clase);
+        if s.clase == parte::GASTADA || h_clase == parte::GASTADA || !es_golpe(s.clase) {
+            return;
+        }
+        let atacante = &mut self.jugadores[a];
+        atacante.armas.anim.estado |= crate::anim::st::GOLPE_DADO;
+        for p in &mut atacante.armas.piezas {
+            if es_golpe(p.clase) {
+                p.clase = parte::GASTADA;
+            }
+        }
+        let mut dano = escalar(s.dano, h_clase);
+        if dano == 0 {
+            return;
+        }
+        // `Obj_Hurt`: el golpe de un jugador con el truco del daño, por cuatro.
+        if atacante.truco_dano {
+            dano = dano.wrapping_mul(4);
+        }
+        let Some(e) = self.entidades.get(atacante.entidad) else {
+            return;
+        };
+        let m = rot_yxz([atacante.cabeceo.unidades(), e.rot[1].unidades(), 0]);
+        let frente = [m[0][2], m[1][2], m[2][2]].map(i32::from);
+        let pos_a = e.pos;
+        let pos_v = self.pos_jugador(v);
+        let vida = self.jugadores[v].vida;
+        self.danar_jugador(
+            esc,
+            v,
+            Golpe {
+                pieza: hv,
+                clase: parte::NORMAL,
+                dano,
+                tipo: crate::enemigo::tipo::JUGADOR,
+                explosion: None,
+                previo: antes.get(a).copied().unwrap_or(pos_a),
+                pos: pos_a,
+                dir: frente,
+                origen: unidades(pos_a),
+                centro: unidades(pos_v),
+                con_pieza: false,
+                arma: None,
+                contado: false,
+                de_actor: false,
+                carne: false,
+                culatazo: true,
+                cuerpo: true,
+            },
+        );
+        if self.jugadores[v].vida != vida
+            && let Some(p) = self.jugadores[a].armas.piezas.get_mut(ha)
+        {
+            p.clase = parte::NORMAL;
+        }
     }
 
     /// `Prop_OnTouch` de los objetos que se dañan con un jugador cuya esfera de límites toca la suya:
@@ -2836,6 +2959,44 @@ mod tests {
         assert!(herido.sacudida_pasos > 0 || herido.temblor != 0);
         // A sí mismo no se da.
         assert_eq!(m.jugadores[0].vida, crate::armas::VIDA_MAX);
+    }
+
+    #[test]
+    fn un_jugador_golpea_a_otro_cuerpo_a_cuerpo() {
+        let esc = escenario();
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.add_jugador(inicio(1500, 2048));
+        m.paso(&esc, &[Comando::default(); 2]);
+        // `Player_OnDamage` de LEVEL2P con la pieza que golpea del otro jugador.
+        let dano = 0x5_0000;
+        for p in &mut m.jugadores[0].armas.piezas {
+            p.clase = parte::GOLPEA;
+            p.dano = dano;
+        }
+        let clase = m.jugadores[1].armas.piezas[0].clase;
+        m.golpe_entre_jugadores(&esc, 1, 0, 0, 0, &[]);
+        assert_eq!(
+            crate::armas::VIDA_MAX - m.jugadores[1].vida,
+            escalar(dano, clase)
+        );
+        assert!(m.jugadores[1].sacudida_pasos > 0);
+        // Un golpe por movimiento: la pieza que dio vuelve a ser normal y las demás se gastan.
+        let piezas: Vec<_> = m.jugadores[0]
+            .armas
+            .piezas
+            .iter()
+            .map(|p| p.clase)
+            .collect();
+        assert_eq!(piezas[0], parte::NORMAL);
+        assert!(
+            piezas[1..].iter().all(|&c| c == parte::GASTADA),
+            "{piezas:?}"
+        );
+        // Con la pieza gastada ya no hace nada.
+        let vida = m.jugadores[1].vida;
+        m.golpe_entre_jugadores(&esc, 1, 0, 0, 1, &[]);
+        assert_eq!(m.jugadores[1].vida, vida);
     }
 
     #[test]

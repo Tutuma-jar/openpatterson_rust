@@ -315,6 +315,23 @@ impl Jugador {
         self.camara.is_none() && (PASOS_MUERTE..self.fin_fundido()).contains(&self.fundido)
     }
 
+    /// Con varios jugadores, el muerto vuelve antes de [`ESPERA_REAPARECER`] si mantiene un botón que
+    /// no sea de los hombros (`Player_UpdateDead` de LEVEL2P: `g_PadButtons & 0xF0FF`) una vez acabada
+    /// su muerte (`BODY_ENDED`): la cámara de la muerte o, sin ella, los pasos del fundido. Los botones
+    /// son los de las acciones; la cruceta y los sticks, que aquí son ejes, no cuentan.
+    pub fn reaparece_antes(&self, acciones: u16) -> bool {
+        const BOTONES: u16 = accion::DISPARAR
+            | accion::SALTAR
+            | accion::ENFUNDAR
+            | accion::USAR
+            | accion::APUNTAR_LIBRE;
+        let acabada = match &self.camara {
+            Some(c) => c.acabada(),
+            None => self.fundido >= PASOS_MUERTE,
+        };
+        self.muerte > 1 && acabada && acciones & BOTONES != 0
+    }
+
     /// Un jugador nuevo de la entidad `entidad`, en `inicio`, de pie y en el suelo.
     pub fn new(entidad: Handle, inicio: Inicio) -> Self {
         Self {
@@ -1400,6 +1417,44 @@ mod tests {
         }
         assert!(m.jugadores[0].en_suelo);
         assert_eq!(pos(&m)[1], 0);
+    }
+
+    #[test]
+    fn con_varios_reaparece_antes_con_un_boton() {
+        let esc = Escenario::default();
+        let mut m = mundo(0, 0, 0);
+        m.add_jugador(Inicio {
+            pos: Vec3Fx::new(Fx::ent(1000), Fx::CERO, Fx::CERO),
+            ..Default::default()
+        });
+        m.jugadores[0].herir(i32::MAX);
+        let fuego = Comando {
+            acciones: accion::DISPARAR,
+            ..Default::default()
+        };
+        // Los botones de los hombros no cuentan; los demás, solo acabada la muerte (sin cámara, los
+        // pasos del fundido).
+        let hombros = Comando {
+            acciones: accion::APUNTAR | accion::AGACHARSE,
+            ..Default::default()
+        };
+        // El fundido empieza en el paso que procesa la muerte y ya cuenta 2 al acabarlo.
+        for _ in 0..PASOS_MUERTE - 2 {
+            m.paso(&esc, &[fuego, Comando::default()]);
+            assert!(m.jugadores[0].muerte > 0);
+        }
+        m.paso(&esc, &[hombros, Comando::default()]);
+        assert!(m.jugadores[0].muerte > 0);
+        m.paso(&esc, &[fuego, Comando::default()]);
+        assert_eq!(m.jugadores[0].muerte, 0);
+        assert_eq!(m.jugadores[0].vida, crate::armas::VIDA_MAX);
+        // Solo, espera: el nivel vuelve a empezar al acabar el fundido.
+        let mut m = mundo(0, 0, 0);
+        m.jugadores[0].herir(i32::MAX);
+        for _ in 0..PASOS_MUERTE + 10 {
+            m.paso(&esc, &[fuego]);
+        }
+        assert!(m.jugadores[0].muerte > 0);
     }
 
     #[test]
