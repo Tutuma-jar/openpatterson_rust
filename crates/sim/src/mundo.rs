@@ -735,6 +735,30 @@ impl Mundo {
                 bits: en.anim.bits,
             });
         }
+        // Las granadas, detrás en la lista de objetos (`TYPE_GRENADE`).
+        for p in &self.proyectiles {
+            let Some(h) = p.granada.entidad else {
+                continue;
+            };
+            let c = crate::proyectil::unidades(p.pos);
+            otros.push(Otro {
+                h,
+                tipo: enemigo::tipo::GRANADA,
+                instancia: 0,
+                pos: p.pos,
+                centro: c.map(|k| k as i16),
+                rot_y: 0,
+                alto: 0,
+                vida: 0,
+                vivo: true,
+                agachado: false,
+                jugador: None,
+                cabeceo: 0,
+                arma: 0,
+                anim_arma: -1,
+                bits: 0,
+            });
+        }
         Vista {
             otros,
             oidos: self.oidos.clone(),
@@ -836,6 +860,14 @@ impl Mundo {
                 } else {
                     en.anim.peticion |= bits;
                 }
+            } else if !estado
+                && let Some(p) = self
+                    .proyectiles
+                    .iter_mut()
+                    .find(|p| p.granada.entidad == Some(h))
+            {
+                // La granada las ve en su paso, detrás de los personajes (`Grenade_HandleRequests`).
+                p.granada.peticion |= bits;
             }
         }
         if let Some((p, quien)) = sal.alarma {

@@ -137,6 +137,39 @@ pub struct Proyectil {
     /// Ya ha contado un acierto del jugador (`OBJ2_HIT_COUNTED`): cuenta uno por proyectil.
     #[serde(default)]
     pub contado: bool,
+    /// Lo que solo tiene la granada.
+    #[serde(default)]
+    pub granada: EstadoGranada,
+}
+
+/// Lo de una granada que ven y tocan los soldados (`TYPE_GRENADE` en la lista de objetos).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EstadoGranada {
+    /// Su entidad: la que encuentran los programas de los personajes (`Obj_FindNearestOfType` con
+    /// `TYPE_GRENADE`) y a la que mandan sus peticiones (la orden 63).
+    pub entidad: Option<Handle>,
+    /// Ya avisó a los personajes de cerca, o ya no avisa (sin `PROJ_ALERTS`).
+    pub avisada: bool,
+    /// Sus piezas están apagadas (`PART_OFF`): ya no estalla al tocar a nadie, solo por la espoleta.
+    pub apagada: bool,
+    /// Sin su gravedad propia (sin `PROJ_ACCEL_Y`).
+    pub sin_gravedad: bool,
+    /// Las peticiones de los personajes de este paso (`Obj.request`, `REQ_GRENADE_*`).
+    pub peticion: u32,
+    /// El personaje que la tiene en la mano (`hAttach`, articulación 0x11).
+    pub pegada: Option<Handle>,
+}
+
+/// Peticiones de los personajes a una granada (`REQ_GRENADE_*`).
+pub mod peticion_granada {
+    /// La despide sin cogerla.
+    pub const DESPEDIR: u32 = 0x1;
+    /// Se la pega a la mano.
+    pub const COGER: u32 = 0x2;
+    /// La devuelve.
+    pub const TIRAR: u32 = 0x4;
+    /// La suelta.
+    pub const SOLTAR: u32 = 0x8;
 }
 
 /// Una bocanada de humo (`SmokePuff`): dónde está, su velocidad (16.16) y los pasos que le quedan.
@@ -487,6 +520,7 @@ pub(crate) fn granada(
         humo: None,
         salida: None,
         contado: false,
+        granada: EstadoGranada::default(),
     }
 }
 
@@ -914,6 +948,7 @@ impl Mundo {
             humo: None,
             salida: None,
             contado: false,
+            granada: Default::default(),
         };
         // La dirección de cada uno sin la dispersión, para el retroceso de `WEAPON_PULL_BACK`.
         let mut ejes = Vec::new();
@@ -1057,16 +1092,200 @@ impl Mundo {
 
     /// Un paso de los proyectiles y las explosiones, después de mover a los jugadores.
     pub(crate) fn paso_proyectiles(&mut self, esc: &Escenario) {
+        // Cada granada nueva, un objeto que ven los personajes.
+        for k in 0..self.proyectiles.len() {
+            let p = &self.proyectiles[k];
+            if p.clase == Clase::Granada && p.granada.entidad.is_none() {
+                let h = self.entidades.crear(crate::entidad::Entidad {
+                    pos: p.pos,
+                    rot: [Angulo(0); 3],
+                    modelo: None,
+                    anim: None,
+                    blanco: None,
+                });
+                self.proyectiles[k].granada.entidad = Some(h);
+            }
+        }
         let objetivos = self.objetivos(esc);
         let mut i = 0;
         while i < self.proyectiles.len() {
             if self.paso_proyectil(esc, i, &objetivos) {
                 i += 1;
             } else {
-                self.proyectiles.remove(i);
+                self.quitar_proyectil(i);
             }
         }
         self.paso_explosiones(esc);
+    }
+
+    /// Borra el proyectil `i` y, si es una granada, su entidad.
+    fn quitar_proyectil(&mut self, i: usize) -> Proyectil {
+        let p = self.proyectiles.remove(i);
+        if let Some(h) = p.granada.entidad {
+            self.entidades.borrar(h);
+        }
+        p
+    }
+
+    /// El soldado o perro vivo más cercano a `pos` (`Obj_FindNearest` con `OBJ_ENEMY | OBJ_DOG`), sin
+    /// los que están a 1000 o más en altura.
+    fn personaje_cercano(&self, pos: Vec3Fx) -> Option<usize> {
+        let mut mejor = None;
+        let mut bd = 0x7FFFu16;
+        for (k, en) in self.enemigos.iter().enumerate() {
+            if en.muerto() {
+                continue;
+            }
+            let d = [
+                pos.x.0.wrapping_sub(en.c.pos.x.0) >> 16,
+                pos.y.0.wrapping_sub(en.c.pos.y.0) >> 16,
+                pos.z.0.wrapping_sub(en.c.pos.z.0) >> 16,
+            ];
+            let dist = crate::enemigo::aprox(d) as u16;
+            if dist < bd && i32::from(d[1] as i16).abs() < 1000 {
+                mejor = Some(k);
+                bd = dist;
+            }
+        }
+        mejor
+    }
+
+    /// `Grenade_HandleRequests`: lo que le piden a la granada `i` los personajes en este paso, que se
+    /// borra después (`Obj_UpdateAll`). Despedirla, soltarla, cogerla o devolverla, siempre del
+    /// soldado o perro más cercano; sin ninguno, solo cae.
+    fn peticiones_granada(&mut self, esc: &Escenario, i: usize) {
+        use peticion_granada as pg;
+        let pide = std::mem::take(&mut self.proyectiles[i].granada.peticion);
+        if pide == 0 {
+            return;
+        }
+        let pos = self.proyectiles[i].pos;
+        let otro = self.personaje_cercano(pos);
+        // Sale volando: `PROJ_FUSE | PROJ_EXPLODES | PROJ_RICOCHETS | PROJ_BOUNCES`, en el aire.
+        let suelta = |p: &mut Proyectil| {
+            p.rodando = false;
+            p.choco = false;
+            p.granada.avisada = true;
+            p.granada.sin_gravedad = true;
+        };
+        // La velocidad con el giro del personaje (`obj->rot = other->rot`) y `vel.y`.
+        let lanzar = |p: &mut Proyectil, rot: [i32; 3], rapidez: i32, vel_y: i32| {
+            p.vel = velocidad(direccion(rot[1] >> 16, rot[0] >> 16), rapidez);
+            p.vel.y = Fx(p.vel.y.0.wrapping_add(vel_y));
+        };
+        if pide & pg::DESPEDIR != 0 {
+            let Some(k) = otro else {
+                suelta(&mut self.proyectiles[i]);
+                return;
+            };
+            let rot = self.enemigos[k].c.rot;
+            // El giro de la granada en el aire: `spin.x`, `spinVel.x` y `spinVel.y`.
+            for _ in 0..3 {
+                self.rand.rand();
+            }
+            let p = &mut self.proyectiles[i];
+            suelta(p);
+            lanzar(p, rot, 0x19, -0x21_0000);
+            p.vida = p.vida.wrapping_add(8);
+            p.espoleta = p.espoleta.wrapping_add(8);
+            return;
+        }
+        if pide & pg::SOLTAR != 0 {
+            let p = &mut self.proyectiles[i];
+            p.granada.pegada = None;
+            suelta(p);
+            return;
+        }
+        if pide & pg::COGER != 0 {
+            let p = &mut self.proyectiles[i];
+            let Some(k) = otro else {
+                suelta(p);
+                return;
+            };
+            p.granada.pegada = Some(self.enemigos[k].entidad);
+            p.vida = 0x78;
+            p.espoleta = 0x5A;
+            p.granada.sin_gravedad = true;
+            return;
+        }
+        if pide & pg::TIRAR == 0 {
+            return;
+        }
+        let Some(k) = otro else {
+            let p = &mut self.proyectiles[i];
+            suelta(p);
+            p.granada.pegada = None;
+            return;
+        };
+        // Más fuerte cuanto más lejos está el jugador que atiende (`g_pPlayerObj`).
+        let en = &self.enemigos[k];
+        let rot = en.c.rot;
+        let vista = self.vista(esc);
+        let jugador = crate::enemigo::blanco(&vista, en.c.pos).map(|b| vista.otros[b].pos);
+        let dist = jugador.map_or(0, |j| crate::enemigo::distancia_xz(pos, j));
+        let dist = (dist - 0x2BC).max(0);
+        let rapidez = dist >> 6;
+        let (quiere, vel_y) = if dist > 2000 {
+            (rapidez + 0x23, -0x1E_0000)
+        } else if dist > 1300 {
+            (rapidez + 0x23, -0x19_0000)
+        } else {
+            (rapidez + 0x1E, -0x19_0000)
+        };
+        // El giro en el aire: `spinVel.x` y `spinVel.y`.
+        for _ in 0..2 {
+            self.rand.rand();
+        }
+        let p = &mut self.proyectiles[i];
+        p.granada.pegada = None;
+        suelta(p);
+        lanzar(p, rot, quiere.min(0x41), vel_y);
+        p.vida = 0x78;
+        p.espoleta = 0x5A;
+    }
+
+    /// El aviso de la granada `i` que rueda (`Projectile_OnCollide` con `PROJ_ALERTS`, una sola vez):
+    /// los soldados y perros vivos a menos de 1200 lo notan (`REQ_GRENADE_NEAR`) y al más cercano se
+    /// le pide cogerla si es un perro; si es un soldado, tirarse al suelo con tres o más cerca y, si
+    /// no, cogerla a menos de 1000. Con una de esas, sus piezas se apagan.
+    fn avisar_granada(&mut self, i: usize) {
+        use crate::enemigo::req;
+        let g = &mut self.proyectiles[i];
+        if g.granada.avisada {
+            return;
+        }
+        g.granada.avisada = true;
+        let pos = g.pos;
+        let mut mejor: Option<(usize, i32)> = None;
+        let mut cuenta = 0u8;
+        for (k, en) in self.enemigos.iter_mut().enumerate() {
+            if en.muerto() {
+                continue;
+            }
+            let d = crate::enemigo::distancia_xz(pos, en.c.pos);
+            if d < 1200 {
+                cuenta = cuenta.wrapping_add(1);
+                en.anim.peticion |= req::GRANADA_CERCA;
+                if mejor.is_none_or(|(_, bd)| d < bd) {
+                    mejor = Some((k, d));
+                }
+            }
+        }
+        let Some((k, d)) = mejor else {
+            return;
+        };
+        let en = &mut self.enemigos[k];
+        let pide = if en.tipo() == crate::enemigo::tipo::PERRO {
+            req::GRANADA_COGER
+        } else if cuenta >= 3 {
+            req::GRANADA_TIRARSE
+        } else if d < 1000 {
+            req::GRANADA_COGER
+        } else {
+            return;
+        };
+        en.anim.peticion |= pide;
+        self.proyectiles[i].granada.apagada = true;
     }
 
     /// Un paso del proyectil `i` (`Projectile_Update`, `Obj_Move` y su parte de `Obj_CollideAll`).
@@ -1082,6 +1301,10 @@ impl Mundo {
             return false;
         }
         p.sin_choque = p.sin_choque.saturating_sub(1);
+        if p.clase == Clase::Granada {
+            self.peticiones_granada(esc, i);
+        }
+        let p = &mut self.proyectiles[i];
         if p.espoleta > 0 {
             p.espoleta -= 1;
             if p.espoleta == 0 {
@@ -1092,6 +1315,21 @@ impl Mundo {
             }
         }
         if p.clase == Clase::Granada {
+            // En la mano de un personaje, quieta en su articulación 0x11 (`Obj_UpdateAll`); si ya no
+            // está, se suelta.
+            if let Some(h) = p.granada.pegada {
+                match self.enemigos.iter().find(|e| e.entidad == h) {
+                    Some(en) => {
+                        let q = en.punto_junta(esc, crate::enemigo::MANO_GRANADA);
+                        let p = &mut self.proyectiles[i];
+                        p.previo = q;
+                        p.pos = q;
+                        p.vel = Vec3Fx::CERO;
+                        return true;
+                    }
+                    None => self.proyectiles[i].granada.pegada = None,
+                }
+            }
             return self.mover_granada(esc, i, objetivos);
         }
         // La estela del cohete, al final de `Projectile_Update`: lo borra cuando se acaba.
@@ -1239,7 +1477,7 @@ impl Mundo {
         let p = &mut self.proyectiles[i];
         // `Projectile_Update` suma su gravedad propia (no tras chocar) y luego `Obj_Move` la de
         // todo objeto que no está en el suelo, con su tope.
-        if !p.choco {
+        if !p.choco && !p.granada.sin_gravedad {
             p.vel.y = Fx(p.vel.y.0.saturating_add(p.gravedad));
         }
         p.choco = false;
@@ -1249,7 +1487,13 @@ impl Mundo {
         p.previo = p.pos;
         p.pos += p.vel;
         let (previo, pos, tirador) = (p.previo, p.pos, p.tirador);
-        if let Some((k, pieza)) = trazar(objetivos, previo, pos, tirador, 0, Clase::Granada) {
+        // Con las piezas apagadas ya no estalla al tocar a nadie.
+        let toca = if p.granada.apagada {
+            None
+        } else {
+            trazar(objetivos, previo, pos, tirador, 0, Clase::Granada)
+        };
+        if let Some((k, pieza)) = toca {
             // Estalla al tocarlo y además le da con su propio daño (`Grenade_OnDamage`).
             let p = self.proyectiles[i].clone();
             self.estallar(esc, pos, DISPERSION_OBJETO, false);
@@ -1287,6 +1531,7 @@ impl Mundo {
                     esc,
                     crate::sonido::Sonido::new(1, m, None, pos, 0x4_0000).tono(0x1_0000, 0x40AC),
                 );
+                self.avisar_granada(i);
                 return true;
             }
             p.vel = Vec3Fx::new(Fx(r[0]), Fx(r[1]), Fx(r[2]));
@@ -1313,6 +1558,8 @@ impl Mundo {
                     p.vel.z =
                         Fx((i64::from(p.vel.z.0) * i64::from(RODAR_MIN) / i64::from(h)) as i32);
                 }
+                // El choque con el que empieza a rodar ya cuenta como choque rodando.
+                self.avisar_granada(i);
             }
         } else if p.rodando {
             // Frena 3 por paso deprisa y 1 despacio hasta pararse, siguiendo el suelo.
@@ -1566,7 +1813,7 @@ impl Mundo {
                         && matches!(p.tirador, Tirador::Jugador(_))
                         && d < s * s
                     {
-                        let p = self.proyectiles.remove(k);
+                        let p = self.quitar_proyectil(k);
                         self.estallar(esc, p.pos, DISPERSION_OBJETO, false);
                         self.heredar(&p);
                     } else {

@@ -86,6 +86,12 @@ pub mod st {
 pub mod req {
     pub const FIN_RAFAGA: u32 = 0x1;
     pub const PARED: u32 = 0x2;
+    /// Es el más cercano de tres o más a una granada que rueda (`REQ_GRENADE_DIVE`).
+    pub const GRANADA_TIRARSE: u32 = 0x20;
+    /// Hay una granada cerca (`REQ_GRENADE_NEAR`).
+    pub const GRANADA_CERCA: u32 = 0x40;
+    /// La tiene a mano (`REQ_GRENADE_GRAB`).
+    pub const GRANADA_COGER: u32 = 0x80;
     pub const ALARMA: u32 = 0x100;
     pub const META: u32 = 0x8000;
     pub const ALERTADO: u32 = 0x1_0000;
@@ -201,7 +207,7 @@ pub const CASCOS: [u32; 2] = [0x8A52_2920, 0xAA17_14FE];
 const OJO: i32 = 0xD;
 const DELANTE_DEL_OJO: [i16; 3] = [-100, 0, 15];
 const MANO: i32 = 0x15;
-const MANO_GRANADA: i32 = 0x11;
+pub(crate) const MANO_GRANADA: i32 = 0x11;
 /// Los recogibles que un soldado suelta a sus pies y no donde cae su arma (`Pickup_Drop`): botiquines,
 /// cantimplora y mensajes.
 const A_LOS_PIES: [u32; 6] = [
@@ -694,6 +700,22 @@ fn centro_de(c: &Cuerpo, alto: i16) -> [i16; 3] {
     }
 }
 
+/// La articulación `junta` de la foto `f` de un cuerpo en el mundo (`Obj_JointPos`); sin ella, 0xA0
+/// sobre los pies.
+fn punto_en(c: &Cuerpo, f: Option<&Foto>, junta: i32) -> Vec3Fx {
+    let m = rot_yxz(angulos(c.rot));
+    let mano = f
+        .and_then(|f| f.punto(junta, [0; 3]))
+        .unwrap_or([0, -0xA0, 0]);
+    let w = girar(&m, mano.map(|x| x as i16));
+    let p = unidades(c.pos);
+    Vec3Fx::new(
+        Fx((p[0] + w[0]) << 16),
+        Fx((p[1] + w[1]) << 16),
+        Fx((p[2] + w[2]) << 16),
+    )
+}
+
 /// La foto del fotograma de pose en curso.
 fn foto<'a>(actor: &'a ModeloActor, a: &Animador) -> Option<&'a Foto> {
     let p = a.pose;
@@ -1117,6 +1139,13 @@ impl Enemigo {
         {
             self.c.junta0 = Some(p.map(|x| x as i16));
         }
+    }
+
+    /// Su articulación `junta` en el mundo con la pose en curso (`RenderObj_JointToWorld`): donde va
+    /// lo que lleva pegado, como la granada que coge (la 0x11).
+    pub fn punto_junta(&self, esc: &Escenario, junta: i32) -> Vec3Fx {
+        let f = esc.actor(self.modelo).and_then(|a| foto(a, &self.anim));
+        punto_en(&self.c, f, junta)
     }
 
     /// El centro de su esfera de límites en el mundo (`bound`): la articulación 0 del soldado o, sin
@@ -2378,6 +2407,7 @@ impl Ctx<'_> {
                 humo: None,
                 salida: None,
                 contado: false,
+                granada: Default::default(),
             },
             guinada: g,
             cabeceo: c,
@@ -2533,17 +2563,7 @@ impl Ctx<'_> {
         rapidez: i32,
         vel_y: Option<i32>,
     ) {
-        let m = rot_yxz(angulos(self.c.rot));
-        let mano = f
-            .and_then(|f| f.punto(junta, [0; 3]))
-            .unwrap_or([0, -0xA0, 0]);
-        let w = girar(&m, mano.map(|x| x as i16));
-        let p = unidades(self.c.pos);
-        let pos = Vec3Fx::new(
-            Fx((p[0] + w[0]) << 16),
-            Fx((p[1] + w[1]) << 16),
-            Fx((p[2] + w[2]) << 16),
-        );
+        let pos = punto_en(self.c, f, junta);
         let cab = self.c.rot[0] >> 16;
         let y = vel_y.unwrap_or(-((rsin(cab) * rapidez) >> 12) << 16);
         let h = (rcos(cab) * rapidez) >> 12;

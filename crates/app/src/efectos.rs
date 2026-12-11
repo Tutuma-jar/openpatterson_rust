@@ -485,6 +485,7 @@ mod tests {
             humo: None,
             salida: None,
             contado: false,
+            granada: Default::default(),
         });
         let efectos = Efectos::new(&mut gpu);
         let camara = Camera::default();
