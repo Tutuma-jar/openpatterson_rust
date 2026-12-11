@@ -43,6 +43,30 @@ pub struct Deslizamiento {
     pub choque: Choque,
 }
 
+/// Una pared que ve la IA que bordea paredes (`AiWallHit`): su normal (1.15) y `d`, la distancia al
+/// centro de la columna (`|pos · n + d|`, sin escalar, así en el original) y el producto vectorial del
+/// frente por la normal en Y (1.15): de qué lado queda.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct ParedIa {
+    pub n: [i16; 3],
+    pub d: i16,
+    pub dist: i32,
+    pub cruce: i32,
+}
+
+/// La sonda de la IA que bordea paredes (`AI_WALLS` en `Obj_SlideOnWalls`): el radio con el que mira
+/// (`wallProbe` de su lado; como poco el del objeto) y hacia dónde (su frente en planta, 4.12, o el
+/// contrario con `wallReverse`). Sale con la pared más cercana delante y a cada lado.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sonda {
+    pub radio: i32,
+    pub frente: [i32; 3],
+    /// Delante, al lado 1 (cruce positivo) y al lado 2.
+    pub paredes: [Option<ParedIa>; 3],
+}
+
 /// Un punto en unidades recortadas a 16 bits.
 fn sv(p: [i32; 3]) -> [i32; 3] {
     p.map(|c| i32::from(c as i16))
@@ -163,12 +187,19 @@ fn caja_toca(pos: [i32; 3], r: i32, h: i32, pl: Plano) -> bool {
     (b ^ b.wrapping_add(alto)) < 0 || (b ^ a) < 0
 }
 
-/// Los planos de una zona que toca la columna y miran contra `dir`
-/// (`Walls_CollectInZone`, 0x800787C0, y `Walls_CollectTris`, 0x8007848C): baja por la rejilla con el
-/// círculo del objeto, guardando para después la otra mitad de los cortes que cruza. Hasta
-/// [`MAX_PLANOS`], sin repetir triángulo.
-fn en_zona(z: &Zona, pos: [i32; 3], r: i32, h: i32, dir: [i32; 3], saltar: bool) -> Vec<Plano> {
-    let mut out: Vec<(u16, Plano)> = Vec::new();
+/// Los planos de una zona que toca la columna y miran contra `dir` (sin `dir`, el modo 0 de la IA:
+/// todos) (`Walls_CollectInZone`, 0x800787C0, y `Walls_CollectTris`, 0x8007848C): baja por la rejilla
+/// con el círculo del objeto, guardando para después la otra mitad de los cortes que cruza. Hasta
+/// [`MAX_PLANOS`], sin repetir triángulo. Con cada plano, su triángulo.
+fn en_zona(
+    z: &Zona,
+    pos: [i32; 3],
+    r: i32,
+    h: i32,
+    dir: Option<[i32; 3]>,
+    saltar: bool,
+) -> Vec<(Plano, TriZona)> {
+    let mut out: Vec<(u16, Plano, TriZona)> = Vec::new();
     let (x, zz) = (pos[0], pos[2]);
     let (mut x0, mut z0) = (i32::from(z.x0), i32::from(z.z0));
     let mut pila: Vec<(usize, i32, i32)> = Vec::with_capacity(PILA);
@@ -204,13 +235,13 @@ fn en_zona(z: &Zona, pos: [i32; 3], r: i32, h: i32, dir: [i32; 3], saltar: bool)
                         continue;
                     }
                     let pl = Plano { n: t.n, d: t.d };
-                    if punto(dir, pl.n) >= 0 || !caja_toca(pos, r, h, pl) {
+                    if dir.is_some_and(|d| punto(d, pl.n) >= 0) || !caja_toca(pos, r, h, pl) {
                         continue;
                     }
-                    if out.iter().all(|&(j, _)| j != i) {
-                        out.push((i, pl));
+                    if out.iter().all(|&(j, ..)| j != i) {
+                        out.push((i, pl, t));
                         if out.len() >= MAX_PLANOS {
-                            return out.into_iter().map(|(_, p)| p).collect();
+                            return out.into_iter().map(|(_, p, t)| (p, t)).collect();
                         }
                     }
                 }
@@ -222,7 +253,7 @@ fn en_zona(z: &Zona, pos: [i32; 3], r: i32, h: i32, dir: [i32; 3], saltar: bool)
         };
         (n, x0, z0) = (nodo, sx, sz);
     }
-    out.into_iter().map(|(_, p)| p).collect()
+    out.into_iter().map(|(_, p, t)| (p, t)).collect()
 }
 
 /// Si (x, z) está en la zona o a menos de `r` de su esquina más cercana (`Walls_ZoneNear`, 0x80078AA4):
@@ -249,7 +280,13 @@ fn zona_cerca(z: &Zona, x: i32, zz: i32, r: i32) -> bool {
 
 /// Los planos de todas las zonas cercanas (`Walls_Collect`, 0x80078E2C): cada zona admite
 /// [`MAX_PLANOS`] y se para tras la zona que llega a ese número.
-fn recoger(esc: &Escenario, pos: [i32; 3], r: i32, h: i32, dir: [i32; 3]) -> Vec<Plano> {
+fn recoger(
+    esc: &Escenario,
+    pos: [i32; 3],
+    r: i32,
+    h: i32,
+    dir: Option<[i32; 3]>,
+) -> Vec<(Plano, TriZona)> {
     let mut out = Vec::new();
     for z in &esc.zonas {
         if zona_cerca(z, pos[0], pos[2], r) {
@@ -302,12 +339,8 @@ fn elegir(planos: &[Plano], previa: Vec3Fx, pos: Vec3Fx, off: i32, h: i32) -> Op
     mejor
 }
 
-/// El choque del movimiento con las paredes (`Obj_SlideOnWalls`, 0x80078F60, sin la parte de la IA):
-/// `pos` es la posición nueva de los pies, `desde` la segura de antes y `dir` el desplazamiento en
-/// unidades. Recoge los planos de la columna (de los pies − (`altura` − 16) a los pies − 4), saca la
-/// posición de los que atraviesa (el más cercano a `desde` primero, hasta n + 1 veces) y mira si aún
-/// atraviesa alguno. Esa segunda recogida cuelga la columna de los pies hacia abajo, no de la cabeza
-/// como la primera (así en el original).
+/// El choque del movimiento con las paredes (`Obj_SlideOnWalls`, 0x80078F60) sin la IA: ver
+/// [`deslizar_ia`].
 pub fn deslizar(
     esc: &Escenario,
     pos: &mut Vec3Fx,
@@ -316,19 +349,115 @@ pub fn deslizar(
     radio: i32,
     altura: i32,
 ) -> Deslizamiento {
+    deslizar_ia(esc, pos, desde, dir, radio, altura, None)
+}
+
+/// Las paredes que ve la IA que bordea paredes (la rama `AI_WALLS` de `Obj_SlideOnWalls`): de los
+/// planos de la sonda casi verticales y que no le quedan de espaldas, el más cercano de frente (cruce
+/// de hasta ±0x5000) y a cada lado.
+fn ver_paredes(planos: &[(Plano, TriZona)], pos: [i32; 3], sonda: &mut Sonda) {
+    let f = sonda.frente;
+    let mut mejor = [i32::MAX; 3];
+    for &(pl, _) in planos {
+        let e = pl.n.map(i32::from);
+        if e[1].abs() >= 0x5A80 || punto(f, pl.n) >> 12 >= 0x2EE0 {
+            continue;
+        }
+        let cruce = f[2]
+            .wrapping_mul(e[0])
+            .wrapping_sub(f[0].wrapping_mul(e[2]))
+            >> 12;
+        let dist = punto(pos, pl.n)
+            .wrapping_add(i32::from(pl.d))
+            .wrapping_abs();
+        let k = if cruce.abs() <= 0x5000 {
+            0
+        } else if cruce > 0 {
+            1
+        } else {
+            2
+        };
+        if dist < mejor[k] {
+            mejor[k] = dist;
+            sonda.paredes[k] = Some(ParedIa {
+                n: pl.n,
+                d: pl.d,
+                dist,
+                cruce,
+            });
+        }
+    }
+}
+
+/// El choque del movimiento con las paredes (`Obj_SlideOnWalls`, 0x80078F60):
+/// `pos` es la posición nueva de los pies, `desde` la segura de antes y `dir` el desplazamiento en
+/// unidades. Recoge los planos de la columna (de los pies − (`altura` − 16) a los pies − 4), saca la
+/// posición de los que atraviesa (el más cercano a `desde` primero, hasta n + 1 veces) y mira si aún
+/// atraviesa alguno. Esa segunda recogida cuelga la columna de los pies hacia abajo, no de la cabeza
+/// como la primera (así en el original).
+///
+/// Con `sonda` (la IA que bordea paredes), la primera recogida es la de la sonda, sin mirar hacia
+/// dónde va ([`ver_paredes`]), y para el choque se quedan los planos que toca la columna del objeto y
+/// miran contra su movimiento. Basta con que la sonda vea alguno para que no sea [`Choque::Ninguno`].
+pub fn deslizar_ia(
+    esc: &Escenario,
+    pos: &mut Vec3Fx,
+    desde: Vec3Fx,
+    dir: [i32; 3],
+    radio: i32,
+    altura: i32,
+    sonda: Option<&mut Sonda>,
+) -> Deslizamiento {
     let hh = altura - 0x10;
     let ninguno = Deslizamiento {
         planos: 0,
         choque: Choque::Ninguno,
     };
     let cabeza = sv([pos.x.0 >> 16, (pos.y.0 >> 16) - hh, pos.z.0 >> 16]);
-    let planos = recoger(esc, cabeza, radio, altura - 0x14, sv(dir));
+    let planos: Vec<Plano> = match sonda {
+        Some(sonda) => {
+            let todos = recoger(esc, cabeza, sonda.radio.max(radio), hh - 4, None);
+            if todos.is_empty() {
+                return ninguno;
+            }
+            ver_paredes(&todos, cabeza, sonda);
+            let quedan: Vec<Plano> = todos
+                .iter()
+                .filter(|(pl, t)| {
+                    toca_tri(cabeza, radio, hh - 4, true, t)
+                        && punto(sv(dir), pl.n) < 0
+                        && caja_toca(cabeza, radio, hh - 4, *pl)
+                })
+                .map(|&(pl, _)| pl)
+                .collect();
+            // `cnt` cuenta también los que se quitan.
+            return empujar_planos(esc, pos, desde, &quedan, todos.len() as i32, radio, hh);
+        }
+        None => recoger(esc, cabeza, radio, altura - 0x14, Some(sv(dir)))
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect(),
+    };
     if planos.is_empty() {
         return ninguno;
     }
-    let mut quedan = planos.len() as i32;
+    empujar_planos(esc, pos, desde, &planos, planos.len() as i32, radio, hh)
+}
+
+/// Saca la posición de los planos que atraviesa (hasta `cuenta` + 1 veces) y mira si aún atraviesa
+/// alguno.
+fn empujar_planos(
+    esc: &Escenario,
+    pos: &mut Vec3Fx,
+    desde: Vec3Fx,
+    planos: &[Plano],
+    cuenta: i32,
+    radio: i32,
+    hh: i32,
+) -> Deslizamiento {
+    let mut quedan = cuenta;
     let mut empujado = false;
-    while let Some(k) = elegir(&planos, desde, *pos, radio, hh) {
+    while let Some(k) = elegir(planos, desde, *pos, radio, hh) {
         empujado = true;
         empujar(planos[k], pos, hh, radio + 4);
         quedan -= 1;
@@ -349,7 +478,10 @@ pub fn deslizar(
         (pos.z.0 >> 16) - (desde.z.0 >> 16),
     ]);
     let pies = sv([pos.x.0 >> 16, pos.y.0 >> 16, pos.z.0 >> 16]);
-    let planos = recoger(esc, pies, radio, hh - 4, dv);
+    let planos: Vec<Plano> = recoger(esc, pies, radio, hh - 4, Some(dv))
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
     if planos.is_empty() {
         return fuera;
     }
@@ -410,6 +542,54 @@ pub(crate) mod pruebas {
         // Lejos de la pared, nada.
         let (p, r) = mover(&esc, [300, 100], [300, 135]);
         assert_eq!(p.z, Fx::ent(135));
+        assert_eq!(r.choque, Choque::Ninguno);
+    }
+
+    #[test]
+    fn la_sonda_ve_la_pared_de_delante() {
+        let esc = sala();
+        // A 200 de la pared mirando hacia ella: la sonda de 300 la ve, el cuerpo de 100 no la toca.
+        let mut sonda = Sonda {
+            radio: 300,
+            frente: [0, 0, 0x1000],
+            paredes: [None; 3],
+        };
+        let mut p = pos(300, 0, 300);
+        let r = deslizar_ia(
+            &esc,
+            &mut p,
+            pos(300, 0, 290),
+            [0, 0, 10],
+            100,
+            240,
+            Some(&mut sonda),
+        );
+        assert_eq!(p.z, Fx::ent(300));
+        assert_eq!(r.choque, Choque::Fuera);
+        let w = sonda.paredes[0].expect("pared delante");
+        assert_eq!((w.n, w.cruce), ([0, 0, i16::MIN], 0));
+        assert!(sonda.paredes[1].is_none() && sonda.paredes[2].is_none());
+        // Mirando a lo largo de ella (+X), queda a un lado.
+        let mut sonda = Sonda {
+            radio: 300,
+            frente: [0x1000, 0, 0],
+            paredes: [None; 3],
+        };
+        let mut p = pos(300, 0, 300);
+        deslizar_ia(
+            &esc,
+            &mut p,
+            pos(290, 0, 300),
+            [10, 0, 0],
+            100,
+            240,
+            Some(&mut sonda),
+        );
+        assert!(sonda.paredes[0].is_none());
+        assert_eq!(sonda.paredes[1].map(|w| w.cruce), Some(0x8000));
+        // Sin sonda, nada.
+        let mut p = pos(300, 0, 300);
+        let r = deslizar(&esc, &mut p, pos(300, 0, 290), [0, 0, 10], 100, 240);
         assert_eq!(r.choque, Choque::Ninguno);
     }
 

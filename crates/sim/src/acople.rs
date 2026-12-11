@@ -282,15 +282,12 @@ fn envolver(mut a: i32) -> i32 {
 
 /// `Coll_WorldFloorAt`: el suelo bajo un punto en unidades, o [`SIN_SUELO`].
 fn suelo_en(esc: &Escenario, pos: [i32; 3]) -> i32 {
-    crate::suelo::suelo(
-        esc,
-        Vec3Fx::new(
-            crate::fijo::Fx(pos[0]),
-            crate::fijo::Fx(pos[1]),
-            crate::fijo::Fx(pos[2]),
-        ),
-    )
-    .map_or(SIN_SUELO, |s| s.altura)
+    let p = Vec3Fx::new(
+        crate::fijo::Fx(pos[0]),
+        crate::fijo::Fx(pos[1]),
+        crate::fijo::Fx(pos[2]),
+    );
+    crate::suelo::suelo_coll(esc, p, false)
 }
 
 #[cfg(test)]

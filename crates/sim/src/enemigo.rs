@@ -20,7 +20,7 @@ use crate::entidad::Handle;
 use crate::escenario::{ArmaEnemigo, ClaseActor, Escenario, Foto, ModeloActor};
 use crate::fijo::{Fx, Vec3Fx};
 use crate::gte::{Matriz, girar, rot_yxz};
-use crate::paredes::{Choque, deslizar};
+use crate::paredes::{Choque, Sonda, deslizar_ia};
 use crate::proyectil::{self, Clase, Proyectil, Tirador};
 use crate::rand::Rand;
 use crate::rayo;
@@ -370,6 +370,8 @@ pub struct Ia {
     pub reves_pared: i32,
     pub sonda: [i32; 2],
     pub sonda_base: [i32; 2],
+    /// Las paredes que vio la sonda (`ai->walls`): delante y a cada lado.
+    pub paredes: [crate::paredes::ParedIa; 3],
     pub alcance_vista: i32,
     pub alcance_oido: i32,
     /// La mitad del campo de visión (`fov · 11`) y la dispersión del tiro.
@@ -1187,7 +1189,38 @@ impl Enemigo {
             (c.pos.z.0 >> 16) - (c.segura.z.0 >> 16),
         ]
         .map(|x| i32::from(x as i16));
-        let r = deslizar(esc, &mut c.pos, c.segura, dv, c.radio, c.alto >> 16);
+        // `Obj_SlideOnWalls` borra las paredes vistas; con `AI_WALLS` mira con la sonda de su lado.
+        c.ia.estado &= !(ais::PARED_DELANTE | ais::PARED_LADO1 | ais::PARED_LADO2);
+        let mut sonda = (c.ia.modos & ai::PAREDES != 0).then(|| {
+            let l = (c.ia.lado_pared & 1) as usize;
+            let radio = c.ia.sonda[l];
+            c.ia.sonda[l] = c.ia.sonda_base[l];
+            let m = rot_yxz(angulos(c.rot));
+            let s = if c.ia.reves_pared != 0 { -1 } else { 1 };
+            Sonda {
+                radio,
+                frente: [s * m[0][2], 0, s * m[2][2]],
+                paredes: [None; 3],
+            }
+        });
+        let r = deslizar_ia(
+            esc,
+            &mut c.pos,
+            c.segura,
+            dv,
+            c.radio,
+            c.alto >> 16,
+            sonda.as_mut(),
+        );
+        if let Some(s) = sonda {
+            let bits = [ais::PARED_DELANTE, ais::PARED_LADO1, ais::PARED_LADO2];
+            for (k, p) in s.paredes.iter().enumerate() {
+                if let Some(p) = p {
+                    c.ia.paredes[k] = *p;
+                    c.ia.estado |= bits[k];
+                }
+            }
+        }
         // Lo que devuelve `Obj_Move` para `onCollide`: aterrizó o chocó (pared, vacío o borde).
         let (mut aterriza, mut choca) = (false, false);
         if r.choque == Choque::Fuera {
@@ -1278,6 +1311,9 @@ impl Enemigo {
         }
         if modos & ai::PUNTO_ESCENA != 0 {
             self.ir_a_punto_escena(esc);
+        }
+        if modos & ai::PAREDES != 0 && modos & ai::MUEVEN == 0 {
+            self.evitar_paredes();
         }
         if modos & ai::RUTA != 0 {
             self.seguir_ruta(esc);
@@ -1477,6 +1513,10 @@ impl Enemigo {
         } else {
             turn = 0;
         }
+        if c.ia.modos & ai::PAREDES != 0 {
+            self.evitar_paredes();
+        }
+        let c = &mut self.c;
         if c.ia.estado & (ais::GIRA_MAS | ais::GIRA_MENOS) != 0 {
             let mut r = c.rot[1].wrapping_add(i32::from(turn as i16) << 16);
             while r < -0x800_0000 {
@@ -1486,6 +1526,55 @@ impl Enemigo {
                 r -= 0x1000_0000;
             }
             c.rot[1] = r;
+        }
+    }
+
+    /// `Ai_AvoidWalls`: con una pared delante se pone paralelo a ella (un cuarto de vuelta desde su
+    /// normal), hacia el lado contrario a la pared lateral o, sin ella, según de qué lado la cortó; solo
+    /// con una lateral, paralelo a esa. No gira hacia un lado si ya giraba hacia el otro. Con paredes a
+    /// los dos lados cuenta la más cercana.
+    fn evitar_paredes(&mut self) {
+        let c = &mut self.c;
+        let ia = &mut c.ia;
+        let mut estado = ia.estado;
+        let w = ia.paredes;
+        let ang = |k: usize| ratan2(i32::from(w[k].n[0]), i32::from(w[k].n[2]));
+        if estado & (ais::PARED_LADO1 | ais::PARED_LADO2) == ais::PARED_LADO1 | ais::PARED_LADO2 {
+            estado &= if w[1].dist <= w[2].dist {
+                !ais::PARED_LADO2
+            } else {
+                !ais::PARED_LADO1
+            };
+        }
+        if estado & ais::PARED_DELANTE != 0 {
+            c.giro[1] = 0;
+            if estado & ais::PARED_LADO2 != 0 {
+                if estado & ais::GIRA_MENOS == 0 {
+                    c.rot[1] = (ang(0) + 0x400) << 16;
+                }
+                ia.estado &= !ais::GIRA_MAS;
+            } else if estado & ais::PARED_LADO1 != 0 {
+                if estado & ais::GIRA_MAS == 0 {
+                    c.rot[1] = (ang(0) - 0x400) << 16;
+                }
+                ia.estado &= !ais::GIRA_MENOS;
+            } else if w[0].cruce > 0 {
+                c.rot[1] = (ang(0) - 0x400) << 16;
+                ia.estado &= !ais::GIRA_MENOS;
+            } else {
+                c.rot[1] = (ang(0) + 0x400) << 16;
+                ia.estado &= !ais::GIRA_MAS;
+            }
+        } else if estado & ais::PARED_LADO1 != 0 {
+            if estado & ais::GIRA_MAS == 0 {
+                c.rot[1] = (ang(1) - 0x400) << 16;
+            }
+            ia.estado &= !ais::GIRA_MENOS;
+        } else if estado & ais::PARED_LADO2 != 0 {
+            if estado & ais::GIRA_MENOS == 0 {
+                c.rot[1] = (ang(2) + 0x400) << 16;
+            }
+            ia.estado &= !ais::GIRA_MAS;
         }
     }
 
@@ -2011,7 +2100,7 @@ impl Ctx<'_> {
             return 0;
         }
         if a.flags2 & obj2::PARA_EN_BORDE != 0 {
-            let y = suelo(self.esc, hasta).map_or(-0x7FFF, |s| s.altura);
+            let y = crate::suelo::suelo_coll(self.esc, hasta, true);
             if (self.c.pos.y.0 >> 16) - y < -400 {
                 return 0;
             }

@@ -44,6 +44,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   compartimentos del nivel y se dibujan todos: hoy sobra potencia y así se recorre el nivel con la
   cámara libre sin huecos. Tampoco se recorta por distancia: la niebla lleva al color del fondo como
   en el original, pero lo que queda más allá se sigue dibujando.
+  Lo mismo vale para el choque: el suelo, los rayos y las paredes miran todas las zonas del nivel, en
+  el orden del fichero, y no solo las de los compartimentos cargados en el orden en que se cargaron
+  (`Zones_Collect`, `Walls_ListZones`). Lejos del jugador un soldado choca con paredes y pisa suelos
+  que el original no tendría cargados, y en un empate entre zonas puede ganar otra.
 
 ## Cielo
 
@@ -94,6 +98,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **El suelo con varias zonas** (research BY1). `World_FloorAt` compara la `y` del punto en 16.16 con
   alturas enteras, así que donde se solapan zonas gana el suelo más alto por encima del origen, o la
   última zona. Aquí se compara en unidades, que es lo que buscaba: el suelo más cercano por debajo.
+  El suelo del módulo de colisión (`Coll_WorldFloorAt`: lo que sueltan los soldados y el borde que
+  vigilan al moverse) sigue su propia regla, como el original: el más bajo de las zonas.
 - **Cámara sin retraso.** En el original la cámara sigue al jugador con un paso de lógica de retraso;
   aquí va en su ojo en el mismo paso y se interpola entre pasos para que vaya suave a más de 30
   fotogramas por segundo.
@@ -168,9 +174,7 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Se dan por dibujados.** `SYS_DRAWN` dice si la cámara dibujó al soldado en el fotograma anterior;
   la simulación no tiene cámara (y con varios jugadores no habría una), así que vale siempre 1. Por
   lo mismo, lo que les queda fuera de la vista antes de borrarse (`QRY_OFFSCREEN`) vale 0.
-- **Sin sondeo de paredes** (`Ai_ProbeWalls`) en la conducta que rodea obstáculos: el soldado se desliza
-  por las paredes con el choque de siempre. Los objetos que tapan la vista (`OBJ2_BLOCKS_SIGHT`) no se
-  miran al ver: solo el escenario.
+- **Los objetos que tapan la vista** (`OBJ2_BLOCKS_SIGHT`) no se miran al ver: solo el escenario.
 - **Sin límite de soldados vivos.** El original deja vivos 5 como mucho (`g_MaxEnemies`, con colas de 4)
   y borra los que quedan fuera de la vista (`OBJ_DELETE_OFFSCREEN`); un guion que pide uno más lo pone en
   cola. Aquí se crean todos los que piden los guiones, en el momento, y no se borran por no verse.

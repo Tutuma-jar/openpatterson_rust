@@ -99,9 +99,40 @@ fn en_hoja(z: &Zona, p: [i32; 3], lista: &[u16]) -> (i32, Option<u16>) {
     (mejor, tri)
 }
 
+/// El suelo entre los triángulos de una hoja para el módulo de colisión (`Coll_FindPoly`): el de altura
+/// más cercana a 16 por encima del punto, por arriba o por abajo; con `debajo`, solo los que quedan a su
+/// altura o por debajo. En empate, el primero.
+fn en_hoja_coll(z: &Zona, p: [i32; 3], lista: &[u16], debajo: bool) -> (i32, Option<u16>) {
+    let (mut mejor, mut tri) = (NINGUNO, None);
+    let mut mejor_d = 0x7FFF;
+    for &i in lista {
+        let Some(t) = z.tri(i) else { continue };
+        if !dentro(p, &t) {
+            continue;
+        }
+        let h = altura(p, &t);
+        let d = (h + 16 - p[1]).abs();
+        if d < mejor_d && (!debajo || h >= p[1]) {
+            mejor_d = d;
+            mejor = h;
+            tri = Some(i);
+        }
+    }
+    (mejor, tri)
+}
+
 /// Baja por la rejilla de la zona hasta la hoja del punto (`Zone_FindFloor`, 0x80060034) y busca en ella.
 /// Devuelve la altura, la celda y el triángulo.
 fn en_zona(z: &Zona, p: [i32; 3]) -> (i32, u16, Option<u16>) {
+    en_rejilla(z, p, en_hoja)
+}
+
+/// Baja por la rejilla de la zona hasta la hoja del punto y elige en ella con `hoja`.
+fn en_rejilla(
+    z: &Zona,
+    p: [i32; 3],
+    hoja: impl Fn(&Zona, [i32; 3], &[u16]) -> (i32, Option<u16>),
+) -> (i32, u16, Option<u16>) {
     let (mut x0, mut z0) = (i32::from(z.x0), i32::from(z.z0));
     let mut n = 0usize;
     // Una rejilla mal formada no puede colgar el paso: como mucho, tantos nodos como tiene.
@@ -113,7 +144,7 @@ fn en_zona(z: &Zona, p: [i32; 3]) -> (i32, u16, Option<u16>) {
                 cuenta,
                 celda,
             }) => {
-                let (h, t) = en_hoja(z, p, z.lista(desde, cuenta));
+                let (h, t) = hoja(z, p, z.lista(desde, cuenta));
                 return (h, celda, t);
             }
             Some(&Nodo::Corte { eje, corte, lo, hi }) => {
@@ -169,6 +200,19 @@ pub fn suelo(esc: &Escenario, pos: Vec3Fx) -> Option<Suelo> {
         }
     }
     if mejor == NINGUNO { None } else { out }
+}
+
+/// El suelo bajo `pos` para el módulo de colisión (`Coll_WorldFloorAt`): en cada zona que lo
+/// contiene, la regla de [`en_hoja_coll`]; entre zonas gana el más bajo. Devuelve la altura en
+/// unidades o `-0x7FFF` sin suelo.
+pub fn suelo_coll(esc: &Escenario, pos: Vec3Fx, debajo: bool) -> i32 {
+    let p = unidades(pos);
+    let (px, pz) = (pos.x.0 >> 16, pos.z.0 >> 16);
+    esc.zonas
+        .iter()
+        .filter(|z| z.contiene(px, pz))
+        .map(|z| en_rejilla(z, p, |z, p, l| en_hoja_coll(z, p, l, debajo)).0)
+        .fold(NINGUNO, i32::max)
 }
 
 #[cfg(test)]
@@ -245,6 +289,29 @@ pub(crate) mod pruebas {
         assert_eq!(suelo(&esc, pos(500, 133, 300)), None);
         // Fuera de la zona.
         assert_eq!(suelo(&esc, pos(1500, 0, 300)), None);
+    }
+
+    #[test]
+    fn suelo_de_colision() {
+        // Dos pisos en una zona (0 y −300) y otra zona solapada con suelo a 200.
+        let mut tris = suelo_plano(0, 0, 1000, 1000, 0).to_vec();
+        tris.extend(suelo_plano(0, 0, 1000, 1000, -300));
+        let esc = Escenario {
+            zonas: vec![
+                zona([0, 0, 1000, 1000], &tris),
+                zona([500, 0, 1000, 1000], &suelo_plano(500, 0, 1000, 1000, 200)),
+            ],
+            ..Default::default()
+        };
+        // Hundido 100 en el de abajo: lo encuentra (el del módulo del suelo, no).
+        assert_eq!(suelo_coll(&esc, pos(200, 100, 500), false), 0);
+        assert_eq!(suelo(&esc, pos(200, 100, 500)), None);
+        // El más cercano a 16 por encima, por arriba o por abajo; con `debajo`, solo por debajo.
+        assert_eq!(suelo_coll(&esc, pos(200, -200, 500), false), -300);
+        assert_eq!(suelo_coll(&esc, pos(200, -200, 500), true), 0);
+        assert_eq!(suelo_coll(&esc, pos(200, 100, 500), true), NINGUNO);
+        // Entre zonas, el más bajo.
+        assert_eq!(suelo_coll(&esc, pos(700, -400, 500), false), 200);
     }
 
     #[test]
