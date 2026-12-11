@@ -34,6 +34,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   (`OBJ2_SEMITRANS`). De `Player_UpdateAim` solo se toma lo que el retroceso la sube: el arma no gira
   hacia el blanco trazado contra el escenario y los objetos, no se retrasa al girar y no se suelta con
   `PL_ANIM_NO_AIM`.
+- **Las marcas de bala** se adelantan 1,5 unidades por su normal para quedar por delante de la
+  pared; el original las adelanta 0x23 en la tabla de ordenación (`Decals_Draw`). Se ven igual de
+  pegadas, pero se cruzan de otra forma con los polígonos cercanos.
 - **La aguja del HUD** se coloca suponiendo el centro de la pantalla en (256, 120), el desplazamiento
   del GTE que no se ve en `HitIndicator_SetQuad`.
 
@@ -126,6 +129,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Entre jugadores se apartan.** El original no tiene choque entre jugadores (en pantalla partida,
   `Player_OnTouch` con el otro jugador no hace nada). Aquí se apartan como el jugador se aparta de un
   soldado: lo que se meten, 65 como mucho, en el paso siguiente.
+- **Sin plataformas que lleven.** `Obj_Collide` solo da si el objeto queda sobre algo o en el suelo:
+  ni `ST_HIT_WALL` ni el viaje encima de otro objeto (`RIDE_*`, `hParent`), que en los niveles no se
+  ha visto usar con el jugador.
 - **`VectorNormalSS`** (libgte) sale en el original de una tabla; aquí, de la raíz entera. El empuje
   entre jugadores puede diferir en una unidad.
 - **Modo vuelo.** Un modo de desarrollo que no está en el original (V): sin gravedad ni choques, a 24
@@ -158,6 +164,16 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   partículas.
 - **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido y a la primera pieza que
   toca; la explosión, a la primera pieza de cada blanco por paso.
+- **El cohete que da en un soldado estalla una vez.** Tras `Projectile_OnTouch`, `Obj_CollideAll`
+  llama también a `Projectile_OnDamage`, que con un proyectil que estalla crea otra explosión con su
+  sonido; falta comprobar con el emulador si llega a pasar con el cohete. Con las balas sí se sigue:
+  suenan dos veces a carne en un soldado.
+- **Las piezas tocadas** (`touched`) se miran por pareja: el original las acumula de todos los
+  choques del paso, y `Player_OnDamage` toma la primera pieza de golpe tocada del soldado aunque la
+  tocara otro. Con una sola pieza de golpe, que es lo que llevan, da lo mismo.
+- **La última marca de bala** (`g_LastDecalPos`, a menos de 16 de la cual no se pone otra) se
+  conserva entre vidas como en el original; al empezar una partida no hay ninguna (en el original,
+  lo que tenga esa memoria, sin comprobar).
 - **`ratan2`** (libgte) sale en el original de una tabla de arcotangentes; aquí se busca en la del
   seno. Puede diferir en una unidad.
 - **Lo que sueltan los enemigos** cae siempre a sus pies (el original deja las armas donde estaba la
@@ -195,6 +211,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   (`Player_OnDamage`, `Player_UpdateMounted`, `FixedGun_Update`), con estas diferencias:
   - nadie más la maneja: las peticiones de los soldados (orden 63) solo llegan a los personajes, así
     que nunca pasa a sus programas 2 y 3 ni dispara sola al jugador;
+  - lleva una sola pieza de golpe, la primera del modelo, con una sola clase (que cambia su orden 12
+    y vuelve a la de partida al arrancar otra animación);
   - no va encima de otro objeto (`RIDE_ON`): ni se borra cuando se va lo de debajo (`ST_GOT_OFF`) ni
     le quita y le devuelve `OBJ2_BLOCKS_SIGHT`, que la vista no mira;
   - si la lleva y no encuentra a nadie subido, la petición de soltarla vale para el paso siguiente y
