@@ -70,6 +70,10 @@ pub struct Mundo {
     /// guardado.
     #[serde(skip)]
     pub restos: Vec<(Vec3Fx, crate::proyectil::Restos)>,
+    /// Las explosiones que empiezan en este paso, con la normal de su choque: solo para dibujarlas,
+    /// fuera del estado guardado.
+    #[serde(skip)]
+    pub estallidos: Vec<crate::proyectil::Estallido>,
 }
 
 /// La voz de alerta (`g_AlertQueue`): quién la da, los compañeros que aún pueden oírla (el último
@@ -112,6 +116,7 @@ impl Mundo {
             muertas: Vec::new(),
             impactos: Vec::new(),
             restos: Vec::new(),
+            estallidos: Vec::new(),
         }
     }
 
@@ -145,6 +150,7 @@ impl Mundo {
         self.paso = self.paso.wrapping_add(1);
         self.impactos.clear();
         self.restos.clear();
+        self.estallidos.clear();
         self.paso_sonidos(esc);
         let mut siguiente = false;
         let mut antes = Vec::with_capacity(self.jugadores.len());

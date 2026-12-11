@@ -308,6 +308,22 @@ pub struct Explosion {
     pub contado: bool,
 }
 
+/// Una explosión que empieza en este paso (`Explosion_Create`), para dibujarla: dónde, su dispersión
+/// (que da sus imágenes) y la normal de su choque (`hitNormal`), que orienta sus estelas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Estallido {
+    pub pos: Vec3Fx,
+    pub dispersion: i32,
+    pub normal: [i32; 3],
+}
+
+/// `inl_SetHitNormal`: la normal de 0x28 de largo hacia el ángulo `ang` (de 4096 por vuelta).
+pub(crate) fn normal_hacia(ang: i32) -> [i32; 3] {
+    let x = (((crate::trig::rsin(ang) << 16) / 4096) * 0x28) >> 16;
+    let z = (((crate::trig::rcos(ang) << 16) / 4096) * 0x28) >> 16;
+    [x, 0, z]
+}
+
 /// Los restos de un impacto o de una explosión (`Debris_Create`), que solo se ven: los de una explosión
 /// (grises, a la escala que se da en 16.16), las esquirlas de un impacto en el escenario (con humo) y
 /// los trozos del efecto 3 de los guiones.
@@ -1421,6 +1437,10 @@ impl Mundo {
                     true,
                 );
                 self.heredar(&p);
+                // Contra el escenario, la normal del choque (`Obj_Move`).
+                if let Some(e) = self.estallidos.last_mut() {
+                    e.normal = c.normal.map(i32::from);
+                }
             } else {
                 // Dejan marca las balas del jugador y los perdigones (`OBJ2_LEAVES_DECAL`); las de los
                 // soldados, no. Si la pone, la bala queda en el punto encajado en el triángulo
@@ -1707,6 +1727,13 @@ impl Mundo {
                 .push((pos, Restos::Explosion { escala: 0x1_0000 })),
             _ => {}
         }
+        // Sin proyectil, la normal de un objeto sin giro (`inl_SetHitNormal(0x800)`); el que estalla
+        // la cambia por la suya en [`Mundo::heredar`].
+        self.estallidos.push(Estallido {
+            pos,
+            dispersion,
+            normal: normal_hacia(0x800),
+        });
         self.explosiones.push(Explosion {
             pos,
             radio: dispersion * RADIO_EXPLOSION,
@@ -1721,24 +1748,29 @@ impl Mundo {
     }
 
     /// La explosión que acaba de crear `p` hereda su arma y si ya contó un acierto
-    /// (`Explosion_Create`: `shotWeapon` y `OBJ2_HIT_COUNTED`).
+    /// (`Explosion_Create`: `shotWeapon` y `OBJ2_HIT_COUNTED`), y su normal: la de un proyectil que
+    /// no la trae, hacia atrás de su rumbo (`inl_SetHitNormal(rot.y + 0x800)`).
     fn heredar(&mut self, p: &Proyectil) {
         if let Some(ex) = self.explosiones.last_mut() {
             ex.arma = arma_de(p);
             ex.contado = p.contado;
         }
+        if let Some(e) = self.estallidos.last_mut() {
+            let v = unidades_vel(p.vel);
+            e.normal = normal_hacia(crate::trig::ratan2(v[0], v[2]) + 0x800);
+        }
     }
 
     /// El temblor de una explosión en `pos` a los jugadores a menos de 3000 en planta
-    /// (`Explosion_Update`: `Camera_Shake((3000 − d) >> 4, 10)`).
+    /// (`Explosion_Update`: `Camera_Shake((3000 − d) >> 4, 10)`), con la distancia aproximada
+    /// (`inl_DistAbs`: el eje mayor más un cuarto del otro) de las diferencias en 16 bits.
     pub(crate) fn sacudir_cerca(&mut self, pos: Vec3Fx) {
-        let p = unidades(pos);
         for j in &mut self.jugadores {
             let Some(e) = self.entidades.get(j.entidad) else {
                 continue;
             };
-            let q = unidades(e.pos);
-            let d = largo([q[0] - p[0], 0, q[2] - p[2]]);
+            let d = |a: Fx, b: Fx| i32::from((a.0.wrapping_sub(b.0) >> 16) as i16);
+            let d = distancia_aprox([d(e.pos.x, pos.x), 0, d(e.pos.z, pos.z)]);
             if d < 3000 {
                 let k = (3000 - d) >> 4;
                 j.sacudir(k as i16, 10);
@@ -2126,7 +2158,9 @@ impl Mundo {
         j.herir(dano);
         // `HitIndicator_Show` (`Obj_Hurt`): de dónde venía el causante, en el espacio de la vista;
         // también sin perder salud.
-        let m = rot_yxz([-rot[0], -rot[1], -rot[2]]);
+        // `rot.x` del jugador sigue el cabeceo de la vista (`Player_Control`, `Player_UpdateAim`).
+        let cabeceo = j.cabeceo.unidades();
+        let m = rot_yxz([-cabeceo, -rot[1], -rot[2]]);
         let v = unidades(g.previo).map(|c| c as i16);
         let w = unidades(g.pos).map(|c| c as i16);
         let d = girar(&m, std::array::from_fn(|k| v[k].wrapping_sub(w[k])));

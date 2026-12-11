@@ -910,10 +910,11 @@ impl Mundo {
     /// `SpawnEffect`: en el objeto o en el punto de la entidad. Solo se ve: las explosiones de los
     /// guiones no hacen daño aquí.
     fn efecto(&mut self, esc: &Escenario, obj: Option<Handle>, ent: Option<u16>, clase: i32) {
-        let pos = match obj.and_then(|h| self.entidades.get(h)) {
-            Some(e) => e.pos,
+        // Dónde y su giro, que da la normal de la explosión (`inl_SetHitNormal(rot.y + 0x800)`).
+        let (pos, guinada) = match obj.and_then(|h| self.entidades.get(h)) {
+            Some(e) => (e.pos, e.rot[1].unidades()),
             None => match ent.and_then(|e| esc.guion.entidades.get(usize::from(e))) {
-                Some(d) => Vec3Fx::de_unidades(d.pos),
+                Some(d) => (Vec3Fx::de_unidades(d.pos), i32::from(d.rot[1])),
                 None => return,
             },
         };
@@ -947,6 +948,11 @@ impl Mundo {
             7 | 8 => 0xF,
             _ => return,
         };
+        self.estallidos.push(crate::proyectil::Estallido {
+            pos,
+            dispersion,
+            normal: crate::proyectil::normal_hacia(guinada + 0x800),
+        });
         self.explosiones.push(crate::proyectil::Explosion {
             pos,
             radio: dispersion * 5,

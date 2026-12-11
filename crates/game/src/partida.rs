@@ -116,6 +116,7 @@ pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
     if guiones {
         m.arrancar_guiones(esc);
     }
+    m.sonar_entrada(esc);
     m
 }
 
@@ -206,14 +207,15 @@ pub fn pasar(
     m
 }
 
-/// Pasos desde que empieza el fundido a negro de la muerte del único jugador (al acabar la cámara de
-/// la muerte, `Player_UpdateDead`) hasta la vida nueva: el fundido y un rato en negro (aproximado).
+/// Lo que vale el fundido de la muerte del único jugador (que empieza al acabar la cámara de la
+/// muerte, `Player_UpdateDead`) cuando llega la vida nueva: cuando el fundido se borra. Sin cámara de
+/// la muerte, [`sim::jugador::NEGRO_SIN_CAMARA`] más ([`sim::jugador::Jugador::fin_fundido`]).
 pub const PASOS_MUERTE: u16 = sim::jugador::PASOS_MUERTE;
 
-/// Si toca vida nueva (`LVL_RESPAWN`): con un solo jugador, con el fundido de su muerte empezado hace
-/// [`PASOS_MUERTE`] pasos. Con varios, cada uno reaparece por su cuenta (lo hace la simulación).
+/// Si toca vida nueva (`LVL_RESPAWN`): con un solo jugador, cuando se borra el fundido de su muerte.
+/// Con varios, cada uno reaparece por su cuenta (lo hace la simulación).
 pub fn toca_vida_nueva(m: &Mundo) -> bool {
-    matches!(m.jugadores.as_slice(), [j] if j.fundido >= PASOS_MUERTE)
+    matches!(m.jugadores.as_slice(), [j] if j.fundido >= j.fin_fundido())
 }
 
 /// La vida nueva (`InitNewLife`): el nivel vuelve a empezar sin recargarlo, con la munición con la que

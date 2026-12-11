@@ -57,9 +57,15 @@ const MUERTE_MAX: u16 = 600;
 /// El fundido a negro de la muerte (`ScreenFade_Create(FADE_ON, 0x32, 0xF…)`): espera y pasos, tras
 /// los que resta blanco de golpe.
 pub const FUNDIDO: u16 = 0x32 + 0xF;
-/// Pasos desde que empieza el fundido a negro de la muerte hasta la vida nueva (`LVL_RESPAWN`): el
-/// fundido y un rato en negro (aproximado).
-pub const PASOS_MUERTE: u16 = FUNDIDO + 25;
+/// Lo que vale [`Jugador::fundido`] en el paso en que llega la vida nueva (`LVL_RESPAWN`). El fundido
+/// se crea delante del jugador en la lista y empieza a avanzar en el paso siguiente (en el que se crea,
+/// `fundido` ya vale 2); en su paso 66 (la espera, los pasos y el último, con `hold` 0) se borra, y
+/// en ese mismo paso `Player_UpdateDead` ya no lo encuentra y pide la vida nueva.
+pub const PASOS_MUERTE: u16 = FUNDIDO + 3;
+/// Lo que se mantiene el negro de la muerte sin cámara animada (`Player_Die`: `ScreenFade_Create(FADE_ON,
+/// 0x32, 0xF, 0x78, …)`): con `hold` 0x78 el color sí llega a la pantalla, y el fundido se borra
+/// 0x78 pasos más tarde.
+pub const NEGRO_SIN_CAMARA: u16 = 0x78;
 /// La animación del arma al morir (`PANIM_DEATH`, `Player_Die`).
 const ANIM_MUERTE: i32 = 0xF;
 /// La variable del arma cuyo bit 2 marca `ST_BUMPED` al aterrizar o estando en el suelo
@@ -291,6 +297,22 @@ pub struct Jugador {
 }
 
 impl Jugador {
+    /// Lo que vale [`Jugador::fundido`] cuando el fundido de la muerte se borra: [`PASOS_MUERTE`]
+    /// con la cámara de la muerte y [`NEGRO_SIN_CAMARA`] más sin ella.
+    pub fn fin_fundido(&self) -> u16 {
+        if self.camara.is_some() {
+            PASOS_MUERTE
+        } else {
+            PASOS_MUERTE + NEGRO_SIN_CAMARA
+        }
+    }
+
+    /// El fundido de la muerte tapa la pantalla de negro en este paso: solo el de sin cámara, desde
+    /// que acaba sus pasos hasta que se borra.
+    pub fn negro_muerte(&self) -> bool {
+        self.camara.is_none() && (PASOS_MUERTE..self.fin_fundido()).contains(&self.fundido)
+    }
+
     /// Un jugador nuevo de la entidad `entidad`, en `inicio`, de pie y en el suelo.
     pub fn new(entidad: Handle, inicio: Inicio) -> Self {
         Self {
@@ -475,7 +497,7 @@ impl Jugador {
             self.muerte = self.muerte.saturating_add(1);
             // Con varios jugadores, cada uno reaparece por su cuenta; nunca antes de acabar el fundido,
             // que con uno solo lleva a la vida nueva.
-            if self.muerte > ESPERA_REAPARECER && self.fundido > PASOS_MUERTE {
+            if self.muerte > ESPERA_REAPARECER && self.fundido > self.fin_fundido() {
                 self.reaparecer(e);
             }
             return None;

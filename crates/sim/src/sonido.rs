@@ -27,6 +27,7 @@ pub mod snd0 {
     pub const CULATAZO: i16 = 0x22;
     pub const CASCO: i16 = 0x23;
     pub const CABEZA: i16 = 0x25;
+    pub const ENTRADA_M9L4: i16 = 0x51;
 }
 
 /// Banderas de una voz (`VOICE_*`).
@@ -174,6 +175,22 @@ impl crate::Mundo {
                 Sonido::new(0, muestra, None, pos, 0xCCCC).tono(tono, 0x199B),
             );
         }
+    }
+
+    /// `InitNewLife`: en la misión 9, nivel 4, el sonido de entrada desde el jugador al empezar el
+    /// nivel y cada vida (`PlaySfx0(0, SND0_M9L4_START, g_pPlayerObj, 0x10000, …)`). Suena con lo que
+    /// pide el mundo recién hecho y lo oyen los soldados en su primer paso.
+    pub fn sonar_entrada(&mut self, esc: &Escenario) {
+        if esc.mision != 9 || esc.nivel != 4 {
+            return;
+        }
+        let Some(h) = self.jugadores.first().map(|j| j.entidad) else {
+            return;
+        };
+        let Some(pos) = self.entidades.get(h).map(|e| e.pos) else {
+            return;
+        };
+        self.sonar(esc, Sonido::new(0, snd0::ENTRADA_M9L4, Some(h), pos, 0x1_0000));
     }
 
     /// `DelayedSound_Create`: el casquillo suena de 8 a 23 pasos después (como mucho 5 a la vez).
