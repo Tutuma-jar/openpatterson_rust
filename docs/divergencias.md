@@ -90,9 +90,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 
 ## Poses
 
-- **`rsin`, `ratan2` y `SquareRoot12`** (libgte) salen en el original de tablas; aquí se calculan en
-  coma flotante con las mismas unidades y se redondean. La interpolación de las poses puede diferir
-  en una unidad (4.12) de la original.
+- **`rsin`, `ratan2` y `SquareRoot12`** (libgte) salen en el original de tablas; aquí son las de la
+  simulación (el crate `libgte`), solo con enteros: el seno es el de la tabla del SLUS, la
+  arcotangente se busca en él (ver «Combate») y la raíz es la exacta por defecto. La interpolación de
+  las poses, y lo que la simulación saca de ellas al cargar (la mano de la granada, las juntas de los
+  acoples, los centros de las piezas de golpe), puede diferir en una unidad (4.12) de la original, pero
+  sale igual en escritorio y en el navegador.
 - **Articulaciones fuera de la pose.** `Skin_TransformBones` deja pasar la articulación igual al
   número de articulaciones (lee un cuaternión de más) y el grupo de vértices igual al número de
   grupos. Aquí las dos cortan ese hueso como las mayores. Los grupos de vértices de los huesos que no
@@ -108,6 +111,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   anterior y la del actual: cada cuaternión va en línea recta por el camino corto, con su longitud, y
   la raíz también en línea recta. En cada paso la pose es la del original, con su mezcla de 4
   fotogramas al cambiar de animación.
+- **Entre dos pasos se interpolan también** los objetos del escenario (las puertas que se mueven, el
+  objeto que gira, la ametralladora fija con su retroceso), en posición y en cada ángulo por el camino
+  corto, y las granadas y los cohetes en vuelo, en línea recta desde donde estaban al empezar el paso
+  (la granada gira con la vida que le quedaba). Sin un paso nuevo (en la pausa, o en red mientras no
+  llegan) no hay nada entre lo que interpolar: se dibuja el estado del último paso.
 - **La pose de los soldados y perros se calcula en cada paso**, se vean o no. En el original
   `Obj_PoseSkeleton` solo corre al dibujar, así que una mezcla que arranca fuera de la vista parte de
   la última pose dibujada, que puede ser de hace muchos pasos; aquí parte de la del paso anterior. El
@@ -124,16 +132,28 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   polvo de los impactos (`DustPuff_Add`), que en el original salen del `rand` común. El humo, el
   estallido y la luz del V2, en cambio, corren en la simulación con el de la partida, como en el
   original.
-- **El jugador se mueve antes que los soldados.** En `Obj_UpdateAll` los soldados, que se crean
-  después de la cámara y entran en la lista delante del jugador (`ObjList_InsertAfterCamera`), se
-  actualizan antes que él. Aquí cada paso mueve primero a los jugadores (su arma incluida) y después
-  a los soldados; los proyectiles de los jugadores (`Player_UseWeapon`) sí se crean después de los
-  soldados, así que los números al azar del disparo salen en el mismo orden que en el original, y
-  solo cambia el de los que gastan la animación del arma y la cámara de la muerte.
+- **El jugador se mueve antes que los soldados.** En `Obj_UpdateAll` hay una sola lista: la cámara,
+  los objetos del más nuevo al más viejo (todos entran tras la cámara, `ObjList_InsertAfterCamera`),
+  la escena, el jugador y los proyectiles. Aquí se va por clases: primero los jugadores (su arma
+  incluida), luego los soldados y los perros y luego los objetos del escenario, estos dos del más
+  nuevo al más viejo como en la lista, pero sin mezclarse entre ellos. Los soldados y los perros ven a
+  los jugadores como estaban al empezar el paso, que es como los ven en el original, donde el jugador
+  se mueve después. Los proyectiles de los jugadores (`Player_UseWeapon`) sí se crean después de los
+  soldados, así que los números al azar del disparo salen en el mismo orden que en el original; cambia
+  el de los que gastan la animación del arma y la cámara de la muerte, y el de un soldado frente a un
+  objeto del escenario más nuevo que él.
+- **Borrado inmediato y huecos de la tabla.** El original marca el objeto borrado y vacía su hueco
+  en el tiempo libre del fotograma (`Handle_MarkForDelete`, `Handle_DeleteMarked`); hasta entonces su
+  handle aún da el objeto. Los huecos nuevos van al final hasta 0x100 y luego al primero libre, con
+  una generación global. Aquí se borra en el acto, cada alta va al primer hueco libre y la generación
+  es de cada hueco. Con huecos reutilizados, lo que recorre la tabla en orden (el avance de las
+  animaciones sueltas, lo que sueltan los muertos) va en otro orden que el de creación; el original
+  se quedaba sin handles válidos a partir del objeto 65 536 creado en un nivel, y aquí no.
 - **Semilla de la grabación.** El original siembra una vez con `srand(g_TitleCount)` en `Shell_Init`,
   un número que depende de lo pulsado en los menús, y el estado sigue corriendo entre niveles. Aquí
   cada partida empieza con la semilla de su arranque (`--semilla`, 1 por defecto) y la grabación la
-  guarda.
+  guarda; desde ahí, como en el original, el estado sigue corriendo en la vida nueva y al pasar de
+  nivel.
 - **Nada depende del tiempo de CPU.** El original hace en el tiempo libre de cada fotograma
   (`Frame_IdleWork`) el trabajo que le da tiempo: mensajes, cola de entidades, carga de
   compartimentos; y `MSG_TICK` de los guiones cuenta interrupciones de VSync (`g_VSyncTicks`). Aquí
@@ -183,9 +203,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   planta (la distancia aproximada de `inl_ApproxLen2`) los dos se separan por igual, más cuanto más
   cerca, hasta 50 por eje, sin frenarse. Lo resuelve el primero de cada pareja, como allí el jugador 1.
   Con los dos a menos de 1 en planta el original divide por 0; aquí la distancia cuenta como 1.
-- **Sin plataformas que lleven.** `Obj_Collide` solo da si el objeto queda sobre algo o en el suelo:
-  ni `ST_HIT_WALL` ni el viaje encima de otro objeto (`RIDE_*`, `hParent`), que en los niveles no se
-  ha visto usar con el jugador.
+- **Las plataformas solo llevan al jugador.** `Obj_Collide` solo da si el objeto queda sobre algo o en
+  el suelo, sin `ST_HIT_WALL`. El jugador que en la pasada de choques queda encima de la caja de un
+  objeto va con él (`RIDE_ON`, `hParent`): cuando el objeto se mueve o gira, el jugador se mueve lo
+  mismo y lo que lo lleva el giro alrededor de donde estaba el objeto (`RotMatrix`); su guiñada no
+  gira, porque su mando la rehace. Como el jugador se mueve antes que los objetos, el arrastre se suma
+  a su posición después de moverse, sin los choques con el escenario de `Obj_Move`: los arregla la
+  pasada de choques. Los soldados y los perros no van encima de nada.
 - **`VectorNormalSS`** (libgte) sale en el original de una tabla; aquí, de la raíz entera. El empuje
   del jugador contra un soldado o un perro puede diferir en una unidad.
 - **Modo vuelo.** Un modo de desarrollo que no está en el original (V): sin gravedad ni choques, a 24
