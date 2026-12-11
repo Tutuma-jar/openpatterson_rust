@@ -104,6 +104,10 @@ pub struct DefArma {
     pub sonido_guardar: [i16; 2],
     /// Las piezas de golpe del jugador con esta arma en la mano (las del modelo del arma).
     pub partes: Vec<ParteJugador>,
+    /// En las granadas, de dónde sale en cada fotograma de cada animación del modelo: el punto
+    /// `throwPoint[1]` en los ejes de la articulación `throwJoint2` (`Player_ThrowGrenade`), en el
+    /// espacio del modelo. Vacío si el modelo no tiene esqueleto: sale del ojo.
+    pub mano: Vec<Vec<[i16; 3]>>,
 }
 
 /// Una pieza de golpe del jugador (`ObjPart` del modelo del arma): fija respecto a sus pies o a la
@@ -763,6 +767,7 @@ pub(crate) mod pruebas {
             sonido_recarga: [-1, -1],
             sonido_guardar: [-1, -1],
             sonido_sacar: [-1, -1],
+            mano: Vec::new(),
             partes: vec![
                 ParteJugador {
                     clase: 7,

@@ -1085,3 +1085,70 @@ fn la_mira_frena_sobre_un_soldado() {
     }
     assert_eq!(vistas, [sim::jugador::bajo_mira::ENEMIGO, 0, 0]);
 }
+
+/// En 1_1 la granada del jugador sale de la mano (`throwPoint` del modelo de la granada), no del ojo.
+#[test]
+fn la_granada_sale_de_la_mano() {
+    use sim::armas::tipo;
+    use sim::proyectil::Clase;
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let r = esc
+        .armas
+        .iter()
+        .position(|d| d.tipo == tipo::GRANADA)
+        .expect("la granada");
+    assert!(
+        esc.armas[r].mano.iter().flatten().any(|p| *p != [0; 3]),
+        "sin mano"
+    );
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: false,
+    };
+    let mut m = partida::crear(&nivel, &a);
+    m.paso(&esc, &[Comando::default()]);
+    m.jugadores[0].armas.municion[r] = 2;
+    let c = Comando {
+        acciones: accion::ENFUNDAR,
+        ..Comando::default()
+    };
+    m.paso(&esc, &[c]);
+    for _ in 0..40 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    assert_eq!(usize::from(m.jugadores[0].armas.ranura), r);
+    let mut salida = None;
+    for t in 0..120 {
+        let c = Comando {
+            acciones: if t < 15 { accion::DISPARAR } else { 0 },
+            ..Comando::default()
+        };
+        let j = &m.jugadores[0];
+        let e = m.entidades.get(j.entidad).expect("su entidad");
+        let ojo = [e.pos.x.0 >> 16, (e.pos.y.0 >> 16) + j.ojo, e.pos.z.0 >> 16];
+        m.paso(&esc, &[c]);
+        if let Some(p) = m.proyectiles.iter().find(|p| p.clase == Clase::Granada) {
+            salida = Some((ojo, p.previo));
+            break;
+        }
+    }
+    let (ojo, p) = salida.expect("no ha salido la granada");
+    let d: Vec<i32> = (0..3)
+        .map(|k| [p.x.0, p.y.0, p.z.0][k] / 65536 - ojo[k])
+        .collect();
+    // La mano del modelo está a unas 336 por delante del ojo y 65 por debajo (el modelo se ve
+    // proyectado a 0x85, no a 0x190).
+    let largo = d.iter().map(|c| c * c).sum::<i32>();
+    assert!((300 * 300..380 * 380).contains(&largo), "{d:?}");
+    assert!((40..90).contains(&d[1]), "{d:?}");
+}

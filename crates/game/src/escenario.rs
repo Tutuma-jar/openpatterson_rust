@@ -431,6 +431,63 @@ pub fn camara(nivel: &Nivel) -> Option<ModeloCamara> {
     })
 }
 
+/// De dónde sale la granada en cada fotograma de cada animación del modelo del arma
+/// (`Player_ThrowGrenade`: `Obj_JointPos` de `throwJoint2` con `throwPoint[1]`), en el espacio del
+/// modelo. Vacío sin esqueleto.
+fn mano(bsd: &Bsd, def: &ObjDef) -> Vec<Vec<[i16; 3]>> {
+    use assets::bsd::pose::{frame_pose, quat_matrix, skin};
+    if def.anim_file.is_none() || !crate::nivel::tiene_esqueleto(def) {
+        return Vec::new();
+    }
+    let (Some(huesos), Some(set)) = (
+        def.bones,
+        def.skin_verts.and_then(|i| bsd.skin_vert_sets.get(i)),
+    ) else {
+        return Vec::new();
+    };
+    let j = usize::try_from(def.throw_joint2).unwrap_or(usize::MAX);
+    let v = def.throw_point[1];
+    let v = [v[0], v[1], v[2]].map(i32::from);
+    let n = def.anim.as_ref().map_or(0, Vec::len);
+    (0..n)
+        .map(|a| {
+            let pa = def
+                .anim
+                .as_ref()
+                .and_then(|x| x.get(a).copied().flatten())
+                .and_then(|i| bsd.anims.get(i));
+            let Some(pa) = pa else {
+                return Vec::new();
+            };
+            let frames = pa.frames(&bsd.anim_keys);
+            (0..frames.len())
+                .map(|f| {
+                    let k = &frames[f];
+                    let Some(pose) = frame_pose(frames, f) else {
+                        return [0; 3];
+                    };
+                    let s = skin(
+                        &bsd.bones,
+                        huesos,
+                        &pose,
+                        [k.root.x, k.root.y, k.root.z],
+                        set,
+                    );
+                    let (Some(p), Some(&q)) = (s.joints.get(j).copied().flatten(), pose.get(j))
+                    else {
+                        return [0; 3];
+                    };
+                    let m = quat_matrix(q);
+                    std::array::from_fn(|r| {
+                        let g: i32 = (0..3).map(|c| m[r][c] * v[c]).sum();
+                        (((i32::from(p[r]) << 12).wrapping_add(g)) >> 12) as i16
+                    })
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// El fotograma `frame` de la animación `anim` de un personaje.
 fn foto(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Foto {
     use assets::bsd::pose::{frame_pose, quat_matrix, skin};
@@ -703,6 +760,13 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                         offset: [p.offset[0], p.offset[1], p.offset[2]],
                     })
                     .collect(),
+                mano: if k == usize::from(sim::armas::tipo::GRANADA)
+                    || k == usize::from(sim::armas::tipo::GRANADA_ALEMANA)
+                {
+                    mano(bsd, d)
+                } else {
+                    Vec::new()
+                },
             })
         })
         .collect()

@@ -620,7 +620,8 @@ impl Mundo {
 
     /// Crea los proyectiles de lo que sale del arma del jugador `i` (`Player_Fire`,
     /// `Player_ThrowGrenade`, las creadoras de `projectile.c`). Salen del ojo: las balas hacia la mira
-    /// (`Projectile_AimFromCamera`), con el retroceso; granadas y cohetes con su giro.
+    /// (`Projectile_AimFromCamera`), con el retroceso; el cohete con su giro. La granada, de la mano
+    /// (`throwPoint`) con el giro del jugador.
     pub(crate) fn disparar(&mut self, esc: &Escenario, i: usize, d: Disparo) {
         let Some(j) = self.jugadores.get(i) else {
             return;
@@ -635,6 +636,14 @@ impl Mundo {
         // Las balas van hacia la mira; las granadas y los cohetes, con la vista.
         let (guinada_mira, cabeceo_mira) = angulos_mira(j, e);
         let zoom = j.armas.zoom;
+        // De dónde sale la granada con la pose del arma de ahora.
+        let mano = j.armas.arma(&esc.armas).and_then(|a| {
+            let pose = j.armas.anim.pose;
+            let f = a.mano.get(usize::try_from(pose.anim).ok()?)?;
+            f.get(usize::try_from(pose.fotograma).ok()?).copied()
+        });
+        let (pos_jugador, suelo) = (e.pos, j.suelo_y);
+        let ojo_alto = j.ojo;
         let tirador = Tirador::Jugador(i as u8);
         let r = &mut self.rand;
         let mut nuevos = Vec::new();
@@ -663,6 +672,14 @@ impl Mundo {
                 p.vida = VIDA_GRANADA;
                 p.espoleta = ESPOLETA;
                 p.gravedad = GRAVEDAD_GRANADA;
+                if let Some(m) = mano {
+                    // `RenderObj_JointToWorld`: con la matriz del jugador y a la altura del ojo.
+                    let g = girar(&rot_yxz([cabeceo, guinada, 0]), m);
+                    let u = unidades(pos_jugador);
+                    let q = [u[0] + g[0], u[1] + g[1] + ojo_alto, u[2] + g[2]];
+                    p.pos = Vec3Fx::de_unidades(q.map(|c| c as i16));
+                    p.previo = p.pos;
+                }
                 nuevos.push(p);
             }
             tipo::ESCOPETA => {
@@ -708,6 +725,12 @@ impl Mundo {
         );
         let mira = rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
         let hasta = distancia_xz(unidades(ojo), mira);
+        if mano.is_some()
+            && let Some(p) = nuevos.iter_mut().find(|p| p.clase == Clase::Granada)
+        {
+            let objetivos = self.objetivos(esc);
+            colocar_granada(esc, &objetivos, p, pos_jugador, suelo, guinada, cabeceo);
+        }
         for mut p in nuevos {
             if p.clase != Clase::Granada && p.clase != Clase::Cohete {
                 let rapidez = largo(unidades_vel(p.vel)).max(1);
@@ -1572,6 +1595,46 @@ fn tipo_de(p: &Proyectil) -> i32 {
 }
 
 /// El punto del tramo de `desde` a `hasta` más cercano a `c` (unidades): donde el proyectil toca la
+/// `Player_ThrowGrenade` tras crear la granada en la mano: que no nazca bajo el suelo (a 0x20 sobre
+/// él, con la subida limitada a 0x37), ni detrás de una pared (se traza de la mano hacia atrás tanto
+/// como la mano dista del cuerpo y, si choca, se pone 5/1024 del eje más atrás del choque) ni al otro
+/// lado de alguien (si hay alguien entre ese punto de atrás y la mano, empieza en el de atrás).
+fn colocar_granada(
+    esc: &Escenario,
+    objetivos: &[Objetivo],
+    p: &mut Proyectil,
+    cuerpo: Vec3Fx,
+    suelo: Fx,
+    guinada: i32,
+    cabeceo: i32,
+) {
+    let bajo_suelo = |p: &mut Proyectil| {
+        if suelo.0 < p.pos.y.0 {
+            p.pos.y = Fx(suelo.0 - 0x20_0000);
+            true
+        } else {
+            false
+        }
+    };
+    if bajo_suelo(p) && p.vel.y.0 > 0x37_0000 {
+        p.vel.y = Fx(0x37_0000);
+    }
+    let dir = direccion(guinada, cabeceo);
+    let (a, b) = (unidades(p.pos), unidades(cuerpo));
+    let (dx, dz) = ((a[0] - b[0]).abs(), (a[2] - b[2]).abs());
+    let dist = dx.max(dz) + (dx.min(dz) >> 2);
+    let atras = mas(p.pos, dir.map(|c| ((-c * dist) >> 12) << 16));
+    if let Some(c) = rayo::mundo(esc, p.pos, atras) {
+        let q: [i32; 3] = std::array::from_fn(|k| i32::from(c.punto[k]) + ((-dir[k] * 5) >> 10));
+        p.pos = Vec3Fx::de_unidades(q.map(|c| c as i16));
+        bajo_suelo(p);
+    }
+    p.previo = atras;
+    if trazar(objetivos, atras, p.pos, p.tirador, Clase::Granada).is_some() {
+        p.pos = atras;
+    }
+}
+
 /// pieza.
 fn mas_cercano(desde: Vec3Fx, hasta: Vec3Fx, c: [i32; 3]) -> Vec3Fx {
     let a = unidades(desde).map(i64::from);

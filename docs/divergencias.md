@@ -122,7 +122,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   tras rebotar, más los 2 de `Obj_Move`, hasta 75 por paso), rebota en el triángulo que toca perdiendo
   un tercio y rueda (al menos a 30 por paso al empezar, a la mitad si choca rodando) frenando por el
   suelo, pero en línea recta con su velocidad, sin el rumbo y el reparto de `Obj_Move` entre paredes y
-  suelo. Estalla a los 90 pasos (`Player_ThrowGrenade`) o si toca a alguien.
+  suelo. Estalla a los 90 pasos (`Player_ThrowGrenade`) o si toca a alguien. La del jugador sale de
+  la mano como en el original (`throwPoint` del modelo, unas 336 por delante del ojo, traída hacia el
+  cuerpo si hay pared en medio), pero con la pose del arma de la simulación en ese paso, no con la
+  del último dibujo.
 - **Los soldados no ven las granadas.** Una granada que rueda avisa en el original a los soldados y
   perros a menos de 1200 (`REQ_GRENADE_NEAR`) y pide al más cercano tirarse al suelo o cogerla; sus
   programas de animación la cogen, la devuelven o la sueltan (`Grenade_HandleRequests`). Aquí la
