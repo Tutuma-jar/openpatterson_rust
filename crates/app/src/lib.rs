@@ -106,6 +106,10 @@ struct Escena {
     /// al enseñarlo, y si lo enseñaba la simulación en el último paso.
     marcador: Vec<String>,
     marcador_sim: bool,
+    /// Dónde estaba y cómo estaba girado cada objeto del escenario al empezar el último paso, para
+    /// dibujarlo a medio camino entre ese paso y el actual (como los personajes). Se vacía al
+    /// cambiar de mundo.
+    objetos_antes: Vec<(sim::entidad::Handle, sim::fijo::Vec3Fx, [Angulo; 3])>,
 }
 
 impl Escena {
@@ -253,6 +257,9 @@ pub struct Visor {
     shell: Option<shell::ShellApp>,
     /// El resultado del nivel ganado, mientras se ve la pantalla de fin.
     ganado: Option<game::partida::ResultadoNivel>,
+    /// El último paso de la aplicación no avanzó el mundo (pausa, o en red sin pasos que llegaran):
+    /// no hay nada entre lo que interpolar y se dibuja el estado del último paso.
+    quieto: bool,
     #[cfg(not(target_arch = "wasm32"))]
     captura: Option<String>,
 }
@@ -465,13 +472,31 @@ const MODELOS_PROYECTIL: [u32; 3] = [0x55A5_1DAB, 0x6128_2777, 0x9EED_43D5];
 /// El giro con que se ve una granada en vuelo. El original le da un giro al azar al lanzarla
 /// (`spinVel`), que no está en la simulación: aquí da vueltas a ritmo fijo mientras vuela y se queda
 /// quieta al rodar.
-fn giro_granada(p: &sim::proyectil::Proyectil) -> [i16; 3] {
+fn giro_granada(p: &sim::proyectil::Proyectil, alpha: f32) -> [i16; 3] {
+    // En el paso anterior le quedaba un paso más de vida.
     let x = if p.rodando {
         0
     } else {
-        (p.vida as i32 * 400) & 0xFFF
+        ((f32::from(p.vida) + 1.0 - alpha) * 400.0) as i32 & 0xFFF
     };
     [x as i16, 0, 0]
+}
+
+/// El punto a `alpha` del camino de `a` a `b`, en unidades.
+fn entre(a: sim::fijo::Vec3Fx, b: sim::fijo::Vec3Fx, alpha: f32) -> Vec3 {
+    Vec3::from(a.to_f32()).lerp(Vec3::from(b.to_f32()), alpha)
+}
+
+/// El ángulo a `alpha` del camino corto de `a` a `b`, en unidades de 4096 por vuelta.
+fn giro_entre(a: Angulo, b: Angulo, alpha: f32) -> i16 {
+    let (a, b) = (a.unidades(), b.unidades());
+    let d = (b - a + 2048).rem_euclid(4096) - 2048;
+    (a as f32 + d as f32 * alpha).round() as i32 as i16
+}
+
+/// `obj_matrix` con la posición en coma flotante: para lo que se dibuja entre dos pasos.
+fn en_sitio(pos: Vec3, rot: [i16; 3], scale: [i32; 3]) -> Mat4 {
+    Mat4::from_translation(pos) * render::escena::obj_matrix([0; 3], rot, scale)
 }
 
 /// El rumbo de una velocidad (`Vec_AnglesTo`): guiñada y cabeceo, en unidades de 4096 por vuelta.
@@ -696,6 +721,7 @@ impl Visor {
             nombres,
             marcador: Vec::new(),
             marcador_sim: false,
+            objetos_antes: Vec::new(),
         });
         if let Some(e) = &mut self.escena {
             e.texturas = vec![0; e.escenario.texturas.len()];
@@ -828,6 +854,16 @@ impl Visor {
     /// Un paso de la simulación con los comandos `c` (uno por jugador), y lo que cambia en la GPU.
     fn avanzar(&mut self, c: &[Comando]) {
         let Some(e) = &mut self.escena else { return };
+        self.quieto = false;
+        e.objetos_antes = e
+            .mundo
+            .objetos
+            .iter()
+            .filter_map(|o| {
+                let en = e.mundo.entidades.get(o.entidad)?;
+                Some((o.entidad, en.pos, en.rot))
+            })
+            .collect();
         let antes = e
             .mundo
             .entidades
@@ -1021,6 +1057,7 @@ impl Visor {
                 &id_antes,
                 &esc_antes,
             );
+            e.objetos_antes.clear();
             let gpu = self.renderer.gpu();
             e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
             e.sync_texturas(gpu);
@@ -1047,6 +1084,7 @@ impl Visor {
             &self.sesion.grabacion.arranque,
             &e.mundo,
         );
+        e.objetos_antes.clear();
         self.sonidos.callar();
         e.efectos.reiniciar();
         e.negro = NEGRO_VIDA;
@@ -1507,20 +1545,20 @@ impl Visor {
                 let centro = model.transform_point3(Vec3::from(centro.map(f32::from)));
                 vista(centro, radio as f32).then_some(Draw { mesh, model })
             });
+        // A medio camino entre donde estaban al empezar el paso y donde están.
         let proyectiles = e.mundo.proyectiles.iter().filter_map(|p| {
             let (i, rot) = match p.clase {
                 Clase::Granada if p.arma == sim::armas::tipo::GRANADA_ALEMANA => {
-                    (1, giro_granada(p))
+                    (1, giro_granada(p, alpha))
                 }
-                Clase::Granada => (0, giro_granada(p)),
+                Clase::Granada => (0, giro_granada(p, alpha)),
                 Clase::Cohete => (2, rumbo(p.vel)),
                 Clase::Bala | Clase::Perdigon => return None,
             };
             let (mesh, scale) = e.proyectiles[i]?;
-            let pos = [p.pos.x, p.pos.y, p.pos.z].map(|c| c.entero() as i16);
             Some(Draw {
                 mesh,
-                model: render::escena::obj_matrix(pos, rot, scale),
+                model: en_sitio(entre(p.previo, p.pos, alpha), rot, scale),
             })
         });
         let sky = e.sky.iter().flat_map(|s| s.meshes()).map(|mesh| Draw {
@@ -1543,8 +1581,17 @@ impl Visor {
                     let Some(en) = e.mundo.entidades.get(h) else {
                         return ver(d);
                     };
-                    let mut pos = [en.pos.x, en.pos.y, en.pos.z].map(|c| c.entero() as i16);
-                    let mut rot = en.rot.map(|r| r.unidades() as i16);
+                    // A medio camino entre el paso anterior y este, como los personajes.
+                    let (mut pos, mut rot) = match e.objetos_antes.iter().find(|a| a.0 == h) {
+                        Some(&(_, p, r)) => (
+                            entre(p, en.pos, alpha),
+                            std::array::from_fn(|n| giro_entre(r[n], en.rot[n], alpha)),
+                        ),
+                        None => (
+                            Vec3::from(en.pos.to_f32()),
+                            en.rot.map(|r| r.unidades() as i16),
+                        ),
+                    };
                     // La ametralladora fija, con el retroceso del disparo (`FixedGun_Draw`): hacia atrás en
                     // su eje, torcida en los dos giros y sin alabeo.
                     if let Some(a) = e
@@ -1561,17 +1608,17 @@ impl Visor {
                         })
                     {
                         use sim::arma_fija::gvar;
-                        let atras =
-                            render::escena::obj_matrix(pos, rot, [0x1_0000; 3]).transform_point3(
-                                Vec3::new(0.0, 0.0, a.vars[gvar::RETROCESO_Z] as f32),
-                            );
-                        pos = atras.to_array().map(|c| c.round() as i16);
+                        pos = en_sitio(pos, rot, [0x1_0000; 3]).transform_point3(Vec3::new(
+                            0.0,
+                            0.0,
+                            a.vars[gvar::RETROCESO_Z] as f32,
+                        ));
                         rot[0] = rot[0].wrapping_add(a.vars[gvar::RETROCESO_X] as i16);
                         rot[1] = rot[1].wrapping_add(a.vars[gvar::RETROCESO_Y] as i16);
                         rot[2] = 0;
                     }
                     ver(Draw {
-                        model: render::escena::obj_matrix(pos, rot, scale),
+                        model: en_sitio(pos, rot, scale),
                         ..d
                     })
                 }),
@@ -1767,6 +1814,7 @@ impl App for Visor {
             pausa: None,
             shell: None,
             ganado: None,
+            quieto: false,
             #[cfg(not(target_arch = "wasm32"))]
             captura: platform::arg("captura").filter(|p| !p.is_empty()),
         };
@@ -1849,6 +1897,8 @@ impl App for Visor {
 
     fn tick(&mut self, input: &Input) {
         self.prev = self.camera;
+        // Lo vuelve a `false` [`Self::avanzar`] si el mundo da un paso.
+        self.quieto = true;
         // `PadRead`: la cuenta de la vibración, cada paso.
         let (pequeno, grande) = self.vibrador.paso();
         platform::mando::motores(pequeno, grande);
@@ -2075,6 +2125,9 @@ impl App for Visor {
         // Mientras se apaga, la imagen del juego queda quieta.
         let (alpha, apagado) = match self.pantalla {
             Pantalla::Apagando { vsync, .. } => (1.0, Some(brillo_apagado(vsync, alpha))),
+            // Sin paso nuevo (en la pausa, o en red sin pasos), el último estado tal cual: si no, lo
+            // interpolado volvería al paso anterior cada vez que el reloj diera la vuelta.
+            _ if self.quieto => (1.0, None),
             _ => (alpha, None),
         };
         #[cfg(not(target_arch = "wasm32"))]
