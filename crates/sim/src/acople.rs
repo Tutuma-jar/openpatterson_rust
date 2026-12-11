@@ -8,7 +8,7 @@ use crate::escenario::{Escenario, Foto, Suelta};
 use crate::fijo::Vec3Fx;
 use crate::gte::{Matriz, girar, rot_yxz};
 use crate::rand::Rand;
-use crate::trig::{isqrt, ratan2};
+use crate::trig::{raiz12, ratan2};
 
 /// `ATT_*`.
 pub mod att {
@@ -120,7 +120,8 @@ impl Acople {
         // La traspuesta.
         let m = |r: usize, c: usize| self.m[c][r];
         let s = ((m(1, 1) * m(1, 1)) >> 12) + ((m(0, 1) * m(0, 1)) >> 12);
-        let len = isqrt(u64::from(s.max(0) as u32) << 12) as i32;
+        // `SquareRoot12`.
+        let len = raiz12(s);
         if len != 0 {
             [
                 ratan2(-m(2, 1), len) << 16,

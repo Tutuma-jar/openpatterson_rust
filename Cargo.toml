@@ -14,6 +14,7 @@ render = { path = "crates/render" }
 disc = { path = "crates/disc" }
 assets = { path = "crates/assets" }
 sim = { path = "crates/sim" }
+libgte = { path = "crates/libgte" }
 game = { path = "crates/game" }
 net = { path = "crates/net" }
 

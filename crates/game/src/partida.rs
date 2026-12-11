@@ -5,6 +5,7 @@ use sim::colores::{ColorAnimado, ColoresAnimados, PLAZAS};
 use sim::entidad::{Anim, Animacion, Entidad};
 use sim::escenario::Escenario;
 use sim::fijo::{Angulo, Fx, Vec3Fx};
+use sim::rand::Rand;
 use sim::{Arranque, Inicio, Mundo};
 
 use crate::nivel::{self, EYE_HEIGHT, Nivel};
@@ -26,7 +27,14 @@ pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
 
 /// [`crear`] con el escenario ya hecho.
 pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
+    crear_seguido(nivel, esc, a, Rand::new(a.semilla))
+}
+
+/// [`crear_con`] con el generador `rand` en el estado en que lo dejó el mundo anterior: el original
+/// siembra una sola vez (`srand` en `Shell_Init`) y el estado sigue corriendo entre vidas y niveles.
+fn crear_seguido(nivel: &Nivel, esc: &Escenario, a: &Arranque, rand: Rand) -> Mundo {
     let mut m = Mundo::new(a.semilla);
+    m.rand = rand;
     m.configurar_partida(esc, &a.partida);
     for j in 0..usize::from(a.jugadores.max(1)) {
         let mut inicio = inicio(nivel, j);
@@ -187,7 +195,7 @@ fn colores(scene: &SceneDef) -> Option<ColoresAnimados> {
 
 /// El mundo de `nivel` tras ganar el anterior, `antes` (del nivel `id_antes`, con el escenario
 /// `esc_antes`): una partida nueva con el arranque `a` y tantos jugadores como había, que sigue
-/// contando los pasos (las huellas de la red van por paso).
+/// contando los pasos (las huellas de la red van por paso) y con el azar donde lo dejó.
 pub fn pasar(
     nivel: &Nivel,
     a: &Arranque,
@@ -215,7 +223,8 @@ pub fn pasar(
         vista: None,
         ..a.clone()
     };
-    let mut m = crear(nivel, &a);
+    let esc = crate::escenario::escenario(nivel);
+    let mut m = crear_seguido(nivel, &esc, &a, antes.rand.clone());
     for (j, d) in m.jugadores.iter_mut().zip(dotaciones) {
         j.dotacion = d;
     }
@@ -235,7 +244,7 @@ pub fn toca_vida_nueva(m: &Mundo) -> bool {
 }
 
 /// La vida nueva (`InitNewLife`): el nivel vuelve a empezar sin recargarlo, con la munición con la que
-/// se entró en él, la salud llena y el paso que seguía.
+/// se entró en él, la salud llena, el paso que seguía y el azar donde lo dejó.
 pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -> Mundo {
     let a = Arranque {
         nivel: nivel.id.clone(),
@@ -243,7 +252,7 @@ pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -
         vista: None,
         ..a.clone()
     };
-    let mut m = crear_con(nivel, esc, &a);
+    let mut m = crear_seguido(nivel, esc, &a, antes.rand.clone());
     for (j, k) in m.jugadores.iter_mut().zip(&antes.jugadores) {
         j.dotacion.clone_from(&k.dotacion);
     }

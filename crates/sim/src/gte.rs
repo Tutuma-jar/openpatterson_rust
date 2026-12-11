@@ -44,6 +44,30 @@ pub(crate) fn rot_yxz(r: [i32; 3]) -> Matriz {
     ]
 }
 
+/// `RotMatrix` de libgte: X · Y · Z con ángulos de 4096 por vuelta, en 4.12, con los mismos redondeos
+/// que [`rot_yxz`].
+pub(crate) fn rot_xyz(r: [i32; 3]) -> Matriz {
+    use crate::trig::{rcos, rsin};
+    let (sx, cx) = (rsin(r[0]), rcos(r[0]));
+    let (sy, cy) = (rsin(r[1]), rcos(r[1]));
+    let (sz, cz) = (rsin(r[2]), rcos(r[2]));
+    let t = (sx * sy) >> 12;
+    let u = (cx * sy) >> 12;
+    [
+        [(cy * cz) >> 12, -(cy * sz) >> 12, sy],
+        [
+            (t * cz + cx * sz) >> 12,
+            (cx * cz - t * sz) >> 12,
+            -(sx * cy) >> 12,
+        ],
+        [
+            (sx * sz - u * cz) >> 12,
+            (u * sz + sx * cz) >> 12,
+            (cx * cy) >> 12,
+        ],
+    ]
+}
+
 /// `rtv0` (`MVMVA` con desplazamiento de 12, sin traslación): MAC1–3 leídos como 32 bits.
 pub(crate) fn girar(m: &Matriz, v: [i16; 3]) -> [i32; 3] {
     m.map(|f| {

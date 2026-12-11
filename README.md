@@ -83,6 +83,7 @@ crates/
   disc/       lectura de la imagen del disco (sectores, ISO9660, XA/STR)
   assets/     formatos del juego: texturas, modelos, esqueletos, mapas, sonidos, guiones, textos
   render/     renderer wgpu: mundo, modelos, sprites, cielo, niebla, HUD
+  libgte/     trigonometría y raíces de libgte solo con enteros (de la simulación y las poses)
   sim/        núcleo determinista: matemáticas de punto fijo, entidades, colisiones, aleatoriedad
   game/       jugabilidad: jugador, armas, IA, misiones, menús
   net/        multijugador: protocolo, servidor y cliente del lockstep (sin red ni reloj)
@@ -381,8 +382,8 @@ tardías y plazas heredadas acaban con el mismo mundo) y con un servidor WebSock
 (`platform::red`).
 
 Con `OPENPATTERSON_DISC=<imagen>.cue`, `cargo test --release` también pasa todos los archivos del
-disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s), compara la tabla de senos con la del
-SLUS (`crates/sim/tests/disco.rs`), crea y avanza la partida de los 24 niveles de la campaña y
+disco por sus parsers (`crates/assets/tests/disco.rs`, unos 40 s), compara las tablas de senos y de raíces con
+las del SLUS (`crates/sim/tests/disco.rs`), crea y avanza la partida de los 24 niveles de la campaña y
 reproduce las grabaciones de `grabaciones/`, recorre los volúmenes de los guiones de cada nivel de la
 campaña (y rompe sus objetos) hasta ganarlo y mata a un soldado oyendo los disparos (`crates/game/tests/disco.rs`), y lo dibuja sin ventana
 desde su punto de inicio (`crates/app`). La ruta tiene que ser absoluta: las pruebas se

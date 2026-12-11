@@ -2,6 +2,9 @@
 //! matriz de cada cuaternión (`Quat_ToMatrix`) y vértices de cada hueso (`Skin_TransformBones`,
 //! `src/main/skin_asm.h`), en el mismo punto fijo que el original.
 
+// `rsin`, `ratan2` y `SquareRoot12` de libgte, solo con enteros: los mismos que la simulación.
+use libgte::{raiz12 as sqrt12, ratan2, rsin};
+
 use super::{Bone, PoseFrame, Quat, SkinVertSet};
 
 /// Por debajo de este `1 − coseno` (4.12) entre dos cuaterniones la interpolación es lineal
@@ -17,25 +20,6 @@ pub type Matrix = [[i32; 3]; 3];
 
 /// La identidad en 4.12.
 pub const IDENTITY: Matrix = [[0x1000, 0, 0], [0, 0x1000, 0], [0, 0, 0x1000]];
-
-/// `rsin` de libgte: seno en 4.12 de un ángulo de 4096 por vuelta. La original sale de una tabla; aquí
-/// se calcula y se redondea (la diferencia, si la hay, es de una unidad).
-fn rsin(a: i32) -> i32 {
-    ((f64::from(a) * std::f64::consts::TAU / 4096.0).sin() * 4096.0).round() as i32
-}
-
-/// `ratan2` de libgte: ángulo de (x, y) en 4096 por vuelta (calculado, como [`rsin`]).
-fn ratan2(y: i32, x: i32) -> i32 {
-    (f64::from(y).atan2(f64::from(x)) * 2048.0 / std::f64::consts::PI).round() as i32
-}
-
-/// `SquareRoot12` de libgte: raíz cuadrada de un 4.12 en 4.12 (calculada, como [`rsin`]).
-fn sqrt12(x: i32) -> i32 {
-    if x <= 0 {
-        return 0;
-    }
-    ((i64::from(x) << 12) as f64).sqrt() as i32
-}
 
 /// Interpola `quarters` cuartos (1, 2 o 3) del camino de `a` a `b`, como `inl_SlerpQuarter`,
 /// `inl_SlerpHalf` e `inl_Slerp3Quarters` (`pose.c`): por el camino corto, lineal si están muy cerca y,

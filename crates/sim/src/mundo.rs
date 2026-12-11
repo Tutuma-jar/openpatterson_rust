@@ -165,6 +165,9 @@ impl Mundo {
         let mut usar = Vec::with_capacity(self.jugadores.len());
         let varios = self.jugadores.len() > 1;
         let mut sucesos = Vec::new();
+        // Los soldados y los perros, que en el original se mueven antes que el jugador, lo ven como
+        // estaba al empezar el paso.
+        let jugadores_antes = self.otros_jugadores(esc);
         for i in 0..self.jugadores.len() {
             let original = comandos.get(i).copied().unwrap_or_default();
             // Los mandos cambiados por un potenciador; la burla lee la cruceta sin cambiar.
@@ -308,7 +311,7 @@ impl Mundo {
             self.disparadores(esc, h, pos, true);
         }
         self.paso_alarma(esc);
-        self.paso_enemigos(esc);
+        self.paso_enemigos(esc, &jugadores_antes);
         self.paso_objetos(esc);
         self.choques(esc, &antes);
         self.montar(esc, &usar);
@@ -386,6 +389,17 @@ impl Mundo {
                 }
             }
         }
+        // De quién es cada caja: sobre la de un objeto, el jugador pasa a ir con él (`hParent`).
+        let duenos: Vec<Option<Handle>> = cajas
+            .iter()
+            .map(|c| {
+                let d = c.objeto?;
+                self.objetos.iter().find(|o| o.def == d).map(|o| o.entidad)
+            })
+            .collect();
+        for j in &mut self.jugadores {
+            j.padre = None;
+        }
         for i in 0..self.jugadores.len() {
             let Some((centro, _)) = datos[i] else {
                 continue;
@@ -423,8 +437,12 @@ impl Mundo {
             let Some(e) = self.entidades.get_mut(j.entidad) else {
                 continue;
             };
-            for caja in &cajas {
+            for (caja, dueno) in cajas.iter().zip(&duenos) {
+                let estaba = j.sobre;
                 objetos::chocar(caja, j, e, centro, antes[i]);
+                if !estaba && j.sobre {
+                    j.padre = *dueno;
+                }
             }
         }
         // `Enemy_OnTouch` de los soldados y los perros con las cajas de los objetos.
@@ -502,10 +520,12 @@ impl Mundo {
 
     /// Los objetos del escenario que animan (`AnimProp_Update`, `SolidProp_Update`, `V2_Update`…): sus
     /// disparadores y un paso de su programa.
+    /// Del más nuevo al más viejo, como en la lista del original (`ObjList_InsertAfterCamera`).
     fn paso_objetos(&mut self, esc: &Escenario) {
         let hs: Vec<Handle> = self
             .objetos
             .iter()
+            .rev()
             .filter(|o| {
                 o.anim.is_some() && esc.objetos.get(usize::from(o.def)).is_some_and(|d| d.anima)
             })
@@ -579,11 +599,12 @@ impl Mundo {
         if !esc.objetos.get(usize::from(o.def)).is_some_and(|d| d.mueve) {
             return;
         }
-        let (giro, mut vel) = (o.giro, o.vel);
+        let (giro, mut vel, h) = (o.giro, o.vel, o.entidad);
         vel[2] = o.rapidez;
-        let Some(e) = self.entidades.get_mut(o.entidad) else {
+        let Some(e) = self.entidades.get_mut(h) else {
             return;
         };
+        let (pos_antes, rot_antes) = (e.pos, e.rot);
         for n in 0..3 {
             e.rot[n] = Angulo(e.rot[n].0.wrapping_add(giro[n]));
         }
@@ -594,6 +615,53 @@ impl Mundo {
             e.pos.x.0 = e.pos.x.0.wrapping_add(w[0] << 12);
             e.pos.y.0 = e.pos.y.0.wrapping_add(w[1] << 12);
             e.pos.z.0 = e.pos.z.0.wrapping_add(w[2] << 12);
+        }
+        let (pos, rot) = (e.pos, e.rot);
+        self.arrastrar(h, pos_antes, rot_antes, pos, rot);
+    }
+
+    /// El arrastre por el padre de `Obj_UpdateAll`: los jugadores que iban encima del objeto `h` se
+    /// mueven lo que se movió él (de `antes` a `pos`) y, si giró, lo que los lleva su giro alrededor
+    /// de donde estaba (`RotMatrix` de la diferencia de ángulos). La guiñada del jugador no gira: la
+    /// rehace su mando (`obj->rot.y = ctl->yaw`).
+    fn arrastrar(
+        &mut self,
+        h: Handle,
+        antes: Vec3Fx,
+        rot_antes: [Angulo; 3],
+        pos: Vec3Fx,
+        rot: [Angulo; 3],
+    ) {
+        let d = [
+            pos.x.0.wrapping_sub(antes.x.0),
+            pos.y.0.wrapping_sub(antes.y.0),
+            pos.z.0.wrapping_sub(antes.z.0),
+        ];
+        let giro: [i32; 3] = std::array::from_fn(|n| rot[n].0.wrapping_sub(rot_antes[n].0));
+        if d.iter().all(|&c| c == 0) && giro == [0; 3] {
+            return;
+        }
+        let m = (giro != [0; 3]).then(|| crate::gte::rot_xyz(giro.map(|g| g >> 16)));
+        for j in &self.jugadores {
+            if j.padre != Some(h) {
+                continue;
+            }
+            let Some(e) = self.entidades.get_mut(j.entidad) else {
+                continue;
+            };
+            let mut mov = d;
+            if let Some(m) = &m {
+                let p = [e.pos.x.0, e.pos.y.0, e.pos.z.0];
+                let a = [antes.x.0, antes.y.0, antes.z.0];
+                let sv: [i16; 3] = std::array::from_fn(|k| (p[k].wrapping_sub(a[k]) >> 16) as i16);
+                let out = crate::gte::girar(m, sv);
+                for k in 0..3 {
+                    mov[k] = mov[k].wrapping_add((out[k] - i32::from(sv[k])) << 16);
+                }
+            }
+            e.pos.x.0 = e.pos.x.0.wrapping_add(mov[0]);
+            e.pos.y.0 = e.pos.y.0.wrapping_add(mov[1]);
+            e.pos.z.0 = e.pos.z.0.wrapping_add(mov[2]);
         }
     }
 
@@ -659,9 +727,9 @@ impl Mundo {
         let b = [2 * a[0] - p[0], a[1] - 15000, 2 * a[2] - p[2]];
         // `Vec_AnglesTo` de `b` a la meta: la guiñada y el cabeceo; el giro en z queda.
         let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-        let h2 = (i64::from(d[0]) * i64::from(d[0]) + i64::from(d[2]) * i64::from(d[2])) as u64;
-        e.rot[1] = Angulo(crate::trig::ratan2(d[0], d[2]) << 16);
-        let cabeceo = -(crate::trig::ratan2(d[1], crate::trig::isqrt(h2) as i32) << 16);
+        let (guinada, cabeceo) = crate::arma_fija::angulos(b, a);
+        e.rot[1] = Angulo(guinada << 16);
+        let cabeceo = cabeceo << 16;
         e.rot[0] = Angulo(cabeceo.wrapping_add(0xFC00_0000_u32 as i32));
         let (giro_x, giro_z) = (e.rot[0].0, e.rot[2].0);
         e.pos = Vec3Fx::new(
@@ -874,36 +942,7 @@ impl Mundo {
 
     /// Lo que ven los personajes en este paso: los jugadores y los demás personajes.
     pub(crate) fn vista(&self, esc: &Escenario) -> Vista {
-        let mut otros = Vec::new();
-        for (i, j) in self.jugadores.iter().enumerate() {
-            let Some(e) = self.entidades.get(j.entidad) else {
-                continue;
-            };
-            otros.push(Otro {
-                h: j.entidad,
-                tipo: enemigo::tipo::JUGADOR,
-                instancia: 0,
-                pos: e.pos,
-                centro: objetos::limites(j, e),
-                rot_y: e.rot[1].0,
-                alto: j.altura << 16,
-                vida: j.vida,
-                vivo: !j.vuelo && j.muerte == 0,
-                // El programa de su arma corre sobre él (`Player_SelectWeapon`): sus banderas son las suyas.
-                roto: j.armas.anim.flags & enemigo::obj::ROTO != 0,
-                sin_toques: j.armas.anim.sin_toques,
-                invulnerable: j.armas.anim.invulnerable,
-                agachado: j.agachado,
-                flags2: j.armas.anim.flags2,
-                banco: j.armas.arma(&esc.armas).map_or(0, |d| d.banco),
-                jugador: Some(i),
-                cabeceo: j.cabeceo.0,
-                // `PlayerCtl.weapon`: su número en `g_Weapons`, no la ranura.
-                arma: j.armas.arma(&esc.armas).map_or(0, |d| i32::from(d.tipo)),
-                anim_arma: j.armas.anim.programa(0).map_or(-1, i32::from),
-                bits: 0,
-            });
-        }
+        let mut otros = self.otros_jugadores(esc);
         for en in &self.enemigos {
             otros.push(Otro {
                 h: en.entidad,
@@ -968,18 +1007,62 @@ impl Mundo {
         }
     }
 
+    /// Los jugadores tal como los ven los personajes en [`Vista::otros`].
+    pub(crate) fn otros_jugadores(&self, esc: &Escenario) -> Vec<Otro> {
+        let mut otros = Vec::with_capacity(self.jugadores.len());
+        for (i, j) in self.jugadores.iter().enumerate() {
+            let Some(e) = self.entidades.get(j.entidad) else {
+                continue;
+            };
+            otros.push(Otro {
+                h: j.entidad,
+                tipo: enemigo::tipo::JUGADOR,
+                instancia: 0,
+                pos: e.pos,
+                centro: objetos::limites(j, e),
+                rot_y: e.rot[1].0,
+                alto: j.altura << 16,
+                vida: j.vida,
+                vivo: !j.vuelo && j.muerte == 0,
+                // El programa de su arma corre sobre él (`Player_SelectWeapon`): sus banderas son las suyas.
+                roto: j.armas.anim.flags & enemigo::obj::ROTO != 0,
+                sin_toques: j.armas.anim.sin_toques,
+                invulnerable: j.armas.anim.invulnerable,
+                agachado: j.agachado,
+                flags2: j.armas.anim.flags2,
+                banco: j.armas.arma(&esc.armas).map_or(0, |d| d.banco),
+                jugador: Some(i),
+                cabeceo: j.cabeceo.0,
+                // `PlayerCtl.weapon`: su número en `g_Weapons`, no la ranura.
+                arma: j.armas.arma(&esc.armas).map_or(0, |d| i32::from(d.tipo)),
+                anim_arma: j.armas.anim.programa(0).map_or(-1, i32::from),
+                bits: 0,
+            });
+        }
+        otros
+    }
+
     /// El paso de los personajes (su parte de `Obj_UpdateAll`): la voz de alerta (`Enemy_AlertStep`) y,
     /// por cada uno, su `onUpdate`, el borrado de sus bits, su movimiento y su paso de IA. Lo que hacen
     /// a los demás (bits, alarma, mensajes directos) se aplica al acabar cada uno, antes del siguiente;
     /// sus disparos salen a la lista de proyectiles. Los que crean los guiones en el paso no se mueven
     /// hasta el siguiente (`ObjList_InsertAfterCamera` los pone delante de los ya actualizados).
-    fn paso_enemigos(&mut self, esc: &Escenario) {
+    ///
+    /// Van del más nuevo al más viejo, como en la lista del original, y ven a los jugadores como
+    /// estaban al empezar el paso (`jugadores`): en el original el jugador va detrás en la lista y se
+    /// mueve después que ellos.
+    fn paso_enemigos(&mut self, esc: &Escenario, jugadores: &[Otro]) {
         if self.enemigos.is_empty() {
             return;
         }
         self.paso_alerta(esc);
         let mut vista = self.vista(esc);
-        let orden: Vec<Handle> = self.enemigos.iter().map(|e| e.entidad).collect();
+        for o in &mut vista.otros {
+            if let Some(antes) = jugadores.iter().find(|a| a.h == o.h) {
+                *o = antes.clone();
+            }
+        }
+        let orden: Vec<Handle> = self.enemigos.iter().rev().map(|e| e.entidad).collect();
         for h in orden {
             // Un mensaje directo de otro puede haberlo borrado.
             let Some(k) = self.enemigos.iter().position(|e| e.entidad == h) else {
@@ -1293,7 +1376,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xB64C_9CA6_49CB_9F83);
+        assert_eq!(m.huella(), 0x5DDC_5ADC_957F_58BF);
     }
 
     #[test]

@@ -1,0 +1,12 @@
+[package]
+name = "libgte"
+description = "Trigonometría y raíces de libgte en punto fijo, solo con enteros: iguales en cualquier plataforma"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

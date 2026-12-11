@@ -232,6 +232,10 @@ pub struct Jugador {
     /// Apoyado encima de un objeto desde la última pasada de choques (`RIDE_ON` y `hParent`): no
     /// busca el suelo del escenario ni cambia de altura al agacharse.
     pub sobre: bool,
+    /// El objeto sobre el que se apoyó en la última pasada de choques (`hParent` con `RIDE_ON`): lo
+    /// lleva consigo al moverse ([`crate::Mundo`], `Obj_UpdateAll`).
+    #[serde(default)]
+    pub padre: Option<Handle>,
     /// Salud y salud llena, 16.16 (`Obj.health`, `maxHealth`).
     pub vida: i32,
     pub vida_max: i32,
@@ -360,6 +364,7 @@ impl Jugador {
             en_escalera: false,
             vuelo: false,
             sobre: false,
+            padre: None,
             vida: armas::VIDA_MAX,
             vida_max: armas::VIDA_MAX,
             armas: Armas::default(),
