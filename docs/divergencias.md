@@ -28,11 +28,21 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   tele 4:3, con la mira en el centro y sin estirar nada. Llevarlas a los bordes sería cambiar el
   origen de las primitivas de cada esquina, no el pase 2D.
 
-- **El arma en primera persona** se dibuja con el mundo, con x e y escaladas en el espacio de la vista a
-  la proyección de las manos (0x85 en vez de 0x190, lo mismo que proyectarla aparte), pero sin borrar la
-  profundidad: una pared más cerca que el cañón lo tapa. De `Player_UpdateAim` solo se toma lo que
-  el retroceso la sube: el arma no gira hacia el blanco trazado contra el escenario y los objetos, no
-  se retrasa al girar y no se suelta con `PL_ANIM_NO_AIM`.
+- **El arma en primera persona** se dibuja en una pasada propia después del mundo, con la profundidad
+  limpia (en el original, su OT empalmada en la casilla 1), y con x e y escaladas en el espacio de la
+  vista a la proyección de las manos (0x85 en vez de 0x190, lo mismo que proyectarla aparte). De
+  `Player_UpdateAim` solo se toma lo que el retroceso la sube: el arma no gira hacia el blanco trazado
+  contra el escenario y los objetos, no se retrasa al girar y no se suelta con `PL_ANIM_NO_AIM`.
+  Durante la cámara de la muerte se dibuja delante de ella con su animación de muerte hasta que acaba
+  (`PL_DEATH_FADE_OUT`); en el original su matriz (`Gte_SetPlayerMatrix` en `CAM_ANIM`) usa una
+  traslación sin iniciar y no se sabe dónde cae en pantalla.
+- **La niebla** es la del original en el vértice: la de los compartimentos lineal desde `fogDist`
+  (`Compartment_DrawPolys`, sin niebla en los triángulos que se parten o que no pasan de `fogDist`) y
+  la de los modelos con DPCT desde el punto de cada cara que toma el original (el tercer vértice, o el
+  último vértice proyectado de la malla de un personaje) y con la proyección en curso (el zum, o 0x85
+  en las manos). La GPU interpola el color entre los vértices, no cada píxel como la PS1.
+- **Los colores sin textura** salen con 8 bits por canal; en la PS1 el búfer es de 15 bits. Solo el
+  cielo (el degradado y las estrellas) se trunca a 5 bits como allí.
 - **Las marcas de bala** se adelantan 1,5 unidades por su normal para quedar por delante de la
   pared; el original las adelanta 0x23 en la tabla de ordenación (`Decals_Draw`). Se ven igual de
   pegadas, pero se cruzan de otra forma con los polígonos cercanos.
@@ -53,8 +63,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Se dibuja el nivel entero.** El original carga y dibuja los compartimentos (TSP) según dónde está
   el jugador y recorta con las máscaras de cada nodo (`mask0`/`mask1`). Aquí se cargan todos los
   compartimentos del nivel y se dibujan todos: hoy sobra potencia y así se recorre el nivel con la
-  cámara libre sin huecos. Tampoco se recorta por distancia: la niebla lleva al color del fondo como
-  en el original, pero lo que queda más allá se sigue dibujando.
+  cámara libre sin huecos. El escenario tampoco se recorta por distancia: la niebla lleva al color del
+  fondo como en el original, pero lo que queda más allá se sigue dibujando. Los modelos sí se dejan de
+  dibujar más allá de `viewDist` (`Obj_BoundsInView`); los bordes de la pantalla y el plano cercano los
+  recorta la GPU, y la malla de un personaje no se descarta entera a 0x8000 de profundidad ni con un
+  vértice fuera del alcance de la pantalla de la GTE.
   Lo mismo vale para el choque: el suelo, los rayos y las paredes miran todas las zonas del nivel, en
   el orden del fichero, y no solo las de los compartimentos cargados en el orden en que se cargaron
   (`Zones_Collect`, `Walls_ListZones`). Lejos del jugador un soldado choca con paredes y pisa suelos
@@ -69,6 +82,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   las propias coordenadas de las estrellas); aquí es un blanco azulado de brillo al azar.
 - **Degradado sin bandas por debajo.** Con el cabeceo al máximo quedan 7 bandas y la de arriba del
   todo no se calcula: el original repite la del fotograma anterior; aquí, el último color.
+- **Las estrellas** son un píxel de la pantalla de 512 × 240 puesto en el mundo a su distancia: al
+  cabecear o girar mucho se deforman algo, como no hace un `TILE_1`.
+- **Los relámpagos de la misión 2, nivel 3** (`Sky_FillGradientAlt`) usan un generador aparte: en el
+  original gastan el `rand` de la partida en cada fotograma. Su trueno suena para el jugador, pero los
+  soldados no lo oyen.
 
 ## Poses
 
@@ -77,7 +95,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   en una unidad (4.12) de la original.
 - **Articulaciones fuera de la pose.** `Skin_TransformBones` deja pasar la articulación igual al
   número de articulaciones (lee un cuaternión de más) y el grupo de vértices igual al número de
-  grupos. Aquí las dos cortan ese hueso como las mayores.
+  grupos. Aquí las dos cortan ese hueso como las mayores. Los grupos de vértices de los huesos que no
+  se recorren (`DrawSkinMesh`) toman en el original lo que dejó el anterior en su puntero; aquí se
+  saltan. Ningún modelo del disco llega a ninguno de estos casos.
+- **Las piezas sin niebla ni colores animados** (`DrawPartTris`) toman en el original el color y el
+  código de lo que hubiera en el búfer de primitivas; aquí, los del modelo. Tampoco se oscurece ni se
+  vuelve translúcida una pieza por su `alpha` (`RenderObj.alpha` distinto de 0x80): nada la cambia en
+  los accesorios del disco.
 - **Entre dos pasos se interpola la pose.** El original dibuja una pose por paso de lógica, a 30 por
   segundo. Aquí el dibujo va a la frecuencia de la pantalla. Igual que la cámara y los cuerpos, los
   soldados, los perros y el arma en primera persona se dibujan a medio camino entre la pose del paso
@@ -329,7 +353,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Pantallas de la shell que faltan**: dos jugadores, galería, contraseñas, trucos, mando, nombre del
   jugador y créditos de DreamWorks. Sus entradas del título y de opciones están deshabilitadas; la
   partida se llama «noname» y guardar no pide nombre. Sin trucos, las texturas del nivel son siempre
-  las de serie (`{nivel}0.TAF`), nunca la variante del truco (`CHEAT_TAF`, `g_TafVariant`).
+  las de serie (`{nivel}0.TAF`), nunca la variante del truco (`CHEAT_TAF`, `g_TafVariant`), ni hay
+  dibujo en alambre (`CHEAT_WIREFRAME`).
 - **Partidas guardadas**: una sola ranura con el progreso (`GameOpts` sin la parte de los mandos) en
   postcard con firma y versión propias, en vez de los bloques de 8 KB de la tarjeta de memoria; no se
   leen partidas de tarjeta reales. `m_save` y `m_load` guardan o cargan al aceptar, sin la lista de
@@ -397,9 +422,9 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 
 Lo que falta mientras no lleguen las fases que lo hacen:
 
-- La cámara de la muerte (`MODEL_CAMERA`) se crea al morir, no con el nivel: el paso de su animación
-  que da `Camera_Create` saca sus números al azar entonces. Su ojo no gira con el lateral
-  (`throwPoint[1]`) y se mueve sin chocar con los objetos.
+- La cámara de la muerte (`MODEL_CAMERA`) se crea en el primer paso del nivel (y de cada vida), no al
+  cargarlo antes de los guiones: el paso de su animación que da `Camera_Create` saca sus números al
+  azar entonces. Con varios jugadores, cada uno tiene la suya.
 - Salir desde la pausa sin la shell (con `nivel`, `reproducir` o `video`) vuelve a empezar el nivel de
   la sesión; con la shell se vuelve al título, como en el original.
 - Los efectos de los disparos: hay trazadoras, fogonazos, chispas, el polvo de los impactos en los
