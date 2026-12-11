@@ -152,11 +152,24 @@ impl Mundo {
                         Efecto::Municion(_) => Some((crate::sonido::snd0::MUNICION, 0x1_0000)),
                         Efecto::Mensaje => None,
                     };
+                    let h = self.jugadores[i].entidad;
+                    let pos = self.entidades.get(h).map_or(r.pos, |e| e.pos);
                     if let Some((n, v)) = sonido {
-                        let h = self.jugadores[i].entidad;
-                        let pos = self.entidades.get(h).map_or(r.pos, |e| e.pos);
                         let s = crate::sonido::Sonido::new(0, n, Some(h), pos, v);
                         self.sonar(esc, s.tono(0x1_0000, 0x3333));
+                    }
+                    // Y la recarga del arma que la usa (`Player_AddAmmo`), de su banco o del de su
+                    // modelo.
+                    if let Efecto::Municion(t) = c.efecto
+                        && let Some(d) = esc.armas.iter().find(|d| d.tipo == t)
+                        && d.sonido_recarga[0] >= 0
+                    {
+                        let [n, banco] = d.sonido_recarga;
+                        let banco = if banco < 0 { d.banco as i16 } else { banco };
+                        let actual = self.jugadores[i].armas.arma(&esc.armas);
+                        let banderas = actual.map_or(0, |a| ((a.banderas >> 3) & 2) as u8);
+                        let s = crate::sonido::Sonido::new(banco, n, Some(h), pos, 0x1_0000);
+                        self.sonar(esc, s.tono(0x7FFF, 0).banderas(banderas));
                     }
                     // `MsgPickup_OnTouch`: los de las clases 15 a 19 mandan su mensaje. Divergencia:
                     // el emisor es su entidad, no el objeto del recogible, que aquí no existe.
