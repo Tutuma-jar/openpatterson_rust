@@ -934,3 +934,40 @@ fn los_cristales_se_rompen() {
     m.mensaje_directo(&esc, Some(hs[0]), None, 1);
     assert_eq!(m.guiones.texturas, antes);
 }
+
+/// Los puntos de la escena (coberturas) los ocupa un soldado cada vez: la orden 53 los marca
+/// (`POINT_USER`) y `Ai_FindScenePoint` se salta los ocupados. En el piloto de 1_2 se ocupan, y nunca
+/// dos soldados vivos se quedan en el mismo.
+#[test]
+fn un_soldado_por_cobertura() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let carpeta = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones");
+    let g = Grabacion::from_bytes(&std::fs::read(carpeta.join("piloto_1_2.opgrab")).unwrap())
+        .expect("leer");
+    let nivel = game::nivel::cargar(&mut disc, &g.arranque.nivel).expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let mut m = partida::crear(&nivel, &g.arranque);
+    let mut ocupados = 0;
+    for c in &g.comandos {
+        m.paso(&esc, c);
+        let en_punto: Vec<i32> = m
+            .enemigos
+            .iter()
+            .filter(|e| !e.muerto() && e.anim.flags2 & sim::enemigo::obj2::EN_PUNTO != 0)
+            .map(|e| e.c.ia.ocupado)
+            .collect();
+        for (i, k) in en_punto.iter().enumerate() {
+            assert!(
+                !en_punto[i + 1..].contains(k),
+                "paso {}: {en_punto:?}",
+                m.paso
+            );
+        }
+        ocupados = ocupados.max(m.puntos.iter().filter(|p| p.usuario != 0).count());
+    }
+    assert!(ocupados > 0, "nadie ocupa un punto");
+}

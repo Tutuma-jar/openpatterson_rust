@@ -51,6 +51,9 @@ pub struct Mundo {
     /// hasta la 20), y el número de la siguiente.
     pub bucles: Vec<i32>,
     pub siguiente_bucle: i32,
+    /// Lo que han cambiado los programas de los puntos de la escena (orden 53), en su orden; vacío
+    /// hasta la primera vez.
+    pub puntos: Vec<crate::enemigo::PuntoVivo>,
     /// Dónde han dado las balas en el escenario en este paso, con la normal de lo tocado
     /// (`Projectile_Sparks`): solo para dibujar las chispas, fuera del estado guardado.
     #[serde(skip)]
@@ -91,6 +94,7 @@ impl Mundo {
             casquillos: Vec::new(),
             bucles: Vec::new(),
             siguiente_bucle: 1,
+            puntos: Vec::new(),
             impactos: Vec::new(),
         }
     }
@@ -525,7 +529,10 @@ impl Mundo {
             Some(mut e) => {
                 let vista = self.vista();
                 let blanco = enemigo::blanco(&vista, e.c.pos);
-                let mut sal = Salida::default();
+                let mut sal = Salida {
+                    puntos: std::mem::take(&mut self.puntos),
+                    ..Default::default()
+                };
                 e.arrancar(esc, &vista, blanco, &mut sal, &mut self.rand);
                 self.enemigos.push(e);
                 self.aplicar(esc, sal);
@@ -603,7 +610,10 @@ impl Mundo {
         }
         self.paso_alerta(esc);
         let mut vista = self.vista();
-        let mut sal = Salida::default();
+        let mut sal = Salida {
+            puntos: std::mem::take(&mut self.puntos),
+            ..Default::default()
+        };
         for k in 0..self.enemigos.len() {
             // `Enemy_AlertOthers`: mientras le dan, rehace la voz con su posición y hasta 5 compañeros
             // que pueden oírla.
@@ -668,7 +678,8 @@ impl Mundo {
     }
 
     /// Lo que los personajes dejaron para los demás: bits de estado y petición, la alarma y sus tiros.
-    fn aplicar(&mut self, esc: &Escenario, sal: Salida) {
+    fn aplicar(&mut self, esc: &Escenario, mut sal: Salida) {
+        self.puntos = std::mem::take(&mut sal.puntos);
         for s in sal.sonidos {
             self.sonar(esc, s);
         }
@@ -872,7 +883,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x7F26_29E7_7C1F_9C53);
+        assert_eq!(m.huella(), 0x2D75_8757_E9B6_A109);
     }
 
     #[test]

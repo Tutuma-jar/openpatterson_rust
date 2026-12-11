@@ -572,6 +572,10 @@ pub struct Herida {
 /// Lo que un personaje hace a los demás en su paso: se aplica después.
 #[derive(Debug, Clone, Default)]
 pub struct Salida {
+    /// Lo que cambia de los puntos de la escena: la variable de su guion y quién lo ocupa. Va de un
+    /// personaje al siguiente en el mismo paso, y [`Mundo::puntos`](crate::Mundo) lo guarda entre
+    /// pasos.
+    pub puntos: Vec<PuntoVivo>,
     /// Bits de `request` (`false`) o `state` (`true`) a otra entidad.
     pub bits: Vec<(Handle, u32, bool)>,
     pub proyectiles: Vec<Proyectil>,
@@ -583,6 +587,14 @@ pub struct Salida {
     /// cantidad, dónde y con qué giro (16.16).
     pub sueltas: Vec<(u32, u8, Vec3Fx, [i32; 3])>,
     pub sonidos: Vec<crate::sonido::Sonido>,
+}
+
+/// Lo que cambia de un punto de la escena (`ScenePoint`): la variable de su guion (`scriptVar`) y
+/// quién lo ocupa (`hUser`, una [`referencia`]; 0, nadie). Los pone la orden 53 de los programas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PuntoVivo {
+    pub var: i32,
+    pub usuario: i32,
 }
 
 /// Lo que mira un personaje de sí mismo para ver.
@@ -1714,10 +1726,46 @@ impl Ctx<'_> {
         Some((aproximacion, [ax, az], destino))
     }
 
-    /// `Ai_ReleaseScenePoint`.
+    /// `Ai_ReleaseScenePoint`: si el punto que tiene (`heldPoint`, que no se olvida) lo ocupa él, lo
+    /// deja libre y deja de estar en él.
     fn soltar_punto(&mut self, a: &mut Animador) {
-        self.c.ia.ocupado = -1;
-        a.flags2 &= !obj2::EN_PUNTO;
+        let k = self.c.ia.ocupado;
+        if k >= 0 && self.usuario(k) == Some(self.yo) {
+            self.puntos_vivos()[k as usize].usuario = 0;
+            a.flags2 &= !obj2::EN_PUNTO;
+        }
+    }
+
+    /// Los puntos de la escena con lo que les cambia la orden 53 (al empezar, los del nivel).
+    fn puntos_vivos(&mut self) -> &mut [PuntoVivo] {
+        let n = self.esc.puntos.len();
+        if self.sal.puntos.len() != n {
+            self.sal.puntos = self
+                .esc
+                .puntos
+                .iter()
+                .map(|p| PuntoVivo {
+                    var: p.var,
+                    usuario: 0,
+                })
+                .collect();
+        }
+        &mut self.sal.puntos
+    }
+
+    /// La variable del guion del punto `k`.
+    fn var_punto(&self, k: usize) -> i32 {
+        match self.sal.puntos.get(k) {
+            Some(p) => p.var,
+            None => self.esc.puntos.get(k).map_or(0, |p| p.var),
+        }
+    }
+
+    /// Quién ocupa el punto `k`, si sigue existiendo (`Handle_IsStale`, `inl_ObjFromHandle`).
+    fn usuario(&self, k: i32) -> Option<Handle> {
+        let u = self.sal.puntos.get(usize::try_from(k).ok()?)?.usuario;
+        let h = de_referencia(u)?;
+        (h == self.yo || self.vista.otros.iter().any(|o| o.h == h)).then_some(h)
     }
 
     /// `Ai_ResetSize`.
@@ -1745,7 +1793,8 @@ impl Ctx<'_> {
         let mut max = maxd.abs();
         for (i, pt) in self.esc.puntos.iter().enumerate() {
             let i = i as i32;
-            if i == salta {
+            // Salta `salta` y los ocupados, salvo con `salta` −1.
+            if i == salta || (salta != -1 && self.usuario(i).is_some()) {
                 continue;
             }
             let pos = pt.pos.map(i32::from);
@@ -2478,8 +2527,21 @@ impl Entorno for Ctx<'_> {
                 self.dato_punto(a, mk, ha, arg(0), arg(1));
                 Some(2)
             }
-            // SetScenePoint: la variable del guion de un punto no la lee nadie más.
-            0x35 => Some(2),
+            // `AnimCmd_SetScenePoint`: la variable del guion de un punto o quién lo ocupa.
+            0x35 => {
+                let i = ev(a, self, 1, arg(0));
+                let v = ev(a, self, 2, arg(1));
+                if let Ok(i) = usize::try_from(i)
+                    && i < self.esc.puntos.len()
+                {
+                    match ha {
+                        punto::VAR => self.puntos_vivos()[i].var = v,
+                        punto::USUARIO => self.puntos_vivos()[i].usuario = v,
+                        _ => {}
+                    }
+                }
+                Some(2)
+            }
             0x36 => {
                 let idx = ev(a, self, 1, arg(0));
                 let var = ev(a, self, 2, arg(1));
@@ -2871,19 +2933,12 @@ impl Ctx<'_> {
             return;
         };
         let v = match ha {
-            punto::VAR => pt.var,
+            punto::VAR => self.var_punto(idx as usize),
             punto::ID => pt.id,
             punto::PARAM => pt.param,
             punto::CLASE => pt.clase,
             punto::LADO => pt.lado,
-            // Quién lo ocupa: solo se sabe del propio.
-            punto::USUARIO => {
-                if self.c.ia.ocupado == idx {
-                    referencia(self.yo)
-                } else {
-                    0
-                }
-            }
+            punto::USUARIO => self.usuario(idx).map_or(0, referencia),
             punto::COBERTURA => self.cobertura(idx, &pt),
             _ => return,
         };
