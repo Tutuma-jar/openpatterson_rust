@@ -267,11 +267,11 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   la sesión; con la shell se vuelve al título, como en el original.
 - Sin la máscara de la mira telescópica (`Player_DrawScope`): con el francotirador apuntado solo cambia
   el zum.
-- Los efectos de los disparos: hay trazadoras, el fogonazo propio, chispas y el polvo de los impactos
-  en los soldados, pero el fuego de las explosiones, los fogonazos de los soldados y las marcas de bala
-  son cuadros de color de tamaño fijo (sin ajustarse al triángulo, `Decal_SetQuad`), y faltan los
-  restos (`Debris_Create`), el humo y las partículas de las explosiones y la estela de humo y la luz
-  del cohete.
+- Los efectos de los disparos: hay trazadoras, el fogonazo propio, chispas, el polvo de los impactos
+  en los soldados y el fuego y el humo de las explosiones (con un generador aparte del de la
+  simulación), pero los fogonazos de los soldados y las marcas de bala son cuadros de color de tamaño
+  fijo (sin ajustarse al triángulo, `Decal_SetQuad`), y faltan los restos (`Debris_Create`), las chispas
+  de las explosiones (`Burst_Spawn`), su luz y la estela de humo del cohete.
 - De los programas de animación de los objetos del escenario corren los sonidos, los mensajes, el giro
   y la velocidad (órdenes 4 y 34–37, que mueven las puertas y su caja); los que tienen esqueleto o
   poses de vértices se dibujan en su pose inicial. Las órdenes de luces se saltan por su longitud, sin efecto. Los disparadores de botones del mando no

@@ -1,7 +1,7 @@
-//! Los efectos de los disparos en el mundo: el fuego de las explosiones, los fogonazos de los
-//! soldados, las trazadoras de las balas y las marcas de bala en el escenario. Son cuadros de color en el espacio del mundo (con
-//! profundidad), semitransparentes como en la PS1: el fuego y los fogonazos suman y las marcas restan.
-//! No copian las partículas del original: solo dicen dónde y cuándo pasa algo.
+//! Los efectos de los disparos en el mundo: el fuego y el humo de las explosiones
+//! ([`crate::estallidos`]), los fogonazos, las chispas, las trazadoras de las balas y las marcas de
+//! bala en el escenario, en el espacio del mundo (con profundidad) y semitransparentes como en la PS1:
+//! el fuego y los fogonazos suman y las marcas restan.
 
 use render::glam::{EulerRot, Mat3, Vec3};
 use render::{Camera, Draw, Gpu, MeshData, MeshId, Tri, TriTex};
@@ -13,8 +13,6 @@ const TAU_4096: f32 = std::f32::consts::TAU / 4096.0;
 /// Mezcla de la PS1 que suma (B + F) y que resta (B − F).
 const SUMA: u8 = 1;
 const RESTA: u8 = 2;
-/// Pasos que se ve el fuego de una explosión.
-const PASOS_FUEGO: f32 = 25.0;
 /// Lado de una marca de bala y de un fogonazo, en unidades del mundo.
 const LADO_MARCA: f32 = 10.0;
 const LADO_FOGONAZO: f32 = 40.0;
@@ -61,6 +59,7 @@ const CUARTO: u8 = 3;
 pub struct Efectos {
     mesh: MeshId,
     chispas: Vec<Chispa>,
+    estallidos: crate::estallidos::Estallidos,
     /// Generador de lo que es solo para verse (las chispas salen al azar en el original), aparte del
     /// de la simulación.
     azar: u32,
@@ -71,6 +70,7 @@ impl Efectos {
         Self {
             mesh: gpu.create_mesh(&MeshData::new()),
             chispas: Vec::new(),
+            estallidos: crate::estallidos::Estallidos::new(),
             azar: 1,
         }
     }
@@ -83,6 +83,7 @@ impl Efectos {
 
     /// Un paso de los efectos que viven más de un paso: las chispas de los impactos de este paso.
     pub fn paso(&mut self, mundo: &Mundo) {
+        self.estallidos.paso(&mundo.explosiones);
         // `Sparks_Update`: en sus tres últimos pasos el color baja a la mitad en cada uno.
         self.chispas.retain_mut(|c| {
             c.vida -= 1;
@@ -132,23 +133,14 @@ impl Efectos {
         let mut m = MeshData::new();
         let derecha = camara.right();
         let arriba = camara.forward().cross(derecha).normalize_or(Vec3::Y);
-        for ex in &mundo.explosiones {
-            let t = f32::from(ex.edad) + alpha;
-            if t >= PASOS_FUEGO {
-                continue;
-            }
-            // Crece deprisa los primeros pasos y se apaga hasta el final del fuego.
-            let r = ex.dispersion as f32 * 3.0 * (0.4 + 0.6 * (t / 6.0).min(1.0));
-            let k = 1.0 - t / PASOS_FUEGO;
-            let c = [
-                (255.0 * k) as u8,
-                (150.0 * k * k) as u8,
-                (60.0 * k * k * k) as u8,
-            ];
-            let centro = Vec3::from(ex.pos.to_f32());
-            cuadro(&mut m, centro, derecha * r, arriba * r, c, SUMA);
-            let n = [c[0], c[0], c[1]];
-            cuadro(&mut m, centro, derecha * r * 0.5, arriba * r * 0.5, n, SUMA);
+        // El fuego y el humo de las explosiones, girados en el plano de la pantalla.
+        for d in self.estallidos.dibujos(alpha) {
+            let (s, c) = d.angulo.sin_cos();
+            let [mx, my] = d.medio;
+            let u = derecha * (c * mx) + arriba * (s * my);
+            let v = arriba * (c * my) - derecha * (s * mx);
+            let t = d.textura;
+            imagen(&mut m, d.pos, u, v, t.uv, t.lado, t.clut, d.color);
         }
         for &p in fogonazos {
             let r = LADO_FOGONAZO / 2.0;
@@ -161,7 +153,17 @@ impl Efectos {
             let (s, c) = ang.sin_cos();
             let u = (derecha * c + arriba * s) * FOGONAZO_MEDIO;
             let v = (arriba * c - derecha * s) * FOGONAZO_MEDIO;
-            imagen(&mut m, p, u, v, FOGONAZO_UV, FOGONAZO_CLUT, FOGONAZO_GRIS);
+            let gris = [FOGONAZO_GRIS; 3];
+            imagen(
+                &mut m,
+                p,
+                u,
+                v,
+                FOGONAZO_UV,
+                LADO_IMAGEN,
+                FOGONAZO_CLUT,
+                gris,
+            );
         }
         // Las nubes de polvo de los personajes, giradas en el plano de la pantalla.
         for n in mundo.enemigos.iter().flat_map(|en| &en.c.polvo) {
@@ -173,7 +175,16 @@ impl Efectos {
             let u = derecha * (c * POLVO_MEDIO) + arriba * (s * POLVO_MEDIO * 0.8);
             let v = arriba * (c * POLVO_MEDIO * 0.8) - derecha * (s * POLVO_MEDIO);
             let p = Vec3::from(n.pos.map(|k| k as f32));
-            imagen(&mut m, p, u, v, POLVO_UV, POLVO_CLUT, n.gris);
+            imagen(
+                &mut m,
+                p,
+                u,
+                v,
+                POLVO_UV,
+                LADO_IMAGEN,
+                POLVO_CLUT,
+                [n.gris; 3],
+            );
         }
         // Las chispas: un triángulo de la base a la punta, de un dieciseisavo del largo a cada lado
         // (`Sparks_Draw`).
@@ -258,17 +269,27 @@ fn a_i16(p: Vec3) -> [i16; 3] {
     ]
 }
 
-/// Una imagen de 32×32 de la página x 0x3C0 en 4 bits, sumando, en un cuadro con centro `c` y semiejes
-/// `u` (derecha) y `v` (arriba).
-fn imagen(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, uv0: [u8; 2], clut: u16, gris: u8) {
+/// Una imagen de `lado` + 1 de la página x 0x3C0 en 4 bits, sumando, en un cuadro con centro `c` y
+/// semiejes `u` (derecha) y `v` (arriba).
+#[allow(clippy::too_many_arguments)]
+fn imagen(
+    m: &mut MeshData,
+    c: Vec3,
+    u: Vec3,
+    v: Vec3,
+    uv0: [u8; 2],
+    lado: u8,
+    clut: u16,
+    color: [u8; 3],
+) {
     let q = [c - u + v, c + u + v, c + u - v, c - u - v].map(a_i16);
     let [u0, v0] = uv0;
-    let (u1, v1) = (u0 + LADO_IMAGEN, v0 + LADO_IMAGEN);
+    let (u1, v1) = (u0 + lado, v0 + lado);
     let uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
     for t in [[0, 1, 2], [0, 2, 3], [2, 1, 0], [3, 2, 0]] {
         m.push(&Tri {
             pos: t.map(|i| q[i]),
-            color: [[gris; 3]; 3],
+            color: [color; 3],
             tex: Some(TriTex {
                 uv: t.map(|i| uv[i]),
                 clut,
@@ -303,8 +324,8 @@ mod tests {
     use sim::fijo::Vec3Fx;
     use sim::proyectil::{Explosion, Marca, Proyectil, Tirador};
 
-    /// Una explosión delante a la izquierda aclara el fondo gris y una marca de bala a la derecha, en
-    /// una pared que mira a la cámara, lo oscurece.
+    /// Una marca de bala en una pared que mira a la cámara oscurece el fondo gris (el fuego de la
+    /// explosión es una imagen de la VRAM, que aquí está vacía).
     #[test]
     fn se_ven() {
         let mut gpu = match pollster::block_on(Gpu::headless()) {
@@ -347,20 +368,13 @@ mod tests {
             let i = (y * 320 + x) * 4;
             [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]]
         };
-        // Lo que se ve donde cae cada uno, frente al fondo de las esquinas.
+        // Lo que se ve donde cae, frente al fondo de las esquinas.
         let fondo = px(2, 2);
-        let fuego = (0..320)
-            .flat_map(|x| (0..240).map(move |y| (x, y)))
-            .filter(|&(x, _)| x < 160)
-            .map(|(x, y)| px(x, y)[0])
-            .max()
-            .unwrap();
         let marca = (160..320)
             .flat_map(|x| (0..240).map(move |y| (x, y)))
             .map(|(x, y)| px(x, y)[0])
             .min()
             .unwrap();
-        assert!(fuego > fondo[0].saturating_add(60), "{fuego} {fondo:?}");
         assert!(marca + 30 < fondo[0], "{marca} {fondo:?}");
         gpu.free_mesh(efectos.mesh());
     }

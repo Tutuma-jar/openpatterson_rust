@@ -24,6 +24,7 @@
 
 mod cielo;
 mod efectos;
+mod estallidos;
 mod hud;
 mod pausa;
 mod personajes;
