@@ -4,7 +4,7 @@
 //! No copian las partículas del original: solo dicen dónde y cuándo pasa algo.
 
 use render::glam::Vec3;
-use render::{Camera, Draw, Gpu, MeshData, MeshId, Tri};
+use render::{Camera, Draw, Gpu, MeshData, MeshId, Tri, TriTex};
 use sim::Mundo;
 use sim::proyectil::Clase;
 
@@ -19,6 +19,16 @@ const LADO_FOGONAZO: f32 = 40.0;
 /// Colores de la trazadora en la punta y en la cola (`Bullet_Create`, `Pellet_Create`:
 /// `Projectile_SetTracer`).
 const TRAZADORA: [[u8; 3]; 2] = [[0xE6, 0xB4, 0x46], [0x28, 0x14, 0x0A]];
+/// La imagen del fogonazo del arma del jugador (`Flash_Init`: 31×31 en (0x3F0, 0x80) de la VRAM, en 4
+/// bits, CLUT en (0x3E0, 0xF9), sumando): coordenadas en su página (x 0x3C0), CLUT y página.
+const FOGONAZO_UV: [u8; 2] = [0xC0, 0x80];
+const FOGONAZO_LADO: u8 = 0x1F;
+const FOGONAZO_CLUT: u16 = (0x3E0 >> 4) | (0xF9 << 6);
+const FOGONAZO_TPAGE: u16 = (0x3C0 >> 6) | (SUMA as u16) << 5;
+/// Medio lado del fogonazo en el mundo: la imagen a escala 0x800 (`Flash_Draw`).
+const FOGONAZO_MEDIO: f32 = 7.5;
+/// Gris del fogonazo con un fotograma por delante (0x80 − 0x20).
+const FOGONAZO_GRIS: u8 = 0x60;
 
 pub struct Efectos {
     mesh: MeshId,
@@ -41,6 +51,7 @@ impl Efectos {
         gpu: &mut Gpu,
         mundo: &Mundo,
         fogonazos: &[Vec3],
+        propio: Option<Vec3>,
         camara: &Camera,
         alpha: f32,
     ) {
@@ -68,6 +79,15 @@ impl Efectos {
         for &p in fogonazos {
             let r = LADO_FOGONAZO / 2.0;
             cuadro(&mut m, p, derecha * r, arriba * r, [0xC0, 0xA0, 0x40], SUMA);
+        }
+        // El del arma del jugador: su imagen, de cara a la cámara y girada en la pantalla un ángulo que
+        // cambia con el paso.
+        if let Some(p) = propio {
+            let ang = (((mundo.paso & 7) << 9) + 0x80) as f32 * std::f32::consts::TAU / 4096.0;
+            let (s, c) = ang.sin_cos();
+            let u = (derecha * c + arriba * s) * FOGONAZO_MEDIO;
+            let v = (arriba * c - derecha * s) * FOGONAZO_MEDIO;
+            imagen(&mut m, p, u, v, FOGONAZO_GRIS);
         }
         // Las trazadoras: una línea de un punto de la pantalla de 240 de la posición anterior a la de
         // ahora (`Projectile_DrawTracer`).
@@ -135,6 +155,26 @@ fn a_i16(p: Vec3) -> [i16; 3] {
     ]
 }
 
+/// La imagen del fogonazo en un cuadro con centro `c` y semiejes `u` (derecha) y `v` (arriba).
+fn imagen(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, gris: u8) {
+    let q = [c - u + v, c + u + v, c + u - v, c - u - v].map(a_i16);
+    let [u0, v0] = FOGONAZO_UV;
+    let (u1, v1) = (u0 + FOGONAZO_LADO, v0 + FOGONAZO_LADO);
+    let uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+    for t in [[0, 1, 2], [0, 2, 3], [2, 1, 0], [3, 2, 0]] {
+        m.push(&Tri {
+            pos: t.map(|i| q[i]),
+            color: [[gris; 3]; 3],
+            tex: Some(TriTex {
+                uv: t.map(|i| uv[i]),
+                clut: FOGONAZO_CLUT,
+                tpage: FOGONAZO_TPAGE,
+            }),
+            blend: Some(SUMA),
+        });
+    }
+}
+
 /// Un cuadro de color plano con centro `c` y semiejes `u` y `v`, por las dos caras.
 fn cuadro(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, color: [u8; 3], blend: u8) {
     let q = [c - u - v, c + u - v, c + u + v, c - u + v].map(a_i16);
@@ -185,7 +225,7 @@ mod tests {
         });
         let efectos = Efectos::new(&mut gpu);
         let camara = Camera::default();
-        efectos.actualizar(&mut gpu, &m, &[], &camara, 0.0);
+        efectos.actualizar(&mut gpu, &m, &[], None, &camara, 0.0);
         let gris = [100, 100, 100];
         let img = gpu.capture(
             &render::Frame {
@@ -248,7 +288,7 @@ mod tests {
         });
         let efectos = Efectos::new(&mut gpu);
         let camara = Camera::default();
-        efectos.actualizar(&mut gpu, &m, &[], &camara, 0.0);
+        efectos.actualizar(&mut gpu, &m, &[], None, &camara, 0.0);
         let img = gpu.capture(
             &render::Frame {
                 camera: &camara,

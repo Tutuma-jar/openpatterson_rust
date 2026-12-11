@@ -1113,8 +1113,15 @@ impl Visor {
         let camera = self.camera;
         if let Some(e) = &self.escena {
             let fogonazos = &e.personajes.fogonazos;
-            e.efectos
-                .actualizar(self.renderer.gpu(), &e.mundo, fogonazos, &camera, 1.0);
+            let propio = e.arma.fogonazo(&camera);
+            e.efectos.actualizar(
+                self.renderer.gpu(),
+                &e.mundo,
+                fogonazos,
+                propio,
+                &camera,
+                1.0,
+            );
         }
         let draws = self.draws(&camera, 1.0);
         let mut anim = Vec::new();
@@ -1466,8 +1473,15 @@ impl App for Visor {
         };
         if let Some(e) = &self.escena {
             let fogonazos = &e.personajes.fogonazos;
-            e.efectos
-                .actualizar(self.renderer.gpu(), &e.mundo, fogonazos, &camera, alpha);
+            let propio = e.arma.fogonazo(&camera);
+            e.efectos.actualizar(
+                self.renderer.gpu(),
+                &e.mundo,
+                fogonazos,
+                propio,
+                &camera,
+                alpha,
+            );
         }
         if let Pantalla::Video(_) = self.pantalla {
             self.window.pre_present_notify();

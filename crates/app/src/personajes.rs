@@ -76,6 +76,17 @@ fn pos16(p: [i32; 3]) -> Vec3 {
 /// puede pedir la malla de otro modelo (`PoseAnim.alt_model`, como `AnimCmd_Frame`); los huesos son
 /// siempre los suyos.
 fn malla(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<MeshData> {
+    malla_y_juntas(bsd, def, anim, frame).map(|(m, _)| m)
+}
+
+/// La malla de la pose y dónde queda cada articulación (`RenderObj.jointPos`), en el espacio del modelo.
+#[allow(clippy::type_complexity)]
+fn malla_y_juntas(
+    bsd: &Bsd,
+    def: &ObjDef,
+    anim: usize,
+    frame: usize,
+) -> Option<(MeshData, Vec<Option<[i16; 3]>>)> {
     let pa = bsd.anims.get((*def.anim.as_ref()?.get(anim)?)?)?;
     let frames = pa.frames(&bsd.anim_keys);
     let pose = frame_pose(frames, frame)?;
@@ -87,7 +98,7 @@ fn malla(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<MeshData>
     let mesh = bsd.skin_meshes.get(src.skin_mesh?)?;
     let set = bsd.skin_vert_sets.get(src.skin_verts?)?;
     let s = skin(&bsd.bones, def.bones?, &pose, [r.x, r.y, r.z], set);
-    Some(render::escena::skin_mesh(mesh, &s))
+    Some((render::escena::skin_mesh(mesh, &s), s.joints))
 }
 
 /// La pose de la entidad `h`: la del programa de un soldado o perro, o la de su animación.
@@ -385,6 +396,10 @@ pub struct ArmaFp {
     actual: Option<(u32, i16, i16)>,
     /// Si se dibuja.
     visible: bool,
+    /// La boca del arma en el espacio del modelo con la pose que tiene (`flashJoint` + `flashPos`).
+    boca: Option<Vec3>,
+    /// Ha disparado en este paso.
+    fogonazo: bool,
 }
 
 impl ArmaFp {
@@ -399,6 +414,7 @@ impl ArmaFp {
         yo: usize,
     ) {
         self.visible = false;
+        self.fogonazo = false;
         let Some(j) = mundo.jugadores.get(yo) else {
             return;
         };
@@ -414,8 +430,8 @@ impl ArmaFp {
         }
         let clave = (d.modelo, pose.anim, pose.fotograma);
         if self.actual != Some(clave) {
-            let Some(data) = bsd.obj_def(d.modelo).and_then(|def| {
-                malla(
+            let Some((data, juntas)) = bsd.obj_def(d.modelo).and_then(|def| {
+                malla_y_juntas(
                     bsd,
                     def,
                     usize::try_from(pose.anim).ok()?,
@@ -424,6 +440,11 @@ impl ArmaFp {
             }) else {
                 return;
             };
+            self.boca = juntas
+                .get(usize::from(d.fogonazo_hueso))
+                .copied()
+                .flatten()
+                .map(|j| Vec3::from(j.map(f32::from)) + Vec3::from(d.fogonazo_pos.map(f32::from)));
             match self.mesh {
                 Some(m) => gpu.update_mesh(m, &data),
                 None => self.mesh = Some(gpu.create_mesh(&data)),
@@ -431,6 +452,7 @@ impl ArmaFp {
             self.actual = Some(clave);
         }
         self.visible = true;
+        self.fogonazo = j.armas.fogonazo;
     }
 
     pub fn mesh(&self) -> Option<MeshId> {
@@ -442,11 +464,22 @@ impl ArmaFp {
     /// la cámara × 3 y proyectado a 0x85 en vez de 0x190.
     pub fn draw(&self, camera: &render::Camera) -> Option<Draw> {
         let mesh = self.mesh.filter(|_| self.visible)?;
-        let k = 3.0 * PROYECCION_MANOS / PROYECCION;
-        let local = Mat4::from_scale(Vec3::new(k, -k, 1.0));
         Some(Draw {
             mesh,
-            model: camera.view().inverse() * local,
+            model: Self::a_mundo(camera),
         })
+    }
+
+    /// Dónde está en el mundo la boca del arma si ha disparado en este paso (`Flash_Draw`, con la
+    /// cámara a la altura del ojo).
+    pub fn fogonazo(&self, camera: &render::Camera) -> Option<Vec3> {
+        let boca = self.boca.filter(|_| self.visible && self.fogonazo)?;
+        Some(Self::a_mundo(camera).transform_point3(boca))
+    }
+
+    /// Del espacio del modelo del arma al mundo.
+    fn a_mundo(camera: &render::Camera) -> Mat4 {
+        let k = 3.0 * PROYECCION_MANOS / PROYECCION;
+        camera.view().inverse() * Mat4::from_scale(Vec3::new(k, -k, 1.0))
     }
 }
