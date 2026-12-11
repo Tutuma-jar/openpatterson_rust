@@ -453,6 +453,10 @@ fn guiones_de_la_mision_1() {
             }
         }
         assert!(!m.guiones.ganado, "{id}: ganado antes de la salida");
+        // El ambiente de 1_2 es una voz en bucle de un guion (instrucción 19 con modo 3).
+        if id == "1_2" {
+            assert!(m.siguiente_bucle > 1, "{id}: sin bucle de guion");
+        }
         assert!(pisados > 20, "{id}: {pisados} volúmenes");
         assert!(m.enemigos.len() > 10, "{id}: {} soldados", m.enemigos.len());
         assert!(entrar(&mut m, &esc, salida));

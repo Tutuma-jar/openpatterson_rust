@@ -47,6 +47,10 @@ pub struct Mundo {
     pub sonidos: Vec<crate::sonido::Sonido>,
     pub oidos: Vec<crate::sonido::Oido>,
     pub casquillos: Vec<(u8, Vec3Fx, i32)>,
+    /// Las voces en bucle que han empezado los guiones y siguen sonando (instrucción 19 con modo 3,
+    /// hasta la 20), y el número de la siguiente.
+    pub bucles: Vec<i32>,
+    pub siguiente_bucle: i32,
     /// Dónde han dado las balas en el escenario en este paso, con la normal de lo tocado
     /// (`Projectile_Sparks`): solo para dibujar las chispas, fuera del estado guardado.
     #[serde(skip)]
@@ -85,6 +89,8 @@ impl Mundo {
             sonidos: Vec::new(),
             oidos: Vec::new(),
             casquillos: Vec::new(),
+            bucles: Vec::new(),
+            siguiente_bucle: 1,
             impactos: Vec::new(),
         }
     }
@@ -768,7 +774,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xB948_77A1_6986_90EF);
+        assert_eq!(m.huella(), 0x2E7E_5879_5AEF_26AD);
     }
 
     #[test]

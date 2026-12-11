@@ -62,6 +62,9 @@ pub struct Sonido {
     pub alcance: u8,
     /// [`voz`].
     pub banderas: u8,
+    /// La voz en bucle de un guion ([`crate::Mundo::bucles`]): calla cuando sale de la lista; 0,
+    /// ninguna.
+    pub bucle_guion: i32,
 }
 
 impl Sonido {
@@ -85,6 +88,7 @@ impl Sonido {
             bucle: false,
             alcance: 0,
             banderas: 0,
+            bucle_guion: 0,
         }
     }
 

@@ -1494,18 +1494,33 @@ impl Mundo {
                     .is_none_or(|o| o.hecho);
                 p.devuelve(i32::from(r));
             }
-            18 | 20 => {
+            18 => {
                 let _ = p.saca();
             }
             19 => {
-                // El sonido llega con los sucesos de sonido; la voz en bucle (modo 3) se apila.
                 let modo = p.saca().i();
-                for _ in 0..6 {
-                    let _ = p.saca();
-                }
+                let banco = p.saca().i();
+                let muestra = p.saca().i();
+                let tono = p.saca().i();
+                let tono_azar = p.saca().i();
+                let volumen = p.saca().i();
+                let volumen_azar = p.saca().i();
+                let r = self.sonido_guion(
+                    esc,
+                    yo,
+                    modo,
+                    banco,
+                    muestra,
+                    [tono, tono_azar],
+                    [volumen, volumen_azar],
+                );
                 if modo == 3 {
-                    p.devuelve(0);
+                    p.devuelve(r);
                 }
+            }
+            20 => {
+                let v = p.saca().i();
+                self.bucles.retain(|&b| b != v);
             }
             21 => {
                 let _ = p.saca();
@@ -1513,6 +1528,47 @@ impl Mundo {
             }
             _ => {}
         }
+    }
+
+    /// `ScriptSound_Play`: un sonido de guion en el objeto `obj` (sin él, sin posición). El banco del
+    /// guion cuenta desde 1 (el 0 también es el 0); con modo 3 suena en bucle y devuelve su voz, que
+    /// calla la instrucción 20 (−1 si no suena).
+    #[allow(clippy::too_many_arguments)]
+    fn sonido_guion(
+        &mut self,
+        esc: &Escenario,
+        obj: Option<Handle>,
+        modo: i32,
+        banco: i32,
+        muestra: i32,
+        [tono, tono_azar]: [i32; 2],
+        [volumen, volumen_azar]: [i32; 2],
+    ) -> i32 {
+        use crate::sonido::{Sonido, voz};
+        let banco = if banco != 0 { banco - 1 } else { banco };
+        let (Ok(banco), Ok(muestra)) = (i16::try_from(banco), i16::try_from(muestra)) else {
+            return -1;
+        };
+        if esc.duracion(banco, muestra, tono) == 0 {
+            return -1;
+        }
+        let pos = obj.and_then(|h| self.entidades.get(h)).map(|e| e.pos);
+        let mut s = Sonido::new(banco, muestra, obj, pos.unwrap_or(Vec3Fx::CERO), volumen)
+            .tono(tono, tono_azar);
+        s.volumen_azar = volumen_azar;
+        if pos.is_none() {
+            s = s.banderas(voz::PLANO);
+        }
+        let mut r = 0;
+        if modo == 3 {
+            r = self.siguiente_bucle;
+            self.siguiente_bucle = self.siguiente_bucle.checked_add(1).unwrap_or(1);
+            self.bucles.push(r);
+            s.bucle = true;
+            s.bucle_guion = r;
+        }
+        self.sonar(esc, s);
+        r
     }
 
     /// `Obj_FindTriggers` y `Obj_UpdateTriggers` de un jugador (`jugador`) o un personaje en `pos`:

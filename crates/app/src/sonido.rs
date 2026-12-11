@@ -142,6 +142,8 @@ struct Voz {
     alcance: u8,
     banderas: u8,
     bucle: bool,
+    /// La voz en bucle de un guion: calla cuando la simulación la quita.
+    bucle_guion: i32,
     edad: u32,
 }
 
@@ -344,7 +346,8 @@ impl Sonidos {
         for (k, v) in self.voces.iter_mut().enumerate() {
             let Some(voz) = v else { continue };
             voz.edad += 1;
-            let sin_emisor = voz.emisor.is_some_and(|h| mundo.entidades.get(h).is_none());
+            let sin_emisor = voz.emisor.is_some_and(|h| mundo.entidades.get(h).is_none())
+                || (voz.bucle_guion != 0 && !mundo.bucles.contains(&voz.bucle_guion));
             let acabada = mezcla.voces[k].as_ref().is_none_or(|a| a.acabada);
             if acabada || (!voz.bucle && voz.edad >= PASOS_MAX) || (voz.bucle && sin_emisor) {
                 *v = None;
@@ -454,6 +457,7 @@ impl Sonidos {
             alcance: s.alcance,
             banderas: s.banderas,
             bucle: s.bucle,
+            bucle_guion: s.bucle_guion,
             edad: 0,
         }
     }
@@ -524,6 +528,7 @@ mod tests {
             alcance: 0,
             banderas: 0,
             bucle: false,
+            bucle_guion: 0,
             edad: 0,
         }
     }
