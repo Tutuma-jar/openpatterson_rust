@@ -383,8 +383,7 @@ pub struct ArmaFp {
     mesh: Option<MeshId>,
     /// El modelo y la pose (animación, fotograma) de la malla que tiene.
     actual: Option<(u32, i16, i16)>,
-    /// La altura del ojo del jugador (negativa, +Y abajo) y si se dibuja.
-    ojo: f32,
+    /// Si se dibuja.
     visible: bool,
 }
 
@@ -413,7 +412,6 @@ impl ArmaFp {
         if pose.anim < 0 {
             return;
         }
-        self.ojo = j.ojo as f32;
         let clave = (d.modelo, pose.anim, pose.fotograma);
         if self.actual != Some(clave) {
             let Some(data) = bsd.obj_def(d.modelo).and_then(|def| {
@@ -439,14 +437,13 @@ impl ArmaFp {
         self.mesh
     }
 
-    /// El arma vista desde `camera`: el modelo (pies en el origen, +Y abajo) con el ojo en la cámara, en
-    /// el espacio de la vista y con x e y escaladas a la proyección de las manos (lo mismo que
-    /// proyectarlo con 0x85 en vez de 0x190).
+    /// El arma vista desde `camera`: el modelo (+Y abajo) con su origen en el ojo, en el espacio de la
+    /// vista y con x e y escaladas como en `Gte_SetPlayerMatrix`: las dos primeras filas de la matriz de
+    /// la cámara × 3 y proyectado a 0x85 en vez de 0x190.
     pub fn draw(&self, camera: &render::Camera) -> Option<Draw> {
         let mesh = self.mesh.filter(|_| self.visible)?;
-        let k = PROYECCION_MANOS / PROYECCION;
-        let local = Mat4::from_scale(Vec3::new(k, -k, 1.0))
-            * Mat4::from_translation(Vec3::new(0.0, -self.ojo, 0.0));
+        let k = 3.0 * PROYECCION_MANOS / PROYECCION;
+        let local = Mat4::from_scale(Vec3::new(k, -k, 1.0));
         Some(Draw {
             mesh,
             model: camera.view().inverse() * local,
