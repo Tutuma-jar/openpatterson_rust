@@ -3,6 +3,7 @@
 //! simulación no avanza mientras dura.
 
 use assets::armas::{Pausa as T, Tables};
+use platform::mando::boton;
 use platform::{Input, Key};
 use render::Prim2d;
 use sim::Mundo;
@@ -45,17 +46,22 @@ impl Pausa {
     }
 
     /// Las teclas: izquierda y derecha cambian la opción, Intro o espacio (la X) la aceptan, Esc o P
-    /// (START) vuelven a la partida.
+    /// (START) vuelven a la partida. Con el mando, la cruceta, la X y START.
     pub fn entrada(&mut self, input: &Input) -> Salida {
-        if input.pressed(Key::Escape) || input.pressed(Key::KeyP) {
+        if input.pressed(Key::Escape)
+            || input.pressed(Key::KeyP)
+            || input.pulsado_mando(boton::START)
+        {
             return Salida::Continuar;
         }
         let mover = [Key::ArrowLeft, Key::ArrowRight, Key::KeyA, Key::KeyD]
             .iter()
-            .any(|&k| input.pressed(k));
+            .any(|&k| input.pressed(k))
+            || input.pulsado_mando(boton::IZQUIERDA | boton::DERECHA);
         let aceptar = [Key::Enter, Key::NumpadEnter, Key::Space]
             .iter()
-            .any(|&k| input.pressed(k));
+            .any(|&k| input.pressed(k))
+            || input.pulsado_mando(boton::CRUZ);
         if self.confirmar {
             if mover {
                 self.no = !self.no;

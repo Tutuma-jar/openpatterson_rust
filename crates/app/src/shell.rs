@@ -11,6 +11,7 @@ use assets::tim::Depth;
 use disc::Disc;
 use game::shell::flujo::{Boton, Shell, botones};
 use game::shell::{Efectos, Imagen};
+use platform::mando::boton;
 use platform::{Input, Key};
 use render::{Prim2d, Tex2d};
 
@@ -61,20 +62,20 @@ impl ShellApp {
         })
     }
 
-    /// Un paso con el teclado como mando: flechas o WASD, Intro (START), espacio (X) y Esc o
-    /// retroceso (triángulo).
+    /// Un paso con el mando o con el teclado como mando: flechas o WASD, Intro (START), espacio (X)
+    /// y Esc o retroceso (triángulo).
     pub fn paso(&mut self, input: &Input) {
         let b = botones(|b| {
-            let teclas: &[Key] = match b {
-                Boton::Arriba => &[Key::ArrowUp, Key::KeyW],
-                Boton::Abajo => &[Key::ArrowDown, Key::KeyS],
-                Boton::Izquierda => &[Key::ArrowLeft, Key::KeyA],
-                Boton::Derecha => &[Key::ArrowRight, Key::KeyD],
-                Boton::Cruz => &[Key::Space],
-                Boton::Start => &[Key::Enter, Key::NumpadEnter],
-                Boton::Triangulo => &[Key::Escape, Key::Backspace],
+            let (teclas, mando): (&[Key], u16) = match b {
+                Boton::Arriba => (&[Key::ArrowUp, Key::KeyW], boton::ARRIBA),
+                Boton::Abajo => (&[Key::ArrowDown, Key::KeyS], boton::ABAJO),
+                Boton::Izquierda => (&[Key::ArrowLeft, Key::KeyA], boton::IZQUIERDA),
+                Boton::Derecha => (&[Key::ArrowRight, Key::KeyD], boton::DERECHA),
+                Boton::Cruz => (&[Key::Space], boton::CRUZ),
+                Boton::Start => (&[Key::Enter, Key::NumpadEnter], boton::START),
+                Boton::Triangulo => (&[Key::Escape, Key::Backspace], boton::TRIANGULO),
             };
-            teclas.iter().any(|&k| input.held(k))
+            teclas.iter().any(|&k| input.held(k)) || input.boton_mando(mando)
         });
         self.shell.paso(b);
     }

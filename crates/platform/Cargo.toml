@@ -14,6 +14,7 @@ web-time.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 cpal.workspace = true
+gilrs.workspace = true
 env_logger.workspace = true
 pollster.workspace = true
 tungstenite.workspace = true
@@ -53,6 +54,7 @@ web-sys = { workspace = true, features = [
     "AudioDestinationNode",
     "AudioNode",
     "Storage",
+    "Navigator",
 ] }
 
 [lints]

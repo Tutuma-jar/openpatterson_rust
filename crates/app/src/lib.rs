@@ -30,12 +30,14 @@ mod pausa;
 mod personajes;
 mod shell;
 mod sonido;
+mod vibracion;
 mod video;
 
 use std::f32::consts::{PI, TAU};
 
 use disc::Disc;
 use game::nivel::{self, Nivel};
+use platform::mando::boton;
 use platform::{App, Input, Key, MouseButton, Options, Window};
 use render::glam::{Mat4, Vec3};
 use render::{Camera, Draw, Fog, Frame, MeshId, Renderer};
@@ -177,6 +179,8 @@ pub struct Visor {
     camera: Camera,
     /// Lo que queda del movimiento del ratón por debajo de una unidad de ángulo.
     raton: (f64, f64),
+    /// La vibración del mando propio.
+    vibrador: vibracion::Vibrador,
     fog: bool,
     sonidos: sonido::Sonidos,
     /// Lo que ocupa la pantalla: el nivel o una pantalla sin mundo.
@@ -610,8 +614,8 @@ impl Visor {
         self.sesion.traza = None;
     }
 
-    /// El comando del jugador 0 desde el teclado y el ratón. Las acciones cuentan aunque se suelten
-    /// antes del paso.
+    /// El comando del jugador 0 desde el teclado, el ratón y el mando. Las acciones cuentan aunque se
+    /// suelten antes del paso.
     fn comando(&mut self, input: &Input) -> Comando {
         let mut c = Comando::default();
         let eje =
@@ -666,6 +670,9 @@ impl Visor {
             c.guinada = g as i32;
             c.cabeceo = p as i32;
         }
+        if input.mando().is_some() {
+            con_mando(input, &mut c);
+        }
         c
     }
 
@@ -678,6 +685,9 @@ impl Visor {
             .iter()
             .find_map(|(_, e)| e.anim.as_ref().map(|a| a.actual));
         e.mundo.paso(&e.escenario, c);
+        if let Some(v) = e.mundo.jugadores.get(self.yo).and_then(|j| j.vibracion) {
+            self.vibrador.pedir(v);
+        }
         if let Some(t) = &mut self.sesion.traza {
             t.anotar(&e.mundo);
         }
@@ -1354,6 +1364,7 @@ impl App for Visor {
             prev: Camera::default(),
             camera: Camera::default(),
             raton: (0.0, 0.0),
+            vibrador: vibracion::Vibrador::default(),
             fog: true,
             sonidos: sonido::Sonidos::new(),
             pantalla: Pantalla::Nivel,
@@ -1430,11 +1441,15 @@ impl App for Visor {
 
     fn tick(&mut self, input: &Input) {
         self.prev = self.camera;
+        // `PadRead`: la cuenta de la vibración, cada paso.
+        let (pequeno, grande) = self.vibrador.paso();
+        platform::mando::motores(pequeno, grande);
         if let Pantalla::Video(v) = &mut self.pantalla {
             // `Movie_PollSkip`: se salta con la X o START.
             let saltar = [Key::Enter, Key::Space, Key::Escape]
                 .iter()
-                .any(|&k| input.pressed(k));
+                .any(|&k| input.pressed(k))
+                || input.pulsado_mando(boton::CRUZ | boton::START);
             let sonidos = &mut self.sonidos;
             v.avanzar(
                 &mut self.disc,
@@ -1452,7 +1467,9 @@ impl App for Visor {
                 self.renderer.gpu().set_image(None);
                 if let Some(sh) = &mut self.shell {
                     // `g_MovieSkipped`: solo con START.
-                    let start = input.pressed(Key::Enter) || input.pressed(Key::NumpadEnter);
+                    let start = input.pressed(Key::Enter)
+                        || input.pressed(Key::NumpadEnter)
+                        || input.pulsado_mando(boton::START);
                     sh.shell.video_acabado(saltar && start);
                     self.pantalla = Pantalla::Shell;
                     self.atender_shell();
@@ -1471,7 +1488,8 @@ impl App for Visor {
         if let Pantalla::Fin { pasos, .. } = &mut self.pantalla {
             let saltar = [Key::Enter, Key::Space, Key::Escape]
                 .iter()
-                .any(|&k| input.pressed(k));
+                .any(|&k| input.pressed(k))
+                || input.pulsado_mando(boton::CRUZ | boton::START);
             *pasos = if saltar { 0 } else { pasos.saturating_sub(1) };
             let hay_siguiente = self
                 .escena
@@ -1525,7 +1543,10 @@ impl App for Visor {
             }
             return;
         }
-        if input.pressed(Key::Escape) || input.pressed(Key::KeyP) {
+        if input.pressed(Key::Escape)
+            || input.pressed(Key::KeyP)
+            || input.pulsado_mando(boton::START)
+        {
             self.window.set_grab(false);
             if self.escena.is_some() && !matches!(self.sesion.modo, Modo::Reproduciendo { .. }) {
                 self.pausa = Some(pausa::Pausa::new());
@@ -1671,6 +1692,74 @@ impl Drop for Visor {
 /// Punto de entrada común a escritorio y web.
 pub fn run() {
     platform::run::<Visor>(Options::from_env("openpatterson"));
+}
+
+/// Por debajo de esto, un stick se toma por suelto (la calibración de `CtlAxisDefaultCalibration`).
+const ZONA_MUERTA: f32 = 0.2;
+
+/// Añade al comando `c` el mando con el esquema de control de serie del original (el 1 de
+/// `CtlLoadScheme`): X dispara, triángulo salta, círculo cambia de arma, L2 agacha, cuadrado usa,
+/// R2 apunta y L3 vuelve a centrar la mira; el stick izquierdo anda y gira y el derecho va de lado y
+/// mira; la cruceta anda (con triángulo, mira) y gira, y L1 y R1 van de lado. Los ejes que ya da el
+/// teclado se quedan. Mantener L1, L2, R1 y R2 con triángulo y arriba, o con X y abajo, pone los
+/// trucos (`PlayerApplyOptions`).
+fn con_mando(input: &Input, c: &mut Comando) {
+    let Some(m) = input.mando() else {
+        return;
+    };
+    let b = |mascara: u16| m.botones & mascara == mascara;
+    for (bit, a) in [
+        (boton::CRUZ, accion::DISPARAR),
+        (boton::TRIANGULO, accion::SALTAR),
+        (boton::CIRCULO, accion::ENFUNDAR),
+        (boton::L2, accion::AGACHARSE),
+        (boton::CUADRADO, accion::USAR),
+        (boton::R2, accion::APUNTAR),
+        (boton::L3, accion::APUNTAR_LIBRE),
+    ] {
+        if input.boton_mando(bit) {
+            c.acciones |= a;
+        }
+    }
+    let trucos = boton::L1 | boton::L2 | boton::R1 | boton::R2;
+    if b(trucos | boton::TRIANGULO | boton::ARRIBA) {
+        c.acciones |= accion::TRUCO_SALTO;
+    }
+    if b(trucos | boton::CRUZ | boton::ABAJO) {
+        c.acciones |= accion::TRUCO_DANO;
+    }
+    let stick = |v: f32| {
+        if v.abs() < ZONA_MUERTA {
+            0
+        } else {
+            (v * 127.0).round().clamp(-127.0, 127.0) as i8
+        }
+    };
+    let digital = |pos: u16, neg: u16| 127 * (i8::from(b(pos)) - i8::from(b(neg)));
+    let eje = |actual: &mut i8, analogico: i8, digital: i8| {
+        if *actual == 0 {
+            *actual = if digital != 0 { digital } else { analogico };
+        }
+    };
+    let [lx, ly, rx, ry] = m.ejes;
+    let cruceta = digital(boton::ARRIBA, boton::ABAJO);
+    let triangulo = b(boton::TRIANGULO);
+    eje(
+        &mut c.andar,
+        stick(-ly),
+        if triangulo { 0 } else { cruceta },
+    );
+    eje(
+        &mut c.mirar,
+        stick(-ry),
+        if triangulo { cruceta } else { 0 },
+    );
+    eje(
+        &mut c.girar,
+        stick(lx),
+        digital(boton::DERECHA, boton::IZQUIERDA),
+    );
+    eje(&mut c.lateral, stick(rx), digital(boton::R1, boton::L1));
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

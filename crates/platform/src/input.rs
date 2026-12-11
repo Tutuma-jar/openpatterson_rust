@@ -1,10 +1,12 @@
-//! Entrada de teclado y ratón, acumulada entre pasos de lógica.
+//! Entrada de teclado, ratón y mando, acumulada entre pasos de lógica.
 //!
 //! La plataforma recoge los eventos según llegan y la aplicación los lee una vez por paso de lógica
 //! ([`crate::App::tick`]). Las pulsaciones y el movimiento del ratón se acumulan hasta el siguiente paso:
 //! si en un fotograma no hay ningún paso, no se pierden.
 
 use std::collections::HashSet;
+
+use crate::mando::Mando;
 
 pub use winit::event::MouseButton;
 pub use winit::keyboard::KeyCode as Key;
@@ -18,6 +20,9 @@ pub struct Input {
     clicked: HashSet<MouseButton>,
     mouse: (f64, f64),
     focused: bool,
+    mando: Option<Mando>,
+    /// Los botones del mando que se pulsaron desde el paso anterior.
+    mando_pulsados: u16,
 }
 
 impl Input {
@@ -45,6 +50,22 @@ impl Input {
     /// Movimiento relativo del ratón desde el paso anterior, en unidades del sistema (≈ píxeles).
     pub fn mouse_delta(&self) -> (f64, f64) {
         self.mouse
+    }
+
+    /// El primer mando conectado, en su última lectura.
+    pub fn mando(&self) -> Option<&Mando> {
+        self.mando.as_ref()
+    }
+
+    /// Algún botón de `mascara` ([`crate::mando::boton`]) del mando está pulsado, o se pulsó y se
+    /// soltó desde el paso anterior.
+    pub fn boton_mando(&self, mascara: u16) -> bool {
+        (self.mando.map_or(0, |m| m.botones) | self.mando_pulsados) & mascara != 0
+    }
+
+    /// Algún botón de `mascara` del mando se pulsó desde el paso anterior.
+    pub fn pulsado_mando(&self, mascara: u16) -> bool {
+        self.mando_pulsados & mascara != 0
     }
 
     /// La ventana tiene el foco del teclado.
@@ -77,6 +98,15 @@ impl Input {
         self.mouse.1 += dy;
     }
 
+    /// Una lectura del mando: los botones que no estaban en la anterior cuentan como pulsados.
+    pub(crate) fn leer_mando(&mut self, mando: Option<Mando>) {
+        let antes = self.mando.map_or(0, |m| m.botones);
+        if let Some(m) = &mando {
+            self.mando_pulsados |= m.botones & !antes;
+        }
+        self.mando = mando;
+    }
+
     pub(crate) fn focus(&mut self, focused: bool) {
         self.focused = focused;
         if !focused {
@@ -93,6 +123,7 @@ impl Input {
         self.pressed.clear();
         self.clicked.clear();
         self.mouse = (0.0, 0.0);
+        self.mando_pulsados = 0;
     }
 }
 
@@ -134,6 +165,27 @@ mod tests {
         assert_eq!(i.mouse_delta(), (5.0, 3.0));
         i.consumed();
         assert_eq!(i.mouse_delta(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn el_mando_cuenta_las_pulsaciones_cortas() {
+        use crate::mando::boton;
+        let mut i = Input::default();
+        let m = |botones| {
+            Some(Mando {
+                botones,
+                ejes: [0.0; 4],
+            })
+        };
+        i.leer_mando(m(boton::CRUZ));
+        i.leer_mando(m(0));
+        assert!(i.pulsado_mando(boton::CRUZ) && i.boton_mando(boton::CRUZ));
+        i.consumed();
+        assert!(!i.boton_mando(boton::CRUZ));
+        i.leer_mando(m(boton::CRUZ | boton::START));
+        i.consumed();
+        i.leer_mando(m(boton::CRUZ | boton::START));
+        assert!(!i.pulsado_mando(boton::CRUZ) && i.boton_mando(boton::START));
     }
 
     #[test]

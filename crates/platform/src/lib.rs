@@ -8,6 +8,7 @@ pub mod almacen;
 pub mod audio;
 pub mod input;
 pub mod log;
+pub mod mando;
 pub mod red;
 pub mod time;
 #[cfg(target_arch = "wasm32")]
@@ -151,6 +152,7 @@ struct Runner<A: App> {
     pending: std::rc::Rc<std::cell::RefCell<Option<A>>>,
     clock: FixedStep,
     input: Input,
+    mandos: mando::Mandos,
     last: Option<Instant>,
     /// La última petición de dibujo.
     dibujo: Instant,
@@ -171,6 +173,7 @@ impl<A: App> Runner<A> {
             pending: Default::default(),
             clock: FixedStep::new(),
             input: Input::default(),
+            mandos: mando::Mandos::new(),
             last: None,
             dibujo: now,
             started: now,
@@ -253,10 +256,12 @@ impl<A: App> Runner<A> {
         self.last = Some(now);
 
         let steps = self.clock.advance(elapsed);
+        self.input.leer_mando(self.mandos.leer());
         for _ in 0..steps.count {
             app.tick(&self.input);
             self.input.consumed();
         }
+        self.mandos.vibrar();
         self.stats.ticks += steps.count;
 
         if draw {

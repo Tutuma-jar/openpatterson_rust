@@ -78,7 +78,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   todo eso irá por paso de lógica y en cantidad fija.
 - **Comandos de acción, no de botón.** Cada jugador manda acciones (`CTL_*`), ejes y giros por paso,
   no el estado del mando; la traducción del mando o del teclado (`CtlLoadScheme`) queda fuera de la
-  simulación. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick; gira siempre la
+  simulación. El mando usa siempre el esquema de serie (el 1), sin elegir otro ni invertir la vista,
+  y si es digital no pasa al esquema 5. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick; gira siempre la
   vista, sin mover la mira ni frenarse con un enemigo debajo. Las opciones de control son las de serie
   del original: sin FAST AIM (la mira móvil a 3/8) y con ZOOM AIM.
 
@@ -90,13 +91,17 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Cámara sin retraso.** En el original la cámara sigue al jugador con un paso de lógica de retraso;
   aquí va en su ojo en el mismo paso y se interpola entre pasos para que vaya suave a más de 30
   fotogramas por segundo.
-- **Ejes analógicos lineales.** Un stick a medias da una velocidad proporcional, sin la curva ni la
-  zona muerta del mando del original (eso es de la traducción del mando, fuera de la simulación). Con
+- **Ejes analógicos lineales.** Un stick a medias da una velocidad proporcional, sin la curva del
+  mando del original y con una zona muerta fija del 20 % en vez de su calibración (eso es de la
+  traducción del mando, fuera de la simulación). Con
   el eje al máximo, la rampa de `CtlDigitalUpdate` es la del original.
 - **Los trucos de salto y de daño se ponen en cualquier momento.** `PlayerApplyOptions` mira la
   combinación (L1, L2, R1, R2 y triángulo con arriba, o equis con abajo) solo cuando aplica las
   opciones: al crear al jugador o al cambiar el mando de digital a analógico. Aquí llega como dos
   acciones y basta mantenerla en cualquier paso; como en el original, dura hasta acabar el nivel.
+- **La vibración del mando** se pide en la simulación (`PadSetVibration`) y la cuenta la aplicación
+  (`PadRead`) una vez por paso de lógica; las explosiones hacen vibrar el mando de cada jugador
+  cercano, no solo el del primero.
 - **El vaivén del ojo agachado** mira si el jugador giró en el paso anterior, en vez de la velocidad de
   giro (`spin.y`) del cuerpo, que aquí no existe.
 - **Escaleras de mano sin el sistema de volúmenes.** El original crea el objeto de la escalera cuando
@@ -185,9 +190,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
     jinete nulo);
   - la cámara montada se pone de golpe en la altura del ojo y del punto al que mira, sin el
     acercamiento de `Camera_StepOffsets`; el cabeceo del ratón sube ese punto lo que sube el ángulo a
-    200 en planta. Sin vibración del mando.
+    200 en planta.
 - **El V2 cae en línea recta** hacia su meta (`V2_StartDive`), a 300 unidades por paso desde el punto
-  15000 por encima al otro lado de ella, sin el bamboleo ni el giro de `V2_Update`.
+  15000 por encima al otro lado de ella, sin el bamboleo ni el giro de `V2_Update`, ni el temblor y
+  la vibración de sus estallidos.
 - **Al pasar de nivel y en la vida nueva** el paso sigue contando desde el anterior (el original empieza
   de nuevo): así una grabación sigue siendo una sola secuencia de pasos. Dentro de una misión cada arma
   empieza el nivel con la munición que le quedaba (`Progress_SaveWeapons`) y la salud vuelve a 128, como

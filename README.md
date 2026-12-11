@@ -259,7 +259,7 @@ local (con CORS) en vez de pedirlo.
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
 | `bot` | el jugador propio juega solo con comandos al azar desde esa semilla, para probar la red sin manos |
 
-**Controles de la shell** (el mando del original): flechas o W, A, S, D para moverse; espacio, la X
+**Controles de la shell** (con un mando, sus botones; con el teclado como mando): flechas o W, A, S, D para moverse; espacio, la X
 (elegir, pasar página); Intro, START (aceptar; salta los vídeos de arranque); Esc o retroceso, el
 triángulo (volver). La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
 escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
@@ -285,6 +285,29 @@ escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/sha
 | N, B | nivel siguiente y anterior |
 | F | quitar o poner la niebla |
 | M | pasar los personajes a su siguiente animación |
+
+**Con un mando** (el primero conectado; en escritorio con `gilrs`, en el navegador con la Gamepad
+API), el esquema de control de serie del original, con los nombres del de PlayStation:
+
+| botón | qué hace |
+|---|---|
+| stick izquierdo | andar y girar |
+| stick derecho | ir de lado y mirar arriba y abajo |
+| cruceta | andar (con triángulo, mirar) y girar |
+| L1, R1 | ir de lado |
+| X | disparar |
+| triángulo | saltar |
+| círculo | cambiar de arma |
+| cuadrado | usar, recargar |
+| L2 | agacharse o levantarse |
+| R2 | apuntar |
+| L3 | volver a centrar la mira |
+| START | pausa (en ella: cruceta, X para aceptar y START para seguir) |
+| L1 + L2 + R1 + R2 con triángulo y arriba | truco: salta más y cae despacio |
+| L1 + L2 + R1 + R2 con X y abajo | truco: el daño por cuatro |
+
+El mando vibra al disparar, al recibir un golpe, con las explosiones cercanas y con la ametralladora
+fija, como en el original.
 
 Lo que el visor hace distinto del original está en [`docs/divergencias.md`](docs/divergencias.md).
 
