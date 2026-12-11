@@ -178,14 +178,16 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   unos fotogramas fuera de la vista (`OBJ_DELETE_OFFSCREEN`); aquí sus cajas de choque existen desde
   el principio. Un `TYPE_PROP` a menos de 55 del suelo se pone en él desde el principio (el original
   lo hace en la entidad, así que vale desde que se vuelve a crear).
-- **Entre jugadores se apartan.** El original no tiene choque entre jugadores (en pantalla partida,
-  `Player_OnTouch` con el otro jugador no hace nada). Aquí se apartan como el jugador se aparta de un
-  soldado: lo que se meten, 65 como mucho, en el paso siguiente.
+- **Entre jugadores se apartan como en la pantalla partida.** LEVEL no tiene más que un jugador; aquí
+  se usa el `Player_OnTouch` de LEVEL2P: cuando sus esferas de límites se tocan, a menos de 300 en
+  planta (la distancia aproximada de `inl_ApproxLen2`) los dos se separan por igual, más cuanto más
+  cerca, hasta 50 por eje, sin frenarse. Lo resuelve el primero de cada pareja, como allí el jugador 1.
+  Con los dos a menos de 1 en planta el original divide por 0; aquí la distancia cuenta como 1.
 - **Sin plataformas que lleven.** `Obj_Collide` solo da si el objeto queda sobre algo o en el suelo:
   ni `ST_HIT_WALL` ni el viaje encima de otro objeto (`RIDE_*`, `hParent`), que en los niveles no se
   ha visto usar con el jugador.
 - **`VectorNormalSS`** (libgte) sale en el original de una tabla; aquí, de la raíz entera. El empuje
-  entre jugadores puede diferir en una unidad.
+  del jugador contra un soldado o un perro puede diferir en una unidad.
 - **Modo vuelo.** Un modo de desarrollo que no está en el original (V): sin gravedad ni choques, a 24
   unidades por paso (×4 con Mayús).
 
@@ -403,12 +405,26 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   ratón; si manda de más, se juntan (más de 4 en cola). Una pulsación corta no se pierde.
 - **Los demás jugadores se ven con el modelo del primer enemigo del nivel**, en su primera pose y sin
   animar. El juego no tiene modelo del protagonista, que nunca se ve.
-- **Fuego entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida) deja que los
-  jugadores se disparen; aquí se usa la vida, las armas y el daño de LEVEL, las piezas de golpe del
-  modelo del arma que llevan y la regla de que los propios proyectiles no dañan a quien los dispara
-  (sus explosiones, sí). Con más de un jugador, quien muere reaparece a los 300 pasos en su punto de
-  inicio, con la salud y las armas con las que empezó el nivel; con uno solo, el nivel vuelve a empezar
-  (`InitNewLife`), como sin red.
+- **Fuego y golpes entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida)
+  deja que los jugadores se disparen y se golpeen; aquí se usa la vida, las armas y el daño de LEVEL
+  (el culatazo quita 0x50000, no 0x80000), las piezas de golpe del modelo del arma que llevan y la
+  regla de que los propios proyectiles no dañan a quien los dispara (sus explosiones, sí). El golpe
+  cuerpo a cuerpo es el de `Player_OnDamage` de LEVEL2P: gasta las piezas que golpean de quien lo da
+  y, si quita salud, la que dio vuelve a ser normal y suena el culatazo; los quejidos son los de LEVEL.
+- **La muerte en red es la de LEVEL.** Con más de un jugador, quien muere pasa por la cámara de la
+  muerte del nivel (`MODEL_CAMERA`), no por la que mira a su propio cuerpo (`CAM_BODY`), y reaparece a
+  los 300 pasos en su punto de inicio, con la salud y las armas con las que empezó el nivel; con uno
+  solo, el nivel vuelve a empezar (`InitNewLife`), como sin red. Como en LEVEL2P, puede volver antes
+  manteniendo un botón que no sea de los hombros, cuando acaba la cámara de la muerte (allí, la
+  animación de muerte del cuerpo; sin cámara, aquí, los pasos del fundido); la cruceta y los sticks,
+  que aquí son ejes, no cuentan. Al volver, su vista se funde a negro y vuelve como en LEVEL2P (5 pasos
+  y 0x19); el fundido de la muerte de LEVEL no se ve con varios.
+- **Los demás muertos se ven tumbados** donde cayeron, girados un cuarto de vuelta sobre los pies,
+  hasta que reaparecen: sin la animación de muerte, lanzados ni derribados según de dónde vino el
+  golpe (`PlayerBody_StartDeath`).
+- **Dos jugadores pueden subirse a la misma ametralladora fija.** `montar` no mira si ya hay alguien,
+  como el original, donde no puede pasar: en LEVEL hay un solo jugador y en LEVEL2P no hay armas
+  fijas. Se quedan los dos en el mismo sitio detrás del arma.
 - **La pausa no para la partida en red**: el panel se superpone y el jugador se queda quieto mientras
   los demás siguen. Salir desde ella deja la partida en red y se sigue en local.
 - **Quien se va deja su cuerpo quieto** donde estaba; quien entra después ocupa la primera plaza libre
