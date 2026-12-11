@@ -525,7 +525,7 @@ impl Mundo {
     }
 
     /// El sonido del arma al disparar (`Player_Fire`; el de lanzar la granada, `Player_ThrowGrenade`),
-    /// más fuerte en las armas grandes, y la mitad de las veces el de los casquillos.
+    /// más fuerte con el francotirador, el BAR y la escopeta, y la mitad de las veces el de los casquillos.
     fn sonido_disparo(&mut self, esc: &Escenario, i: usize, tipo: u8) {
         let Some(j) = self.jugadores.get(i) else {
             return;
@@ -543,7 +543,7 @@ impl Mundo {
         let banco = crate::sonido::banco(i32::from(banco), d.banco);
         let volumen = match tipo {
             _ if granada => 0x2_0000,
-            tipo::FRANCOTIRADOR | tipo::BAR => 0x2_0000,
+            tipo::FRANCOTIRADOR | tipo::BAR | tipo::ESCOPETA => 0x2_0000,
             _ => 0x1_7FFF,
         };
         let banderas = if callada && !granada {
