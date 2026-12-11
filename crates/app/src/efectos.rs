@@ -230,16 +230,30 @@ impl Efectos {
                 });
             }
         }
-        // Las nubes de polvo de los personajes, giradas en el plano de la pantalla.
-        for n in mundo.enemigos.iter().flat_map(|en| &en.c.polvo) {
+        // Las nubes de polvo de los personajes, giradas en el plano de la pantalla con `RotMatrixZ` en
+        // la vista, que tiene la y hacia abajo. Solo las de los que se ven o están muertos
+        // (`Enemy_Draw`, `Dog_Draw`: el port da por visto al que tiene el centro delante de la cámara),
+        // y solo entre 0x320 y 0x2320 de profundidad en la vista, al doble que en el mundo
+        // (`DustPuffs_Draw`).
+        let adelante = camara.forward();
+        let hondo = |p: Vec3| (p - camara.pos).dot(adelante);
+        let visibles = mundo
+            .enemigos
+            .iter()
+            .filter(|en| en.muerto() || hondo(Vec3::from(en.centro().map(|k| k as f32))) > 0.0);
+        for n in visibles.flat_map(|en| &en.c.polvo) {
             if n.vida == 0 {
+                continue;
+            }
+            let p = Vec3::from(n.pos.map(|k| k as f32));
+            let z = (hondo(p) * 2.0) as i32 - 0x320;
+            if z < 0 || (z >> 4) >= 0x200 {
                 continue;
             }
             let ang = n.angulo as f32 * std::f32::consts::TAU / 4096.0;
             let (s, c) = ang.sin_cos();
-            let u = derecha * (c * POLVO_MEDIO) + arriba * (s * POLVO_MEDIO * 0.8);
-            let v = arriba * (c * POLVO_MEDIO * 0.8) - derecha * (s * POLVO_MEDIO);
-            let p = Vec3::from(n.pos.map(|k| k as f32));
+            let u = derecha * (c * POLVO_MEDIO) - arriba * (s * POLVO_MEDIO * 0.8);
+            let v = arriba * (c * POLVO_MEDIO * 0.8) + derecha * (s * POLVO_MEDIO);
             imagen(
                 &mut m,
                 p,
@@ -271,8 +285,6 @@ impl Efectos {
         // Las trazadoras: una línea de un punto de la pantalla de 240 de la posición anterior a la de
         // ahora (`Projectile_DrawTracer`). No se dibuja con la punta detrás de la cámara o a 8192 o más
         // de profundidad, ni con la cola detrás.
-        let adelante = camara.forward();
-        let hondo = |p: Vec3| (p - camara.pos).dot(adelante);
         for p in &mundo.proyectiles {
             if matches!(p.clase, Clase::Bala | Clase::Perdigon) {
                 let punta = Vec3::from(p.pos.to_f32());
