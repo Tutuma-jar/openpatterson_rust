@@ -92,6 +92,9 @@ struct Escena {
     /// 0xFF…)`), al empezar el nivel y cada vida: en LEVEL se ve negro hasta que se borra en su paso
     /// 16 ([`NEGRO_VIDA`]).
     negro: u8,
+    /// Con varios jugadores, pasos desde que el propio reapareció, mientras duran sus fundidos
+    /// ([`hud::fundidos_reaparicion`]).
+    reaparicion: Option<u8>,
     /// El fotograma de cada textura animada que tienen las mallas de los compartimentos
     /// (`Escenario::texturas`, en su orden).
     texturas: Vec<i32>,
@@ -627,6 +630,7 @@ impl Visor {
             tormenta,
             efectos,
             negro: NEGRO_VIDA,
+            reaparicion: None,
             texturas: Vec::new(),
         });
         if let Some(e) = &mut self.escena {
@@ -766,8 +770,23 @@ impl Visor {
             .entidades
             .iter()
             .find_map(|(_, e)| e.anim.as_ref().map(|a| a.actual));
+        let muerto = e.mundo.jugadores.get(self.yo).is_some_and(|j| j.muerte > 0);
         e.mundo.paso(&e.escenario, c);
         e.negro = e.negro.saturating_sub(1);
+        // Con varios jugadores, al reaparecer el propio, sus fundidos (`Player_UpdateDead` de LEVEL2P).
+        let vuelve = muerto
+            && e.mundo.jugadores.len() > 1
+            && e.mundo
+                .jugadores
+                .get(self.yo)
+                .is_some_and(|j| j.muerte == 0);
+        e.reaparicion = if vuelve {
+            Some(0)
+        } else {
+            e.reaparicion
+                .map(|n| n + 1)
+                .filter(|&n| n <= hud::FIN_REAPARICION)
+        };
         if let Some(v) = e.mundo.jugadores.get(self.yo).and_then(|j| j.vibracion) {
             self.vibrador.pedir(v);
         }
@@ -949,6 +968,7 @@ impl Visor {
         self.sonidos.callar();
         e.efectos.reiniciar();
         e.negro = NEGRO_VIDA;
+        e.reaparicion = None;
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.sync_texturas(gpu);
@@ -1138,17 +1158,20 @@ impl Visor {
                         || (e.mundo.jugadores.len() == 1
                             && e.mundo.jugadores.first().is_some_and(|j| j.negro_muerte())),
                     destello: e.efectos.destello(),
+                    reaparicion: e.reaparicion,
                 },
                 e.nivel.bsd.obj_def(hud::MODELO_MASCARA),
             )
         })
     }
 
-    /// Hay un fundido de pantalla vivo (`ScreenFade_Find`): el de `InitNewLife` o el de la muerte del
-    /// único jugador. Mientras, no se entra en pausa (`Pause_Update`).
+    /// Hay un fundido de pantalla vivo (`ScreenFade_Find`): el de `InitNewLife`, el de la muerte del
+    /// único jugador o los de la reaparición con varios. Mientras, no se entra en pausa
+    /// (`Pause_Update`).
     fn fundiendo(&self) -> bool {
         self.escena.as_ref().is_some_and(|e| {
             e.negro > 0
+                || e.reaparicion.is_some()
                 || (e.mundo.jugadores.len() == 1
                     && e.mundo.jugadores.first().is_some_and(|j| j.fundido > 0))
         })

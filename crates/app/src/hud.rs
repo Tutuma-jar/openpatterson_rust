@@ -56,6 +56,25 @@ pub struct Pantalla {
     pub negro: bool,
     /// El gris del destello (`ScreenFlash_Draw`), que suma.
     pub destello: Option<u8>,
+    /// Con varios jugadores, pasos desde que reapareció el propio ([`fundidos_reaparicion`]).
+    pub reaparicion: Option<u8>,
+}
+
+/// El último paso en que se ve algún fundido de la reaparición.
+pub const FIN_REAPARICION: u8 = 5 + 0x19;
+
+/// Lo que restan, `n` pasos después de reaparecer, los dos fundidos que crea `Player_UpdateDead` de
+/// LEVEL2P en la vista de ese jugador (en LEVEL2P, `ScreenFade_Draw` pone el color en cada dibujo):
+/// `ScreenFade_Create(FADE_ON, 0, 5, 0, 0…, 0xFF…)`, 5 pasos de 51 hacia el negro, y
+/// `ScreenFade_Create(FADE_ON, 5, 0x19, 0, 0xFF…, 0…)`, que tras 5 de espera vuelve de 10 en 10. Los
+/// dos se borran en el paso siguiente al último de color (`hold` 0).
+pub fn fundidos_reaparicion(n: u8) -> [Option<u8>; 2] {
+    let n = i32::from(n);
+    let a = (n <= 5).then(|| 0xFF / 5 * n);
+    let b = (5..=i32::from(FIN_REAPARICION))
+        .contains(&n)
+        .then(|| 0xFF + -0xFF / 0x19 * (n - 5));
+    [a, b].map(|k| k.filter(|&k| k > 0).map(|k| k as u8))
 }
 
 /// Las primitivas del HUD del jugador `yo`, de la de debajo a la de encima, en el orden de la entrada
@@ -78,6 +97,15 @@ pub fn primitivas(
     let tapar = |out: &mut Vec<Prim2d>| {
         if pantalla.negro {
             out.push(restar(0xFF));
+        }
+        for k in pantalla
+            .reaparicion
+            .map(fundidos_reaparicion)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            out.push(restar(k));
         }
         // El destello: hasta viewW − 1 y viewH − 1 (`ScreenFlash_Create`).
         if let Some(k) = pantalla.destello {
@@ -428,6 +456,20 @@ fn mira(out: &mut Vec<Prim2d>, arma: Option<u8>, [x, y]: [i16; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fundidos_de_la_reaparicion() {
+        let f: Vec<_> = (0..=FIN_REAPARICION + 1)
+            .map(fundidos_reaparicion)
+            .collect();
+        assert_eq!(f[0], [None, None]);
+        assert_eq!(f[1], [Some(51), None]);
+        // En el paso 5, los dos: el negro.
+        assert_eq!(f[5], [Some(0xFF), Some(0xFF)]);
+        assert_eq!(f[6], [None, Some(245)]);
+        assert_eq!(f[usize::from(FIN_REAPARICION)], [None, Some(5)]);
+        assert_eq!(f[usize::from(FIN_REAPARICION) + 1], [None, None]);
+    }
 
     #[test]
     fn cifras_como_format_number() {

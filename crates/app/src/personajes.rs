@@ -3,7 +3,7 @@
 //! se ve, con la mezcla al cambiar de animación (`Obj_PoseSkeleton`), y su malla se rehace en CPU
 //! entre un paso y el siguiente.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use assets::bsd::pose::{frame_pose, quat_matrix, skin, slerp};
 use assets::bsd::{Bsd, ClassExt, ObjDef, PoseAnim, Quat};
@@ -586,6 +586,8 @@ pub struct Cuerpos {
     /// el propio.
     antes: Vec<Option<(Vec3, f32)>>,
     ahora: Vec<Option<(Vec3, f32)>>,
+    /// Por jugador, si está muerto: se dibuja tumbado.
+    muertos: Vec<bool>,
 }
 
 impl Cuerpos {
@@ -612,14 +614,20 @@ impl Cuerpos {
         Self::default()
     }
 
-    /// Lo que se ha movido cada jugador en este paso de lógica; `yo` es el propio.
+    /// Lo que se ha movido cada jugador en este paso de lógica; `yo` es el propio. Un muerto se
+    /// queda tumbado donde cayó: su entidad sigue a su cámara de la muerte, que no se ve.
     pub fn sync(&mut self, mundo: &Mundo, yo: usize) {
         let ahora: Vec<_> = (0..mundo.jugadores.len())
             .map(|j| {
                 let e = mundo.entidad_jugador(j).filter(|_| j != yo)?;
+                let muerto = mundo.jugadores[j].muerte > 0;
+                if muerto && let Some(a) = self.ahora.get(j).copied().flatten() {
+                    return Some(a);
+                }
                 Some((Vec3::from(e.pos.to_f32()), e.rot[1].radianes()))
             })
             .collect();
+        self.muertos = mundo.jugadores.iter().map(|j| j.muerte > 0).collect();
         self.antes = (0..ahora.len())
             .map(|j| match (self.ahora.get(j).copied().flatten(), ahora[j]) {
                 (Some(a), Some(_)) => Some(a),
@@ -639,13 +647,21 @@ impl Cuerpos {
         self.ahora
             .iter()
             .zip(&self.antes)
-            .filter_map(move |(b, a)| {
+            .enumerate()
+            .filter_map(move |(j, (b, a))| {
                 let ((pb, gb), (pa, ga)) = ((*b)?, (*a)?);
                 // La guiñada por el camino corto.
                 let d = (gb - ga + PI).rem_euclid(TAU) - PI;
                 let pos = pa.lerp(pb, alpha);
+                // Muerto, tumbado de espaldas sobre los pies.
+                let tumbado = if self.muertos.get(j).copied().unwrap_or(false) {
+                    Mat4::from_rotation_x(FRAC_PI_2)
+                } else {
+                    Mat4::IDENTITY
+                };
                 let model = Mat4::from_translation(pos)
                     * Mat4::from_rotation_y(ga + d * alpha)
+                    * tumbado
                     * Mat4::from_scale(self.escala);
                 Some(Draw { mesh: mesh?, model })
             })
