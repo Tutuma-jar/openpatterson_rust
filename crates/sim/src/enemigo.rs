@@ -563,8 +563,8 @@ pub fn frente(vista: &Vista, blanco: Option<usize>) -> [i32; 2] {
 }
 
 /// Un golpe a un personaje ([`Enemigo::danar`]): la pieza, el daño (16.16), el tipo del causante,
-/// dónde estaba este al empezar su paso, el punto del golpe y el frente de quien hace saltar los
-/// acoples ([`frente`]).
+/// de dónde viene (un disparo, de donde estaba al empezar su paso; una pieza, de su centro), el centro
+/// de la pieza golpeada y el frente de quien hace saltar los acoples ([`frente`]).
 #[derive(Debug, Clone, Copy)]
 pub struct Herida {
     pub pieza: usize,
@@ -575,6 +575,9 @@ pub struct Herida {
     pub frente: [i32; 2],
     /// Viene de un proyectil de un soldado o un perro: solo quita salud.
     pub de_actor: bool,
+    /// Golpea una pieza que golpea (una explosión, una granada): la altura de su causante (16.16),
+    /// que lo marca como golpe por arriba o por abajo.
+    pub con_pieza: Option<i32>,
 }
 
 /// Lo que un personaje hace a los demás en su paso: se aplica después.
@@ -1506,20 +1509,35 @@ impl Enemigo {
             centro,
             frente,
             de_actor,
+            con_pieza,
         } = *g;
         let estaba = self.muerto();
         let antes = self.c.vida;
         let clase = self.c.piezas.get(pieza).map_or(1, |p| p[0]);
-        let dano = proyectil::escalar(dano, clase);
-        let m = rot_yxz(angulos(self.c.rot));
-        let z = [m[0][2], m[1][2], m[2][2]];
-        let v = resta(unidades(desde), centro);
-        self.anim.estado |= if punto(z, v) > 0 {
-            st::GOLPE_DELANTE
-        } else {
-            st::GOLPE_DETRAS
-        };
-        self.herir(dano);
+        // `Obj_DefaultOnDamage`: una pieza contra una pieza gastada no hace nada.
+        if con_pieza.is_none() || clase != proyectil::parte::GASTADA {
+            let dano = proyectil::escalar(dano, clase);
+            let m = rot_yxz(angulos(self.c.rot));
+            let z = [m[0][2], m[1][2], m[2][2]];
+            let v = resta(unidades(desde), centro);
+            self.anim.estado |= if punto(z, v) > 0 {
+                st::GOLPE_DELANTE
+            } else {
+                st::GOLPE_DETRAS
+            };
+            if let Some(y) = con_pieza {
+                let dy = self.c.pos.y.0.wrapping_sub(y) >> 16;
+                if dy > 0 {
+                    self.anim.estado |= anim::st::GOLPE_ARRIBA;
+                } else if dy < 0 {
+                    self.anim.estado |= anim::st::GOLPE_ABAJO;
+                }
+            }
+            // Un disparo hiere siempre; una pieza, solo si hace daño.
+            if con_pieza.is_none() || dano != 0 {
+                self.herir(dano);
+            }
+        }
         let set = |a: &mut Animador, n, v| a.poner_var(n, v);
         set(&mut self.anim, evar::HERIDO_POR, tipo);
         set(&mut self.anim, evar::PIEZA, pieza as i32);

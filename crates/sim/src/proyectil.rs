@@ -443,6 +443,15 @@ struct Golpe {
     previo: Vec3Fx,
     pos: Vec3Fx,
     dir: [i32; 3],
+    /// De dónde viene el golpe para saber si da por delante o por detrás (`Obj_FacesAlong`): un
+    /// disparo, de donde estaba el proyectil (`prevPos`); una pieza, de su centro. Y el centro de la
+    /// pieza golpeada.
+    origen: [i32; 3],
+    centro: [i32; 3],
+    /// Golpea una pieza que golpea (`IS_HIT_PART`: la de una explosión o una granada), no un disparo:
+    /// da por arriba o por abajo según la altura del causante (`pos`) y no hace nada a una pieza
+    /// gastada (`Obj_DefaultOnDamage`).
+    con_pieza: bool,
     /// El arma del jugador que disparó el proyectil (`shotWeapon`), para las estadísticas.
     arma: Option<u8>,
     /// Es un proyectil de un soldado o un perro (hereda `OBJ_ACTOR`): a otro soldado solo le quita
@@ -1325,6 +1334,9 @@ impl Mundo {
                                 previo: ex.pos,
                                 pos: ex.pos,
                                 dir: [0, 0, 0x1000],
+                                origen: c,
+                                centro: o.piezas[k].pos,
+                                con_pieza: true,
                                 arma: None,
                                 de_actor: false,
                                 carne: false,
@@ -1495,7 +1507,6 @@ impl Mundo {
     /// veces salte el casco.
     fn danar_enemigo(&mut self, esc: &Escenario, h: Handle, g: Golpe) {
         if let Some(k) = self.enemigos.iter().position(|e| e.entidad == h) {
-            let centro = unidades(g.pos);
             let vista = self.vista(esc);
             let blanco = crate::enemigo::blanco(&vista, self.enemigos[k].c.pos);
             let frente = crate::enemigo::frente(&vista, blanco);
@@ -1504,10 +1515,11 @@ impl Mundo {
                 pieza: g.pieza,
                 dano: g.dano,
                 tipo: g.tipo,
-                desde: g.previo,
-                centro,
+                desde: Vec3Fx::de_unidades(g.origen.map(|c| c as i16)),
+                centro: g.centro,
                 frente,
                 de_actor: g.de_actor,
+                con_pieza: g.con_pieza.then_some(g.pos.y.0),
             };
             let mut sonidos = Vec::new();
             let antes = en.c.vida;
@@ -1577,7 +1589,7 @@ impl Mundo {
             return;
         };
         let pos = e.pos;
-        let guinada = e.rot[1].unidades();
+        let rot = e.rot.map(|a| a.unidades());
         let j = &mut self.jugadores[i];
         let mut dano = g.dano;
         if let Some((centro, vivo)) = g.explosion
@@ -1599,7 +1611,7 @@ impl Mundo {
         j.herir(dano);
         // `HitIndicator_Show` (`Obj_Hurt`): de dónde venía el causante, en el espacio de la vista;
         // también sin perder salud.
-        let m = rot_yxz([0, -guinada, 0]);
+        let m = rot_yxz([-rot[0], -rot[1], -rot[2]]);
         let v = unidades(g.previo).map(|c| c as i16);
         let w = unidades(g.pos).map(|c| c as i16);
         let d = girar(&m, std::array::from_fn(|k| v[k].wrapping_sub(w[k])));
@@ -1773,7 +1785,6 @@ impl Mundo {
                     }
                 }
                 if s.dano != 0 {
-                    let punto = |p: [i32; 3]| Vec3Fx::de_unidades(p.map(|c| c as i16));
                     // `Obj_Hurt`: el golpe de un jugador con el truco del daño, por cuatro.
                     let dano = if self.jugadores[i].truco_dano {
                         s.dano.wrapping_mul(4)
@@ -1789,9 +1800,12 @@ impl Mundo {
                             dano,
                             tipo: obj_tipo::JUGADOR,
                             explosion: None,
-                            previo: punto(pa),
-                            pos: punto(pb),
+                            previo: pos_jugador,
+                            pos: pos_jugador,
                             dir: [0; 3],
+                            origen: pa,
+                            centro: pb,
+                            con_pieza: false,
                             arma,
                             de_actor: false,
                             carne: false,
@@ -1855,7 +1869,7 @@ impl Mundo {
         let soldado = en.clase == ClaseActor::Soldado;
         let m = rot_yxz(en.c.rot.map(|r| r >> 16));
         let frente = [m[0][2], m[1][2], m[2][2]].map(i32::from);
-        let pos_en = en.c.pos;
+        let (previa_en, pos_en) = (en.c.previa, en.c.pos);
         if golpea {
             let en = &mut self.enemigos[k];
             en.anim.estado |= crate::anim::st::GOLPE_DADO;
@@ -1885,14 +1899,17 @@ impl Mundo {
                     obj_tipo::PERRO
                 },
                 explosion: None,
-                previo: pos_en,
-                pos,
+                previo: previa_en,
+                pos: pos_en,
                 dir: frente,
+                origen: unidades(pos_en),
+                centro: unidades(pos),
                 arma: None,
                 de_actor: true,
                 carne: false,
                 culatazo: soldado,
                 cuerpo: false,
+                con_pieza: false,
             },
         );
         // El soldado deja de golpear con esa pieza.
@@ -1918,7 +1935,9 @@ fn unidades_vel(v: Vec3Fx) -> [i32; 3] {
 /// jugador `tirador`: el blanco más cercano (`OBJ2_FIRST_HIT`) y la pieza.
 /// El golpe del proyectil `p` en la pieza `pieza` de `o`, con el daño del proyectil.
 fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
-    let punto = o.piezas[pieza].pos;
+    // La granada toca con su pieza (`PART_HIT5`, con su mismo daño en los modelos del disco); lo demás
+    // es un disparo.
+    let granada = p.clase == Clase::Granada;
     Golpe {
         pieza,
         clase: o.piezas[pieza].clase,
@@ -1926,8 +1945,11 @@ fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
         tipo: tipo_de(p),
         explosion: None,
         previo: p.previo,
-        pos: Vec3Fx::de_unidades(punto.map(|c| c as i16)),
+        pos: p.pos,
         dir: unitario(unidades_vel(p.vel)).map(i32::from),
+        origen: unidades(if granada { p.pos } else { p.previo }),
+        centro: o.piezas[pieza].pos,
+        con_pieza: granada,
         // Las de la ametralladora fija no cuentan como aciertos ni dan arma a la baja (`shotWeapon`).
         arma: match p.tirador {
             Tirador::Jugador(_) if p.arma != ARMA_FIJA => Some(p.arma),
