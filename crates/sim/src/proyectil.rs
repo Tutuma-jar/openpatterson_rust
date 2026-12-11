@@ -25,6 +25,8 @@ pub mod parte {
     pub const MITAD: i32 = 3;
     pub const CUARTO: i32 = 4;
     pub const GOLPEA: i32 = 5;
+    /// Golpeaba y ya no (`PART_SPENT`, `Obj_DisarmParts`).
+    pub const GASTADA: i32 = 8;
     pub const DOBLE: i32 = 10;
     pub const CUADRUPLE: i32 = 11;
     pub const FATAL: i32 = 12;
@@ -438,6 +440,8 @@ struct Golpe {
     carne: bool,
     /// Es la pieza de cuerpo a cuerpo de un soldado: al jugador le suena el culatazo en vez del golpe.
     culatazo: bool,
+    /// Es una pieza del jugador (el culatazo), no un proyectil: no cuenta como acierto.
+    cuerpo: bool,
 }
 
 impl Mundo {
@@ -453,30 +457,36 @@ impl Mundo {
             else {
                 continue;
             };
-            let m = rot_yxz([0, e.rot[1].unidades(), 0]);
+            // `Obj_CalcHitPoints` con la matriz del jugador (`Obj_UpdateMatrix`: su giro y su
+            // cabeceo): las piezas a la altura del ojo y las colgadas del arma, con su pose de ahora y
+            // también a la altura del ojo.
+            let m = rot_yxz([j.cabeceo.unidades(), e.rot[1].unidades(), 0]);
+            let pose = j.armas.anim.pose;
+            let centros = usize::try_from(pose.anim)
+                .ok()
+                .and_then(|a| d.centros.get(a))
+                .and_then(|f| f.get(usize::try_from(pose.fotograma).ok()?));
             let pos = unidades(e.pos);
             let mut piezas = Vec::new();
             let mut radios = Vec::new();
-            for p in &d.partes {
+            for (k, p) in d.partes.iter().enumerate() {
+                let ojo = |v: [i16; 3]| [v[0], v[1].wrapping_add(j.ojo as i16), v[2]];
                 let local = match p.junta {
-                    0xFFFE => Some([
-                        p.offset[0],
-                        p.offset[1].wrapping_add(j.ojo as i16),
-                        p.offset[2],
-                    ]),
+                    0xFFFE => Some(ojo(p.offset)),
                     0xFFFF => Some(p.offset),
-                    _ => None,
+                    _ => centros.and_then(|c| c.get(k)).map(|&c| ojo(c)),
                 };
+                let viva = j.armas.piezas.get(k).copied().unwrap_or_default();
                 let (c, clase) = match local {
-                    Some(l) => (girar(&m, l), p.clase),
+                    Some(l) => (girar(&m, l), viva.clase),
                     None => ([0; 3], PIEZA_APAGADA),
                 };
                 piezas.push(Pieza {
                     pos: std::array::from_fn(|k| pos[k] + c[k]),
-                    radio_sq: p.radio * p.radio,
+                    radio_sq: viva.radio * viva.radio,
                     clase,
                 });
-                radios.push(p.radio);
+                radios.push(viva.radio);
             }
             out.push(Objetivo {
                 quien: Quien::Jugador(i),
@@ -1118,6 +1128,7 @@ impl Mundo {
                                 de_actor: false,
                                 carne: false,
                                 culatazo: false,
+                                cuerpo: false,
                             },
                         );
                     }
@@ -1274,7 +1285,8 @@ impl Mundo {
             let explosion = g.tipo == crate::enemigo::tipo::EXPLOSION;
             let st = &mut self.estadisticas;
             if en.c.vida != antes {
-                if g.arma.is_some() {
+                // Un golpe del jugador no es un acierto (`!(other->flags & OBJ_PLAYER)`).
+                if g.arma.is_some() && !g.cuerpo {
                     st.aciertos += 1;
                 }
                 st.zona(g.pieza, explosion);
@@ -1401,12 +1413,11 @@ impl Mundo {
 
 impl Mundo {
     /// La pasada pieza contra pieza de `Obj_CollideAll` entre los jugadores y los soldados y perros
-    /// cuyas esferas de límites se tocan (`Obj_PartsTouch`): la pieza que golpea de un soldado o un
-    /// perro (`PART_HIT5`, el culatazo o el mordisco) daña al jugador (`Player_OnDamage`), y el
-    /// soldado al que toca el jugador queda tocado por delante o por detrás (`Obj_DefaultOnDamage`).
+    /// cuyas esferas de límites se tocan (`Obj_PartsTouch`). El soldado o el perro va antes en la
+    /// lista de objetos (se crea después que el jugador, y `ObjList_InsertAfterCamera` lo pone
+    /// delante): la primera pareja de piezas que se tocan sale por las suyas, y primero recibe él la
+    /// pieza del jugador (su `onDamage`) y luego el jugador la suya (`Player_OnDamage`).
     pub(crate) fn cuerpo_a_cuerpo(&mut self, esc: &Escenario) {
-        use crate::enemigo::{evar, obj2, tipo as obj_tipo};
-        use crate::escenario::ClaseActor;
         use crate::objetos;
         let objetivos = self.objetivos(esc);
         for oa in &objetivos {
@@ -1433,15 +1444,15 @@ impl Mundo {
                 if !objetos::se_tocan(centro, objetos::RADIO_LIMITES, c, en.c.radio_limites) {
                     continue;
                 }
-                // Las piezas que se tocan y la primera pareja (del jugador y del otro).
+                // Las piezas suyas que se tocan y la primera pareja (la suya y la del jugador).
                 let mut tocada = vec![false; ob.piezas.len()];
                 let mut primera = None;
-                for (ia, pa) in oa.piezas.iter().enumerate() {
-                    if pa.clase == PIEZA_APAGADA {
+                for (ib, pb) in ob.piezas.iter().enumerate() {
+                    if pb.clase == PIEZA_APAGADA {
                         continue;
                     }
-                    for (ib, pb) in ob.piezas.iter().enumerate() {
-                        if pb.clase == PIEZA_APAGADA {
+                    for (ia, pa) in oa.piezas.iter().enumerate() {
+                        if pa.clase == PIEZA_APAGADA {
                             continue;
                         }
                         let d: i64 = (0..3)
@@ -1457,101 +1468,205 @@ impl Mundo {
                 let Some((ia, ib)) = primera else {
                     continue;
                 };
-                // `Player_OnDamage`: golpea su primera pieza de cuerpo a cuerpo que toca.
-                let parte = (0..ob.piezas.len())
-                    .find(|&n| {
-                        tocada[n] && en.c.piezas.get(n).is_some_and(|p| p[0] == parte::GOLPEA)
-                    })
-                    .unwrap_or(ib);
-                let [s_clase, _, s_dano] = en.c.piezas.get(parte).copied().unwrap_or([0; 3]);
-                let h_clase = oa.piezas[ia].clase;
-                if s_clase != PIEZA_GASTADA && h_clase != PIEZA_GASTADA {
-                    let golpea = es_golpe(s_clase);
-                    let dano = escalar(if golpea { s_dano } else { 0 }, h_clase);
-                    let soldado = en.clase == ClaseActor::Soldado;
-                    let m = rot_yxz(en.c.rot.map(|r| r >> 16));
-                    let frente = [m[0][2], m[1][2], m[2][2]].map(i32::from);
-                    let pos_en = en.c.pos;
-                    if golpea {
-                        let en = &mut self.enemigos[k];
-                        en.anim.estado |= crate::anim::st::GOLPE_DADO;
-                        if en.anim.flags2 & obj2::DESARMA != 0 {
-                            for p in &mut en.c.piezas {
-                                if es_golpe(p[0]) {
-                                    p[0] = PIEZA_GASTADA;
-                                }
-                            }
-                        }
-                    }
-                    if dano != 0 {
-                        let antes = self.jugadores[i].vida;
-                        let pos = self.pos_jugador(i);
-                        self.danar_jugador(
-                            esc,
-                            i,
-                            Golpe {
-                                pieza: ia,
-                                clase: parte::NORMAL,
-                                dano,
-                                tipo: if soldado {
-                                    obj_tipo::SOLDADO
-                                } else {
-                                    obj_tipo::PERRO
-                                },
-                                explosion: None,
-                                previo: pos_en,
-                                pos,
-                                dir: frente,
-                                arma: None,
-                                de_actor: true,
-                                carne: false,
-                                culatazo: soldado,
-                            },
-                        );
-                        // El soldado deja de golpear con esa pieza.
-                        if soldado
-                            && self.jugadores[i].vida != antes
-                            && let Some(p) = self.enemigos[k].c.piezas.get_mut(parte)
-                        {
-                            p[0] = parte::NORMAL;
-                        }
-                    }
-                }
-                // El `onDamage` del soldado o el perro con la pieza del jugador, que no golpea: tocado por
-                // delante o por detrás, y quién le ha tocado.
-                let en = &mut self.enemigos[k];
-                let h_clase = en.c.piezas.get(ib).map_or(0, |p| p[0]);
-                let s_clase = oa.piezas[ia].clase;
-                if h_clase == PIEZA_GASTADA || s_clase == PIEZA_GASTADA {
-                    continue;
-                }
-                if !es_golpe(h_clase) && !es_golpe(s_clase) {
-                    let m = rot_yxz(en.c.rot.map(|r| r >> 16));
-                    let z = [m[0][2], m[1][2], m[2][2]].map(i64::from);
-                    let v: [i64; 3] = std::array::from_fn(|n| {
-                        i64::from(oa.piezas[ia].pos[n] - ob.piezas[ib].pos[n])
-                    });
-                    let delante = (z[0] * v[0] + z[1] * v[1] + z[2] * v[2]) >> 12 > 0;
-                    en.anim.estado |= if delante {
-                        crate::anim::st::TOCADO_DELANTE
-                    } else {
-                        crate::anim::st::TOCADO_DETRAS
-                    };
-                }
-                en.anim.poner_var(evar::HERIDO_POR, obj_tipo::JUGADOR);
-                en.anim.poner_var(evar::PIEZA, ib as i32);
+                self.tocado_por_jugador(esc, i, k, ia, ib, oa.piezas[ia].pos, ob.piezas[ib].pos);
+                self.golpe_al_jugador(esc, i, k, ia, ib, &tocada);
             }
+        }
+    }
+
+    /// El `onDamage` del soldado o el perro `k` con la pieza `ia` del jugador `i` en su pieza `ib`
+    /// (`Enemy_OnDamage` o `Dog_OnDamage` con `Obj_DefaultOnDamage`): si la del jugador golpea (el
+    /// culatazo), le da por delante o por detrás, por arriba o por abajo, le hace su daño (`Obj_Hurt`)
+    /// y las piezas que golpean del jugador quedan gastadas (`Obj_DisarmParts`, `OBJ2_DISARMS`); si no
+    /// golpea ninguna de las dos, solo queda tocado. Un culatazo que le quita salud (al perro, todos)
+    /// deja la pieza normal y suena.
+    #[allow(clippy::too_many_arguments)]
+    fn tocado_por_jugador(
+        &mut self,
+        esc: &Escenario,
+        i: usize,
+        k: usize,
+        ia: usize,
+        ib: usize,
+        pa: [i32; 3],
+        pb: [i32; 3],
+    ) {
+        use crate::enemigo::{evar, tipo as obj_tipo};
+        use crate::escenario::ClaseActor;
+        let s = self.jugadores[i]
+            .armas
+            .piezas
+            .get(ia)
+            .copied()
+            .unwrap_or_default();
+        let pos_jugador = self.pos_jugador(i);
+        let arma = self.jugadores[i].armas.arma(&esc.armas).map(|d| d.tipo);
+        let en = &mut self.enemigos[k];
+        let h_clase = en.c.piezas.get(ib).map_or(0, |p| p[0]);
+        let perro = en.clase == ClaseActor::Perro;
+        let antes = en.c.vida;
+        let golpea = es_golpe(s.clase);
+        if s.clase != parte::GASTADA && h_clase != parte::GASTADA {
+            let m = rot_yxz(en.c.rot.map(|r| r >> 16));
+            let z = [m[0][2], m[1][2], m[2][2]].map(i64::from);
+            let v: [i64; 3] = std::array::from_fn(|n| i64::from(pa[n] - pb[n]));
+            let delante = (z[0] * v[0] + z[1] * v[1] + z[2] * v[2]) >> 12 > 0;
+            if golpea {
+                use crate::anim::st;
+                en.anim.estado |= if delante {
+                    st::GOLPE_DELANTE
+                } else {
+                    st::GOLPE_DETRAS
+                };
+                en.anim.estado |= match s.clase {
+                    9 => st::GOLPE_PIEZA9,
+                    6 => st::GOLPE_PIEZA6,
+                    _ => 0,
+                };
+                let dy = (en.c.pos.y.0 - pos_jugador.y.0) >> 16;
+                if dy > 0 {
+                    en.anim.estado |= st::GOLPE_ARRIBA;
+                } else if dy < 0 {
+                    en.anim.estado |= st::GOLPE_ABAJO;
+                }
+                let a = &mut self.jugadores[i].armas;
+                a.anim.estado |= st::GOLPE_DADO;
+                for p in &mut a.piezas {
+                    if es_golpe(p.clase) {
+                        p.clase = parte::GASTADA;
+                    }
+                }
+                if s.dano != 0 {
+                    let punto = |p: [i32; 3]| Vec3Fx::de_unidades(p.map(|c| c as i16));
+                    self.danar_enemigo(
+                        esc,
+                        self.enemigos[k].entidad,
+                        Golpe {
+                            pieza: ib,
+                            clase: h_clase,
+                            dano: s.dano,
+                            tipo: obj_tipo::JUGADOR,
+                            explosion: None,
+                            previo: punto(pa),
+                            pos: punto(pb),
+                            dir: [0; 3],
+                            arma,
+                            de_actor: false,
+                            carne: false,
+                            culatazo: false,
+                            cuerpo: true,
+                        },
+                    );
+                }
+            } else if !es_golpe(h_clase) {
+                en.anim.estado |= if delante {
+                    crate::anim::st::TOCADO_DELANTE
+                } else {
+                    crate::anim::st::TOCADO_DETRAS
+                };
+            }
+        }
+        let en = &mut self.enemigos[k];
+        en.anim.poner_var(evar::HERIDO_POR, obj_tipo::JUGADOR);
+        en.anim.poner_var(evar::PIEZA, ib as i32);
+        if s.clase == parte::GOLPEA && (perro || en.c.vida != antes) {
+            let pos = en.c.pos;
+            let h = en.entidad;
+            if let Some(p) = self.jugadores[i].armas.piezas.get_mut(ia) {
+                p.clase = parte::NORMAL;
+            }
+            use crate::sonido::{Sonido, snd0};
+            let s = Sonido::new(0, snd0::CULATAZO, Some(h), pos, 0x2_0000);
+            self.sonar(esc, s.tono(0x1_0000, 0x3333));
+        }
+    }
+
+    /// `Player_OnDamage` con la pieza del soldado o el perro `k`: golpea su primera pieza de cuerpo a
+    /// cuerpo que toca (`PART_HIT5`, el culatazo o el mordisco), o si no la `ib`, contra la pieza `ia`
+    /// del jugador `i`.
+    fn golpe_al_jugador(
+        &mut self,
+        esc: &Escenario,
+        i: usize,
+        k: usize,
+        ia: usize,
+        ib: usize,
+        tocada: &[bool],
+    ) {
+        use crate::enemigo::{obj2, tipo as obj_tipo};
+        use crate::escenario::ClaseActor;
+        let en = &self.enemigos[k];
+        let parte_en = (0..tocada.len())
+            .find(|&n| tocada[n] && en.c.piezas.get(n).is_some_and(|p| p[0] == parte::GOLPEA))
+            .unwrap_or(ib);
+        let [s_clase, _, s_dano] = en.c.piezas.get(parte_en).copied().unwrap_or([0; 3]);
+        let h_clase = self.jugadores[i]
+            .armas
+            .piezas
+            .get(ia)
+            .map_or(parte::NORMAL, |p| p.clase);
+        if s_clase == parte::GASTADA || h_clase == parte::GASTADA {
+            return;
+        }
+        let golpea = es_golpe(s_clase);
+        let dano = escalar(if golpea { s_dano } else { 0 }, h_clase);
+        let soldado = en.clase == ClaseActor::Soldado;
+        let m = rot_yxz(en.c.rot.map(|r| r >> 16));
+        let frente = [m[0][2], m[1][2], m[2][2]].map(i32::from);
+        let pos_en = en.c.pos;
+        if golpea {
+            let en = &mut self.enemigos[k];
+            en.anim.estado |= crate::anim::st::GOLPE_DADO;
+            if en.anim.flags2 & obj2::DESARMA != 0 {
+                for p in &mut en.c.piezas {
+                    if es_golpe(p[0]) {
+                        p[0] = parte::GASTADA;
+                    }
+                }
+            }
+        }
+        if dano == 0 {
+            return;
+        }
+        let antes = self.jugadores[i].vida;
+        let pos = self.pos_jugador(i);
+        self.danar_jugador(
+            esc,
+            i,
+            Golpe {
+                pieza: ia,
+                clase: parte::NORMAL,
+                dano,
+                tipo: if soldado {
+                    obj_tipo::SOLDADO
+                } else {
+                    obj_tipo::PERRO
+                },
+                explosion: None,
+                previo: pos_en,
+                pos,
+                dir: frente,
+                arma: None,
+                de_actor: true,
+                carne: false,
+                culatazo: soldado,
+                cuerpo: false,
+            },
+        );
+        // El soldado deja de golpear con esa pieza.
+        if soldado
+            && self.jugadores[i].vida != antes
+            && let Some(p) = self.enemigos[k].c.piezas.get_mut(parte_en)
+        {
+            p[0] = parte::NORMAL;
         }
     }
 }
 
 /// `IS_HIT_PART`: la pieza golpea (`PART_HIT5`, `PART_HIT6`, `PART_HIT9`).
-fn es_golpe(clase: i32) -> bool {
+pub(crate) fn es_golpe(clase: i32) -> bool {
     matches!(clase, 5 | 6 | 9)
 }
-
-/// `PART_SPENT`: golpeaba y ya no (`Obj_DisarmParts`).
-const PIEZA_GASTADA: i32 = 8;
 
 fn unidades_vel(v: Vec3Fx) -> [i32; 3] {
     [v.x.0 >> 16, v.y.0 >> 16, v.z.0 >> 16]
@@ -1579,6 +1694,7 @@ fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
         de_actor: matches!(p.tirador, Tirador::Enemigo(_)),
         carne: matches!(p.clase, Clase::Bala | Clase::Perdigon),
         culatazo: false,
+        cuerpo: false,
     }
 }
 

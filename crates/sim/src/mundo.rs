@@ -189,6 +189,7 @@ impl Mundo {
             if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
                 disparos.push((i, d));
             }
+            self.estadisticas.golpes += std::mem::take(&mut j.armas.golpes);
             // Lo que pidió sonar la cámara de la muerte, con el banco de su modelo.
             if let (Some(c), Some(m)) = (&mut j.camara, &esc.camara) {
                 for p in c.sonidos.drain(..) {
@@ -1007,7 +1008,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x25F0_A182_115B_0AEB);
+        assert_eq!(m.huella(), 0x8757_B3A6_4AF2_7B69);
     }
 
     #[test]

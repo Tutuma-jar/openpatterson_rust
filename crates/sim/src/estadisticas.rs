@@ -19,6 +19,8 @@ pub struct Estadisticas {
     pub aciertos: u32,
     /// Golpes que reciben los jugadores (`Player_CountHitTaken`).
     pub recibidos: u32,
+    /// Golpes cuerpo a cuerpo de los jugadores (`g_LevelMelee`, `Player_CountMelee`).
+    pub golpes: u32,
     /// Soldados y perros muertos (`g_LevelKills`).
     pub bajas: u32,
     /// Objetos del escenario rotos (`g_LevelPropsBroken`).

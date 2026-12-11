@@ -758,8 +758,23 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                         radio: p.radius,
                         junta: p.joint0,
                         offset: [p.offset[0], p.offset[1], p.offset[2]],
+                        zonas: p.zone_mask,
+                        dano: p.damage,
+                        dano_base: p.base_damage,
                     })
                     .collect(),
+                centros: if crate::nivel::tiene_esqueleto(d) {
+                    let n = d.anim.as_ref().map_or(0, Vec::len);
+                    (0..n)
+                        .map(|a| {
+                            (0..crate::nivel::fotogramas(bsd, d, a))
+                                .map(|f| centros(bsd, d, a, f))
+                                .collect()
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                },
                 mano: if k == usize::from(sim::armas::tipo::GRANADA)
                     || k == usize::from(sim::armas::tipo::GRANADA_ALEMANA)
                 {

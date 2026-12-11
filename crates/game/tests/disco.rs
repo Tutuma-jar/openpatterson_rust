@@ -1361,3 +1361,83 @@ fn la_ametralladora_fija_de_1_1() {
     }
     assert_ne!(m.entidades.get(yo).unwrap().pos, antes, "vuelve a andar");
 }
+
+/// El culatazo de 1_1: las armas de la misión 1 golpean con su pieza 0, colgada de una articulación
+/// y en la zona 0x1. Sin balas, con un soldado delante a 150 y apuntándole al pecho, el disparo
+/// arranca el programa del culatazo (orden 12: la pieza pasa a `PART_HIT5`), que cuenta golpes y
+/// le quita salud (`Obj_DefaultOnDamage`).
+#[test]
+fn el_culatazo_quita_salud() {
+    use sim::fijo::{Angulo, Fx};
+    use sim::proyectil::Quien;
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    for d in &esc.armas {
+        let p = &d.partes[0];
+        assert_eq!(p.zonas & 1, 1, "arma {}", d.tipo);
+        assert!(!matches!(p.junta, 0xFFFE | 0xFFFF), "arma {}", d.tipo);
+        assert!(!d.centros.is_empty(), "arma {}", d.tipo);
+    }
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: false,
+    };
+    let mut m = partida::crear(&nivel, &a);
+    m.add_enemigo(&esc, 0);
+    m.paso(&esc, &[Comando::default()]);
+    m.enemigos.truncate(1);
+    let h = m.enemigos[0].entidad;
+    let r = usize::from(m.jugadores[0].armas.ranura);
+    m.jugadores[0].armas.municion[r] = 0;
+    m.jugadores[0].armas.cargador[r] = 0;
+    assert_eq!(m.jugadores[0].armas.piezas[0].dano, sim::armas::DANO_CULATAZO);
+    let j = m.jugadores[0].entidad;
+    let vida = m.enemigos[0].c.vida;
+    let mut pulsar = false;
+    for _ in 0..400 {
+        if m.enemigos[0].c.vida < vida || m.enemigos[0].muerto() {
+            break;
+        }
+        // Delante de él, a 150, y al pecho.
+        let o = m.enemigos[0].c.pos;
+        let e = m.entidades.get_mut(j).unwrap();
+        e.pos = Vec3Fx::new(o.x, o.y, Fx(o.z.0 - (150 << 16)));
+        m.jugadores[0].pos_segura = e.pos;
+        let pecho = m
+            .objetivos(&esc)
+            .into_iter()
+            .find(|o| o.quien == Quien::Enemigo(h))
+            .unwrap()
+            .piezas[7]
+            .pos;
+        let p = m.entidades.get(j).unwrap().pos;
+        let ojo = (p.y.0 >> 16) + m.jugadores[0].ojo;
+        let (dx, dz) = (pecho[0] - (p.x.0 >> 16), pecho[2] - (p.z.0 >> 16));
+        let d = isqrt((dx * dx + dz * dz) as u64) as i32;
+        m.entidades.get_mut(j).unwrap().rot[1] = Angulo::de_unidades(sim::trig::ratan2(dx, dz));
+        m.jugadores[0].cabeceo = Angulo::de_unidades(sim::trig::ratan2(ojo - pecho[1], d));
+        pulsar = !pulsar;
+        let c = Comando {
+            acciones: if pulsar { accion::DISPARAR } else { 0 },
+            ..Comando::default()
+        };
+        m.paso(&esc, &[c]);
+    }
+    assert!(m.estadisticas.golpes > 0, "sin golpes");
+    assert!(
+        m.enemigos[0].c.vida < vida || m.enemigos[0].muerto(),
+        "vida {} de {vida}",
+        m.enemigos[0].c.vida
+    );
+    // Sin balas no hay disparos ni aciertos.
+    assert_eq!(m.estadisticas.aciertos, 0);
+}

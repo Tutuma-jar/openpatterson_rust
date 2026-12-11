@@ -10,7 +10,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::anim::{Animador, ConSonidos, Modelo, Sistema, pvar, req, st};
+use crate::anim::{Animador, Entorno, Modelo, PideSonido, Sistema, pvar, req, st};
+use crate::proyectil::{es_golpe, parte};
 use crate::rand::Rand;
 
 /// Las armas de la tabla `g_Weapons` (`WPN_*`).
@@ -65,6 +66,13 @@ const RETROCESO_MAX: i32 = 0xF_0000;
 const CARGA_MAX: u8 = 0x1E;
 /// Carga desde la que se lanza largo.
 const CARGA_LARGA: u8 = 0xC;
+/// Daño de la pieza 0 del arma en la mano, la del culatazo (`Player_SelectWeapon`: `damage` y
+/// `baseDamage`), 16.16.
+pub const DANO_CULATAZO: i32 = 0x5_0000;
+/// Pasos que quedan gastadas las piezas tras empezar una animación de golpe (`spentTimer`).
+const PASOS_GASTADO: u8 = 4;
+/// La clase de animación de los golpes (`AnimDef.classes & 8`), que gasta las piezas.
+const CLASE_GOLPE: i32 = 0x8;
 
 /// Un arma de las ranuras del nivel: su fila de `g_Weapons` y los programas de su modelo en primera
 /// persona.
@@ -104,6 +112,10 @@ pub struct DefArma {
     pub sonido_guardar: [i16; 2],
     /// Las piezas de golpe del jugador con esta arma en la mano (las del modelo del arma).
     pub partes: Vec<ParteJugador>,
+    /// Los centros de esas piezas en cada fotograma de cada animación del modelo, en el espacio del
+    /// modelo (`Obj_CalcHitPoints` sin la matriz ni la altura del ojo): el de las colgadas de una
+    /// articulación; las demás, su desplazamiento. Vacío si el modelo no tiene esqueleto.
+    pub centros: Vec<Vec<Vec<[i16; 3]>>>,
     /// En las granadas, de dónde sale en cada fotograma de cada animación del modelo: el punto
     /// `throwPoint[1]` en los ejes de la articulación `throwJoint2` (`Player_ThrowGrenade`), en el
     /// espacio del modelo. Vacío si el modelo no tiene esqueleto: sale del ojo.
@@ -111,16 +123,134 @@ pub struct DefArma {
 }
 
 /// Una pieza de golpe del jugador (`ObjPart` del modelo del arma): fija respecto a sus pies o a la
-/// altura de su ojo.
+/// altura de su ojo, o colgada de las articulaciones del arma.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ParteJugador {
-    /// `PART_*`.
+    /// `PART_*` de partida (`baseKind`).
     pub clase: i32,
     pub radio: i32,
-    /// `joint0`: 0xFFFE, a la altura del ojo; 0xFFFF, fija; otra, en una articulación del arma (no se
-    /// calcula: no choca).
+    /// `joint0`: 0xFFFE, a la altura del ojo; 0xFFFF, fija; otra, en las articulaciones del arma, con
+    /// la pose de cada fotograma ([`DefArma::centros`]).
     pub junta: u16,
     pub offset: [i16; 3],
+    /// Las zonas a las que pertenece (`zoneMask`): las que cambia la orden 12.
+    pub zonas: i32,
+    /// El daño que hace si golpea, el de partida y al que vuelve (`damage`, `baseDamage`), 16.16.
+    pub dano: i32,
+    pub dano_base: i32,
+}
+
+/// Una pieza de golpe del jugador en la partida: lo que le cambian la orden 12, el arma que saca y
+/// los golpes (`ObjPart.kind`, `radius`, `damage` y `baseDamage`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PiezaArma {
+    pub clase: i32,
+    pub radio: i32,
+    pub dano: i32,
+    pub dano_base: i32,
+}
+
+/// `Obj_SetPartKinds`: en las piezas de las zonas `zonas`, la clase, el radio y el daño (16.16) dados;
+/// 0, sin cambiar; negativos, los de partida.
+pub fn poner_piezas(
+    piezas: &mut [PiezaArma],
+    partes: &[ParteJugador],
+    zonas: i32,
+    clase: i32,
+    radio: i32,
+    dano: i32,
+) {
+    for (p, base) in piezas.iter_mut().zip(partes) {
+        if base.zonas & zonas == 0 {
+            continue;
+        }
+        if clase > 0 {
+            p.clase = clase;
+        } else if clase < 0 {
+            p.clase = base.clase;
+        }
+        if dano > 0 {
+            p.dano = dano;
+        } else if dano < 0 {
+            p.dano = p.dano_base;
+        }
+        if radio > 0 {
+            p.radio = radio;
+        } else if radio < 0 {
+            p.radio = base.radio;
+        }
+    }
+}
+
+/// El entorno del programa del arma: las variables de sistema, lo que pide sonar (orden 2) y las
+/// piezas que cambia la orden 12 (`AnimCmd_SetPartKinds`), que también se reponen al arrancar otra
+/// animación en el canal 0 (`Obj_SetAnim`).
+struct EntornoArma<'a> {
+    s: Sistema,
+    sonidos: Vec<PideSonido>,
+    piezas: &'a mut Vec<PiezaArma>,
+    partes: &'a [ParteJugador],
+    /// Golpes contados (`Player_CountMelee`).
+    golpes: u32,
+}
+
+impl Entorno for EntornoArma<'_> {
+    fn sistema(&self, n: i32) -> i32 {
+        self.s.sistema(n)
+    }
+
+    fn orden(&mut self, a: &mut Animador, o: &[u32], _rand: &mut Rand) -> Option<u32> {
+        let w = |i: usize| o.get(i).copied().unwrap_or(0);
+        let h = w(0);
+        match h >> 24 {
+            2 => {
+                let p = PideSonido::de(a, o, self);
+                if p.muestra >= 0 {
+                    self.sonidos.push(p);
+                }
+                Some(5)
+            }
+            0xC => {
+                let mk = (h >> 16) & 0xFF;
+                let arg = |i: usize| w(i + 1) as i32;
+                let clase = if h & 0x2 != 0 {
+                    -1
+                } else if h & 0x1 != 0 {
+                    a.arg(2, mk, arg(1), self)
+                } else {
+                    0
+                };
+                let radio = if h & 0x8 != 0 {
+                    -1
+                } else if h & 0x4 != 0 {
+                    a.arg(3, mk, arg(2), self)
+                } else {
+                    0
+                };
+                let dano = if h & 0x20 != 0 {
+                    -1
+                } else if h & 0x10 != 0 {
+                    a.arg(4, mk, arg(3), self)
+                } else {
+                    0
+                };
+                let zonas = a.arg(1, mk, arg(0), self);
+                poner_piezas(self.piezas, self.partes, zonas, clase, radio, dano.wrapping_shl(16));
+                // En el jugador, las clases de golpe cuentan uno (`Player_CountMelee`).
+                if es_golpe(clase) {
+                    self.golpes += 1;
+                }
+                Some(4)
+            }
+            _ => None,
+        }
+    }
+
+    fn arrancada(&mut self, canal: usize) {
+        if canal == 0 {
+            poner_piezas(self.piezas, self.partes, -1, -1, -1, -1);
+        }
+    }
 }
 
 impl DefArma {
@@ -196,6 +326,13 @@ pub struct Armas {
     pub anim: Animador,
     /// Lo que la animación del arma pidió sonar en este paso.
     pub sonidos: Vec<crate::anim::PideSonido>,
+    /// Las piezas de golpe del arma en la mano ([`DefArma::partes`]).
+    pub piezas: Vec<PiezaArma>,
+    /// Pasos que quedan con las piezas gastadas (`spentTimer`).
+    pub gastado: u8,
+    /// Golpes que ha dado en este paso (`Player_CountMelee`), para las estadísticas.
+    #[serde(skip)]
+    pub golpes: u32,
     /// Ha sacado un arma en este paso: suena la de sacarla (`Player_SelectWeapon`).
     #[serde(skip)]
     pub sacada: bool,
@@ -232,6 +369,9 @@ impl Default for Armas {
             fogonazo: false,
             anim: Animador::new(&Modelo::default(), DISPARADORES),
             sonidos: Vec::new(),
+            piezas: Vec::new(),
+            gastado: 0,
+            golpes: 0,
             sacada: false,
             guardada: false,
             recargada: false,
@@ -337,15 +477,45 @@ impl Armas {
         a.peticion = 0;
         a.guion = 0;
         a.estado |= st::REINICIADO;
+        self.gastado = 0;
+        self.correr(defs, s, rand, true);
+        self.seleccionar(defs, s, rand);
+    }
+
+    /// Los disparadores (si `disparadores`) y un paso de la animación del arma en la mano, con lo que
+    /// pide sonar y las piezas que cambia.
+    fn correr(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand, disparadores: bool) {
         let m = self.modelo(defs);
-        let mut e = ConSonidos {
+        let partes = self.arma(defs).map_or(&[][..], |d| d.partes.as_slice());
+        let mut e = EntornoArma {
             s: *s,
             sonidos: Vec::new(),
+            piezas: &mut self.piezas,
+            partes,
+            golpes: 0,
         };
-        self.anim.disparadores(m, &mut e, rand);
+        if disparadores {
+            self.anim.disparadores(m, &mut e, rand);
+        }
         self.anim.avanzar(m, &mut e, rand);
-        self.sonidos.append(&mut e.sonidos);
-        self.seleccionar(defs, s, rand);
+        let EntornoArma {
+            sonidos, golpes, ..
+        } = e;
+        self.sonidos.extend(sonidos);
+        self.golpes += golpes;
+    }
+
+    /// Arranca la animación `n` del arma en la mano (`Obj_SetAnim` en el canal 0): si arranca, sus
+    /// piezas vuelven a las de partida.
+    pub fn poner_anim(&mut self, defs: &[DefArma], n: i32, forzar: bool) -> bool {
+        let Some(d) = self.arma(defs) else {
+            return false;
+        };
+        let ok = self.anim.poner(&d.anim, n, forzar, 0);
+        if ok {
+            poner_piezas(&mut self.piezas, &d.partes, -1, -1, -1, -1);
+        }
+        ok
     }
 
     /// Pone en la mano el arma de la ranura (`Player_SelectWeapon`): sale de la mira, cambia de modelo
@@ -360,15 +530,20 @@ impl Armas {
         let Some(d) = self.arma(defs) else {
             return;
         };
-        let m = &d.anim;
-        self.anim.cambiar_modelo(m);
-        self.anim.poner(m, ANIM_SACAR, true, 0);
-        let mut e = ConSonidos {
-            s: *s,
-            sonidos: Vec::new(),
-        };
-        self.anim.avanzar(m, &mut e, rand);
-        self.sonidos.append(&mut e.sonidos);
+        // Las piezas del modelo nuevo (`RenderObj_InitByType`).
+        self.piezas = d
+            .partes
+            .iter()
+            .map(|p| PiezaArma {
+                clase: p.clase,
+                radio: p.radio,
+                dano: p.dano,
+                dano_base: p.dano_base,
+            })
+            .collect();
+        self.anim.cambiar_modelo(&d.anim);
+        self.poner_anim(defs, ANIM_SACAR, true);
+        self.correr(defs, s, rand, false);
         let r = usize::from(self.ranura);
         let vacio = self.cargador[r] == 0 && !d.sin_cargador();
         self.anim
@@ -376,6 +551,11 @@ impl Armas {
         self.anim.poner_var(i32::from(pvar::SIGUIENTE_ARMA), 0);
         self.cambiando = false;
         self.sacada = true;
+        // El daño de la pieza del culatazo.
+        if let Some(p) = self.piezas.first_mut() {
+            p.dano = DANO_CULATAZO;
+            p.dano_base = DANO_CULATAZO;
+        }
     }
 
     /// La siguiente ranura con el arma después de la actual, dando la vuelta (`Player_NextSlot`).
@@ -393,8 +573,7 @@ impl Armas {
         if self.siguiente().is_none() {
             return;
         }
-        let m = self.modelo(defs);
-        self.anim.poner(m, ANIM_GUARDAR, false, 0);
+        self.poner_anim(defs, ANIM_GUARDAR, false);
         self.cambiando = true;
         self.guardada = true;
     }
@@ -422,7 +601,7 @@ impl Armas {
                     self.anim.poner_var(i32::from(pvar::VACIO), 0);
                 }
             } else if !self.cambiando {
-                self.anim.poner(&d.anim, ANIM_RECARGAR, true, 0);
+                self.poner_anim(defs, ANIM_RECARGAR, true);
                 self.recargada = true;
             }
         }
@@ -566,6 +745,26 @@ impl Armas {
         if !d.sin_cargador() && self.cargador[r] == 0 && self.espera <= 0 && self.municion[r] != 0 {
             self.recargar(defs);
         }
+        // Tras empezar una animación de golpe, las piezas quedan gastadas unos pasos: un golpe no da
+        // varias veces.
+        if let Some(d) = self.arma(defs) {
+            let golpe = self
+                .anim
+                .programa(0)
+                .and_then(|n| d.anim.programas.get(usize::from(n)))
+                .is_some_and(|p| p.clases & CLASE_GOLPE != 0);
+            if self.gastado != 0 {
+                self.gastado -= 1;
+                if self.gastado == 0 {
+                    poner_piezas(&mut self.piezas, &d.partes, 0xFFFF, -1, -1, -1);
+                } else {
+                    poner_piezas(&mut self.piezas, &d.partes, 0xFFFF, parte::GASTADA, 0, 0);
+                }
+            } else if golpe && self.anim.pose.fotograma == 0 {
+                self.gastado = PASOS_GASTADO;
+                poner_piezas(&mut self.piezas, &d.partes, 0xFFFF, parte::GASTADA, 0, 0);
+            }
+        }
         if self.mira || self.zoom_suave {
             if self.zoom < self.zoom_meta {
                 if self.zoom_paso < 0x40 {
@@ -584,14 +783,7 @@ impl Armas {
 
     /// Disparadores y un paso de la animación; después se borran el estado y las peticiones del paso.
     pub fn animar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand) {
-        let m = self.modelo(defs);
-        let mut e = ConSonidos {
-            s: *s,
-            sonidos: Vec::new(),
-        };
-        self.anim.disparadores(m, &mut e, rand);
-        self.anim.avanzar(m, &mut e, rand);
-        self.sonidos.append(&mut e.sonidos);
+        self.correr(defs, s, rand, true);
         self.anim.estado = 0;
         self.anim.peticion = 0;
         self.anim.guion = 0;
@@ -651,16 +843,14 @@ impl Armas {
         if soltado != 0 && self.cargador[r] != 0 && self.lanzamiento == 0 {
             self.anim.poner_var(i32::from(pvar::VACIO), 1);
             let largo = self.carga >= CARGA_LARGA;
-            self.anim.poner(
-                &d.anim,
-                if largo {
-                    ANIM_LANZAR_LARGO
-                } else {
-                    ANIM_LANZAR_CORTO
-                },
-                true,
-                0,
-            );
+            let n = if largo {
+                ANIM_LANZAR_LARGO
+            } else {
+                ANIM_LANZAR_CORTO
+            };
+            if self.anim.poner(&d.anim, n, true, 0) {
+                poner_piezas(&mut self.piezas, &d.partes, -1, -1, -1, -1);
+            }
             self.lanzamiento_espera = match (d.tipo == tipo::GRANADA_ALEMANA, largo) {
                 (true, false) => 0x12,
                 (true, true) => 0xF,
@@ -764,30 +954,43 @@ pub(crate) mod pruebas {
             sonido_guardar: [-1, -1],
             sonido_sacar: [-1, -1],
             mano: Vec::new(),
+            centros: Vec::new(),
             partes: vec![
                 ParteJugador {
                     clase: 7,
                     radio: 50,
                     junta: 16,
                     offset: [-70, -60, 10],
+                    zonas: 1,
+                    dano: 0,
+                    dano_base: 0,
                 },
                 ParteJugador {
                     clase: 1,
                     radio: 30,
                     junta: 0xFFFE,
                     offset: [-4, -13, 21],
+                    zonas: 1,
+                    dano: 0,
+                    dano_base: 0,
                 },
                 ParteJugador {
                     clase: 1,
                     radio: 70,
                     junta: 0xFFFE,
                     offset: [-12, 55, 14],
+                    zonas: 1,
+                    dano: 0,
+                    dano_base: 0,
                 },
                 ParteJugador {
                     clase: 1,
                     radio: 70,
                     junta: 0xFFFF,
                     offset: [-12, -61, 14],
+                    zonas: 1,
+                    dano: 0,
+                    dano_base: 0,
                 },
             ],
         }
