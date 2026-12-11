@@ -1973,7 +1973,8 @@ impl Mundo {
         };
         if let Some(e) = self.entidades.get(entidad) {
             let s = crate::sonido::Sonido::new(0, m, Some(entidad), e.pos, 0x2_0000)
-                .tono(0x1_0000, 0x4000);
+                .tono(0x1_0000, 0x4000)
+                .alcance(1);
             self.sonar(esc, s);
         }
         cuenta
@@ -2232,6 +2233,82 @@ impl Mundo {
                 };
                 self.tocado_por_jugador(esc, i, k, ia, ib, oa.piezas[ia].pos, ob.piezas[ib].pos);
                 self.golpe_al_jugador(esc, i, k, ia, ib, &tocada);
+            }
+        }
+        self.culatazo_a_objetos(esc, &objetivos);
+    }
+
+    /// `Prop_OnTouch` de los objetos que se dañan con un jugador cuya esfera de límites toca la suya:
+    /// si la primera pieza del jugador golpea (`PART_HIT5`, el culatazo), mira hacia el objeto y esa
+    /// pieza toca la esfera del objeto, le hace su daño (`Obj_Hurt`, sin acierto: lo causa el
+    /// jugador, no un proyectil suyo) con el aviso a su guion y el sonido del golpe. La pieza no se
+    /// gasta: mientras siga tocándolo, le da en cada paso.
+    fn culatazo_a_objetos(&mut self, esc: &Escenario, objetivos: &[Objetivo]) {
+        use crate::objetos;
+        for oa in objetivos {
+            let Quien::Jugador(i) = oa.quien else {
+                continue;
+            };
+            let (Some(p), Some(&radio)) = (oa.piezas.first(), oa.radios.first()) else {
+                continue;
+            };
+            if p.clase != parte::GOLPEA {
+                continue;
+            }
+            let Some(j) = self.jugadores.get(i) else {
+                continue;
+            };
+            let Some(e) = self.entidades.get(j.entidad) else {
+                continue;
+            };
+            let (limites, radio_limites) = (objetos::limites(j, e), j.armas.radio_limites);
+            let m = rot_yxz([j.cabeceo.unidades(), e.rot[1].unidades(), 0]);
+            let dir = [m[0][2], m[2][2]];
+            let pj = unidades(e.pos);
+            let dano = j.armas.piezas.first().map_or(0, |s| {
+                if j.truco_dano {
+                    s.dano.wrapping_mul(4)
+                } else {
+                    s.dano
+                }
+            });
+            let hs: Vec<Handle> = self.objetos.iter().map(|o| o.entidad).collect();
+            for h in hs {
+                let Some(k) = self.objetos.iter().position(|o| o.entidad == h) else {
+                    continue;
+                };
+                let Some(d) = esc.objetos.get(usize::from(self.objetos[k].def)) else {
+                    continue;
+                };
+                let (true, Some(c)) = (d.danable, d.caja) else {
+                    continue;
+                };
+                let (Some(caja), Some(g)) = (esc.cajas.get(usize::from(c)), self.entidades.get(h))
+                else {
+                    continue;
+                };
+                let caja = self.caja_de(esc, caja, h);
+                if !objetos::se_tocan(limites, radio_limites, caja.centro, caja.radio) {
+                    continue;
+                }
+                // Mira hacia el objeto: del objeto al jugador en planta (16 bits) contra su eje z.
+                let po = unidades(g.pos);
+                let dx = i32::from((pj[0] - po[0]) as i16);
+                let dz = i32::from((pj[2] - po[2]) as i16);
+                if dx * dir[0] + dz * dir[1] >= 0 {
+                    continue;
+                }
+                let d2: i32 = (0..3)
+                    .map(|n| {
+                        let x = i32::from(caja.centro[n]) - p.pos[n];
+                        x.wrapping_mul(x)
+                    })
+                    .fold(0, i32::wrapping_add);
+                let r = radio + caja.radio;
+                if r.wrapping_mul(r).wrapping_sub(d2) <= 0 {
+                    continue;
+                }
+                self.tocar_objeto(esc, k, dano, true, false, None, false);
             }
         }
     }

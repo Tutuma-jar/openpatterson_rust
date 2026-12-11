@@ -98,6 +98,14 @@ pub fn imagen_de_fin<'a>(
     tablas.end_tims.get(k).map(|s| (s.as_str(), color))
 }
 
+/// La imagen de salir al menú (`Level_ShowEndScreen(EXIT_MENU)`, «return») y el color de su barra.
+pub fn imagen_de_salida(tablas: &assets::armas::Tables) -> Option<(&str, [u8; 3])> {
+    tablas
+        .end_tims
+        .get(3)
+        .map(|s| (s.as_str(), [0x4F, 0x4C, 0x5E]))
+}
+
 /// Carga el nivel `id` (`1_1`).
 pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, String> {
     let (m, l) = id
@@ -142,14 +150,17 @@ pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, Str
 
 impl Nivel {
     /// Dónde empieza el jugador `jugador`: posición de su entidad de inicio (la de `ETYPE_START` con
-    /// `var5` igual a su número, `FindPlayerStart`) y el ángulo Y (4096 por vuelta).
-    pub fn inicio(&self, jugador: usize) -> Option<([i16; 3], i16)> {
+    /// `var5` igual a su número, `FindPlayerStart`) y sus ángulos (4096 por vuelta).
+    pub fn inicio(&self, jugador: usize) -> Option<([i16; 3], [i16; 3])> {
         let ents = self.bsd.entities.as_ref()?;
         ents.list.iter().find_map(|e| {
             let d = &e.def;
             let var5 = d.script.as_ref().map(|s| s.var5);
             (d.kind == ETYPE_START && var5.and_then(|v| usize::try_from(v).ok()) == Some(jugador))
-                .then_some(([d.pos[0], d.pos[1], d.pos[2]], d.rot[1]))
+                .then_some((
+                    [d.pos[0], d.pos[1], d.pos[2]],
+                    [d.rot[0], d.rot[1], d.rot[2]],
+                ))
         })
     }
 

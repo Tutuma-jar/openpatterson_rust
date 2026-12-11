@@ -607,7 +607,9 @@ fn guiones_de_la_campana() {
                     continue;
                 }
                 pisados += 1;
-                // Dentro, la acción (los volúmenes con `onAction`: poner cargas, abrir…).
+                // Un paso dentro y luego la acción (los volúmenes con `onAction`: poner cargas,
+                // abrir…), que mira los volúmenes del paso anterior (`Obj_NotifyTriggers`).
+                m.paso(&esc, &[Comando::default()]);
                 m.paso(
                     &esc,
                     &[Comando {

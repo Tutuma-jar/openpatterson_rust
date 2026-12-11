@@ -168,6 +168,14 @@ impl Mundo {
                 let s = i64::from(radio_limites + radio);
                 if d < s * s && coger(&mut self.jugadores[i], esc, r.clase, c.efecto, r.cantidad) {
                     let r = self.recogibles.remove(k);
+                    // Su entidad queda sin objeto (`Obj_Delete` quita `ENT_SPAWNED`): otro `Spawn`
+                    // la vuelve a crear.
+                    if let Some(c) = r
+                        .entidad
+                        .and_then(|e| self.guiones.creadas.get_mut(usize::from(e)))
+                    {
+                        *c = false;
+                    }
                     // La cantimplora y los botiquines (`HealthPickup_OnTouch`) y la munición
                     // (`Pickup_OnTouch`) suenan desde el jugador.
                     let sonido = match c.efecto {

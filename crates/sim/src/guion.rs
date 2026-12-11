@@ -367,15 +367,21 @@ fn comparten_etiqueta(a: &DefEntidad, b: &DefEntidad, arg: i32) -> bool {
     false
 }
 
-/// `Trigger_Contains`: si el punto `p` (unidades) está en el volumen de la entidad.
+/// `Trigger_Contains`: si el punto `p` (unidades, que se pasa en 16 bits) está en el volumen de la
+/// entidad. Las diferencias van en 32 bits; la esfera las carga en los registros de 16 de la GTE y
+/// suma los cuadrados en 32 bits, y la caja girada las guarda en un `SVECTOR`.
 pub fn contiene(e: &DefEntidad, p: [i32; 3]) -> bool {
     let c = e.pos.map(i32::from);
-    let d: [i32; 3] = std::array::from_fn(|k| i32::from((p[k] as i16).wrapping_sub(c[k] as i16)));
+    let d: [i32; 3] = std::array::from_fn(|k| i32::from(p[k] as i16) - c[k]);
     let [sx, sy, sz] = e.tam.map(i32::from);
     match e.forma {
         ESFERA => {
-            let r = sx * sx;
-            r - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) > 0
+            let r = sx.wrapping_mul(sx);
+            let q = d
+                .map(|x| i32::from(x as i16).wrapping_mul(i32::from(x as i16)))
+                .into_iter()
+                .fold(0, i32::wrapping_add);
+            r.wrapping_sub(q) > 0
         }
         CILINDRO => {
             let (mut lo, mut hi) = (-sy, -sz);
@@ -806,6 +812,7 @@ impl Mundo {
                 if let Some(h) = self.add_enemigo(esc, s) {
                     self.guiones.objetos[k] = Some(h);
                     self.mensaje_directo(esc, Some(h), None, msg::INIT);
+                    self.colocar_en_entidad(esc, h);
                 }
             }
             Crea::Recogible { clase, cantidad } => {
@@ -822,17 +829,58 @@ impl Mundo {
                 if let Some(h) = self.add_objeto(esc, o) {
                     self.guiones.objetos[k] = Some(h);
                     self.mensaje_directo(esc, Some(h), None, msg::INIT);
+                    self.colocar_en_entidad(esc, h);
                 }
             }
             Crea::Nada => {}
         }
     }
 
-    /// `Obj_Delete` de un personaje desde el guion: `MSG_REMOVED` a su guion, fuera sus registros y
-    /// fuera él.
+    /// `Obj_PlaceAtEntity` tras el `MSG_INIT` (`SpawnEntityDef`): el soldado, el perro o el objeto
+    /// `h` vuelve a la posición y los ángulos de su entidad, aunque su primer paso o su `INIT` los
+    /// hayan cambiado.
+    fn colocar_en_entidad(&mut self, esc: &Escenario, h: Handle) {
+        let sitio = if let Some(en) = self.enemigos.iter_mut().find(|e| e.entidad == h) {
+            let Some(d) = esc.soldados.get(usize::from(en.def)) else {
+                return;
+            };
+            let pos = Vec3Fx::de_unidades(d.pos);
+            en.c.pos = pos;
+            en.c.previa = pos;
+            en.c.segura = pos;
+            en.c.rot = d.rot.map(|r| i32::from(r) << 16);
+            (pos, d.rot)
+        } else if let Some(o) = self.objetos.iter().find(|o| o.entidad == h) {
+            let Some(d) = esc.objetos.get(usize::from(o.def)) else {
+                return;
+            };
+            (Vec3Fx::de_unidades(d.pos), d.rot)
+        } else {
+            return;
+        };
+        if let Some(e) = self.entidades.get_mut(h) {
+            e.pos = sitio.0;
+            e.rot = sitio
+                .1
+                .map(|r| crate::fijo::Angulo::de_unidades(i32::from(r)));
+        }
+    }
+
+    /// `Obj_Delete` de un personaje o un objeto (desde el guion o desde su programa): `MSG_REMOVED` a
+    /// su guion, fuera sus registros y fuera él. Su entidad queda sin objeto (`ENT_SPAWNED` se
+    /// quita), así que otro `Spawn` la vuelve a crear.
     pub(crate) fn borrar_objeto(&mut self, esc: &Escenario, h: Handle) {
         if self.jugadores.iter().any(|j| j.entidad == h) {
             return;
+        }
+        // Antes que el `MSG_REMOVED` (que manda `onDelete`), como en `Obj_Delete`.
+        for (k, o) in self.guiones.objetos.iter_mut().enumerate() {
+            if *o == Some(h) {
+                *o = None;
+                if let Some(c) = self.guiones.creadas.get_mut(k) {
+                    *c = false;
+                }
+            }
         }
         if self.entidad_de(esc, h).is_some() {
             self.mensaje_directo(esc, Some(h), None, msg::REMOVED);
@@ -840,11 +888,6 @@ impl Mundo {
         self.guiones.olvidar(Some(h), None);
         self.guiones.banderas_obj.retain(|(x, _)| *x != h);
         self.guiones.dentro.retain(|d| d.h != h);
-        for o in &mut self.guiones.objetos {
-            if *o == Some(h) {
-                *o = None;
-            }
-        }
         self.marcar_muerta(esc, h);
         self.enemigos.retain(|e| e.entidad != h);
         self.objetos.retain(|o| o.entidad != h);

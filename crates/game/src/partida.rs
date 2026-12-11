@@ -128,11 +128,12 @@ pub fn inicio(nivel: &Nivel, j: usize) -> Inicio {
     let (pos, rot) = nivel
         .inicio(j)
         .or_else(|| nivel.inicio(0))
-        .unwrap_or((nivel.centro(), 0));
+        .unwrap_or((nivel.centro(), [0; 3]));
+    // `Player_PlaceAtStart`: el cabeceo es el giro en x de la entidad (`ctl->pitch = obj->rot.x`).
     Inicio {
         pos: Vec3Fx::de_unidades(pos),
-        guinada: Angulo::de_unidades(i32::from(rot)),
-        cabeceo: Angulo(0),
+        guinada: Angulo::de_unidades(i32::from(rot[1])),
+        cabeceo: Angulo::de_unidades(i32::from(rot[0])),
     }
 }
 
@@ -229,6 +230,10 @@ pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -
         j.dotacion.clone_from(&k.dotacion);
     }
     m.paso = antes.paso;
+    // El objeto escena sobrevive a `InitNewLife`: los colores animados siguen su fase…
+    m.colores.clone_from(&antes.colores);
+    // Y la distancia de la niebla que haya puesto un guion (`g_pScene->fogDist`).
+    m.guiones.niebla = antes.guiones.niebla;
     // `Decals_Reset` borra las marcas pero no `g_LastDecalPos`.
     m.marcas.ultima = antes.marcas.ultima;
     m

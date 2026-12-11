@@ -172,6 +172,15 @@ pub fn guion(nivel: &Nivel, esc: &Escenario) -> sim::guion::Datos {
                     ..DefEntidad::default()
                 };
                 let Some(s) = &d.script else {
+                    // Las de clase 0 también tienen volumen (+0x28 la forma, +0x2A el tamaño): el
+                    // fin de nivel se gana al entrar en él (`Entity_OnPlayerEnter`).
+                    let h = |o: usize| {
+                        d.raw
+                            .get(o..o + 2)
+                            .map_or(0, |b| i16::from_le_bytes([b[0], b[1]]))
+                    };
+                    x.forma = h(0x28);
+                    x.tam = [h(0x2A), h(0x2C), h(0x2E)];
                     return x;
                 };
                 x.forma = s.var0;
@@ -585,7 +594,7 @@ pub fn soldados(nivel: &Nivel) -> Vec<DefSoldado> {
             entidad: i as u16,
             modelo,
             pos: [d.pos[0], d.pos[1], d.pos[2]],
-            guinada: d.rot[1],
+            rot: [d.rot[0], d.rot[1], d.rot[2]],
             vida: i32::from(*health),
             punteria: *aim_skill,
             x5c: b(0x5C),
@@ -829,6 +838,7 @@ const TYPE_PROP: i32 = 0x1770;
 const TYPE_SOLID_PROP: i32 = 0x1776;
 const TYPE_BOX: i32 = 0x1777;
 const TYPE_BOX2: i32 = 0x177A;
+const TYPE_BREAKABLE: i32 = 0x1778;
 /// Los que corren su programa de animación cada paso (`AnimProp_Update`, `SolidProp_Update`,
 /// `V2_Update`, `FixedGun_Update`).
 const TYPE_ANIM_PROP: i32 = 0x1775;
@@ -841,8 +851,9 @@ const TYPE_SPIN_PROP: i32 = 0x1771;
 ///
 /// - Los objetos con modelo (`Prop_Create`, `SolidProp_Create`, `V2_Create`) usan las esquinas 0 y 7
 ///   de su definición; las cajas sin modelo (`BoxProp_Create`), el tamaño de la entidad centrado en ella.
-/// - Un `TYPE_PROP` a menos de 55 del suelo se pone en él: el original lo hace en la definición de la
-///   entidad al crearlo, así que vale desde que el objeto se vuelve a crear.
+/// - Un `TYPE_PROP` o un `TYPE_BREAKABLE` (los dos de `Prop_Create`) a menos de 55 del suelo se pone
+///   en él: el original lo hace en la definición de la entidad al crearlo, así que vale desde que el
+///   objeto se vuelve a crear.
 /// - La caja de un objeto del escenario solo choca mientras su guion lo tiene creado. Las de los
 ///   enemigos con un modelo de objeto chocan siempre. La de un `TYPE_SOLID_PROP` sigue a su entidad,
 ///   que mueve su programa de animación (las puertas), y la del V2, que cae en picado.
@@ -879,7 +890,7 @@ pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
             }
             _ => None,
         };
-        if def.kind == TYPE_PROP
+        if matches!(def.kind, TYPE_PROP | TYPE_BREAKABLE)
             && let Some(f) = sim::suelo::suelo(esc, Vec3Fx::de_unidades(pos))
             && (i32::from(pos[1]) - f.altura).abs() < 0x37
         {

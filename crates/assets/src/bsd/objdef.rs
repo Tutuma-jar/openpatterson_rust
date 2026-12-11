@@ -351,8 +351,14 @@ fn vert_file(r: &Reader, at: usize) -> Result<VertFile, Error> {
         let frames = (0..n)
             .map(|k| {
                 let f = p + 8 + k * 0x18;
+                // `ObjDef_RelocVerts`: del principio de la animación al de sus datos.
+                let off = r.u16_at(f + 2)?;
                 Ok(VertFrame {
-                    data_off: r.u16_at(f + 2)?,
+                    data_off: if off == 0xFFFF {
+                        off
+                    } else {
+                        off.wrapping_sub((head >> 2) as u16)
+                    },
                     motion: PoseVec::from_word(r.u32_at(f + 4)?),
                     rot: [
                         r.i16_at(f + 0x10)?,

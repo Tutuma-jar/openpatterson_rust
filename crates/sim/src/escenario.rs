@@ -302,7 +302,8 @@ pub struct DefSoldado {
     pub entidad: u16,
     pub modelo: u32,
     pub pos: [i16; 3],
-    pub guinada: i16,
+    /// Los ángulos de su entidad: el soldado los toma los tres (`Obj_PlaceAtEntity`).
+    pub rot: [i16; 3],
     pub vida: i32,
     pub punteria: u8,
     pub x5c: u8,

@@ -945,8 +945,8 @@ impl Enemigo {
             anim: a,
             c: Cuerpo {
                 pos,
-                rot: [0, i32::from(d.guinada) << 16, 0],
-                rot_matriz: [0, i32::from(d.guinada) << 16, 0],
+                rot: d.rot.map(|r| i32::from(r) << 16),
+                rot_matriz: d.rot.map(|r| i32::from(r) << 16),
                 previa: pos,
                 segura: pos,
                 vel: [0; 3],
@@ -968,7 +968,7 @@ impl Enemigo {
                 vida,
                 vida_max: vida.max(1),
                 meta: d.pos.map(i32::from),
-                meta_rot: i32::from(d.guinada),
+                meta_rot: i32::from(d.rot[1]),
                 ia: Ia {
                     ocupado: -1,
                     punto: -1,

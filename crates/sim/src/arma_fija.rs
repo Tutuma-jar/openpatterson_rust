@@ -38,6 +38,8 @@ pub mod gvar {
     pub const RETROCESO_Y: usize = 0xD;
     /// Lleva algo encima en el paso anterior (`GVAR_WAS_RIDDEN`).
     pub const MONTADA_ANTES: usize = 0x4;
+    /// La guiñada con la que se creó (`GVAR_BASE_YAW`).
+    pub const GUINADA_BASE: usize = 0x7;
 }
 
 /// Lo que le pide el jugador (`REQ_GUN_RELEASED`, `REQ_GUN_TAKEN`).
@@ -288,10 +290,8 @@ impl crate::Mundo {
         };
         // Con la matriz del paso anterior: el original la rehace después de `onUpdate`.
         let (pos, rot_antes) = (g.pos, g.rot);
-        if let Some(a) = &mut self.objetos[k].anim {
-            a.poner_var(gvar::GUINADA as i32, rot_antes[1].0);
-        }
-        self.animar_objeto(esc, k, true);
+        // Disparadores, su guiñada en `GVAR_YAW` y su programa.
+        self.animar_objeto_con(esc, k, true, Some(gvar::GUINADA));
         let Some(k) = self.objetos.iter().position(|o| o.entidad == h) else {
             return;
         };
@@ -311,64 +311,61 @@ impl crate::Mundo {
                     .position(|j| j.montado.and_then(|m| m.arma) == Some(h))
             })
             .flatten();
-        match jinete {
-            // Sin nadie subido la suelta. En el original esta petición se pierde (se borra al acabar
-            // `onUpdate`) y luego dispararía con un jinete nulo: aquí vale para el paso siguiente.
-            None if llevada => a.peticion |= req::SOLTADA,
-            None => {}
-            Some(i) => {
-                let j = &mut self.jugadores[i];
-                let base = (pos.y.0 >> 16) - ((j.suelo_y.0 >> 16) + OJO_SOBRE_SUELO);
-                let c = j.previo;
-                a.vars[gvar::DISPARA] = i32::from(c.tiene(accion::DISPARAR));
-                let mut mira = j.montado.map_or(0, |m| m.mira);
-                if a.vars[gvar::LLEVADA_ANTES] != a.vars[gvar::LLEVADA] {
-                    j.ojo = base;
-                    mira = base << 16;
-                }
-                // La guiñada: la mitad de lo que pide el mando, si es más de una unidad; si no, la
-                // dieciseisava parte de su giro. Dentro de ±GIRO_MAX de la de su entidad.
-                let giro = j.ejes[GUINADA]
-                    .leer(c.girar, ACEL_GIRO)
-                    .wrapping_add(c.guinada);
-                rot[1].0 =
-                    rot[1]
-                        .0
-                        .wrapping_add(if (giro.wrapping_add(0x1_0000) as u32) > 0x2_0000 {
-                            (spin.wrapping_mul(3).wrapping_add(giro)) >> 1
-                        } else {
-                            spin >> 4
-                        });
-                let mut y = envolver(rot[1].0);
-                let dif = envolver(y.wrapping_sub(home));
-                if dif.abs() > GIRO_MAX {
-                    y = if dif < 0 {
-                        home - GIRO_MAX
-                    } else {
-                        home + GIRO_MAX
-                    };
-                }
-                rot[1] = Angulo(y);
-                // El cabeceo mueve la altura a la que mira la cámara (el eje del original es negativo
-                // hacia arriba; un octavo, hasta 3 por paso); el del ratón, lo que sube a esa distancia.
-                let eje = j.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
-                let raton = -((i64::from(c.cabeceo) * 1257) >> 12) as i32;
-                let paso = ((-eje) >> 3)
-                    .clamp(-MIRA_PASO, MIRA_PASO)
-                    .wrapping_add(raton);
-                if paso != 0 {
-                    let (lo, hi) = ((base - MIRA_ARRIBA) << 16, (base + MIRA_ABAJO) << 16);
-                    mira = mira.wrapping_add(paso).clamp(lo, hi);
-                }
-                // El arma cabecea hacia ese punto.
-                rot[0] = Angulo(-ratan2((mira >> 16) - base, MIRA_LEJOS) << 16);
-                if let Some(m) = &mut j.montado {
-                    m.mira = mira;
-                }
+        // Sin nadie subido la suelta (`REQ_GUN_RELEASED`). En el original esta petición se pierde (se
+        // borra al acabar `onUpdate`), el arma se queda tomada y luego dispararía con un jinete nulo:
+        // aquí sobrevive al borrado y la ve su programa en el paso siguiente.
+        let soltar = llevada && jinete.is_none();
+        if let Some(i) = jinete {
+            let j = &mut self.jugadores[i];
+            let base = (pos.y.0 >> 16) - ((j.suelo_y.0 >> 16) + OJO_SOBRE_SUELO);
+            let c = j.previo;
+            a.vars[gvar::DISPARA] = i32::from(c.tiene(accion::DISPARAR));
+            let mut mira = j.montado.map_or(0, |m| m.mira);
+            if a.vars[gvar::LLEVADA_ANTES] != a.vars[gvar::LLEVADA] {
+                j.ojo = base;
+                mira = base << 16;
+            }
+            // La guiñada: la mitad de lo que pide el mando, si es más de una unidad; si no, la
+            // dieciseisava parte de su giro. Dentro de ±GIRO_MAX de la de su entidad.
+            let giro = j.ejes[GUINADA]
+                .leer(c.girar, ACEL_GIRO)
+                .wrapping_add(c.guinada);
+            rot[1].0 = rot[1]
+                .0
+                .wrapping_add(if (giro.wrapping_add(0x1_0000) as u32) > 0x2_0000 {
+                    (spin.wrapping_mul(3).wrapping_add(giro)) >> 1
+                } else {
+                    spin >> 4
+                });
+            let mut y = envolver(rot[1].0);
+            let dif = envolver(y.wrapping_sub(home));
+            if dif.abs() > GIRO_MAX {
+                y = if dif < 0 {
+                    home - GIRO_MAX
+                } else {
+                    home + GIRO_MAX
+                };
+            }
+            rot[1] = Angulo(y);
+            // El cabeceo mueve la altura a la que mira la cámara (el eje del original es negativo
+            // hacia arriba; un octavo, hasta 3 por paso); el del ratón, lo que sube a esa distancia.
+            let eje = j.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
+            let raton = -((i64::from(c.cabeceo) * 1257) >> 12) as i32;
+            let paso = ((-eje) >> 3)
+                .clamp(-MIRA_PASO, MIRA_PASO)
+                .wrapping_add(raton);
+            if paso != 0 {
+                let (lo, hi) = ((base - MIRA_ARRIBA) << 16, (base + MIRA_ABAJO) << 16);
+                mira = mira.wrapping_add(paso).clamp(lo, hi);
+            }
+            // El arma cabecea hacia ese punto.
+            rot[0] = Angulo(-ratan2((mira >> 16) - base, MIRA_LEJOS) << 16);
+            if let Some(m) = &mut j.montado {
+                m.mira = mira;
             }
         }
         // El disparo, cada tres pasos.
-        if a.vars[gvar::DISPARA] != 0 && !(llevada && jinete.is_none()) {
+        if a.vars[gvar::DISPARA] != 0 && !soltar {
             if a.vars[gvar::ESPERA] > 0 {
                 a.vars[gvar::ESPERA] -= 1;
                 a.vars[gvar::RETROCESO_Z..=gvar::RETROCESO_Y].fill(0);
@@ -383,7 +380,7 @@ impl crate::Mundo {
         a.vars[gvar::LLEVADA_ANTES] = a.vars[gvar::LLEVADA];
         // Lo de un paso se borra tras `onUpdate`.
         a.estado = 0;
-        a.peticion = 0;
+        a.peticion = if soltar { req::SOLTADA } else { 0 };
         a.guion = 0;
         if let Some(o) = self.objetos.get_mut(k) {
             o.anim = Some(a);

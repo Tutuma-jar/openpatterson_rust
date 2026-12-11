@@ -245,7 +245,8 @@ impl Mundo {
             }
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
             j.sobre = false;
-            if !j.vuelo && !montado {
+            // El muerto queda `OBJ_FROZEN`: ni mira volúmenes ni actúa en ellos.
+            if !j.vuelo && !montado && j.muerte == 0 {
                 actua.push((j.entidad, e.pos, pulsadas & accion::USAR != 0));
             }
         }
@@ -253,13 +254,14 @@ impl Mundo {
             self.sonar(esc, s);
         }
         self.mirar_enemigos(esc);
-        // Los volúmenes en los que entra o sale cada jugador y la acción dentro de ellos
-        // (`Obj_UpdateTriggers`, `Obj_NotifyTriggers`).
+        // La acción en los volúmenes donde estaba cada jugador (`Obj_NotifyTriggers`, en
+        // `Player_Update` antes de `Obj_Move`: con la máscara del paso anterior) y luego los
+        // volúmenes en los que entra o sale (`Obj_UpdateTriggers`).
         for (h, pos, usar) in actua {
-            self.disparadores(esc, h, pos, true);
             if usar {
                 self.actuar(esc, h);
             }
+            self.disparadores(esc, h, pos, true);
         }
         self.paso_alarma(esc);
         self.paso_enemigos(esc);
@@ -409,6 +411,12 @@ impl Mundo {
         {
             a.poner_var(1, i32::from(e.var5));
         }
+        // La ametralladora fija guarda su guiñada de partida (`FixedGun_Create`: `GVAR_BASE_YAW`).
+        if d.arma_fija.is_some()
+            && let Some(a) = &mut anim
+        {
+            a.poner_var(crate::arma_fija::gvar::GUINADA_BASE as i32, rot[1].0);
+        }
         self.objetos.push(objetos::Objeto {
             def,
             entidad: h,
@@ -484,8 +492,8 @@ impl Mundo {
         }
     }
 
-    /// `Obj_UpdateAll`: tras el `onUpdate` de un objeto se borran su estado y su petición. La
-    /// ametralladora fija no pasa por aquí (ver `docs/divergencias.md`).
+    /// `Obj_UpdateAll`: tras el `onUpdate` de un objeto se borran su estado, su petición y los bits
+    /// de su guion (`state = request = scriptFlags = 0`). La ametralladora fija los borra en su paso.
     fn borrar_bits(&mut self, h: Handle) {
         if let Some(a) = self
             .objetos
@@ -495,6 +503,7 @@ impl Mundo {
         {
             a.estado = 0;
             a.peticion = 0;
+            a.guion = 0;
         }
     }
 
@@ -673,6 +682,18 @@ impl Mundo {
     /// lo que pide sonar suena desde él y los mensajes que manda (orden 67, `AnimCmd_SendMsgSelf`) salen
     /// con él como emisor.
     pub(crate) fn animar_objeto(&mut self, esc: &Escenario, k: usize, disparadores: bool) {
+        self.animar_objeto_con(esc, k, disparadores, None);
+    }
+
+    /// [`Self::animar_objeto`] que, entre los disparadores y el programa, pone en la variable
+    /// `guinada` la guiñada del objeto (`FixedGun_Update`: `Obj_SetVar(obj, GVAR_YAW, obj->rot.y)`).
+    pub(crate) fn animar_objeto_con(
+        &mut self,
+        esc: &Escenario,
+        k: usize,
+        disparadores: bool,
+        guinada: Option<usize>,
+    ) {
         let Some(o) = self.objetos.get_mut(k) else {
             return;
         };
@@ -711,6 +732,9 @@ impl Mundo {
         if disparadores {
             a.disparadores(m, &mut env, &mut self.rand);
         }
+        if let Some(n) = guinada {
+            a.poner_var(n as i32, env.rot[1]);
+        }
         a.avanzar(m, &mut env, &mut self.rand);
         let borrado = a.borrado;
         if let Some(o) = self.objetos.get_mut(k) {
@@ -741,7 +765,7 @@ impl Mundo {
         let d = esc.soldados.get(usize::from(def))?;
         let h = self.entidades.crear(Entidad {
             pos: Vec3Fx::de_unidades(d.pos),
-            rot: [Angulo(0), Angulo(i32::from(d.guinada) << 16), Angulo(0)],
+            rot: d.rot.map(|r| Angulo(i32::from(r) << 16)),
             modelo: Some(d.modelo),
             anim: None,
             blanco: None,
@@ -969,17 +993,15 @@ impl Mundo {
             }
         }
         self.cerca = vista.cerca;
-        // Los que borró su programa.
-        let mut k = 0;
-        while k < self.enemigos.len() {
-            if self.enemigos[k].anim.borrado {
-                let h = self.enemigos[k].entidad;
-                self.marcar_muerta(esc, h);
-                self.entidades.borrar(h);
-                self.enemigos.remove(k);
-            } else {
-                k += 1;
-            }
+        // Los que borró su programa (`Obj_Delete`, con el `MSG_REMOVED` de `Enemy_OnDelete`).
+        let borrados: Vec<Handle> = self
+            .enemigos
+            .iter()
+            .filter(|e| e.anim.borrado)
+            .map(|e| e.entidad)
+            .collect();
+        for h in borrados {
+            self.borrar_objeto(esc, h);
         }
     }
 
