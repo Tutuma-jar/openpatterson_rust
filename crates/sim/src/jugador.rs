@@ -259,6 +259,8 @@ pub struct Jugador {
     pub causa: i32,
     /// La cámara de la muerte, mientras está muerto y el nivel la trae.
     pub camara: Option<Box<crate::camara::CamaraMuerte>>,
+    /// La animación de la cámara de la muerte creada con el nivel (`Camera_Create`), hasta que muere.
+    pub camara_lista: Option<Box<crate::anim::Animador>>,
     /// Pasos desde que empezó el fundido a negro de la muerte (0, todavía no): al acabar la cámara de
     /// la muerte o, sin ella, al morir.
     pub fundido: u16,
@@ -351,6 +353,7 @@ impl Jugador {
             asomo: 0,
             causa: 0,
             camara: None,
+            camara_lista: None,
             fundido: 0,
             arma_caida: false,
             vibracion: None,
@@ -459,6 +462,14 @@ impl Jugador {
             return None;
         }
         self.descontar_avisos();
+        // La cámara se crea con el nivel (`CreateCameraAndPlayer`), antes que el jugador: en su primer
+        // paso, y en el primero de cada vida nueva.
+        if self.camara.is_none()
+            && self.camara_lista.is_none()
+            && let Some(m) = &esc.camara
+        {
+            self.camara_lista = Some(Box::new(crate::camara::CamaraMuerte::preparar(m, rand)));
+        }
         // Muerto: la cámara de la muerte y el fundido; reaparece en su inicio, con la salud y las armas
         // de partida nueva.
         if self.muerte > 0 {
@@ -469,8 +480,12 @@ impl Jugador {
                 self.armas.mira = false;
                 self.armas.zoom_suave = false;
                 if let Some(m) = &esc.camara {
+                    let anim = match self.camara_lista.take() {
+                        Some(a) => *a,
+                        None => crate::camara::CamaraMuerte::preparar(m, rand),
+                    };
                     self.camara =
-                        Some(Box::new(crate::camara::CamaraMuerte::new(m, self, e, rand)));
+                        Some(Box::new(crate::camara::CamaraMuerte::new(anim, self, e, rand)));
                     self.armas.poner_anim(&esc.armas, ANIM_MUERTE, false);
                 }
             } else if self.camara.is_some() && self.armas.anim.canales[0].hasta == -1 {

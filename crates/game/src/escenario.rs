@@ -429,18 +429,73 @@ fn modelo_actor(bsd: &Bsd, def: &ObjDef, id: u32) -> Option<ModeloActor> {
 const MODELO_CAMARA: u32 = (-0x341B_D67D_i32) as u32;
 
 /// La cámara de la muerte (`Camera_Create`): el modelo `MODEL_CAMERA`, si el nivel lo trae con
-/// esqueleto, con su articulación de cámara (que tiene que ser una de las [`JUNTAS`]).
+/// esqueleto y no es el primero de los modelos (`ObjDef_Find` > 0), con su articulación de cámara
+/// (`throwJoint`) en cada fotograma.
 pub fn camara(nivel: &Nivel) -> Option<ModeloCamara> {
-    let def = nivel.bsd.obj_def(MODELO_CAMARA)?;
-    let junta = i32::from(def.throw_joint);
-    if !JUNTAS.iter().any(|&j| i32::from(j) == junta) {
+    let i = nivel
+        .bsd
+        .obj_defs
+        .iter()
+        .position(|d| d.id == MODELO_CAMARA)?;
+    if i == 0 {
         return None;
     }
+    let def = &nivel.bsd.obj_defs[i];
+    let junta = i32::from(def.throw_joint);
     Some(ModeloCamara {
         actor: modelo_actor(&nivel.bsd, def, MODELO_CAMARA)?,
         junta,
         puntos: def.throw_point.map(|p| [p[0], p[1], p[2]]),
+        juntas: juntas_fotos(&nivel.bsd, def, def.throw_joint),
     })
+}
+
+/// La articulación `junta` en cada fotograma de cada animación del modelo (`Skin_TransformBones`:
+/// `jointPos` y el cuaternión de su pose), en el espacio del modelo; la de los fotogramas en los que
+/// falta, en el origen y sin giro.
+fn juntas_fotos(bsd: &Bsd, def: &ObjDef, junta: i16) -> Vec<Vec<Junta>> {
+    use assets::bsd::pose::{frame_pose, quat_matrix, skin};
+    let j = usize::try_from(junta).unwrap_or(usize::MAX);
+    let n = def.anim.as_ref().map_or(0, Vec::len);
+    (0..n)
+        .map(|a| {
+            let pa = def
+                .anim
+                .as_ref()
+                .and_then(|x| x.get(a).copied().flatten())
+                .and_then(|i| bsd.anims.get(i));
+            let Some(pa) = pa else {
+                return Vec::new();
+            };
+            let frames = pa.frames(&bsd.anim_keys);
+            (0..crate::nivel::fotogramas(bsd, def, a))
+                .map(|f| {
+                    let (Some(k), Some(pose), Some(set), Some(huesos)) = (
+                        frames.get(f),
+                        frame_pose(frames, f),
+                        def.skin_verts.and_then(|i| bsd.skin_vert_sets.get(i)),
+                        def.bones,
+                    ) else {
+                        return Junta::default();
+                    };
+                    let s = skin(
+                        &bsd.bones,
+                        huesos,
+                        &pose,
+                        [k.root.x, k.root.y, k.root.z],
+                        set,
+                    );
+                    match (s.joints.get(j).copied().flatten(), pose.get(j)) {
+                        (Some(p), Some(&q)) => Junta {
+                            pos: p,
+                            m: quat_matrix(q).map(|r| r.map(|x| x as i16)),
+                        },
+                        _ => Junta::default(),
+                    }
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// Dónde queda el punto `v` en los ejes de la articulación `junta` en cada fotograma de cada animación

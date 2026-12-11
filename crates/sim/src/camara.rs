@@ -2,9 +2,9 @@
 //! el objeto cámara, con su propio modelo con esqueleto (`MODEL_CAMERA`), pasa al modo animado: su
 //! programa, que hasta entonces espera mirando su variable 2, arranca la animación de muerte que le da
 //! esa variable (agachado, por una explosión o una al azar), se mueve con ella y con la gravedad, y al
-//! acabar vuelve a esperar con la variable a −1, que es cuando empieza el fundido a negro. El ojo y lo
-//! que mira salen de su articulación de cámara (`throwJoint`) y se acercan a ellos poco a poco
-//! (`Camera_StepOffsets` con `offShift` 3).
+//! acabar vuelve a esperar con la variable a −1, que es cuando empieza el fundido a negro. El ojo, lo
+//! que mira y el punto de al lado (que fija el alabeo de la vista) salen de su articulación de cámara
+//! (`throwJoint`) y se acercan a ellos poco a poco (`Camera_StepOffsets` con `offShift` 3).
 
 use serde::{Deserialize, Serialize};
 
@@ -45,15 +45,28 @@ pub struct CamaraMuerte {
     /// El avance de la pose de este paso (`Obj.move`).
     pub mov: [i32; 3],
     pub en_suelo: bool,
+    /// Va encima de un objeto (`RIDE_ON`), hasta el paso siguiente.
+    pub sobre: bool,
     pub suelo_y: i32,
-    /// Ojo y mirada en los ejes de la cámara (`eyeOff`, `lookOff`, 16.16) y sus metas.
+    /// Dónde estaba antes de su último movimiento.
+    pub previa: Vec3Fx,
+    /// Su esfera de límites (la del jugador al morir: `bound`, `boundRadius`): lo que sube su centro
+    /// sobre los pies y su radio; y su altura (`height`).
+    pub centro_alto: i16,
+    pub radio_limites: i32,
+    pub altura: i32,
+    /// Ojo, mirada y punto de al lado en los ejes de la cámara (`eyeOff`, `lookOff`, `sideOff`, 16.16)
+    /// y sus metas.
     pub ojo: [i32; 3],
     pub mira: [i32; 3],
+    pub lado: [i32; 3],
     pub meta_ojo: [i32; 3],
     pub meta_mira: [i32; 3],
-    /// El ojo y el punto que mira en el mundo (`animEye`, `look`), en unidades.
+    pub meta_lado: [i32; 3],
+    /// El ojo, el punto que mira y el de al lado en el mundo (`animEye`, `look`, `side`), en unidades.
     pub vista_ojo: [i32; 3],
     pub vista_mira: [i32; 3],
+    pub vista_lado: [i32; 3],
     /// Lo que ha pedido sonar su programa en este paso.
     pub sonidos: Vec<PideSonido>,
 }
@@ -134,12 +147,9 @@ impl Entorno for EntornoCamara<'_> {
 }
 
 impl CamaraMuerte {
-    /// `Player_Die` con la cámara con esqueleto: la cámara (creada con el nivel, `Camera_Create`, que
-    /// arranca su primera animación y da un paso de ella) se pone donde el jugador, con su guiñada, y
-    /// recibe la animación de muerte: agachado, la 30; por una explosión (`cause` 0x31), la 20; si no,
-    /// una de la 10 a la 12 o de la 0 a la 2, a partes iguales.
-    pub fn new(modelo: &ModeloCamara, j: &Jugador, e: &Entidad, rand: &mut Rand) -> Self {
-        let (pos, guinada, en_suelo) = (e.pos, e.rot[1].0, j.en_suelo);
+    /// `Camera_Create` al cargar el nivel: la animación de la cámara, con la primera de su modelo
+    /// puesta y un paso dado (que puede gastar azar). Hasta la muerte no vuelve a moverse.
+    pub fn preparar(modelo: &ModeloCamara, rand: &mut Rand) -> Animador {
         let m = &modelo.actor.anim;
         let mut anim = Animador::new(m, m.num_disparadores);
         let mut env = EntornoCamara {
@@ -148,16 +158,25 @@ impl CamaraMuerte {
                 ..Default::default()
             },
             modelo,
-            rot: [0, guinada, 0],
+            rot: [0; 3],
             mov: [0; 3],
             vel: [0; 3],
             rapidez: 0,
-            en_suelo,
+            en_suelo: false,
             sonidos: Vec::new(),
         };
-        if anim.poner(m, i32::from(m.primera), true, 0) {
+        if m.primera >= 0 && anim.poner(m, i32::from(m.primera), true, 0) {
             anim.avanzar(m, &mut env, rand);
         }
+        anim
+    }
+
+    /// `Player_Die` con la cámara con esqueleto: la cámara, con la animación `anim` que le dejó
+    /// [`CamaraMuerte::preparar`], se pone donde el jugador, con su guiñada, su caja y su suelo, y
+    /// recibe la animación de muerte: agachado, la 30; por una explosión (`cause` 0x31), la 20; si no,
+    /// una de la 10 a la 12 o de la 0 a la 2, a partes iguales.
+    pub fn new(mut anim: Animador, j: &Jugador, e: &Entidad, rand: &mut Rand) -> Self {
+        let (pos, guinada, en_suelo) = (e.pos, e.rot[1].0, j.en_suelo);
         anim.flags = BANDERAS;
         let n = if j.agachado {
             30
@@ -172,9 +191,12 @@ impl CamaraMuerte {
             *v = n;
         }
         let p = [pos.x.0 >> 16, pos.y.0 >> 16, pos.z.0 >> 16];
-        // `Camera_ResetOffsets`, con el ojo a la altura del jugador.
+        // `Camera_ResetOffsets`, con el ojo a la altura del jugador; el punto de al lado, 200 a la
+        // derecha a la altura de partida del ojo.
         let ojo = [0, j.ojo << 16, 0];
         let mira = [0, ((ojo[1] >> 16) + 2) << 16, 0xC8 << 16];
+        let lado = [0xC8 << 16, -0xF0 << 16, 0];
+        let centro = crate::objetos::limites(j, e);
         Self {
             anim,
             pos,
@@ -184,13 +206,21 @@ impl CamaraMuerte {
             rapidez: 0,
             mov: [0; 3],
             en_suelo,
+            sobre: false,
             suelo_y: pos.y.0,
+            previa: pos,
+            centro_alto: centro[1].wrapping_sub((pos.y.0 >> 16) as i16),
+            radio_limites: j.armas.radio_limites,
+            altura: j.altura,
             ojo,
             mira,
+            lado,
             meta_ojo: ojo,
             meta_mira: mira,
+            meta_lado: lado,
             vista_ojo: [p[0], p[1] + (ojo[1] >> 16), p[2]],
             vista_mira: [p[0], p[1] + (mira[1] >> 16), p[2] + 0xC8],
+            vista_lado: [p[0] + 0xC8, p[1] - 0xF0, p[2]],
             sonidos: Vec::new(),
         }
     }
@@ -219,6 +249,13 @@ impl CamaraMuerte {
             en_suelo: self.en_suelo,
             sonidos: Vec::new(),
         };
+        // `Camera_FromAnim`: las metas en su articulación de cámara, con la pose del último dibujo
+        // (`Camera_PoseModel`), la de antes de avanzar.
+        if let Some(j) = modelo.junta_en(&self.anim) {
+            self.meta_ojo = j.pos.map(|c| i32::from(c) << 16);
+            self.meta_mira = j.punto(modelo.puntos[0]).map(|c| c << 16);
+            self.meta_lado = j.punto(modelo.puntos[1]).map(|c| c << 16);
+        }
         self.anim.disparadores(m, &mut env, rand);
         self.anim.avanzar(m, &mut env, rand);
         self.anim.estado = 0;
@@ -228,19 +265,11 @@ impl CamaraMuerte {
         self.rapidez = env.rapidez;
         self.en_suelo = env.en_suelo;
         self.sonidos.extend(env.sonidos);
-        // `Camera_FromAnim`: las metas en su articulación de cámara.
-        if let Some(f) = crate::enemigo::foto_de(&modelo.actor, &self.anim)
-            && let Some(j) = f.junta(modelo.junta)
-        {
-            self.meta_ojo = j.pos.map(|c| i32::from(c) << 16);
-            if let Some(p) = f.punto(modelo.junta, modelo.puntos[0]) {
-                self.meta_mira = p.map(|c| c << 16);
-            }
-        }
         // `Camera_StepOffsets`.
         for k in 0..3 {
             self.ojo[k] += (self.meta_ojo[k] - self.ojo[k]) >> DESPLAZAMIENTO;
             self.mira[k] += (self.meta_mira[k] - self.mira[k]) >> DESPLAZAMIENTO;
+            self.lado[k] += (self.meta_lado[k] - self.lado[k]) >> DESPLAZAMIENTO;
         }
         // `Camera_UpdateLookAt` y `Camera_Follow`: girados con la cámara, el ojo sin bajar de 0x55 sobre
         // el suelo.
@@ -255,13 +284,64 @@ impl CamaraMuerte {
             self.vista_ojo[1] = (self.suelo_y >> 16) - OJO_MIN;
         }
         self.vista_mira = al_mundo(self.mira);
+        self.vista_lado = al_mundo(self.lado);
         self.mover(esc, modelo);
+    }
+
+    /// La sacudida de la cámara en este paso (`Camera_Update` en `CAM_ANIM`): sube o baja la cámara
+    /// (el objeto que cae, para siempre), lo que mira y el punto de al lado; el ojo no.
+    pub fn temblar(&mut self, t: i16) {
+        let t = i32::from(t);
+        self.pos.y = Fx(self.pos.y.0.wrapping_add(t << 16));
+        self.vista_mira[1] += t;
+        self.vista_lado[1] += t;
+    }
+
+    /// `Obj_Touches` de la cámara con la caja de un objeto (`Obj_Collide` sin forzar): se posa encima
+    /// o se le saca de los lados. Su resultado no la para.
+    pub fn tocar_caja(&mut self, caja: &crate::objetos::Caja) {
+        use crate::objetos::{Movil, chocar_movil, unidades};
+        // La velocidad del paso (el avance dos veces, `speed + vel.z`), girada con la cámara; parada,
+        // lo que se ha movido.
+        let mut vel = [
+            self.vel[0] >> 16,
+            self.vel[1] >> 16,
+            self.rapidez.wrapping_add(self.vel[2]) >> 16,
+        ]
+        .map(|v| v as i16);
+        if vel == [0; 3] {
+            let (p, q) = (unidades(self.pos), unidades(self.previa));
+            vel = std::array::from_fn(|k| p[k].wrapping_sub(q[k]));
+        } else {
+            let m = rot_yxz(self.rot.map(|r| r >> 16));
+            vel = girar(&m, vel).map(|v| v.clamp(-0x8000, 0x7FFF) as i16);
+        }
+        let mut c = unidades(self.pos);
+        c[1] = c[1].wrapping_add(self.centro_alto);
+        let mut m = Movil {
+            pos: self.pos,
+            centro: c,
+            radio_limites: self.radio_limites,
+            radio_pared: crate::objetos::RADIO_PARED,
+            altura: self.altura,
+            vel,
+            vel_y: self.vel[1],
+            en_suelo: self.en_suelo,
+            sobre: self.sobre,
+        };
+        let t = chocar_movil(caja, &mut m);
+        self.pos = m.pos;
+        self.vel[1] = m.vel_y;
+        self.en_suelo = m.en_suelo;
+        self.sobre = m.sobre;
+        self.mov[1] = self.mov[1].wrapping_add(t.subida);
     }
 
     /// `Obj_Move` de la cámara: su giro y el de la pose, la velocidad en sus ejes, el avance de la
     /// pose, las paredes y el suelo; al aterrizar se para (`Obj_StopOnHit`).
     fn mover(&mut self, esc: &Escenario, modelo: &ModeloCamara) {
         let antes_en_suelo = self.en_suelo;
+        self.previa = self.pos;
         if let Some(f) = crate::enemigo::foto_de(&modelo.actor, &self.anim) {
             for k in 0..3 {
                 self.rot[k] = self.rot[k].wrapping_add(i32::from(f.giro[k]) << 16) & 0xFFF_0000;
@@ -314,15 +394,18 @@ impl CamaraMuerte {
             self.vel[0] = 0;
             self.vel[2] = 0;
         }
-        match suelo(esc, self.pos) {
-            None => {
+        // Encima de un objeto no mira el suelo (`RIDE_ON`).
+        let bajo = (!self.sobre).then(|| suelo(esc, self.pos));
+        match bajo {
+            None => {}
+            Some(None) => {
                 self.pos = self.segura;
                 if !antes_en_suelo {
                     self.pos.y = Fx(self.suelo_y);
                 }
                 self.en_suelo = true;
             }
-            Some(s) => {
+            Some(Some(s)) => {
                 let h = s.altura;
                 let d = (self.pos.y.0 >> 16) - h;
                 self.suelo_y = h << 16;
@@ -343,5 +426,7 @@ impl CamaraMuerte {
         }
         self.mov = [0; 3];
         self.segura = self.pos;
+        // `Obj_UpdateAll`: lo de ir encima vale hasta aquí; el choque lo vuelve a poner.
+        self.sobre = false;
     }
 }

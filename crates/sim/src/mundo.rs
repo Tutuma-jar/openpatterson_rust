@@ -313,6 +313,10 @@ impl Mundo {
         self.paso_guiones(esc);
         for j in &mut self.jugadores {
             j.temblar();
+            let t = j.temblor;
+            if let Some(c) = &mut j.camara {
+                c.temblar(t);
+            }
         }
     }
 
@@ -327,9 +331,18 @@ impl Mundo {
             .iter()
             .map(|j| {
                 let e = self.entidades.get(j.entidad)?;
-                (!j.vuelo).then(|| (objetos::limites(j, e), e.pos))
+                // Muerto con la cámara de la muerte, el jugador no choca (`OBJ2_NO_TOUCH`): choca ella.
+                (!j.vuelo && j.camara.is_none()).then(|| (objetos::limites(j, e), e.pos))
             })
             .collect();
+        // `Obj_Touches` de la cámara de la muerte con los objetos (`collideMask` `OBJ_PROP | OBJ_SCENE`).
+        for j in &mut self.jugadores {
+            if let Some(c) = &mut j.camara {
+                for caja in &cajas {
+                    c.tocar_caja(caja);
+                }
+            }
+        }
         for i in 0..self.jugadores.len() {
             let Some((centro, _)) = datos[i] else {
                 continue;

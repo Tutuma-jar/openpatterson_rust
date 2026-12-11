@@ -220,6 +220,17 @@ pub struct ModeloCamara {
     pub actor: ModeloActor,
     pub junta: i32,
     pub puntos: [[i16; 3]; 2],
+    /// La articulación del ojo en cada fotograma de cada animación.
+    pub juntas: Vec<Vec<Junta>>,
+}
+
+impl ModeloCamara {
+    /// La articulación del ojo en la pose del animador `a`.
+    pub fn junta_en(&self, a: &crate::anim::Animador) -> Option<&Junta> {
+        self.juntas
+            .get(usize::try_from(a.pose.anim).ok()?)?
+            .get(usize::try_from(a.pose.fotograma).ok()?)
+    }
 }
 
 /// Una textura animada de un compartimento (`TexAnimDef`): la mueven los guiones por su `id`
@@ -247,6 +258,17 @@ pub struct Junta {
     pub m: [[i16; 3]; 3],
 }
 
+impl Junta {
+    /// El punto `v` en sus ejes (`rtv` con desplazamiento: su giro por `v` más su posición), en el
+    /// espacio del objeto.
+    pub fn punto(&self, v: [i16; 3]) -> [i32; 3] {
+        std::array::from_fn(|k| {
+            let s: i32 = (0..3).map(|q| i32::from(self.m[k][q]) * i32::from(v[q])).sum();
+            i32::from((((i32::from(self.pos[k])) << 12).wrapping_add(s) >> 12) as i16)
+        })
+    }
+}
+
 /// Un fotograma de un personaje, en el espacio del objeto: lo que avanza (`PoseFrame.motion`) y gira
 /// (`PoseFrame.rot`), y sus [`JUNTAS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -266,11 +288,7 @@ impl Foto {
     /// El punto `v` en los ejes de la articulación `j` (`rtv` con desplazamiento: su giro por `v` más
     /// su posición), en el espacio del objeto.
     pub fn punto(&self, j: i32, v: [i16; 3]) -> Option<[i32; 3]> {
-        let a = self.junta(j)?;
-        Some(std::array::from_fn(|k| {
-            let s: i32 = (0..3).map(|q| i32::from(a.m[k][q]) * i32::from(v[q])).sum();
-            i32::from((((i32::from(a.pos[k])) << 12).wrapping_add(s) >> 12) as i16)
-        }))
+        Some(self.junta(j)?.punto(v))
     }
 }
 

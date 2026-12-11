@@ -20,6 +20,8 @@ pub mod snd0 {
     pub const REBOTE: i16 = 0x0;
     pub const EXPLOSION_A: i16 = 0x9;
     pub const EXPLOSION_B: i16 = 0xA;
+    /// El trueno de los relámpagos (`Sky_FillGradientAlt`).
+    pub const TRUENO: i16 = 0xB;
     pub const CARNE_A: i16 = 0xC;
     pub const CASQUILLO_A: i16 = 0x10;
     pub const DOLOR_A: i16 = 0x1B;
