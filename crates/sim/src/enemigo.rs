@@ -615,12 +615,22 @@ pub struct Salida {
     pub alarma: Option<(crate::alarma::PideAlarma, Handle)>,
     /// El alcance cercano común, si lo fijó este.
     pub cerca: Option<i32>,
-    /// Lo que suelta al quedarse su arma en el suelo (`Pickup_Drop`): el tipo de recogible, su
-    /// cantidad, dónde y con qué giro (16.16).
-    pub sueltas: Vec<(u32, u8, Vec3Fx, [i32; 3])>,
+    /// Lo que suelta al quedarse su arma en el suelo (`Pickup_Drop`).
+    pub sueltas: Vec<Soltado>,
     pub sonidos: Vec<crate::sonido::Sonido>,
     /// Los mensajes a los guiones de sus programas, en su orden.
     pub mensajes: Vec<Mensaje>,
+}
+
+/// Un recogible que suelta un soldado (`Pickup_Drop`): su tipo, su cantidad, dónde, con qué giro
+/// (16.16) y con qué modelo, si no es el de su clase.
+#[derive(Debug, Clone, Copy)]
+pub struct Soltado {
+    pub tipo: u32,
+    pub cantidad: u8,
+    pub pos: Vec3Fx,
+    pub rot: [i32; 3],
+    pub modelo: Option<u32>,
 }
 
 /// Un mensaje del programa de un personaje a los guiones.
@@ -2442,6 +2452,14 @@ impl Ctx<'_> {
     /// soldado.
     fn paso_acoples(&mut self, a: &Animador, rand: &mut Rand) {
         let muerto = a.var(evar::VIDA, self) == -1;
+        // El modelo del arma que lleva según su programa (`g_EnemyWeapons[EVAR_WEAPON & 0xFF]`).
+        let arma = (a.var(evar::ARMA, self) & 0xFF) as usize;
+        let modelo_arma = self
+            .esc
+            .armas_enemigo
+            .get(arma)
+            .map(|w| w.modelo)
+            .filter(|&m| m != 0);
         let (suelta, cantidad) = self
             .esc
             .soldados
@@ -2480,13 +2498,21 @@ impl Ctx<'_> {
                 x.flags &= !att::EN_SUELO;
                 if x.flags & att::SUELTA != 0 && suelta != 0 {
                     x.flags = (x.flags & !att::VISTO) | att::USADO;
-                    // Botiquines, cantimplora y mensajes caen a sus pies; las armas, donde quedó la suya.
-                    let (p, r) = if A_LOS_PIES.contains(&suelta) {
-                        (pies, [0; 3])
+                    // Botiquines, cantimplora y mensajes caen a sus pies con el modelo de su clase;
+                    // las armas, donde quedó la suya y con su modelo.
+                    let (pos, rot, modelo) = if A_LOS_PIES.contains(&suelta) {
+                        (pies, [0; 3], None)
                     } else {
-                        (Vec3Fx::new(Fx(x.pos[0]), Fx(x.pos[1]), Fx(x.pos[2])), x.rot)
+                        let p = Vec3Fx::new(Fx(x.pos[0]), Fx(x.pos[1]), Fx(x.pos[2]));
+                        (p, x.rot, modelo_arma)
                     };
-                    self.sal.sueltas.push((suelta, cantidad, p, r));
+                    self.sal.sueltas.push(Soltado {
+                        tipo: suelta,
+                        cantidad,
+                        pos,
+                        rot,
+                        modelo,
+                    });
                 }
             }
         }

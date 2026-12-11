@@ -282,7 +282,7 @@ impl Mundo {
             }
         }
         for (tipo, pos, cantidad) in sueltos {
-            self.soltar(esc, tipo, pos, [Angulo(0); 3], cantidad);
+            self.soltar(esc, tipo, pos, [Angulo(0); 3], cantidad, None);
         }
         self.recoger(esc);
         for e in self.entidades.iter_mut() {
@@ -842,9 +842,9 @@ impl Mundo {
             self.alarma_de_soldado(esc, p, quien);
         }
         self.proyectiles.extend(sal.proyectiles);
-        for (tipo, cantidad, pos, rot) in sal.sueltas {
-            let rot = rot.map(|r| Angulo::de_unidades(r >> 16));
-            self.soltar(esc, tipo, pos, rot, cantidad);
+        for s in sal.sueltas {
+            let rot = s.rot.map(|r| Angulo::de_unidades(r >> 16));
+            self.soltar(esc, s.tipo, s.pos, rot, s.cantidad, s.modelo);
         }
         for m in sal.mensajes {
             match m {

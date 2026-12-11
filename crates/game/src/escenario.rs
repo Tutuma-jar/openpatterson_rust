@@ -265,6 +265,17 @@ pub fn guion(nivel: &Nivel, esc: &Escenario) -> sim::guion::Datos {
     }
 }
 
+/// La esfera de límites de un recogible con el modelo `d` (`Pickup_Create`): el medio de la caja y la
+/// mitad de su lado mayor más 15.
+fn limites_recogible(d: &ObjDef) -> ([i16; 3], i32) {
+    let (a, b) = (d.corners[0], d.corners[7]);
+    let l: [i32; 3] = std::array::from_fn(|i| (i32::from(b[i]) - i32::from(a[i])).abs());
+    (
+        std::array::from_fn(|i| (i32::from(a[i]) + (l[i] >> 1)) as i16),
+        (l[0].max(l[1]).max(l[2]) + 0x1E) >> 1,
+    )
+}
+
 /// Las clases de recogible (`g_PickupKinds`) con la esfera de límites de su modelo
 /// (`Pickup_Create`: el medio de la caja y la mitad de su lado mayor más 15).
 pub fn recogibles(nivel: &Nivel) -> Vec<ClaseRecogible> {
@@ -275,15 +286,7 @@ pub fn recogibles(nivel: &Nivel) -> Vec<ClaseRecogible> {
         .iter()
         .map(|k| {
             let def = nivel.bsd.obj_def(k.model);
-            let (centro, radio) = def.map_or(([0; 3], 0x1E >> 1), |d| {
-                let (a, b) = (d.corners[0], d.corners[7]);
-                let l: [i32; 3] =
-                    std::array::from_fn(|i| (i32::from(b[i]) - i32::from(a[i])).abs());
-                (
-                    std::array::from_fn(|i| (i32::from(a[i]) + (l[i] >> 1)) as i16),
-                    (l[0].max(l[1]).max(l[2]) + 0x1E) >> 1,
-                )
-            });
+            let (centro, radio) = def.map_or(([0; 3], 0x1E >> 1), limites_recogible);
             ClaseRecogible {
                 tipo: k.kind,
                 modelo: def.map(|d| d.id),
@@ -632,6 +635,7 @@ pub fn armas_enemigo(nivel: &Nivel) -> Vec<ArmaEnemigo> {
             pausa_azar: w.pause_rnd,
             sonido: w.snd,
             banco: w.snd_bank,
+            limites: nivel.bsd.obj_def(w.model).map(limites_recogible),
         })
         .collect()
 }

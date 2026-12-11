@@ -57,6 +57,9 @@ const MOUSE: f64 = 0.0025;
 /// Lo mismo en ángulo 16.16 de la simulación.
 const MOUSE_ANGULO: f64 = MOUSE * Angulo::VUELTA as f64 / std::f64::consts::TAU;
 
+/// La malla de un modelo rígido y su escala, si tiene.
+type Rigido = Option<(MeshId, [i32; 3])>;
+
 /// Lo que se dibuja de un nivel, y su simulación.
 struct Escena {
     nivel: Nivel,
@@ -75,9 +78,11 @@ struct Escena {
     /// El arma en primera persona.
     arma: personajes::ArmaFp,
     /// La malla del modelo de cada clase de recogible (índice de `Escenario::recogibles`) y su escala.
-    recogibles: Vec<Option<(MeshId, [i32; 3])>>,
+    recogibles: Vec<Rigido>,
+    /// La de cada arma de los soldados (por su modelo), con la que se dibuja el recogible que sueltan.
+    recogibles_arma: Vec<(u32, Rigido)>,
     /// Las mallas de la granada, la granada alemana y el cohete en vuelo, con su escala.
-    proyectiles: [Option<(MeshId, [i32; 3])>; 3],
+    proyectiles: [Rigido; 3],
     sky: Option<cielo::SkyMeshes>,
     efectos: efectos::Efectos,
     /// El fotograma de cada textura animada que tienen las mallas de los compartimentos
@@ -498,6 +503,11 @@ impl Visor {
             .iter()
             .map(|c| rigido(c.modelo?))
             .collect();
+        let recogibles_arma = escenario
+            .armas_enemigo
+            .iter()
+            .map(|w| (w.modelo, rigido(w.modelo)))
+            .collect();
         let proyectiles = MODELOS_PROYECTIL.map(&mut rigido);
         log::debug!(
             "modelos de granada, granada alemana y cohete: {:?}",
@@ -545,6 +555,7 @@ impl Visor {
             cuerpos,
             arma,
             recogibles,
+            recogibles_arma,
             proyectiles,
             sky,
             efectos,
@@ -1130,7 +1141,14 @@ impl Visor {
         };
         let eye = camera.pos;
         let recogibles = e.mundo.recogibles.iter().filter_map(|r| {
-            let (mesh, scale) = (*e.recogibles.get(usize::from(r.clase))?)?;
+            // El del arma que soltó un soldado o el de su clase.
+            let arma = r
+                .modelo
+                .and_then(|m| e.recogibles_arma.iter().find(|x| x.0 == m));
+            let (mesh, scale) = match arma {
+                Some(&(_, m)) => m?,
+                None => (*e.recogibles.get(usize::from(r.clase))?)?,
+            };
             let pos = [r.pos.x, r.pos.y, r.pos.z].map(|c| c.entero() as i16);
             let rot = r.rot.map(|a| a.unidades() as i16);
             Some(Draw {

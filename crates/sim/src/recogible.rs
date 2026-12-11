@@ -54,6 +54,10 @@ pub struct Recogible {
     pub cantidad: u8,
     /// La entidad de la escena de la que nació, si nació de una (`Obj.entity`).
     pub entidad: Option<u16>,
+    /// El modelo con el que se dibuja y del que sale su esfera, si no es el de su clase: el del arma
+    /// que suelta un soldado (`Pickup_Drop`).
+    #[serde(default)]
+    pub modelo: Option<u32>,
 }
 
 /// Lo último que cogió un jugador, para el aviso del HUD.
@@ -99,10 +103,12 @@ impl Mundo {
             rot,
             cantidad,
             entidad: None,
+            modelo: None,
         });
     }
 
-    /// Lo que suelta un enemigo (`Pickup_Drop`).
+    /// Lo que suelta un enemigo (`Pickup_Drop`) o un objeto (`Pickup_DropFromProp`), con el modelo
+    /// `modelo` si no es el de su clase.
     pub(crate) fn soltar(
         &mut self,
         esc: &Escenario,
@@ -110,9 +116,14 @@ impl Mundo {
         pos: Vec3Fx,
         rot: [Angulo; 3],
         cantidad: u8,
+        modelo: Option<u32>,
     ) {
         if let Some(c) = esc.clase_recogible(tipo) {
+            let n = self.recogibles.len();
             self.poner_recogible(esc, c, pos, rot, cantidad);
+            if let Some(r) = self.recogibles.get_mut(n) {
+                r.modelo = modelo;
+            }
         }
     }
 
@@ -135,13 +146,19 @@ impl Mundo {
                     k += 1;
                     continue;
                 };
+                // La esfera del modelo con el que se creó.
+                let (cr, radio) = r
+                    .modelo
+                    .and_then(|m| esc.armas_enemigo.iter().find(|w| w.modelo == m))
+                    .and_then(|w| w.limites)
+                    .unwrap_or((c.centro, c.radio));
                 let p = [
-                    (r.pos.x.0 >> 16) + i32::from(c.centro[0]),
-                    (r.pos.y.0 >> 16) + i32::from(c.centro[1]),
-                    (r.pos.z.0 >> 16) + i32::from(c.centro[2]),
+                    (r.pos.x.0 >> 16) + i32::from(cr[0]),
+                    (r.pos.y.0 >> 16) + i32::from(cr[1]),
+                    (r.pos.z.0 >> 16) + i32::from(cr[2]),
                 ];
                 let d: i64 = (0..3).map(|q| i64::from(p[q] - centro[q]).pow(2)).sum();
-                let s = i64::from(RADIO_LIMITES + c.radio);
+                let s = i64::from(RADIO_LIMITES + radio);
                 if d < s * s && coger(&mut self.jugadores[i], esc, r.clase, c.efecto, r.cantidad) {
                     let r = self.recogibles.remove(k);
                     // La cantimplora y los botiquines (`HealthPickup_OnTouch`) y la munición

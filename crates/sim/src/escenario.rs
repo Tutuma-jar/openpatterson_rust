@@ -338,6 +338,9 @@ pub struct ArmaEnemigo {
     /// Sonido del disparo (muestra; negativa, ninguno) y banco (negativo, el del modelo).
     pub sonido: i32,
     pub banco: i32,
+    /// La esfera de límites de su modelo cuando el soldado lo suelta como recogible (`Pickup_Create`):
+    /// el centro sobre su origen y el radio.
+    pub limites: Option<([i16; 3], i32)>,
 }
 
 /// Una pieza que se suelta (`AttachmentDef`).
