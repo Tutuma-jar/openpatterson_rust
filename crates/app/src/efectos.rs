@@ -120,6 +120,11 @@ impl Efectos {
         }
     }
 
+    /// El gris del destello de pantalla de este paso, si lo hay.
+    pub fn destello(&self) -> Option<u8> {
+        self.estallidos.destello()
+    }
+
     pub fn mesh(&self) -> MeshId {
         self.mesh
     }

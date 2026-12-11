@@ -974,7 +974,15 @@ impl Visor {
     fn hud(&self) -> Vec<render::Prim2d> {
         self.escena.as_ref().map_or_else(Vec::new, |e| {
             let pausa = self.pausa.is_some();
-            let mut p = hud::primitivas(&e.mundo, &e.escenario, &e.nivel.tablas, self.yo, pausa);
+            let destello = e.efectos.destello();
+            let mut p = hud::primitivas(
+                &e.mundo,
+                &e.escenario,
+                &e.nivel.tablas,
+                self.yo,
+                pausa,
+                destello,
+            );
             if let Some(m) = &self.pausa {
                 p.extend(m.primitivas(&e.mundo, &e.nivel.tablas));
             }

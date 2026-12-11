@@ -218,6 +218,8 @@ pub struct Estallidos {
     lista: Vec<Estallido>,
     restos: Vec<Restos3>,
     rafagas: Vec<Rafaga>,
+    /// Pasos desde el último destello de pantalla (el de la explosión grande de los guiones).
+    destello: Option<u8>,
     /// Las explosiones de la simulación del paso anterior.
     vistas: Vec<([i32; 3], i32)>,
     azar: u32,
@@ -273,6 +275,10 @@ impl Estallidos {
         for r in &mut self.rafagas {
             r.vida -= 1;
         }
+        self.destello = self
+            .destello
+            .and_then(|d| d.checked_add(1))
+            .filter(|&d| d < 6);
         self.rafagas.retain(|r| r.vida > 0);
         for &o in &ahora {
             if !self.vistas.contains(&o) && !self.lista.iter().any(|e| e.origen == o) {
@@ -280,6 +286,10 @@ impl Estallidos {
                 self.lista.push(e);
                 let r = self.crear_rafaga(o.0, largo_estelas(o.1));
                 self.rafagas.push(r);
+                // El efecto 4 de los guiones, el único de dispersión 0x320, destella.
+                if o.1 == 0x320 {
+                    self.destello = Some(0);
+                }
             }
         }
         self.vistas = ahora;
@@ -429,6 +439,17 @@ impl Estallidos {
         Rafaga {
             estelas: a,
             vida: 3,
+        }
+    }
+
+    /// El gris del destello de pantalla, que suma (`ScreenFlash_Create(1, 1, 2, 2, 0xC0…, 0x80…)`):
+    /// tras un paso de espera, 0xC0, 0xA0 y 0x80 tres pasos más.
+    pub fn destello(&self) -> Option<u8> {
+        match self.destello? {
+            1 => Some(0xC0),
+            2 => Some(0xA0),
+            3..=5 => Some(0x80),
+            _ => None,
         }
     }
 
@@ -828,5 +849,36 @@ mod tests {
         assert_eq!(e.estelas().count(), 10);
         e.paso(&[], &[]);
         assert_eq!(e.estelas().count(), 0);
+    }
+
+    #[test]
+    fn la_explosion_grande_destella() {
+        let mut e = Estallidos::new();
+        let ex = [sim::proyectil::Explosion {
+            pos: Vec3Fx::de_unidades([0, 0, 0]),
+            radio: 0x320 * 5,
+            dispersion: 0x320,
+            dano: 0,
+            fuego: 0,
+            edad: 0,
+        }];
+        let mut grises = Vec::new();
+        for _ in 0..8 {
+            e.paso(&ex, &[]);
+            grises.push(e.destello());
+        }
+        assert_eq!(
+            grises,
+            [
+                None,
+                Some(0xC0),
+                Some(0xA0),
+                Some(0x80),
+                Some(0x80),
+                Some(0x80),
+                None,
+                None
+            ]
+        );
     }
 }

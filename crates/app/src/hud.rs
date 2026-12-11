@@ -51,8 +51,18 @@ pub fn primitivas(
     tablas: &Tables,
     yo: usize,
     pausa: bool,
+    destello: Option<u8>,
 ) -> Vec<Prim2d> {
     let mut out = Vec::new();
+    // El destello de pantalla (`ScreenFlash_Draw`): toda la pantalla sumando su gris, en la escena,
+    // debajo del HUD.
+    if let Some(k) = destello {
+        out.push(Prim2d::F4 {
+            xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
+            color: [k; 3],
+            blend: Some(1),
+        });
+    }
     let Some(j) = mundo.jugadores.get(yo) else {
         return out;
     };
