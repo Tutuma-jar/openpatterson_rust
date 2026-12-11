@@ -8,11 +8,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::armas::{Disparo, MIRA, tipo};
+use crate::armas::{Disparo, tipo};
 use crate::entidad::Handle;
 use crate::escenario::Escenario;
 use crate::fijo::{Angulo, Fx, Vec3Fx};
 use crate::gte::{girar, rot_yxz};
+use crate::jugador::{Jugador, bajo_mira, modo};
 use crate::mundo::Mundo;
 use crate::rayo::{self, PIEZA_APAGADA, Pieza};
 use crate::trig::{isqrt, ratan2, rcos, rsin};
@@ -243,6 +244,26 @@ pub(crate) fn velocidad(d: [i32; 3], rapidez: i32) -> Vec3Fx {
     Vec3Fx::new(Fx(v[0]), Fx(v[1]), Fx(v[2]))
 }
 
+/// La guiñada y el cabeceo (en unidades) de la recta del ojo por la mira (`Player_UpdateAim`): la mira
+/// en (`crossX`, `crossY`) de la pantalla, a la profundidad del zum, con las líneas a 64/25 y el
+/// centro bajado por el retroceso (recoil >> 16 líneas). Cada eje por su lado: una aproximación de la
+/// vista invertida del original.
+pub(crate) fn angulos_mira(j: &Jugador, e: &crate::entidad::Entidad) -> (i32, i32) {
+    let zoom = j.armas.zoom.max(1);
+    let alto = ((j.armas.retroceso >> 16) + 0x78 - j.cruz[1]) * 64 / 25;
+    (
+        e.rot[1].unidades() + ratan2(j.cruz[0] - 0x100, zoom),
+        j.cabeceo.unidades() + ratan2(alto, zoom),
+    )
+}
+
+/// `inl_DistVec`: el eje mayor más un cuarto de los otros dos.
+fn distancia_aprox(v: [i32; 3]) -> i32 {
+    let mut a = v.map(i32::wrapping_abs);
+    a.sort_unstable();
+    a[2] + ((a[0] + a[1]) >> 2)
+}
+
 fn largo(v: [i32; 3]) -> i32 {
     isqrt(
         v.iter()
@@ -433,6 +454,67 @@ impl Mundo {
         out
     }
 
+    /// Lo que hay bajo la mira de cada jugador (`Player_UpdateAim`), en los modos de control que la
+    /// miran (tiro a tiro y automática, apuntando o no) y sin la mira telescópica: el soldado o perro
+    /// vivo más cercano cuya esfera de límites corta la recta del ojo por la mira (también detrás) y
+    /// queda antes que el escenario, a 0x4B0 o más, frena el giro, y a 0xABE o más, lo frena más.
+    pub(crate) fn mirar_enemigos(&mut self, esc: &Escenario) {
+        for i in 0..self.jugadores.len() {
+            let j = &self.jugadores[i];
+            let mira = matches!(
+                j.modo_previo,
+                modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA | modo::TIRO | modo::AUTOMATICA
+            );
+            if j.muerte > 0 || j.vuelo || !mira || (j.armas.zoom > 0x190 && !j.armas.zoom_suave) {
+                continue;
+            }
+            let Some(e) = self.entidades.get(j.entidad) else {
+                continue;
+            };
+            let ojo = mas(e.pos, [0, j.ojo << 16, 0]);
+            let (g, c) = angulos_mira(j, e);
+            let dir = direccion(g, c);
+            let lejos = mas(ojo, dir.map(|c| (c * j.armas.zoom * 8) << 4));
+            let blanco =
+                rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
+            let o = unidades(ojo);
+            let mut mejor = distancia_aprox(std::array::from_fn(|k| blanco[k] - o[k]));
+            let mut marca = 0;
+            for en in &self.enemigos {
+                if en.muerto() || en.c.radio_limites == 0 {
+                    continue;
+                }
+                let p = unidades(en.c.pos);
+                let mut centro = p;
+                centro[1] += i32::from(en.centro_limites());
+                // `Obj_TraceSphere`: la distancia del centro a la recta (producto vectorial con la
+                // dirección unitaria) contra el radio.
+                let d: [i64; 3] = std::array::from_fn(|k| i64::from(centro[k] - o[k]));
+                let u = dir.map(i64::from);
+                let s = [
+                    (d[1] * u[2] - d[2] * u[1]) >> 12,
+                    (d[2] * u[0] - d[0] * u[2]) >> 12,
+                    (d[0] * u[1] - d[1] * u[0]) >> 12,
+                ];
+                let r = i64::from(en.c.radio_limites);
+                if s.iter().map(|x| x * x).sum::<i64>() > r * r {
+                    continue;
+                }
+                let dist = distancia_aprox(std::array::from_fn(|k| o[k] - p[k]));
+                if dist < mejor {
+                    mejor = dist;
+                    if dist >= crate::jugador::CERCA_MIRA {
+                        marca |= bajo_mira::ENEMIGO;
+                        if dist >= crate::jugador::LEJOS_MIRA {
+                            marca |= bajo_mira::LEJOS;
+                        }
+                    }
+                }
+            }
+            self.jugadores[i].sobre_enemigo = marca;
+        }
+    }
+
     /// Crea los proyectiles de lo que sale del arma del jugador `i` (`Player_Fire`,
     /// `Player_ThrowGrenade`, las creadoras de `projectile.c`). Salen del ojo: las balas hacia la mira
     /// (`Projectile_AimFromCamera`), con el retroceso; granadas y cohetes con su giro.
@@ -447,11 +529,8 @@ impl Mundo {
         let ojo = mas(e.pos, [0, j.ojo << 16, 0]);
         let guinada = e.rot[1].unidades();
         let cabeceo = j.cabeceo.unidades();
-        // La mira está 11 líneas por debajo del centro de la pantalla y el retroceso la sube (recoil >> 16)
-        // líneas, con el zum en curso (`Player_UpdateAim`: crossY − (0x78 + recoil)). Las balas solo
-        // salen con la mira normal: la del lanzacohetes no las apunta.
-        let alto = ((j.armas.retroceso >> 16) + 0x78 - i32::from(MIRA.1)) * 64 / 25;
-        let cabeceo_mira = cabeceo + ratan2(alto, j.armas.zoom.max(1));
+        // Las balas van hacia la mira; las granadas y los cohetes, con la vista.
+        let (guinada_mira, cabeceo_mira) = angulos_mira(j, e);
         let zoom = j.armas.zoom;
         let tirador = Tirador::Jugador(i as u8);
         let r = &mut self.rand;
@@ -493,7 +572,7 @@ impl Mundo {
                         Clase::Perdigon,
                         rapidez,
                         DANO_PERDIGON,
-                        guinada + dg,
+                        guinada_mira + dg,
                         cabeceo_mira + dc,
                     ));
                 }
@@ -505,7 +584,7 @@ impl Mundo {
             }
             _ => {
                 let rapidez = (r.rand() % 70) as i32 + 0x258;
-                let (mut g, mut c) = (guinada, cabeceo_mira);
+                let (mut g, mut c) = (guinada_mira, cabeceo_mira);
                 let (clase, bits) = match d.tipo {
                     tipo::SUBFUSIL | tipo::THOMPSON | tipo::BAR => (Clase::Perdigon, 11),
                     _ => (Clase::Bala, 0),
@@ -522,7 +601,7 @@ impl Mundo {
         // Hasta la mira (el escenario en la línea de la vista, a `zoom · 8`) no choca con el escenario.
         let lejos = mas(
             ojo,
-            direccion(guinada, cabeceo_mira).map(|c| (c * zoom * 8) << 4),
+            direccion(guinada_mira, cabeceo_mira).map(|c| (c * zoom * 8) << 4),
         );
         let mira = rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
         let hasta = distancia_xz(unidades(ojo), mira);

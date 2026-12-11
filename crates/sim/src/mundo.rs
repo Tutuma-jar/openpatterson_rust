@@ -179,6 +179,7 @@ impl Mundo {
         for s in sonidos {
             self.sonar(esc, s);
         }
+        self.mirar_enemigos(esc);
         // Los volúmenes en los que entra o sale cada jugador y la acción dentro de ellos
         // (`Obj_UpdateTriggers`, `Obj_NotifyTriggers`).
         for (h, pos, usar) in actua {
@@ -899,7 +900,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x3C74_CCA3_0C59_6A65);
+        assert_eq!(m.huella(), 0xEC98_D56F_3E99_1EC3);
     }
 
     #[test]

@@ -52,6 +52,31 @@ const MUERTE_MAX: u16 = 600;
 /// El fundido a negro de la muerte (`ScreenFade_Create(FADE_ON, 0x32, 0xF…)`): espera y pasos, tras
 /// los que resta blanco de golpe.
 pub const FUNDIDO: u16 = 0x32 + 0xF;
+/// Los modos de control (`CMODE_*`, `Player_GetCtlMode`): apuntando o no, según el arma.
+pub mod modo {
+    /// Apuntando con un arma de tiro a tiro o automática: la mira se mueve por la pantalla.
+    pub const APUNTAR_TIRO: u8 = 0;
+    pub const APUNTAR_AUTOMATICA: u8 = 1;
+    pub const APUNTAR_PRECISION: u8 = 2;
+    pub const APUNTAR_COHETE: u8 = 5;
+    pub const APUNTAR_LANZAR: u8 = 6;
+    pub const TIRO: u8 = 7;
+    pub const AUTOMATICA: u8 = 8;
+    pub const PESADA: u8 = 9;
+}
+/// Lo que puede apartarse la mira del centro (`crossRangeX`, `crossRangeY`), con ZOOM AIM, que el
+/// jugador tiene de serie (`inl_SetupPlayer`).
+pub const RANGO_MIRA: [i32; 2] = [0xD0, 0x56];
+/// Bits de [`Jugador::sobre_enemigo`]: hay un enemigo bajo la mira (`PL_ON_ENEMY`) y está lejos
+/// (`PL_ENEMY_FAR`).
+pub mod bajo_mira {
+    pub const ENEMIGO: u8 = 1;
+    pub const LEJOS: u8 = 2;
+}
+/// Desde qué distancia un enemigo bajo la mira frena el giro, y desde cuál lo frena más
+/// (`Player_UpdateAim`).
+pub const CERCA_MIRA: i32 = 0x4B0;
+pub const LEJOS_MIRA: i32 = 0xABE;
 /// Por debajo de y = 5000 el jugador ha caído fuera del mundo (`Player_Update`).
 pub const FUERA_DEL_MUNDO: i32 = 0x1388_0000;
 /// Lo que el suelo puede quedar por debajo de los pies sin que el jugador salga al aire
@@ -184,6 +209,18 @@ pub struct Jugador {
     pub armas: Armas,
     /// Pasos desde que murió (0, vivo).
     pub muerte: u16,
+    /// El modo de control del paso anterior (`ctlModePrev`).
+    pub modo_previo: u8,
+    /// Dónde está la mira en la pantalla de 512×240 (`crossX`, `crossY`).
+    pub cruz: [i32; 2],
+    /// Lo que se ha movido la mira con los ejes (`aimYaw`, `aimPitch`; el cabeceo, positivo abajo).
+    pub desvio: [i32; 2],
+    /// Si hay un enemigo bajo la mira ([`bajo_mira`]), que frena el giro.
+    pub sobre_enemigo: u8,
+    /// Dónde se quedan los pies al apuntar (`aimAnchor`), mientras apunta.
+    pub ancla: Option<Vec3Fx>,
+    /// Lo que se asoma de lado apuntando (`aimStrafe`).
+    pub asomo: i32,
     /// El tipo de lo que le hizo el último daño (`Obj.type` del causante, como `VAR_HURT_BY`): la
     /// causa de la muerte.
     pub causa: i32,
@@ -242,6 +279,12 @@ impl Jugador {
             vida_max: armas::VIDA_MAX,
             armas: Armas::default(),
             muerte: 0,
+            modo_previo: modo::TIRO,
+            cruz: [i32::from(armas::MIRA.0), i32::from(armas::MIRA.1)],
+            desvio: [0; 2],
+            sobre_enemigo: 0,
+            ancla: None,
+            asomo: 0,
             causa: 0,
             camara: None,
             fundido: 0,
@@ -404,8 +447,8 @@ impl Jugador {
         if escalera && self.agachado {
             self.levantarse();
         }
-        self.controlar(e, c, escalera);
-        if !escalera {
+        self.controlar(esc, e, c, escalera);
+        if !escalera && self.ancla.is_none() {
             self.gravedad = true;
         }
         let en_marcha = self.avance != Fx::CERO || self.vel.x != Fx::CERO;
@@ -522,23 +565,182 @@ impl Jugador {
         self.girando = guinada != 0 || c.guinada != 0;
     }
 
-    /// Los ejes del mando (`Player_Control`, 0x8007F300, modo CMODE_SINGLE con el cabeceo del modo 1).
+    /// Los ejes del mando (`Player_Control`, 0x8007F300, con el cabeceo del modo de apuntar 1).
     /// En la escalera, andar sube o baja; si no se mueve por ella, se vuelve a leer el eje (y avanza
     /// otra vez su aceleración, como en el original) para andar.
-    /// Apuntando, los pies se quedan quietos (el original deja asomarse de lado, que aún no está).
-    fn controlar(&mut self, e: &mut Entidad, c: &Comando, escalera: bool) {
+    /// Apuntando, los pies se quedan en `aimAnchor`, sin gravedad ni suelo, y el eje de lado solo deja
+    /// asomarse (al doble, suavizado); al dejar de apuntar vuelven al ancla.
+    fn controlar(&mut self, esc: &Escenario, e: &mut Entidad, c: &Comando, escalera: bool) {
         if self.armas.apuntando {
+            let a = *self.ancla.get_or_insert(e.pos);
+            self.gravedad = false;
             self.avance = Fx::CERO;
-            self.vel.x = Fx::CERO;
+            let v = self.ejes[LATERAL].leer(c.lateral, ACEL_ANDAR);
+            self.mov.x += a.x - e.pos.x;
+            e.pos.y = a.y;
+            self.mov.y = Fx::CERO;
+            self.mov.z += a.z - e.pos.z;
+            self.asomo = (v * 2 + self.asomo * 3) >> 2;
+            self.vel.x = Fx(self.asomo);
         } else {
+            if let Some(a) = self.ancla.take() {
+                e.pos = a;
+                self.pos_segura = a;
+                self.asomo = 0;
+                self.gravedad = true;
+            }
             if !(escalera && self.trepar(e, c)) {
                 self.avance = Fx(self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR));
             }
             self.vel.x = Fx(self.ejes[LATERAL].leer(c.lateral, ACEL_ANDAR));
         }
+        let m = self.modo(esc);
         let g = self.ejes[GUINADA].leer(c.girar, ACEL_GIRO);
         let p = self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
+        let (g, p) = if m < modo::APUNTAR_PRECISION {
+            self.mira_movil(m, c, g, p)
+        } else {
+            self.mira_fija(m, c, g, p)
+        };
         self.girar(e, c, g, p);
+        self.modo_previo = m;
+    }
+
+    /// El modo de control que toca (`Player_GetCtlMode`).
+    pub fn modo(&self, esc: &Escenario) -> u8 {
+        use armas::tipo::*;
+        let t = self.armas.arma(&esc.armas).map(|d| d.tipo);
+        match (self.armas.apuntando, t) {
+            (true, Some(PISTOLA | ESCOPETA | COLT | SILENCIADA | GARAND)) => modo::APUNTAR_TIRO,
+            (true, Some(SUBFUSIL | THOMPSON | BAR)) => modo::APUNTAR_AUTOMATICA,
+            (true, Some(FRANCOTIRADOR)) => modo::APUNTAR_PRECISION,
+            (true, Some(BAZOOKA)) => modo::APUNTAR_COHETE,
+            (true, Some(GRANADA | SALUDO | GRANADA_ALEMANA)) => modo::APUNTAR_LANZAR,
+            (false, Some(SUBFUSIL | THOMPSON | BAR)) => modo::AUTOMATICA,
+            (false, Some(BAZOOKA | GRANADA | SALUDO | GRANADA_ALEMANA)) => modo::PESADA,
+            _ => modo::TIRO,
+        }
+    }
+
+    /// El freno del giro con un enemigo bajo la mira: a la mitad, o a la cuarta parte si está lejos.
+    fn frenar(&self, v: i32) -> i32 {
+        if self.sobre_enemigo & bajo_mira::ENEMIGO == 0 {
+            v
+        } else if self.sobre_enemigo & bajo_mira::LEJOS != 0 {
+            v >> 2
+        } else {
+            v >> 1
+        }
+    }
+
+    /// `PlayerScaleAim`: el giro con la mira móvil a 3/8 (sin FAST AIM, como de serie) y el freno.
+    fn escala_movil(&self, v: i32) -> i32 {
+        self.frenar((v >> 1) - (v >> 3))
+    }
+
+    /// `PlayerScale`: con la mira telescópica, a la octava parte; con la mira móvil, `PlayerScaleAim`;
+    /// si no, el freno.
+    fn escala(&self, m: u8, v: i32) -> i32 {
+        if self.armas.mira {
+            v >> 3
+        } else if m < modo::APUNTAR_PRECISION {
+            self.escala_movil(v)
+        } else {
+            self.frenar(v)
+        }
+    }
+
+    /// Modos 0 y 1: los ejes mueven la mira por la pantalla, y la vista solo gira cuando la mira llega
+    /// a su borde. Con `CTL_FREE_AIM` la mira vuelve al centro (`Player_CenterCrosshair`). Devuelve el
+    /// giro y el cabeceo que pasan a la vista.
+    fn mira_movil(&mut self, m: u8, c: &Comando, g: i32, p: i32) -> (i32, i32) {
+        if m != self.modo_previo {
+            self.desvio = [0; 2];
+            self.sobre_enemigo = 0;
+        }
+        let max = [self.ejes[GUINADA].max, self.ejes[CABECEO].max].map(|x| x.max(1));
+        let [rx, ry] = RANGO_MIRA;
+        if c.tiene(accion::APUNTAR_LIBRE) {
+            self.desvio[0] = (self.desvio[0] * 3) >> 2;
+            let t = i32::from(((self.desvio[0] << 8) / max[0]) as i16);
+            self.cruz[0] = if t.abs() <= rx {
+                t + 0x100
+            } else if self.desvio[0] > 0 {
+                rx + 0x100
+            } else {
+                0x100 - rx
+            };
+            self.desvio[1] = (self.desvio[1] * 3) >> 2;
+            let u = i32::from((self.desvio[1] * 0x78 / max[1]) as i16);
+            self.cruz[1] = if u.abs() <= ry {
+                u + 0x83
+            } else if self.desvio[1] > 0 {
+                ry + 0x83
+            } else {
+                0x83 - ry
+            };
+            return (0, 0);
+        }
+        let mut giro = 0;
+        let v = self.escala_movil(g);
+        self.desvio[0] += v >> 3;
+        let q = (self.desvio[0] << 8) / max[0];
+        if i32::from(q as i16).abs() <= rx {
+            self.cruz[0] = q + 0x100;
+        } else {
+            if self.desvio[0] > 0 {
+                self.cruz[0] = rx + 0x100;
+                self.desvio[0] = rx * max[0] / 256;
+            } else {
+                self.cruz[0] = 0x100 - rx;
+                self.desvio[0] = -(rx * max[0]) / 256;
+            }
+            giro = v;
+        }
+        // El eje del original es negativo hacia arriba.
+        let mut cabeceo = 0;
+        let v = self.escala_movil(-p);
+        self.desvio[1] += v >> 3;
+        let q = self.desvio[1] * 120 / max[1];
+        if i32::from(q as i16).abs() <= ry {
+            self.cruz[1] = q + 0x83;
+        } else {
+            if self.desvio[1] > 0 {
+                self.cruz[1] = ry + 0x83;
+                self.desvio[1] = ry * max[1] / 120;
+            } else {
+                self.cruz[1] = 0x83 - ry;
+                self.desvio[1] = -(ry * max[1]) / 120;
+            }
+            cabeceo = -v;
+        }
+        (giro, cabeceo)
+    }
+
+    /// Los demás modos: los ejes giran la vista, rebajados (`PlayerScale`); la mira, en su sitio. Con
+    /// `CTL_FREE_AIM` el cabeceo vuelve poco a poco al centro (`PlayerPitchCenter`).
+    fn mira_fija(&mut self, m: u8, c: &Comando, g: i32, p: i32) -> (i32, i32) {
+        if m != self.modo_previo {
+            self.desvio = [0; 2];
+            self.sobre_enemigo = 0;
+            let (x, y) = if m == modo::APUNTAR_COHETE {
+                armas::MIRA_COHETE
+            } else {
+                armas::MIRA
+            };
+            self.cruz = [i32::from(x), i32::from(y)];
+        }
+        let g = self.escala(m, g);
+        if c.tiene(accion::APUNTAR_LIBRE) {
+            let p = self.cabeceo.0;
+            self.cabeceo = Angulo(if (p >> 2).abs() <= 0x27_FFFF {
+                (p * 3 + 1) >> 2
+            } else {
+                (p * 7 + 1) >> 3
+            });
+            return (g, 0);
+        }
+        (g, -self.escala(m, -p))
     }
 
     /// Subir o bajar por la escalera (`Player_ClimbLadder`, 0x8007F1E0): sin gravedad ni avance, adelante
@@ -604,9 +806,9 @@ impl Jugador {
             self.vel.z = Fx::CERO;
         }
 
-        // Suelo: encima de un objeto no se busca; sin suelo debajo, vuelve atrás (un borde o fuera
-        // del mapa).
-        if self.sobre {
+        // Suelo: encima de un objeto o apuntando (`OBJ2_NO_FLOOR`) no se busca; sin suelo debajo,
+        // vuelve atrás (un borde o fuera del mapa).
+        if self.sobre || self.ancla.is_some() {
             self.mov = Vec3Fx::CERO;
             self.pos_segura = e.pos;
             return;
@@ -809,6 +1011,92 @@ mod tests {
             m.paso(&esc, &[mirar]);
         }
         assert_eq!(m.jugadores[0].cabeceo.0, CABECEO_MAX);
+    }
+
+    fn con_armas() -> Escenario {
+        Escenario {
+            armas: crate::armas::pruebas::ranuras(),
+            ..plano()
+        }
+    }
+
+    #[test]
+    fn apuntando_la_mira_se_mueve_y_la_vista_gira_en_el_borde() {
+        let esc = con_armas();
+        let mut m = mundo(0, 0, 0);
+        m.paso(&esc, &[Comando::default()]);
+        let c = Comando {
+            acciones: accion::APUNTAR,
+            girar: 127,
+            ..Default::default()
+        };
+        let mut cruz = vec![];
+        let mut giro = vec![];
+        for _ in 0..40 {
+            m.paso(&esc, &[c]);
+            cruz.push(m.jugadores[0].cruz[0]);
+            giro.push(m.entidad_jugador(0).unwrap().rot[1].0);
+        }
+        assert_eq!(m.jugadores[0].modo_previo, modo::APUNTAR_TIRO);
+        // La mira va a la derecha sin girar la vista hasta su borde (0x100 + 0xD0); luego gira, a 3/8.
+        assert!(cruz.windows(2).all(|w| w[1] >= w[0]), "{cruz:?}");
+        let borde = cruz
+            .iter()
+            .position(|&x| x == 0x100 + RANGO_MIRA[0])
+            .expect("llega al borde");
+        assert!(borde > 3, "{cruz:?}");
+        assert!(giro[..borde].iter().all(|&g| g == 0), "{giro:?}");
+        let ultimo = giro[39] - giro[38];
+        assert_eq!(ultimo, (GIRO >> 1) - (GIRO >> 3));
+        // Con CTL_FREE_AIM vuelve al centro poco a poco.
+        for _ in 0..40 {
+            m.paso(&esc, &[accion(accion::APUNTAR | accion::APUNTAR_LIBRE)]);
+        }
+        assert_eq!(m.jugadores[0].cruz[0], 0x100);
+        // Al dejar de apuntar, la mira vuelve a su sitio.
+        m.paso(&esc, &[Comando::default()]);
+        assert_eq!(m.jugadores[0].cruz, [0x100, 0x83]);
+    }
+
+    #[test]
+    fn un_enemigo_bajo_la_mira_frena_el_giro() {
+        let esc = plano();
+        let c = Comando {
+            girar: 127,
+            ..Default::default()
+        };
+        let mut giros = vec![];
+        for marca in [0, bajo_mira::ENEMIGO, bajo_mira::ENEMIGO | bajo_mira::LEJOS] {
+            let mut m = mundo(0, 0, 0);
+            m.jugadores[0].sobre_enemigo = marca;
+            m.paso(&esc, &[c]);
+            giros.push(m.entidad_jugador(0).unwrap().rot[1].0);
+        }
+        assert_eq!(giros, [0x2_0000, 0x1_0000, 0x8000]);
+    }
+
+    #[test]
+    fn apuntando_solo_se_asoma_de_lado() {
+        let esc = con_armas();
+        let mut m = mundo(0, 0, 0);
+        m.paso(&esc, &[Comando::default()]);
+        let c = Comando {
+            acciones: accion::APUNTAR,
+            lateral: 127,
+            andar: 127,
+            ..Default::default()
+        };
+        for _ in 0..30 {
+            m.paso(&esc, &[c]);
+        }
+        // Al doble de la velocidad de lado, sin andar.
+        let p = pos(&m);
+        assert_eq!(p[2], 0);
+        assert!((60..=70).contains(&(p[0] >> 16)), "{p:?}");
+        // Al soltar, vuelve al ancla.
+        m.paso(&esc, &[Comando::default()]);
+        assert_eq!(pos(&m), [0, 0, 0]);
+        assert!(m.jugadores[0].ancla.is_none());
     }
 
     #[test]

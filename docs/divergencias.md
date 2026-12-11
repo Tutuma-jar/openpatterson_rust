@@ -78,7 +78,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   todo eso irá por paso de lógica y en cantidad fija.
 - **Comandos de acción, no de botón.** Cada jugador manda acciones (`CTL_*`), ejes y giros por paso,
   no el estado del mando; la traducción del mando o del teclado (`CtlLoadScheme`) queda fuera de la
-  simulación. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick.
+  simulación. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick; gira siempre la
+  vista, sin mover la mira ni frenarse con un enemigo debajo. Las opciones de control son las de serie
+  del original: sin FAST AIM (la mira móvil a 3/8) y con ZOOM AIM.
 
 ## Jugador y colisiones
 
@@ -113,7 +115,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Las balas salen del ojo.** `Player_UpdateAim` hace salir el proyectil del cañón cuando la mira
   queda lejos y del ojo cuando queda cerca; aquí sale siempre del ojo hacia la mira, sin el punto de
   mira contra las esferas de los objetos. El recorrido hasta la mira no choca con el escenario
-  (`noCollide`), pero sí con los objetos, como en el original.
+  (`noCollide`), pero sí con los objetos, como en el original. La recta por la mira móvil se saca con
+  un ángulo por eje, no con la vista invertida, y lo que hay bajo ella para frenar el giro solo mira
+  el escenario y los soldados y perros (no los objetos ni los otros jugadores).
 - **La granada**, con física simplificada: cae con la gravedad del original (la suya, 3 por paso² y 10
   tras rebotar, más los 2 de `Obj_Move`, hasta 75 por paso), rebota en el triángulo que toca perdiendo
   un tercio y rueda (al menos a 30 por paso al empezar, a la mitad si choca rodando) frenando por el
@@ -268,8 +272,6 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   son cuadros de color de tamaño fijo (sin ajustarse al triángulo, `Decal_SetQuad`), y faltan los
   restos (`Debris_Create`), el humo y las partículas de las explosiones y la estela de humo y la luz
   del cohete.
-- Apuntar deja los pies quietos sin asomarse de lado (`aimStrafe`), y sin la mira móvil de los modos de
-  apuntar (`PlayerScaleAim`, `Player_UpdateAim`).
 - De los programas de animación de los objetos del escenario corren los sonidos, los mensajes, el giro
   y la velocidad (órdenes 4 y 34–37, que mueven las puertas y su caja); los que tienen esqueleto o
   poses de vértices se dibujan en su pose inicial. Las órdenes de luces se saltan por su longitud, sin efecto. Los disparadores de botones del mando no

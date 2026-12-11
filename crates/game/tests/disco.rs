@@ -1028,3 +1028,60 @@ fn la_camara_de_la_muerte() {
         );
     }
 }
+
+/// Un soldado bajo la mira, a 0x4B0 o más, frena el giro (`Player_UpdateAim`: `PL_ON_ENEMY`); más
+/// cerca, no; mirando de lado, tampoco (de espaldas, sí: la recta también cuenta detrás del ojo).
+#[test]
+fn la_mira_frena_sobre_un_soldado() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: false,
+    };
+    let mut vistas = Vec::new();
+    for (distancia, de_lado) in [(1500, false), (600, false), (1500, true)] {
+        let mut m = partida::crear(&nivel, &a);
+        m.add_enemigo(&esc, 0);
+        m.paso(&esc, &[Comando::default()]);
+        m.enemigos.truncate(1);
+        let objetivo = m.enemigos[0].c.pos;
+        let j = m.jugadores[0].entidad;
+        let e = m.entidades.get_mut(j).unwrap();
+        e.pos = Vec3Fx::new(
+            objetivo.x,
+            objetivo.y,
+            sim::fijo::Fx(objetivo.z.0 - (distancia << 16)),
+        );
+        m.jugadores[0].pos_segura = e.pos;
+        let mut marca = 0;
+        for _ in 0..3 {
+            let p = m.entidades.get(j).unwrap().pos;
+            let o = m.enemigos[0].c.pos;
+            let centro = (o.y.0 >> 16) + i32::from(m.enemigos[0].centro_limites());
+            let ojo = (p.y.0 >> 16) + m.jugadores[0].ojo;
+            let (dx, dz) = ((o.x.0 - p.x.0) >> 16, (o.z.0 - p.z.0) >> 16);
+            let d = isqrt((dx * dx + dz * dz) as u64) as i32;
+            let mut g = sim::trig::ratan2(dx, dz);
+            if de_lado {
+                g += 1024;
+            }
+            m.entidades.get_mut(j).unwrap().rot[1] = sim::fijo::Angulo::de_unidades(g);
+            m.jugadores[0].cabeceo =
+                sim::fijo::Angulo::de_unidades(sim::trig::ratan2(ojo - centro, d));
+            m.paso(&esc, &[Comando::default()]);
+            marca = m.jugadores[0].sobre_enemigo;
+        }
+        vistas.push(marca);
+    }
+    assert_eq!(vistas, [sim::jugador::bajo_mira::ENEMIGO, 0, 0]);
+}

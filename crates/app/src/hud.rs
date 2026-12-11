@@ -63,7 +63,7 @@ pub fn primitivas(
     // La mira (entrada 1 de la tabla de orden: debajo de lo demás); con la mira telescópica, no
     // (`Player_Draw`: `PL_SCOPE_MASK`).
     if j.armas.apuntando && !j.armas.mira && j.muerte == 0 {
-        mira(&mut out, arma);
+        mira(&mut out, arma, j.cruz.map(|c| c as i16));
     }
     // Entrada 0: lo último que se enlaza se dibuja primero. El icono, la aguja, las flechas, el anillo,
     // el fundido y encima los textos.
@@ -323,14 +323,10 @@ fn anillo(out: &mut Vec<Prim2d>, vida: i32) {
     }
 }
 
-/// La mira al apuntar (`Player_DrawCrosshair`): cuatro trazos alrededor de (`crossX`, `crossY`); la del
-/// lanzacohetes, otra y en otro sitio; con las granadas y el saludo (el mismo modo de apuntar), ninguna.
-fn mira(out: &mut Vec<Prim2d>, arma: Option<u8>) {
-    let (x, y) = if arma == Some(tipo::BAZOOKA) {
-        sim::armas::MIRA_COHETE
-    } else {
-        sim::armas::MIRA
-    };
+/// La mira al apuntar (`Player_DrawCrosshair`): cuatro trazos alrededor de (`crossX`, `crossY`), que se
+/// mueve con las armas de tiro a tiro y automáticas; la del lanzacohetes, otra y en otro sitio; con
+/// las granadas y el saludo (el mismo modo de apuntar), ninguna.
+fn mira(out: &mut Vec<Prim2d>, arma: Option<u8>, [x, y]: [i16; 2]) {
     let linea = |a: [i16; 2], b: [i16; 2]| Prim2d::LineF2 {
         a,
         b,
