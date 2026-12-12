@@ -389,6 +389,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La voz de la película de la misión** (opción 3 del título): el fundido empieza cuando calla o en
   la 42.ª vuelta, como en el original, pero «calla» es que el mezclador acabó la muestra. Sin salida de
   audio (o sin voz libre) cuenta como callada y el fundido empieza al paso siguiente.
+- **La pausa al perder el foco.** Sin red, al cambiar de ventana, minimizarla u ocultar la pestaña se
+  abre la pausa, como con START, en cuanto se pueda (no durante un fundido). En la consola no se puede
+  perder el foco y la partida solo se para con START. Si la ventana deja de dibujarse sin perder el foco
+  (tapada por otra), la lógica sigue sin dibujar (ver **Red**).
 - **Un enlace roto** de una pantalla de la shell lleva al título; en el original deja la pantalla nula.
   Con los guiones del disco no pasa.
 - **El azar de la shell** (los sonidos de ambiente del título y sus esperas, las frases de las
@@ -471,7 +475,9 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   cámara se adelanta con los que aún no han entrado en el mundo. No hay predicción del movimiento ni
   rollback.
 - **Si un jugador no manda su comando a tiempo**, el servidor repite lo que mantenía, sin los giros del
-  ratón; si manda de más, se juntan (más de 4 en cola). Una pulsación corta no se pierde.
+  ratón; si manda de más, se juntan (más de 4 en cola). Una pulsación corta no se pierde, y una acción
+  que se suelta y se vuelve a pulsar no se junta: va en su paso (y, si hace falta, con uno antes con la
+  acción suelta), aunque la cola pase de 4.
 - **Los demás jugadores se ven con el modelo del primer enemigo del nivel**, en su primera pose y sin
   animar. El juego no tiene modelo del protagonista, que nunca se ve.
 - **Fuego y golpes entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida)
@@ -529,8 +535,9 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 - **Quien se va deja su cuerpo quieto** donde estaba; quien entra después ocupa la primera plaza libre
   y su cuerpo vuelve al inicio. Las plazas nuevas aparecen en el punto de inicio de su número, o en el
   del jugador 0 si el nivel no lo tiene.
-- **La lógica sigue sin dibujar** si dejan de llegar fotogramas (ventana tapada, pestaña oculta), para
-  que la partida no espere a nadie. Los navegadores frenan los temporizadores de las pestañas ocultas
+- **La lógica sigue sin dibujar** si dejan de llegar fotogramas (ventana tapada o minimizada, pestaña
+  oculta), para que la partida no espere a nadie. También sin red, donde además perder el foco abre la
+  pausa (ver **Pantallas**). Los navegadores frenan los temporizadores de las pestañas ocultas
   (a 1 por segundo o menos), así que el cliente se retrasa y, al volver, se pone al día de golpe.
 
 ## Provisional
