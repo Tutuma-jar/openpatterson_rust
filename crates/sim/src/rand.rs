@@ -15,6 +15,11 @@ impl Rand {
         Self(semilla)
     }
 
+    /// La semilla en curso (la `seed` de la libc), para compararla con la del nativo del decomp.
+    pub const fn estado(&self) -> u32 {
+        self.0
+    }
+
     /// `rand()`: 0–0x7FFF.
     pub fn rand(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(0x41C6_4E6D).wrapping_add(12345);

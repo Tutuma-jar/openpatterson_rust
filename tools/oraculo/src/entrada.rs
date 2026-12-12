@@ -1,0 +1,185 @@
+//! Una grabación del port como archivo de entrada del nativo (`tools/nativo/src/entrada.rs`).
+//!
+//! Una línea por paso: los botones en el formato de `g_PadButtons` y los cuatro ejes, en hexadecimal
+//! (`N*` repite la línea). Todas las líneas llevan ejes, así que el mando es analógico (0x73) en todo
+//! el recorrido: con él, LEVEL carga el esquema de control de las opciones (el 1, el del port), y no
+//! hay cambio de modo a mitad (`PlayerApplyOptions` cargaría el 5 de un mando digital y pararía al
+//! jugador 30 fotogramas).
+//!
+//! La línea `t` la toma el nativo en el VSync en que `g_TickCount` vale `t`, y la lee el `PadUpdate`
+//! del fotograma que lleva `g_TickCount` a `t + 1`: es el comando `t` de la grabación (el port da el
+//! paso `t + 1` con `comandos[t]`). En un fotograma que da dos pasos (el primero tras cargar), el
+//! segundo vuelve a leer el mismo búfer: el nativo se salta una línea ahí, como haría la consola.
+
+use sim::mando::{self, NoCabe, Pad};
+use sim::{Comando, Grabacion};
+
+/// La entrada del nativo de una grabación.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Entrada {
+    /// El mando de cada paso.
+    pub pasos: Vec<Pad>,
+    /// Los pasos cuyo comando no tiene mando exacto, con el motivo: van con el más cercano
+    /// ([`mando::pad_aproximado`]).
+    pub aproximados: Vec<(usize, NoCabe)>,
+}
+
+impl Entrada {
+    /// La entrada de una lista de comandos.
+    pub fn de_comandos<'a>(comandos: impl IntoIterator<Item = &'a Comando>) -> Self {
+        let mut e = Self::default();
+        for (i, c) in comandos.into_iter().enumerate() {
+            let p = match mando::pad(c) {
+                Ok(p) => p,
+                Err(no) => {
+                    e.aproximados.push((i, no));
+                    mando::pad_aproximado(c)
+                }
+            };
+            e.pasos.push(p);
+        }
+        e
+    }
+
+    /// La entrada del jugador `jugador` de `g`.
+    pub fn de_grabacion(g: &Grabacion, jugador: usize) -> Result<Self, String> {
+        if jugador >= usize::from(g.arranque.jugadores.max(1)) {
+            return Err(format!(
+                "la grabación es de {} jugadores",
+                g.arranque.jugadores
+            ));
+        }
+        Ok(Self::de_comandos(
+            g.comandos.iter().map(|paso| &paso[jugador]),
+        ))
+    }
+
+    /// El texto del archivo, con `cabecera` como comentario al principio.
+    pub fn texto(&self, cabecera: &str) -> String {
+        let mut s = String::new();
+        for l in cabecera.lines() {
+            s += &format!("# {l}\n");
+        }
+        let mut i = 0;
+        while i < self.pasos.len() {
+            let p = self.pasos[i];
+            let n = self.pasos[i..].iter().take_while(|&&q| q == p).count();
+            let linea = format!(
+                "{:04X} {:02X} {:02X} {:02X} {:02X}",
+                p.botones, p.ejes[0], p.ejes[1], p.ejes[2], p.ejes[3]
+            );
+            if n > 1 {
+                s += &format!("{n}*{linea}\n");
+            } else {
+                s += &linea;
+                s.push('\n');
+            }
+            i += n;
+        }
+        s
+    }
+
+    /// Lee el texto de un archivo de entrada (el formato del nativo: botones y, si acaso, los cuatro
+    /// ejes; sin ejes, sueltos).
+    pub fn leer(texto: &str) -> Result<Vec<Pad>, String> {
+        let mut v = Vec::new();
+        for (n, l) in texto.lines().enumerate() {
+            let l = l.split('#').next().unwrap_or("").trim();
+            if l.is_empty() {
+                continue;
+            }
+            let error = |e: String| format!("línea {}: {e}", n + 1);
+            let (veces, m) = match l.split_once('*') {
+                Some((a, b)) => (
+                    a.trim()
+                        .parse::<usize>()
+                        .map_err(|e| error(e.to_string()))?,
+                    b.trim(),
+                ),
+                None => (1, l),
+            };
+            let hex = |t: &str| {
+                u32::from_str_radix(t.trim_start_matches("0x"), 16)
+                    .map_err(|e| error(e.to_string()))
+            };
+            let partes: Vec<&str> = m.split_whitespace().collect();
+            let mut p = Pad {
+                botones: hex(partes[0])? as u16,
+                ..Pad::default()
+            };
+            match partes.len() {
+                1 => {}
+                5 => {
+                    for (k, t) in partes[1..].iter().enumerate() {
+                        p.ejes[k] = hex(t)?.min(0xFF) as u8;
+                    }
+                }
+                _ => return Err(error("botones y, si acaso, cuatro ejes".into())),
+            }
+            v.extend(std::iter::repeat_n(p, veces));
+        }
+        Ok(v)
+    }
+}
+
+/// Las opciones de línea de órdenes del nativo que reproducen el arranque de `g`: misión, nivel y
+/// semilla de `rand` (la de la grabación: el port siembra su `rand` con ella, como `srand`). La
+/// dificultad es la 1, la de serie del nativo. Error si el nivel no es de un jugador o el arranque
+/// pide algo que el nativo no hace (vista libre, animación inicial, munición llena).
+pub fn opciones_nativo(g: &Grabacion) -> Result<Vec<String>, String> {
+    let a = &g.arranque;
+    let (m, l) = crate::nivel::nativo(&a.nivel)
+        .ok_or_else(|| format!("nivel {}: no es de la campaña de un jugador", a.nivel))?;
+    if a.vista.is_some() || a.animacion.is_some() || a.municion_llena {
+        return Err(
+            "el arranque pide vista, animación o munición llena: el nativo no lo hace".into(),
+        );
+    }
+    Ok(vec![
+        "--mision".into(),
+        m.to_string(),
+        "--nivel".into(),
+        l.to_string(),
+        "--dificultad".into(),
+        "1".into(),
+        "--semilla".into(),
+        a.semilla.to_string(),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ida_y_vuelta_del_texto() {
+        let cs = [
+            Comando::default(),
+            Comando::default(),
+            Comando {
+                andar: 127,
+                girar: 60,
+                acciones: sim::accion::DISPARAR,
+                ..Default::default()
+            },
+            Comando {
+                guinada: 7,
+                lateral: -127,
+                ..Default::default()
+            },
+        ];
+        let e = Entrada::de_comandos(&cs);
+        assert_eq!(e.aproximados.len(), 1);
+        assert_eq!(e.aproximados[0].0, 3);
+        assert!(e.aproximados[0].1.raton);
+        let t = e.texto("prueba");
+        assert!(
+            t.starts_with("# prueba\n2*0000 80 80 80 80\n1040 80 80 BC 80\n0004 80 80 80 80\n")
+        );
+        let v = Entrada::leer(&t).unwrap();
+        assert_eq!(v, e.pasos);
+        for (i, p) in v.iter().enumerate().take(3) {
+            assert_eq!(mando::comando(p), cs[i]);
+        }
+    }
+}

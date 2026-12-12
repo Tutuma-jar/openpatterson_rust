@@ -1,0 +1,213 @@
+//! `oraculo`: el port frente al nativo del decomp.
+//!
+//! ```text
+//! oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
+//! oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA]
+//! oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
+//! oraculo filtrar <traza del nativo> <salida>
+//! oraculo cobertura <lista de funciones> <cobertura.txt>...
+//! ```
+//!
+//! - `entrada` pasa una grabación al archivo de entrada del nativo (el mando por paso).
+//! - `nativo` la corre en el nativo (`ORACULO_NATIVO`, o el de `ORACULO_TARGET`) y deja en la carpeta
+//!   la entrada, la traza, el registro de llamadas y la cobertura; con `--vectores`, también los
+//!   vectores de las funciones de la lista (en `<carpeta>/vectores`).
+//! - `comparar` reproduce la grabación en el port y la compara paso a paso con la traza del nativo:
+//!   primera diferencia, primera de cada campo, objetos sin pareja y, con `--llamadas`, qué corrió en
+//!   el nativo en el paso de la primera diferencia.
+//! - `filtrar` deja de una traza del nativo solo los números de los campos que vuelca el port (lo que
+//!   se guarda en `grabaciones/oraculo`).
+//! - `cobertura` dice qué funciones de la lista no corrieron en ninguna de las coberturas.
+//!
+//! Código de salida: 0 si va bien (en `comparar`, si es igual), 1 si `comparar` da diferencias y 2 si
+//! hay un error.
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() -> std::process::ExitCode {
+    match cli::main() {
+        Ok(true) => std::process::ExitCode::SUCCESS,
+        Ok(false) => std::process::ExitCode::from(1),
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod cli {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use oraculo::{comparar, correr, entrada, llamadas, traza, volcado};
+    use sim::Grabacion;
+
+    const USO: &str = "uso:
+  oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
+  oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA]
+  oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
+  oraculo filtrar <traza del nativo> <salida>
+  oraculo cobertura <lista de funciones> <cobertura.txt>...";
+
+    type Partidos<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
+
+    fn partir(args: &[String]) -> Result<Partidos<'_>, String> {
+        let (mut sueltos, mut opciones) = (Vec::new(), Vec::new());
+        let mut it = args.iter();
+        while let Some(a) = it.next() {
+            match a.strip_prefix("--") {
+                Some(o) => {
+                    let v = it
+                        .next()
+                        .ok_or_else(|| format!("falta el valor de --{o}"))?;
+                    opciones.push((o, v.as_str()));
+                }
+                None => sueltos.push(a.as_str()),
+            }
+        }
+        Ok((sueltos, opciones))
+    }
+
+    fn opcion<'a>(opciones: &[(&str, &'a str)], nombre: &str) -> Option<&'a str> {
+        opciones.iter().find(|(o, _)| *o == nombre).map(|(_, v)| *v)
+    }
+
+    fn leer(path: &str) -> Result<String, String> {
+        std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))
+    }
+
+    fn grabacion(path: &str) -> Result<Grabacion, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+        Grabacion::from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))
+    }
+
+    pub fn main() -> Result<bool, String> {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let Some(orden) = args.first() else {
+            return Err(USO.into());
+        };
+        let (sueltos, opciones) = partir(&args[1..])?;
+        match (orden.as_str(), sueltos.as_slice()) {
+            ("entrada", [g, salida]) => {
+                let jugador = opcion(&opciones, "jugador")
+                    .map_or(Ok(0), |v| v.parse().map_err(|_| format!("--jugador: {v}")))?;
+                let gr = grabacion(g)?;
+                let e = entrada::Entrada::de_grabacion(&gr, jugador)?;
+                let cabecera = format!(
+                    "{g} (jugador {jugador}): nivel {}, semilla {}, {} pasos; {} con mando aproximado\n\
+                     nativo {}",
+                    gr.arranque.nivel,
+                    gr.arranque.semilla,
+                    e.pasos.len(),
+                    e.aproximados.len(),
+                    entrada::opciones_nativo(&gr)
+                        .map(|o| o.join(" "))
+                        .unwrap_or_else(|x| x)
+                );
+                std::fs::write(salida, e.texto(&cabecera)).map_err(|x| format!("{salida}: {x}"))?;
+                println!(
+                    "{salida}: {} pasos, {} aproximados",
+                    e.pasos.len(),
+                    e.aproximados.len()
+                );
+                for (i, no) in e.aproximados.iter().take(10) {
+                    println!("  paso {i}: {no}");
+                }
+                Ok(true)
+            }
+            ("nativo", [imagen, g, dir]) => {
+                let exe = oraculo::nativo_exe()
+                    .ok_or("falta ORACULO_NATIVO (o ORACULO_TARGET) con el nativo")?;
+                let gr = grabacion(g)?;
+                let nombre = Path::new(g)
+                    .file_stem()
+                    .map_or("grabacion".into(), |s| s.to_string_lossy().into_owned());
+                let mut extra = Vec::new();
+                if let Some(lista) = opcion(&opciones, "vectores") {
+                    extra = vec![
+                        "--vectores".into(),
+                        lista.into(),
+                        "--vectores-dir".into(),
+                        Path::new(dir).join("vectores").display().to_string(),
+                    ];
+                }
+                let s = correr::nativo(
+                    &exe,
+                    Path::new(imagen),
+                    &gr,
+                    Path::new(dir),
+                    &nombre,
+                    &extra,
+                )?;
+                println!("{}", s.resumen);
+                println!(
+                    "{}: {} pasos con mando aproximado",
+                    s.traza.display(),
+                    s.aproximados
+                );
+                Ok(true)
+            }
+            ("comparar", [imagen, g, t]) => {
+                let gr = grabacion(g)?;
+                let mut disco =
+                    disc::open_path(Path::new(imagen)).map_err(|e| format!("{imagen}: {e}"))?;
+                let port = correr::port(&mut disco, &gr)?;
+                let inf = comparar::comparar(&leer(t)?, &port)?;
+                print!("{}", inf.texto());
+                if let (Some(d), Some(r)) = (&inf.primera, opcion(&opciones, "llamadas")) {
+                    match llamadas::del_paso(&leer(r)?, d.paso) {
+                        Some((n, fs)) => {
+                            println!("en el nativo, hasta el paso {n}:");
+                            for (f, k) in fs {
+                                println!("  {f} ×{k}");
+                            }
+                        }
+                        None => println!("el registro de llamadas no llega al paso {}", d.paso),
+                    }
+                }
+                Ok(inf.primera.is_none())
+            }
+            ("filtrar", [t, salida]) => {
+                let f = traza::filtrar(&leer(t)?, volcado::comparable, &volcado::TIPOS);
+                std::fs::write(salida, &f).map_err(|e| format!("{salida}: {e}"))?;
+                println!("{salida}: {} bytes", f.len());
+                Ok(true)
+            }
+            ("cobertura", [lista, coberturas @ ..]) if !coberturas.is_empty() => {
+                let mut total = BTreeMap::new();
+                for c in coberturas {
+                    llamadas::juntar(&mut total, &llamadas::cobertura(&leer(c)?));
+                }
+                let funciones: Vec<String> = leer(lista)?
+                    .lines()
+                    .map(|l| l.split('#').next().unwrap_or("").trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                let mut nunca = 0;
+                for f in &funciones {
+                    match total.get(f) {
+                        Some(c) if c.veces > 0 => {}
+                        Some(c) => {
+                            nunca += 1;
+                            println!("no corre: {f}\t{}", c.donde);
+                        }
+                        None => {
+                            nunca += 1;
+                            println!("no está en el nativo: {f}");
+                        }
+                    }
+                }
+                println!(
+                    "{} funciones, {} corren, {nunca} no",
+                    funciones.len(),
+                    funciones.len() - nunca
+                );
+                Ok(true)
+            }
+            _ => Err(USO.into()),
+        }
+    }
+}

@@ -1,0 +1,258 @@
+//! Los vectores por función del nativo (`--vectores`, `tools/nativo/FORMATO.md`):
+//!
+//! ```text
+//! # Obj_UpdateMatrix src/level/objects.c:258 firma: v obj:p.Obj
+//! llamada 3 paso=0
+//!   desde Player_Init
+//!   arg obj:p.Obj=obj[00030002]
+//!   *obj.m.m[0][0]=4096
+//!   vuelve=0
+//!   despues *obj.m.m[0][0]=-1398
+//!   mem jugador.m.m[0][0]: 4096 -> -1398
+//! ```
+
+use std::collections::BTreeMap;
+
+/// Un valor tal como lo escribe el nativo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Valor {
+    /// Un número (también `x86:XXXXXXXX`, que son los argumentos de 32 bits de las funciones del SDK
+    /// que parecen direcciones, y la forma `N (0xN)` de la vuelta del SDK).
+    Numero(i64),
+    /// Una función: `&Nombre`.
+    Funcion(String),
+    /// Otro puntero: `obj[H]`, `obj[H]+0xOFF`, `ram:800XXXXX`, `scratch:1F80XXXX`.
+    Puntero(String),
+}
+
+impl Valor {
+    pub fn leer(t: &str) -> Self {
+        let t = t.trim();
+        let t = t.split_once(" (0x").map_or(t, |(a, _)| a);
+        if let Ok(n) = t.parse::<i64>() {
+            return Self::Numero(n);
+        }
+        if let Some(h) = t.strip_prefix("x86:")
+            && let Ok(n) = u32::from_str_radix(h, 16)
+        {
+            return Self::Numero(i64::from(n));
+        }
+        match t.strip_prefix('&') {
+            Some(f) => Self::Funcion(f.into()),
+            None => Self::Puntero(t.into()),
+        }
+    }
+
+    pub fn numero(&self) -> Option<i64> {
+        match self {
+            Self::Numero(n) => Some(*n),
+            _ => None,
+        }
+    }
+}
+
+/// Un argumento.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arg {
+    pub nombre: String,
+    /// Su tipo en los códigos de `include/gen.h` (`s32`, `p.Obj`…).
+    pub tipo: String,
+    pub valor: Valor,
+}
+
+/// Un cambio de memoria: nombre, antes y después.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mem {
+    pub nombre: String,
+    pub antes: Valor,
+    pub despues: Valor,
+}
+
+/// Una llamada guardada.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Llamada {
+    pub n: u32,
+    pub paso: u32,
+    pub desde: Option<String>,
+    pub args: Vec<Arg>,
+    /// Los campos de las estructuras de los argumentos antes de la llamada: `arg.campo` (sin el
+    /// `*` del archivo).
+    pub antes: BTreeMap<String, Valor>,
+    /// La vuelta; `None` si no devuelve nada o no volvió.
+    pub vuelve: Option<Valor>,
+    /// Los campos que cambiaron (`arg.campo`).
+    pub despues: BTreeMap<String, Valor>,
+    pub mem: Vec<Mem>,
+}
+
+impl Llamada {
+    /// El argumento `nombre`.
+    pub fn arg(&self, nombre: &str) -> Option<&Arg> {
+        self.args.iter().find(|a| a.nombre == nombre)
+    }
+
+    /// Los campos numéricos de la estructura a la que apunta el argumento `arg`, antes de la
+    /// llamada, por su nombre dentro de ella (`pos.x`).
+    pub fn campos_antes(&self, arg: &str) -> Campos {
+        campos(&self.antes, arg)
+    }
+
+    /// Los mismos campos después de la llamada (los de antes con los que cambiaron).
+    pub fn campos_despues(&self, arg: &str) -> Campos {
+        let mut c = self.campos_antes(arg);
+        c.0.extend(campos(&self.despues, arg).0);
+        c
+    }
+}
+
+fn campos(m: &BTreeMap<String, Valor>, arg: &str) -> Campos {
+    let prefijo = format!("{arg}.");
+    Campos(
+        m.iter()
+            .filter_map(|(k, v)| Some((k.strip_prefix(&prefijo)?.to_string(), v.numero()?)))
+            .collect(),
+    )
+}
+
+/// Campos numéricos de una estructura por su nombre (`pos.x`, `chan[0].frame`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Campos(pub BTreeMap<String, i64>);
+
+impl Campos {
+    pub fn get(&self, campo: &str) -> Result<i64, String> {
+        self.0
+            .get(campo)
+            .copied()
+            .ok_or_else(|| format!("falta el campo {campo}"))
+    }
+
+    /// Los campos de `self` que difieren de los de `otros` (solo los que están en `otros`): nombre,
+    /// valor aquí y allí.
+    pub fn diferencias(&self, otros: &Campos) -> Vec<(String, Option<i64>, i64)> {
+        otros
+            .0
+            .iter()
+            .filter(|(k, v)| self.0.get(*k) != Some(v))
+            .map(|(k, v)| (k.clone(), self.0.get(k).copied(), *v))
+            .collect()
+    }
+}
+
+/// Los vectores de una función.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Vectores {
+    pub funcion: String,
+    /// Dónde está en el decomp (`src/level/objects.c:258`) o `SDK 0x...`.
+    pub donde: String,
+    /// La firma tal como la escribe el nativo.
+    pub firma: String,
+    pub llamadas: Vec<Llamada>,
+}
+
+impl Vectores {
+    /// Lee un archivo de vectores.
+    pub fn leer(texto: &str) -> Result<Self, String> {
+        let mut v = Self::default();
+        for (n, l) in texto.lines().enumerate() {
+            let error = |e: &str| format!("línea {}: {e}: «{l}»", n + 1);
+            if let Some(c) = l.strip_prefix("# ") {
+                let (antes, firma) = c.split_once(" firma: ").unwrap_or((c, ""));
+                let (f, donde) = antes.split_once(' ').unwrap_or((antes, ""));
+                v.funcion = f.into();
+                v.donde = donde.into();
+                v.firma = firma.into();
+            } else if let Some(r) = l.strip_prefix("llamada ") {
+                let (k, p) = r.split_once(" paso=").ok_or_else(|| error("llamada"))?;
+                v.llamadas.push(Llamada {
+                    n: k.trim().parse().map_err(|_| error("número"))?,
+                    paso: p.trim().parse().map_err(|_| error("paso"))?,
+                    ..Default::default()
+                });
+            } else if let Some(r) = l.strip_prefix("  ") {
+                let ll = v
+                    .llamadas
+                    .last_mut()
+                    .ok_or_else(|| error("fuera de llamada"))?;
+                if let Some(d) = r.strip_prefix("desde ") {
+                    ll.desde = Some(d.into());
+                } else if let Some(a) = r.strip_prefix("arg ") {
+                    let (nt, val) = a.split_once('=').ok_or_else(|| error("arg"))?;
+                    let (nombre, tipo) = nt.split_once(':').unwrap_or((nt, ""));
+                    ll.args.push(Arg {
+                        nombre: nombre.into(),
+                        tipo: tipo.into(),
+                        valor: Valor::leer(val),
+                    });
+                } else if let Some(x) = r.strip_prefix("vuelve=") {
+                    ll.vuelve = Some(Valor::leer(x));
+                } else if let Some(x) = r.strip_prefix("despues *") {
+                    let (k, val) = x.split_once('=').ok_or_else(|| error("despues"))?;
+                    ll.despues.insert(k.into(), Valor::leer(val));
+                } else if let Some(x) = r.strip_prefix("mem ") {
+                    let (nombre, cambio) = x.rsplit_once(": ").ok_or_else(|| error("mem"))?;
+                    let (a, d) = cambio.split_once(" -> ").ok_or_else(|| error("mem"))?;
+                    ll.mem.push(Mem {
+                        nombre: nombre.into(),
+                        antes: Valor::leer(a),
+                        despues: Valor::leer(d),
+                    });
+                } else if let Some(x) = r.strip_prefix('*') {
+                    let (k, val) = x.split_once('=').ok_or_else(|| error("campo"))?;
+                    ll.antes.insert(k.into(), Valor::leer(val));
+                }
+                // Lo demás (avisos del nativo, como «(no vuelve…)») no cuenta.
+            }
+        }
+        Ok(v)
+    }
+
+    /// Lee `dir/<funcion>.txt`.
+    pub fn de_carpeta(dir: &std::path::Path, funcion: &str) -> Result<Self, String> {
+        let p = dir.join(format!("{funcion}.txt"));
+        let t = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        Self::leer(&t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const V: &str = "# Obj_UpdateMatrix src/level/objects.c:258 firma: v obj:p.Obj
+llamada 3 paso=7
+  desde Player_Init
+  arg obj:p.Obj=obj[00030002]
+  *obj.m.m[0][0]=4096
+  *obj.pos.x=5
+  *obj.onUpdate=&Player_Update
+  despues *obj.m.m[0][0]=-1398
+  mem jugador.m.m[0][0]: 4096 -> -1398
+  mem jugador+0x350: 4096 -> 4294965898
+# ratan2 SDK 0x8001536C firma: (SDK: a0-a3 -> v0)
+";
+
+    #[test]
+    fn leer() {
+        let v = Vectores::leer(V).unwrap();
+        assert_eq!(v.funcion, "ratan2");
+        let v = Vectores::leer(&V[..V.rfind("# ratan2").unwrap()]).unwrap();
+        assert_eq!(v.funcion, "Obj_UpdateMatrix");
+        assert_eq!(v.donde, "src/level/objects.c:258");
+        assert_eq!(v.firma, "v obj:p.Obj");
+        let l = &v.llamadas[0];
+        assert_eq!(
+            (l.n, l.paso, l.desde.as_deref()),
+            (3, 7, Some("Player_Init"))
+        );
+        assert_eq!(
+            l.arg("obj").unwrap().valor,
+            Valor::Puntero("obj[00030002]".into())
+        );
+        assert_eq!(l.campos_antes("obj").get("pos.x"), Ok(5));
+        assert_eq!(l.campos_despues("obj").get("m.m[0][0]"), Ok(-1398));
+        assert_eq!(l.mem.len(), 2);
+        assert_eq!(l.mem[1].despues, Valor::Numero(4294965898));
+        assert_eq!(Valor::leer("266 (0x0000010A)"), Valor::Numero(266));
+        assert_eq!(Valor::leer("x86:FFFFF444"), Valor::Numero(0xFFFFF444));
+    }
+}
