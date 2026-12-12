@@ -144,6 +144,10 @@ pub struct Proyectil {
     /// Lo que solo tiene la granada.
     #[serde(default)]
     pub granada: EstadoGranada,
+    /// Nace en este paso cuando `Obj_UpdateAll` ya ha pasado del final de la lista: no se mueve hasta
+    /// el siguiente (ver [`Mundo::disparos`]).
+    #[serde(default)]
+    pub quieto: bool,
 }
 
 /// Lo de una granada que ven y tocan los soldados (`TYPE_GRENADE` en la lista de objetos).
@@ -611,6 +615,7 @@ pub(crate) fn granada(
         contado: false,
         rebota: false,
         granada,
+        quieto: false,
     }
 }
 
@@ -938,6 +943,25 @@ impl Mundo {
     /// la mira telescópica salen del ojo hacia la mira; el cohete y la granada, de la boca (la mano)
     /// con el giro del jugador, y lo demás, de la boca por el eje del arma (`Projectile_Aim`). Las armas
     /// con `WEAPON_PULL_BACK` los retroceden tres cuartos de lo que la boca dista del cuerpo.
+    /// Los disparos de los jugadores del paso. `Obj_UpdateAll` lee el siguiente de la lista antes de
+    /// actualizar cada objeto, y `Projectile_Create` añade el proyectil al final (`ObjList_Append`;
+    /// todo lo demás entra tras la cámara). El jugador 0 es el último de los que no son proyectiles
+    /// (`CreateCameraAndPlayer`; en LEVEL2P el segundo entra delante de él), así que lo que dispara no se
+    /// mueve en ese paso si no hay ningún proyectil en la lista: ni de antes, ni de los soldados de este
+    /// paso, ni del otro jugador.
+    pub(crate) fn disparos(&mut self, esc: &Escenario, disparos: Vec<(usize, Disparo)>) {
+        let ultimo = self.proyectiles.is_empty() && disparos.iter().all(|&(i, _)| i == 0);
+        for (i, d) in disparos {
+            let n = self.proyectiles.len();
+            self.disparar(esc, i, d);
+            if ultimo && i == 0 {
+                for p in &mut self.proyectiles[n..] {
+                    p.quieto = true;
+                }
+            }
+        }
+    }
+
     pub(crate) fn disparar(&mut self, esc: &Escenario, i: usize, d: Disparo) {
         let Some(j) = self.jugadores.get(i) else {
             return;
@@ -1044,6 +1068,7 @@ impl Mundo {
             contado: false,
             rebota: rebote && clase != Clase::Granada,
             granada: Default::default(),
+            quieto: false,
         };
         // La dirección de cada uno sin la dispersión, para el retroceso de `WEAPON_PULL_BACK`.
         let mut ejes = Vec::new();
@@ -1386,6 +1411,9 @@ impl Mundo {
     /// Devuelve si sigue.
     fn paso_proyectil(&mut self, esc: &Escenario, i: usize, objetivos: &[Objetivo]) -> bool {
         let p = &mut self.proyectiles[i];
+        if std::mem::take(&mut p.quieto) {
+            return true;
+        }
         p.salida = match p.salida {
             Some((s, false)) => Some((s, true)),
             _ => None,

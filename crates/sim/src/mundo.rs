@@ -319,9 +319,7 @@ impl Mundo {
         self.choques(esc, &antes);
         self.montar(esc, &usar);
         self.cuerpo_a_cuerpo(esc, &antes);
-        for (i, d) in disparos {
-            self.disparar(esc, i, d);
-        }
+        self.disparos(esc, disparos);
         self.paso_proyectiles(esc);
         // Lo que sueltan los enemigos que acaban de morir.
         let mut sueltos = Vec::new();

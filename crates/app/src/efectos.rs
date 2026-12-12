@@ -702,6 +702,7 @@ mod tests {
             contado: false,
             rebota: false,
             granada: Default::default(),
+            quieto: false,
         });
         let efectos = Efectos::new(&mut gpu);
         let camara = Camera::default();

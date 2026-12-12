@@ -1,105 +1,93 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
 primera diferencia: paso 1 rand.semilla: nativo 1687282666 port 3692236519
-  g.g_LevelHitsTaken: desde el paso 254 (1041 pasos): paso 254 g.g_LevelHitsTaken: nativo 1 port 0
-  jugador.obj.floorY: desde el paso 255 (1055 pasos): paso 255 jugador.obj.floorY: nativo 24707072 port 24576000
-  jugador.obj.health: desde el paso 254 (1041 pasos): paso 254 jugador.obj.health: nativo 7995392 port 8388608
+  g.g_LevelHitsTaken: desde el paso 254 (1379 pasos): paso 254 g.g_LevelHitsTaken: nativo 1 port 0
+  jugador.obj.floorY: desde el paso 255 (1385 pasos): paso 255 jugador.obj.floorY: nativo 24707072 port 24576000
+  jugador.obj.health: desde el paso 254 (1379 pasos): paso 254 jugador.obj.health: nativo 7995392 port 8388608
   jugador.obj.pos.x: desde el paso 255 (1545 pasos): paso 255 jugador.obj.pos.x: nativo -714885467 port -714498779
-  jugador.obj.pos.y: desde el paso 255 (1055 pasos): paso 255 jugador.obj.pos.y: nativo 24707072 port 24576000
+  jugador.obj.pos.y: desde el paso 255 (1385 pasos): paso 255 jugador.obj.pos.y: nativo 24707072 port 24576000
   jugador.obj.pos.z: desde el paso 255 (1545 pasos): paso 255 jugador.obj.pos.z: nativo 1058847052 port 1058776396
   jugador.obj.rot.y: desde el paso 39 (1761 pasos): paso 39 jugador.obj.rot.y: nativo 71565312 port 73465856
-  obj(13F4).pos.x: desde el paso 1724 (1 pasos): paso 1724 obj[009A0008].pos.x: nativo -595894272 port -792958720
-  obj(13F4).pos.y: desde el paso 1724 (1 pasos): paso 1724 obj[009A0008].pos.y: nativo 8134656 port 13975808
-  obj(13F4).pos.z: desde el paso 1724 (1 pasos): paso 1724 obj[009A0008].pos.z: nativo 1038946304 port 1065865728
-  obj(13F6).pos.x: desde el paso 150 (42 pasos): paso 150 obj[00090008].pos.x: nativo -665976832 port -625768768
-  obj(13F6).pos.y: desde el paso 150 (42 pasos): paso 150 obj[00090008].pos.y: nativo 11665408 port 16204736
-  obj(13F6).pos.z: desde el paso 150 (42 pasos): paso 150 obj[00090008].pos.z: nativo 1051394048 port 1035279552
-  obj(1402).floorY: desde el paso 33 (135 pasos): paso 33 obj[00080007].floorY: nativo 0 port 17891328
+  obj(13F4).pos.x: desde el paso 791 (7 pasos): paso 791 obj[006E000B].pos.x: nativo -595345408 port -637044480
+  obj(13F4).pos.y: desde el paso 791 (7 pasos): paso 791 obj[006E000B].pos.y: nativo 6668288 port 6142592
+  obj(13F4).pos.z: desde el paso 791 (7 pasos): paso 791 obj[006E000B].pos.z: nativo 1035808768 port 1043831712
+  obj(13F6).pos.x: desde el paso 150 (75 pasos): paso 150 obj[00090008].pos.x: nativo -665976832 port -668336128
+  obj(13F6).pos.y: desde el paso 150 (75 pasos): paso 150 obj[00090008].pos.y: nativo 11665408 port 14483456
+  obj(13F6).pos.z: desde el paso 150 (75 pasos): paso 150 obj[00090008].pos.z: nativo 1051394048 port 1042808832
+  obj(1402).floorY: desde el paso 33 (1716 pasos): paso 33 obj[00080007].floorY: nativo 0 port 17891328
   obj(1402).pos.x: desde el paso 35 (1765 pasos): paso 35 obj[00080007].pos.x: nativo -502071296 port -502267904
-  obj(1402).pos.y: desde el paso 39 (132 pasos): paso 39 obj[00080007].pos.y: nativo 20643840 port 20709376
+  obj(1402).pos.y: desde el paso 39 (1713 pasos): paso 39 obj[00080007].pos.y: nativo 20643840 port 20709376
   obj(1402).pos.z: desde el paso 37 (1763 pasos): paso 37 obj[00080007].pos.z: nativo 1035665408 port 1035730944
   obj(1402).prevPos.x: desde el paso 36 (1764 pasos): paso 36 obj[00080007].prevPos.x: nativo -502071296 port -502267904
-  obj(1402).prevPos.y: desde el paso 40 (132 pasos): paso 40 obj[00080007].prevPos.y: nativo 20643840 port 20709376
+  obj(1402).prevPos.y: desde el paso 40 (1712 pasos): paso 40 obj[00080007].prevPos.y: nativo 20643840 port 20709376
   obj(1402).prevPos.z: desde el paso 38 (1762 pasos): paso 38 obj[00080007].prevPos.z: nativo 1035665408 port 1035730944
   obj(1402).rot.y: desde el paso 34 (1766 pasos): paso 34 obj[00080007].rot.y: nativo 121634816 port -121634816
   obj(1771).pos.x: desde el paso 6 (481 pasos): paso 6 obj[00070006].pos.x: nativo -785911808 port -786563072
   obj(1771).pos.z: desde el paso 6 (481 pasos): paso 6 obj[00070006].pos.z: nativo 863719424 port 862584832
   objetos de tipo 0031: desde el paso 153 (760 pasos): paso 153 objetos de tipo 0031: nativo 1 port 0
-  objetos de tipo 13F4: desde el paso 222 (139 pasos): paso 222 objetos de tipo 13F4: nativo 0 port 1
-  objetos de tipo 13F6: desde el paso 151 (54 pasos): paso 151 objetos de tipo 13F6: nativo 1 port 0
+  objetos de tipo 13F4: desde el paso 220 (118 pasos): paso 220 objetos de tipo 13F4: nativo 0 port 1
+  objetos de tipo 13F6: desde el paso 152 (24 pasos): paso 152 objetos de tipo 13F6: nativo 1 port 0
   objetos de tipo 1771: desde el paso 487 (4 pasos): paso 487 objetos de tipo 1771: nativo 0 port 1
   rand.semilla: desde el paso 1 (1798 pasos): paso 1 rand.semilla: nativo 1687282666 port 3692236519
-  sin pareja nativo obj[00090008]: desde el paso 151 (2 pasos)
+  sin pareja nativo obj[00090008]: desde el paso 152 (1 pasos)
   sin pareja nativo obj[000B000A]: desde el paso 153 (32 pasos)
-  sin pareja nativo obj[000D000B]: desde el paso 173 (2 pasos)
+  sin pareja nativo obj[000D000B]: desde el paso 174 (1 pasos)
   sin pareja nativo obj[000F000D]: desde el paso 175 (36 pasos)
-  sin pareja nativo obj[0011000E]: desde el paso 196 (1 pasos)
   sin pareja nativo obj[0012000F]: desde el paso 197 (37 pasos)
-  sin pareja nativo obj[00140010]: desde el paso 218 (1 pasos)
   sin pareja nativo obj[00150011]: desde el paso 219 (35 pasos)
-  sin pareja nativo obj[00170012]: desde el paso 240 (1 pasos)
   sin pareja nativo obj[00180013]: desde el paso 241 (37 pasos)
   sin pareja nativo obj[001A0014]: desde el paso 251 (3 pasos)
-  sin pareja nativo obj[001B0014]: desde el paso 262 (1 pasos)
   sin pareja nativo obj[001C0015]: desde el paso 263 (35 pasos)
-  sin pareja nativo obj[001E0016]: desde el paso 283 (2 pasos)
+  sin pareja nativo obj[001E0016]: desde el paso 284 (1 pasos)
   sin pareja nativo obj[001F0017]: desde el paso 285 (37 pasos)
   sin pareja nativo obj[00210018]: desde el paso 305 (2 pasos)
   sin pareja nativo obj[0023001A]: desde el paso 307 (35 pasos)
   sin pareja nativo obj[0025001B]: desde el paso 334 (2 pasos)
-  sin pareja nativo obj[00270008]: desde el paso 363 (2 pasos)
+  sin pareja nativo obj[00270008]: desde el paso 364 (1 pasos)
   sin pareja nativo obj[00280009]: desde el paso 365 (31 pasos)
-  sin pareja nativo obj[002A000A]: desde el paso 385 (2 pasos)
   sin pareja nativo obj[002B000B]: desde el paso 387 (36 pasos)
   sin pareja nativo obj[002D000C]: desde el paso 408 (1 pasos)
   sin pareja nativo obj[002F000E]: desde el paso 409 (36 pasos)
   sin pareja nativo obj[0031000F]: desde el paso 416 (1 pasos)
-  sin pareja nativo obj[0033000F]: desde el paso 429 (2 pasos)
   sin pareja nativo obj[00350011]: desde el paso 431 (35 pasos)
-  sin pareja nativo obj[00370012]: desde el paso 451 (2 pasos)
+  sin pareja nativo obj[00370012]: desde el paso 452 (1 pasos)
   sin pareja nativo obj[00390014]: desde el paso 453 (37 pasos)
-  sin pareja nativo obj[003B0015]: desde el paso 473 (2 pasos)
+  sin pareja nativo obj[003B0015]: desde el paso 474 (1 pasos)
   sin pareja nativo obj[003D0017]: desde el paso 475 (31 pasos)
   sin pareja nativo obj[003F0018]: desde el paso 485 (1 pasos)
   sin pareja nativo obj[00410018]: desde el paso 496 (1 pasos)
   sin pareja nativo obj[0043001A]: desde el paso 497 (28 pasos)
-  sin pareja nativo obj[0045001B]: desde el paso 518 (1 pasos)
   sin pareja nativo obj[0046001C]: desde el paso 519 (36 pasos)
   sin pareja nativo obj[00480008]: desde el paso 566 (7 pasos)
-  sin pareja nativo obj[004A000A]: desde el paso 575 (2 pasos)
   sin pareja nativo obj[004C000C]: desde el paso 577 (32 pasos)
-  sin pareja nativo obj[004E000D]: desde el paso 598 (1 pasos)
   sin pareja nativo obj[0050000F]: desde el paso 599 (36 pasos)
-  sin pareja nativo obj[00520010]: desde el paso 619 (2 pasos)
+  sin pareja nativo obj[00520010]: desde el paso 620 (1 pasos)
   sin pareja nativo obj[00530011]: desde el paso 621 (36 pasos)
   sin pareja nativo obj[00550012]: desde el paso 642 (1 pasos)
   sin pareja nativo obj[00560013]: desde el paso 643 (37 pasos)
   sin pareja nativo obj[00580015]: desde el paso 644 (1 pasos)
-  sin pareja nativo obj[005A0014]: desde el paso 663 (2 pasos)
+  sin pareja nativo obj[005A0014]: desde el paso 664 (1 pasos)
   sin pareja nativo obj[005C0016]: desde el paso 665 (33 pasos)
   sin pareja nativo obj[005E0017]: desde el paso 686 (1 pasos)
   sin pareja nativo obj[00600019]: desde el paso 687 (35 pasos)
-  sin pareja nativo obj[0062001A]: desde el paso 707 (2 pasos)
+  sin pareja nativo obj[0062001A]: desde el paso 708 (1 pasos)
   sin pareja nativo obj[0064001C]: desde el paso 709 (37 pasos)
   sin pareja nativo obj[0066001D]: desde el paso 725 (2 pasos)
-  sin pareja nativo obj[0068001F]: desde el paso 729 (2 pasos)
   sin pareja nativo obj[00690020]: desde el paso 731 (36 pasos)
-  sin pareja nativo obj[006B0008]: desde el paso 787 (2 pasos)
+  sin pareja nativo obj[006B0008]: desde el paso 788 (1 pasos)
   sin pareja nativo obj[006C0009]: desde el paso 789 (33 pasos)
-  sin pareja nativo obj[006E000B]: desde el paso 791 (8 pasos)
-  sin pareja nativo obj[0070000A]: desde el paso 809 (2 pasos)
+  sin pareja nativo obj[006E000B]: desde el paso 798 (1 pasos)
+  sin pareja nativo obj[0070000A]: desde el paso 810 (1 pasos)
   sin pareja nativo obj[0072000C]: desde el paso 811 (32 pasos)
-  sin pareja nativo obj[0074000D]: desde el paso 831 (2 pasos)
   sin pareja nativo obj[0075000E]: desde el paso 833 (34 pasos)
-  sin pareja nativo obj[0077000F]: desde el paso 853 (2 pasos)
+  sin pareja nativo obj[0077000F]: desde el paso 854 (1 pasos)
   sin pareja nativo obj[00780010]: desde el paso 855 (37 pasos)
-  sin pareja nativo obj[007A0011]: desde el paso 875 (2 pasos)
+  sin pareja nativo obj[007A0011]: desde el paso 876 (1 pasos)
   sin pareja nativo obj[007B0012]: desde el paso 877 (36 pasos)
   sin pareja nativo obj[007D0013]: desde el paso 886 (8 pasos)
-  sin pareja nativo obj[007F0015]: desde el paso 897 (2 pasos)
+  sin pareja nativo obj[007F0015]: desde el paso 898 (1 pasos)
   sin pareja nativo obj[00800016]: desde el paso 899 (34 pasos)
-  sin pareja nativo obj[00820017]: desde el paso 919 (2 pasos)
+  sin pareja nativo obj[00820017]: desde el paso 920 (1 pasos)
   sin pareja nativo obj[00840019]: desde el paso 921 (37 pasos)
-  sin pareja nativo obj[0086001A]: desde el paso 941 (2 pasos)
   sin pareja nativo obj[0088001C]: desde el paso 943 (37 pasos)
   sin pareja nativo obj[008A0008]: desde el paso 984 (2 pasos)
   sin pareja nativo obj[008C0008]: desde el paso 1073 (7 pasos)
@@ -110,10 +98,12 @@ primera diferencia: paso 1 rand.semilla: nativo 1687282666 port 3692236519
   sin pareja nativo obj[00950008]: desde el paso 1455 (2 pasos)
   sin pareja nativo obj[00970008]: desde el paso 1529 (1 pasos)
   sin pareja nativo obj[00990008]: desde el paso 1642 (3 pasos)
-  sin pareja port obj[port:13F4:0]: desde el paso 222 (78 pasos)
+  sin pareja nativo obj[009A0008]: desde el paso 1724 (1 pasos)
+  sin pareja port obj[port:13F4:0]: desde el paso 220 (63 pasos)
+  sin pareja port obj[port:13F6:0]: desde el paso 731 (3 pasos)
   sin pareja port obj[port:1771:0]: desde el paso 487 (4 pasos)
 comparador P
-1799 pasos; sonidos: 1598 iguales; 182 pedidos en el nativo, 177 en el port
+1799 pasos; sonidos: 1614 iguales; 182 pedidos en el nativo, 175 en el port
 primera diferencia de sonidos: paso 3
   solo nativo: banco=2 muestra=1 vol=131072 vol_azar=0 tono=32767 tono_azar=0 bucle=0 alcance=0 banderas=0
 nativo (sin pareja en el port): ot F3:120 F4:28768 FT4:12006 G4:14384 GT3:906846 LG:137 MODO:1798 TILE:4548 TILE1:14493; 2D 0; encendidos de la SPU 183

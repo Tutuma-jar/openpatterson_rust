@@ -2441,6 +2441,7 @@ impl Ctx<'_> {
                 contado: false,
                 rebota: false,
                 granada: Default::default(),
+                quieto: false,
             },
             guinada: g,
             cabeceo: c,

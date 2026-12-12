@@ -10,7 +10,7 @@
 //! corrida.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use oraculo::vectores::{Llamada, Valor, Vectores};
 use sim::escenario::{Escenario, Zona};
@@ -2527,5 +2527,79 @@ fn obj_set_part_kinds() {
     });
     eprintln!(
         "Obj_SetPartKinds: {n} llamadas iguales ({cambian} cambian piezas, {sin_piezas} sin piezas)"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// El orden de la lista de objetos (`Obj_UpdateAll`).
+
+/// Los tipos de proyectil del nativo: cohete, granada, bala de soldado, bala del jugador, perdigón.
+const PROYECTILES: [u32; 5] = [0x13F1, 0x13F3, 0x13F4, 0x13F6, 0x13F7];
+
+/// `Obj_UpdateAll` lee el siguiente de la lista antes de actualizar un objeto, y `Projectile_Create`
+/// añade el proyectil al final (`ObjList_Append`; todo lo demás entra tras la cámara). El jugador es el
+/// último de los que no son proyectiles (`CreateCameraAndPlayer`), así que su bala no se mueve en el
+/// paso en que nace si no había ningún proyectil en la lista. En la traza del nativo de 1_1, toda
+/// bala del jugador que nace sin otro proyectil vivo nace con `pos == prevPos`; el port, con la
+/// grabación del oráculo, tiene que dejarla igual en su posición de salida (`previo`).
+#[test]
+fn la_bala_del_jugador_no_se_mueve_al_nacer_si_es_el_ultimo() {
+    let Some(mut disco) = disco() else {
+        return;
+    };
+    let carpeta = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo");
+    let texto = std::fs::read_to_string(carpeta.join("nivel_1_1.nativo")).unwrap();
+    let estados = oraculo::traza::estados(&texto).unwrap();
+    // Los pasos en que nace una bala del jugador sin otro proyectil vivo en el paso anterior.
+    let mut nacen = Vec::new();
+    let mut vivos_antes: Vec<oraculo::comparar::ObjNativo> = Vec::new();
+    for (paso, e) in &estados {
+        let vivos = oraculo::comparar::objetos_nativo(e, &PROYECTILES);
+        for o in &vivos {
+            if o.tipo == 0x13F6 && vivos_antes.is_empty() {
+                let prev = ["x", "y", "z"]
+                    .map(|c| e.numero(&format!("{}.prevPos.{c}", o.region)).unwrap() as i32);
+                assert_eq!(
+                    o.pos, prev,
+                    "nativo, paso {paso}: {} se ha movido al nacer",
+                    o.region
+                );
+                nacen.push(*paso);
+            }
+        }
+        vivos_antes = vivos;
+    }
+    assert!(!nacen.is_empty());
+    let g = sim::Grabacion::from_bytes(&std::fs::read(carpeta.join("nivel_1_1.opgrab")).unwrap())
+        .unwrap();
+    let o = &g.arranque.partida;
+    let nivel =
+        game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes).unwrap();
+    let mut mundo = game::partida::crear(&nivel, &g.arranque);
+    let esc = game::escenario::escenario(&nivel);
+    let ultimo = nacen[nacen.len().min(4) - 1];
+    let mut comprobadas = 0;
+    for (paso, c) in g.comandos.iter().enumerate().take(ultimo as usize + 1) {
+        let habia = !mundo.proyectiles.is_empty();
+        mundo.paso(&esc, c);
+        if habia {
+            continue;
+        }
+        for p in &mundo.proyectiles {
+            if matches!(p.tirador, sim::proyectil::Tirador::Jugador(0)) {
+                assert_eq!(
+                    p.pos,
+                    p.previo,
+                    "port, paso {}: la bala del jugador se ha movido al nacer",
+                    paso + 1
+                );
+                comprobadas += 1;
+            }
+        }
+    }
+    assert!(comprobadas > 0);
+    eprintln!(
+        "nativo: {} balas nacen quietas en 1_1; port: {comprobadas} comprobadas",
+        nacen.len()
     );
 }
