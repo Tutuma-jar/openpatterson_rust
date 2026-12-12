@@ -339,7 +339,9 @@ impl Jugador {
         self.muerte > 1 && acabada && acciones & BOTONES != 0
     }
 
-    /// Un jugador nuevo de la entidad `entidad`, en `inicio`, de pie y en el suelo.
+    /// Un jugador nuevo de la entidad `entidad`, en `inicio`, de pie. Empieza **en el aire**
+    /// (`Player_Restart` deja `onGround = 0`, `main_loop.c:238`) y con `floorY` a 0 (`Obj_InitDefaults` no
+    /// lo toca): el primer paso ya le aplica la gravedad y busca el suelo.
     pub fn new(entidad: Handle, inicio: Inicio) -> Self {
         Self {
             entidad,
@@ -349,9 +351,9 @@ impl Jugador {
             vel: Vec3Fx::CERO,
             avance: Fx::CERO,
             mov: Vec3Fx::CERO,
-            en_suelo: true,
+            en_suelo: false,
             pos_segura: inicio.pos,
-            suelo_y: inicio.pos.y,
+            suelo_y: Fx::CERO,
             gravedad: true,
             agachado: false,
             altura: ALTURA,
