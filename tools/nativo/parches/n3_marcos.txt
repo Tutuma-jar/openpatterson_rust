@@ -1,0 +1,21 @@
+Locales que el juego desborda y que en la consola caen en el relleno del marco (fase N3).
+
+El C del decomp pasa a veces la dirección de una local más pequeña que lo que escribe la función llamada. En la consola
+gcc deja huecos en el marco (alineación a 8 de las zonas de locales y registros guardados) y los bytes de más caen en
+ese relleno, sin efecto. clang para el x86 pone las locales pegadas a los registros guardados: los bytes de más pisan
+uno, y la función vuelve con él cambiado. Cada caso se comprueba contra el MIPS del disco (el marco y el sitio de la
+local) y se le da a la local el tamaño de lo que se escribe; el juego no lee nunca la parte de más.
+
+1. Attachment_Fall (enemy_attach.c, 0x80050E34 en LEVEL.BIN). `s32 t` se pasa como `SVECTOR *outNormal` a
+   Coll_WorldFloorAt, que copia un SVECTOR entero (8 bytes, collide.c:700). En la consola el marco es de 0x30 bytes,
+   `t` está en sp+0x18 y sp+0x1C es relleno (s0-s2 y ra se guardan en sp+0x20-0x2C). En el x86 los 4 bytes de más
+   pisaban el `esi` guardado y Enemy_UpdateAttachments volvía con su puntero de piezas a 0: caían 5_2 (paso 818), 8_1
+   (paso ~930) y, con entrada, 4_1, 4_2, 4_3, 5_3 y 9_2 (tests/niveles.rs). `t` no se lee nunca.
+@@ archivo: src/level/enemy_attach.c
+@@ buscar
+s32 Attachment_Fall(Attachment *att, s32 floor) {
+    s32 t;
+@@ poner
+s32 Attachment_Fall(Attachment *att, s32 floor) {
+    SVECTOR t; /* nativo: s32 en el decomp; Coll_WorldFloorAt escribe aquí un SVECTOR (8 bytes) */
+@@ fin
