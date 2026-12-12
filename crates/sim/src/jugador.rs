@@ -1298,6 +1298,8 @@ mod tests {
     fn el_salto_sube_156_en_12_pasos() {
         let esc = plano();
         let mut m = mundo(0, 0, 0);
+        // Empieza en el aire (`Player_Restart`): el primer paso lo posa en el suelo.
+        m.paso(&esc, &[Comando::default()]);
         m.paso(&esc, &[accion(accion::SALTAR)]);
         let mut ys = vec![pos(&m)[1] >> 16];
         for _ in 0..30 {
@@ -1316,6 +1318,8 @@ mod tests {
     fn el_truco_del_salto_sube_y_cae_despacio() {
         let esc = plano();
         let mut m = mundo(0, 0, 0);
+        // Empieza en el aire (`Player_Restart`): el primer paso lo posa en el suelo.
+        m.paso(&esc, &[Comando::default()]);
         m.paso(&esc, &[accion(accion::SALTAR | accion::TRUCO_SALTO)]);
         assert!(m.jugadores[0].truco_salto);
         assert_eq!(m.jugadores[0].vel.y.0, SALTO_TRUCO + GRAVEDAD_TRUCO);
