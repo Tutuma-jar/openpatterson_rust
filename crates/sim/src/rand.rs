@@ -26,9 +26,11 @@ impl Rand {
         (self.0 >> 16) & 0x7FFF
     }
 
-    /// `RAND(r)` de `inlines.h`: `rand() · r >> 15`, en [0, r).
+    /// `RAND(r)` de `inlines.h` (e `inl_Rand`): `rand() · r >> 15`, en [0, r). El producto es de 32 bits
+    /// y se desborda como el `mult` + `mflo` del R3000 con una `r` de más de 16 bits (UBSan lo ve en
+    /// `inl_Rand`): entonces no queda en [0, r).
     pub fn hasta(&mut self, r: i32) -> i32 {
-        ((i64::from(self.rand()) * i64::from(r)) >> 15) as i32
+        (self.rand() as i32).wrapping_mul(r) >> 15
     }
 
     /// `RAND_SIGNED(r)` de `inlines.h`: en [−r, r); con `r · 2 == 0`, −r sin gastar el generador.
@@ -59,6 +61,13 @@ mod tests {
             assert!((0..10).contains(&r.hasta(10)));
             assert!((-5..5).contains(&r.con_signo(5)));
         }
+    }
+
+    #[test]
+    fn el_producto_se_desborda_en_32_bits() {
+        // rand() = 0x41C6 con semilla 1; 0x41C6 · 0x100000 no cabe en 31 bits.
+        let mut r = Rand::new(1);
+        assert_eq!(r.hasta(0x10_0000), (0x41C6i32 << 20) >> 15);
     }
 
     #[test]
