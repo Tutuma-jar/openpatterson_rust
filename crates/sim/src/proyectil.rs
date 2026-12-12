@@ -658,11 +658,12 @@ pub struct Candidato<'a> {
 }
 
 /// Si la mira ve los objetos del escenario de tipo `tipo`: los que no llevan `OBJ2_NO_AIM`, que son
-/// `TYPE_PROP` (0x1770), `TYPE_SOLID_PROP` (0x1776) y `TYPE_BOX` (0x1777). Lo llevan, entre otros, el
-/// V2 (0x1774, v2.c:570), los rompibles (0x1778, prop.c:189), las cajas fantasma (0x1779, prop.c:685)
-/// y las ametralladoras fijas (prop.c:450).
+/// `TYPE_PROP` (0x1770, prop.c:197-199), `TYPE_SOLID_PROP` (0x1776, prop.c:577-579), `TYPE_BOX` y
+/// `TYPE_BOX2` (0x1777 y 0x177A, `BoxProp_Create`, prop.c:681-692). Lo llevan, entre otros, el V2
+/// (0x1774, v2.c:570), los rompibles (0x1778, prop.c:189), las cajas fantasma (0x1779, prop.c:685) y
+/// las ametralladoras fijas (prop.c:450).
 pub fn se_apunta(tipo: i32) -> bool {
-    matches!(tipo, 0x1770 | 0x1776 | 0x1777)
+    matches!(tipo, 0x1770 | 0x1776 | 0x1777 | 0x177A)
 }
 
 /// El bucle de los objetos de `Player_UpdateAim` (player.c:2066-2125) con el ojo `ojo` (16.16) y el
@@ -997,7 +998,13 @@ impl Mundo {
         ojo: Vec3Fx,
         blanco: [i32; 3],
     ) -> ([i32; 3], u8) {
-        let mut cands: Vec<Candidato<'_>> = Vec::new();
+        mira_cerca(ojo, blanco, &self.candidatos_mira(esc, yo))
+    }
+
+    /// Los objetos que mira la mira del jugador `yo` ([`Mundo::mira_objetos`]), en su orden, cada uno con
+    /// la esfera que le da el original (`bound`, `boundRadius`).
+    pub fn candidatos_mira<'a>(&self, esc: &'a Escenario, yo: usize) -> Vec<Candidato<'a>> {
+        let mut cands: Vec<Candidato<'a>> = Vec::new();
         for en in &self.enemigos {
             if en.muerto() {
                 continue;
@@ -1039,15 +1046,17 @@ impl Mundo {
             let Some(e) = self.entidades.get(j.entidad) else {
                 continue;
             };
+            // `boundRadius` del jugador: 200 al crearlo, y lo cambia su programa del arma
+            // (`QRY_BOUND_RADIUS`, anim_cmd.c:699-700).
             cands.push(Candidato {
                 centro: crate::objetos::limites(j, e),
-                radio: crate::objetos::RADIO_LIMITES,
+                radio: j.armas.radio_limites,
                 pos: e.pos,
                 caja: None,
                 marca: true,
             });
         }
-        mira_cerca(ojo, blanco, &cands)
+        cands
     }
 
     /// Los disparos de los jugadores del paso. `Obj_UpdateAll` lee el siguiente de la lista antes de
@@ -3609,6 +3618,12 @@ mod tests {
     /// tapando la recta de la mira (o, sin tipo, con otro jugador allí), y devuelve por qué x cruza la
     /// bala z = 1500.
     fn cruce_de_la_bala(tipo: Option<i32>) -> i64 {
+        cruce_con(tipo, 0, None)
+    }
+
+    /// [`cruce_de_la_bala`]; sin objeto, con el otro jugador desplazado `x` a un lado y, si se da, con
+    /// ese `boundRadius` (`armas.radio_limites`).
+    fn cruce_con(tipo: Option<i32>, x: i32, radio: Option<i32>) -> i64 {
         let mut esc = escenario();
         let mut c = crate::objetos::Caja::new([0, 0, 1500], [0; 3], [-50, -2000, -50], [50, 0, 50]);
         c.objeto = Some(0);
@@ -3633,6 +3648,13 @@ mod tests {
         }
         let quietos = vec![Comando::default(); n as usize];
         m.paso(&esc, &quietos);
+        if tipo.is_none() {
+            let e = m.jugadores[1].entidad;
+            m.entidades.get_mut(e).unwrap().pos.x = Fx(x << 16);
+            if let Some(r) = radio {
+                m.jugadores[1].armas.radio_limites = r;
+            }
+        }
         m.jugadores[0].armas.municion[0] = 30;
         let mut bala = None;
         for _ in 0..30 {
@@ -3677,6 +3699,30 @@ mod tests {
         // la bala va hacia él.
         let x = cruce_de_la_bala(None);
         assert!(x.abs() < 10, "en z = 1500 la bala va por x = {x}");
+    }
+
+    #[test]
+    fn la_mira_ve_la_caja2() {
+        // `TYPE_BOX2` sale de `BoxProp_Create` como `TYPE_BOX`, con planos y sin `OBJ2_NO_AIM`
+        // (prop.c:681-692): la mira la ve.
+        let x = cruce_de_la_bala(Some(0x177A));
+        assert!(x.abs() < 10, "en z = 1500 la bala va por x = {x}");
+    }
+
+    #[test]
+    fn la_mira_usa_el_radio_del_otro_jugador() {
+        // El otro jugador a 300 de la recta de la mira: con su `boundRadius` de 200 la esfera no la corta y
+        // la bala sigue recta; con 400 (`QRY_BOUND_RADIUS` de su arma) sí, y la mira se le acerca.
+        let x = cruce_con(None, 300, None);
+        assert!(
+            x.abs() >= 30,
+            "con radio 200 en z = 1500 la bala va por x = {x}"
+        );
+        let x = cruce_con(None, 300, Some(400));
+        assert!(
+            x.abs() < 10,
+            "con radio 400 en z = 1500 la bala va por x = {x}"
+        );
     }
 
     #[test]
