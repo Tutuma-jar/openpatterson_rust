@@ -120,3 +120,74 @@ fn nivel_1_1_diez_mil_pasos_deterministas_y_salida_del_jugador() {
         assert_eq!(x, y);
     }
 }
+
+/// Corre 1_1 con la traza por paso y las opciones dadas; devuelve la traza.
+fn traza(disco: &PathBuf, nombre: &str, pasos: u32, extra: &[&str]) -> String {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(nombre);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let traza = dir.join("traza.txt");
+    let r = Command::new(env!("CARGO_BIN_EXE_nativo_level"))
+        .arg("--disco")
+        .arg(disco)
+        .args(["--pasos", &pasos.to_string(), "--traza"])
+        .arg(&traza)
+        .args(
+            extra
+                .iter()
+                .map(|a| a.replace("{dir}", &dir.display().to_string())),
+        )
+        .output()
+        .expect("no se pudo lanzar nativo_level");
+    assert!(
+        r.status.success(),
+        "nativo_level acabó con {:?}: {}",
+        r.status.code(),
+        String::from_utf8_lossy(&r.stderr)
+    );
+    std::fs::read_to_string(&traza).expect("traza")
+}
+
+/// La traza por paso (FORMATO.md) es determinista y no cambia con el registro de llamadas ni con los vectores.
+#[test]
+fn nivel_1_1_traza_determinista_con_y_sin_registro_de_llamadas() {
+    let Some(disco) = disco() else { return };
+    const N: u32 = 2_000;
+    let a = traza(&disco, "traza_a", N, &[]);
+    assert!(
+        a.starts_with("# traza del nativo v1"),
+        "cabecera: {}",
+        &a[..a.len().min(80)]
+    );
+    assert!(
+        a.contains("\n+ jugador.obj\n") && a.contains("\n+ jugador.ctl\n"),
+        "sin el jugador en la traza"
+    );
+    assert!(
+        a.contains(&format!("\n@ {N}\n")),
+        "la traza no llega al paso {N}"
+    );
+    let b = traza(&disco, "traza_b", N, &[]);
+    assert!(a == b, "dos corridas iguales dan trazas distintas");
+    let lista = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("vectores_lista.txt");
+    std::fs::write(&lista, "Obj_Create\nHandle_Set\nrsin\nrand\n").unwrap();
+    let c = traza(
+        &disco,
+        "traza_c",
+        N,
+        &[
+            "--llamadas",
+            "{dir}/llamadas.txt",
+            "--cobertura",
+            "{dir}/cobertura.txt",
+            "--vectores",
+            &lista.display().to_string(),
+            "--vectores-dir",
+            "{dir}/vectores",
+        ],
+    );
+    assert!(
+        a == c,
+        "el registro de llamadas o los vectores cambian la traza"
+    );
+}
