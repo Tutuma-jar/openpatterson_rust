@@ -189,6 +189,15 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   y sigue con su rapidez. Aquí se refleja la velocidad entera y el rumbo sale de ella. En una pared
   vertical y en el suelo plano da el mismo rumbo; en una pendiente, la altura de la velocidad también
   cuenta.
+- **La mira y el orden de los objetos.** La mira del jugador (`Player_UpdateAim`) recorre
+  `g_pObjectList`, donde el último objeto creado va el primero (`ObjList_InsertAfterCamera`) y los
+  jugadores al final. El soldado o el perro que es el más cercano hasta entonces marca la mira de
+  enemigo, así que con un soldado detrás de una caja la marca sale solo si el soldado va antes en la
+  lista. Aquí no hay una lista única: los soldados y los perros, los objetos del escenario y los
+  jugadores viven en tablas aparte y no se guarda en qué orden se crearon unos respecto a los otros. La
+  mira los mira en ese orden (soldados y perros, objetos, jugadores), que da lo mismo que el original
+  cuando el soldado se creó después que la caja, lo normal con los que salen por guion. El blanco al que
+  van las balas no depende del orden: es el del objeto más cercano.
 - **Las balas contra soldados y jugadores.** El original toca primero los objetos cuya esfera de
   límites corta la recta del tramo de la bala (`Obj_TraceFromPrev`), del más cercano al más lejano
   por la distancia aproximada al centro de esa esfera (`OBJ2_FIRST_HIT`), y en cada uno busca la
