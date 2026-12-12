@@ -1991,3 +1991,541 @@ fn format_number() {
     });
     eprintln!("FormatNumber: {n} llamadas iguales");
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Cajas de los objetos (`obj_collide.c`).
+
+/// Un `Vec3` de 16.16 de los campos de `arg` (`pos`, `rot`…) en unidades.
+fn campo_unidades(l: &Llamada, nombre: &str, despues: bool) -> [i16; 3] {
+    ["x", "y", "z"].map(|c| (campo(l, &format!("{nombre}.{c}"), despues) >> 16) as i16)
+}
+
+/// Un `Vec3` de 16.16 de los campos de `arg`.
+fn campo_fx(l: &Llamada, nombre: &str, despues: bool) -> Vec3Fx {
+    let [x, y, z] = ["x", "y", "z"].map(|c| Fx(campo(l, &format!("{nombre}.{c}"), despues) as i32));
+    Vec3Fx::new(x, y, z)
+}
+
+/// Si el objeto `arg` está escalado (`scale` distinto de 1 en algún eje): el port no escala los objetos
+/// (divergencia «Sin escala de objetos»).
+fn escalado(l: &Llamada, arg: &str) -> bool {
+    ["x", "y", "z"]
+        .iter()
+        .any(|c| campo(l, &format!("{arg}.scale.{c}"), false) != 0x10000)
+}
+
+/// La caja del port ([`sim::objetos::Caja::new`]) del objeto `arg` con su posición, su giro y las
+/// esquinas `boxLo`, `boxHi` que dejó `Obj_SetBoxFromPoints` (la única que pone planos, siempre sin
+/// margen).
+fn caja_de(l: &Llamada, arg: &str) -> sim::objetos::Caja {
+    sim::objetos::Caja::new(
+        campo_unidades(l, &format!("{arg}.pos"), false),
+        campo_unidades(l, &format!("{arg}.rot"), false),
+        campo_sv(l, &format!("{arg}.boxLo"), false),
+        campo_sv(l, &format!("{arg}.boxHi"), false),
+    )
+}
+
+/// `Obj_SetBoxFromPoints`: los seis planos (las palabras que escribe en `obj.planes`), la esfera
+/// (`boundRadius`, `boundLocal`) y las esquinas ([`sim::objetos::Caja::new`]). Se llama siempre sin
+/// margen (`pad` −1), y se comprueba.
+#[test]
+fn obj_set_box_from_points() {
+    let (mut palabras, mut sin_cambio) = (0, 0);
+    let n = sin_nivel("Obj_SetBoxFromPoints", |corrida, l| {
+        assert_eq!(arg(l, "pad"), -1, "{corrida} llamada {}", l.n);
+        let (a, b) = (sv(bytes(l, "av", false), 0), sv(bytes(l, "bv", false), 0));
+        let c = caja_de(l, "obj");
+        let c = sim::objetos::Caja::new(c.pos, c.rot, a, b);
+        let ctx = format!(
+            "{corrida} Obj_SetBoxFromPoints({a:?}, {b:?}) llamada {}",
+            l.n
+        );
+        assert_eq!(campo(l, "obj.numPlanes", true), 6, "{ctx}");
+        assert_eq!(
+            campo(l, "obj.boundRadius", true),
+            i64::from(c.radio),
+            "{ctx}: radio"
+        );
+        assert_eq!(
+            campo_sv(l, "obj.boundLocal", true),
+            c.local,
+            "{ctx}: boundLocal"
+        );
+        assert_eq!(
+            (
+                campo_sv(l, "obj.boxLo", true),
+                campo_sv(l, "obj.boxHi", true)
+            ),
+            (c.lo, c.hi),
+            "{ctx}: esquinas"
+        );
+        // `BoxPlane`: flags, nx|ny, nz|d, insideMask, insideVal, nearMask, nearVal (7 palabras).
+        let base = dir(&l.antes["obj.planes"]);
+        let mem: BTreeMap<u32, u32> = l
+            .mem
+            .iter()
+            .filter_map(|m| {
+                let a = u32::from_str_radix(
+                    m.nombre.strip_prefix("ram:")?.split_whitespace().next()?,
+                    16,
+                )
+                .ok()?;
+                Some((a, m.despues.numero()? as u32))
+            })
+            .collect();
+        for (i, p) in c.planos.iter().enumerate() {
+            let w = |a: i16, b: i16| u32::from(a as u16) | (u32::from(b as u16) << 16);
+            let port = [
+                if p.suelo { 1 } else { 2 },
+                w(p.n[0], p.n[1]),
+                w(p.n[2], p.d),
+                u32::from(p.dentro.0),
+                u32::from(p.dentro.1),
+                u32::from(p.cerca.0),
+                u32::from(p.cerca.1),
+            ];
+            for (k, &v) in port.iter().enumerate() {
+                match mem.get(&(base + (i * 28 + k * 4) as u32)) {
+                    Some(&nat) => {
+                        assert_eq!(v, nat, "{ctx}: plano {i}, palabra {k}");
+                        palabras += 1;
+                    }
+                    None => sin_cambio += 1,
+                }
+            }
+        }
+    });
+    eprintln!(
+        "Obj_SetBoxFromPoints: {n} llamadas iguales ({palabras} palabras de planos, {sin_cambio} sin cambio)"
+    );
+}
+
+/// `Obj_PointsToLocal`: los tres puntos en el espacio del objeto ([`sim::objetos::Caja::a_local`]).
+#[test]
+fn obj_points_to_local() {
+    let n = sin_nivel("Obj_PointsToLocal", |corrida, l| {
+        let c = caja_de(l, "obj");
+        for (a, o) in [("a", "oa"), ("b", "ob"), ("c", "oc")] {
+            let p = sv(bytes(l, a, false), 0);
+            assert_eq!(
+                c.a_local(p),
+                sv(bytes(l, o, true), 0),
+                "{corrida} Obj_PointsToLocal({p:?}) en {:?} {:?} llamada {}",
+                c.pos,
+                c.rot,
+                l.n
+            );
+        }
+    });
+    eprintln!("Obj_PointsToLocal: {n} llamadas iguales");
+}
+
+/// `Obj_DirToLocal`: una dirección en el espacio del objeto ([`sim::objetos::Caja::dir_local`]).
+#[test]
+fn obj_dir_to_local() {
+    let n = sin_nivel("Obj_DirToLocal", |corrida, l| {
+        let c = caja_de(l, "obj");
+        let v = sv(bytes(l, "vec", false), 0);
+        assert_eq!(
+            c.dir_local(v),
+            sv(bytes(l, "out", true), 0),
+            "{corrida} Obj_DirToLocal({v:?}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Obj_DirToLocal: {n} llamadas iguales");
+}
+
+/// `Obj_TraceLine`: el segmento contra los planos de la caja ([`sim::objetos::Caja::segmento`]): si la
+/// corta y, entonces, la distancia, el punto, la normal (en el mundo) y las banderas del plano.
+#[test]
+fn obj_trace_line() {
+    let mut cortes = 0;
+    let n = sin_nivel("Obj_TraceLine", |corrida, l| {
+        assert_eq!(campo(l, "obj.numPlanes", false), 6);
+        assert!(
+            !escalado(l, "obj"),
+            "{corrida} llamada {}: objeto escalado",
+            l.n
+        );
+        let c = caja_de(l, "obj");
+        let (p0, p1) = (sv(bytes(l, "p0", false), 0), sv(bytes(l, "p1", false), 0));
+        let r = c.segmento(p0, p1);
+        let ctx = format!("{corrida} Obj_TraceLine({p0:?}, {p1:?}) llamada {}", l.n);
+        assert_eq!(r.is_some(), vuelve(l) != 0, "{ctx}");
+        if let Some(r) = r {
+            cortes += 1;
+            assert_eq!(r.dist, s32(bytes(l, "dist", true), 0), "{ctx}: distancia");
+            assert_eq!(r.punto, sv(bytes(l, "out", true), 0), "{ctx}: punto");
+            assert_eq!(r.normal, sv(bytes(l, "nrm", true), 0), "{ctx}: normal");
+            assert_eq!(
+                if r.suelo { 1 } else { 2 },
+                s32(bytes(l, "outflags", true), 0),
+                "{ctx}: banderas"
+            );
+        } else {
+            assert_eq!(s32(bytes(l, "dist", true), 0), 0x7FFF_FFFF, "{ctx}");
+        }
+    });
+    eprintln!("Obj_TraceLine: {n} llamadas iguales ({cortes} cortan)");
+}
+
+/// `Obj_Collide` (sin forzar: es el único modo con que se llama): el choque del cilindro de `obj` con
+/// la caja de `other` ([`sim::objetos::chocar_movil`]), con la velocidad en el mundo como la gira el
+/// original (con la guiñada para el jugador, con `obj.m` para el resto). Sin planos no hace nada.
+#[test]
+fn obj_collide() {
+    let (mut sin_planos, mut con_bits, mut escalados) = (0, 0, 0);
+    let n = sin_nivel("Obj_Collide", |corrida, l| {
+        assert_eq!(arg(l, "force"), 0);
+        let ctx = format!("{corrida} Obj_Collide llamada {} paso {}", l.n, l.paso);
+        if campo(l, "other.numPlanes", false) == 0 {
+            sin_planos += 1;
+            assert_eq!(vuelve(l), 0, "{ctx}");
+            return;
+        }
+        if escalado(l, "other") || escalado(l, "obj") {
+            escalados += 1;
+            return;
+        }
+        let caja = caja_de(l, "other");
+        let f = |c: &str| campo(l, &format!("obj.{c}"), false) as i32;
+        let mut vel = [
+            f("animStepX") + (f("vel.x") >> 16),
+            f("animStepY") + (f("vel.y") >> 16),
+            f("animStepZ") + (f("speed").wrapping_add(f("vel.z")) >> 16),
+        ]
+        .map(|v| v as i16);
+        if vel == [0; 3] {
+            let (p, q) = (
+                campo_unidades(l, "obj.pos", false),
+                campo_unidades(l, "obj.prevPos", false),
+            );
+            vel = std::array::from_fn(|k| p[k].wrapping_sub(q[k]));
+        } else {
+            let m = if f("flags") & 1 != 0 {
+                sim::gte::rot_yxz([0, f("rot.y") >> 16, f("rot.z") >> 16])
+            } else {
+                std::array::from_fn(|i| std::array::from_fn(|j| f(&format!("m.m[{i}][{j}]"))))
+            };
+            vel = sim::gte::girar(&m, vel).map(|v| v.clamp(-0x8000, 0x7FFF) as i16);
+        }
+        let mut m = sim::objetos::Movil {
+            pos: campo_fx(l, "obj.pos", false),
+            centro: campo_sv(l, "obj.bound", false),
+            radio_limites: f("boundRadius"),
+            radio_pared: f("wallRadius"),
+            altura: f("height") >> 16,
+            vel,
+            vel_y: f("vel.y"),
+            en_suelo: f("onGround") != 0,
+            sobre: f("rideFlags") & 1 != 0,
+        };
+        let t = sim::objetos::chocar_movil(&caja, &mut m);
+        let r = vuelve(l);
+        con_bits += usize::from(r != 0);
+        assert_eq!(i32::from(t.bits), r, "{ctx}: bits");
+        assert_eq!(m.pos, campo_fx(l, "obj.pos", true), "{ctx}: posición");
+        assert_eq!(m.vel_y, campo(l, "obj.vel.y", true) as i32, "{ctx}: vel.y");
+        assert_eq!(
+            m.en_suelo,
+            campo(l, "obj.onGround", true) != 0,
+            "{ctx}: en el suelo"
+        );
+        assert_eq!(
+            m.sobre,
+            campo(l, "obj.rideFlags", true) & 1 != 0,
+            "{ctx}: encima"
+        );
+        let subida = (campo(l, "obj.move.y", true) - campo(l, "obj.move.y", false)) as i32;
+        assert_eq!(t.subida, subida, "{ctx}: move.y");
+        if r & 2 != 0 {
+            assert_eq!(t.normal, sv(bytes(l, "outn", true), 0), "{ctx}: normal");
+        }
+    });
+    eprintln!(
+        "Obj_Collide: {n} llamadas ({sin_planos} sin planos, {escalados} con un objeto escalado, {con_bits} chocan)"
+    );
+}
+
+/// `Obj_TraceMove`: el tramo del paso del proyectil (`prevPos` → `pos`, en unidades con
+/// `inl_ToSV16`, [`sim::objetos::unidades`]) contra la caja de `other` con `Obj_TraceLine`
+/// ([`sim::objetos::Caja::segmento`]); sin planos o yendo encima, nada. Además, el port para las balas
+/// en las cajas con [`sim::objetos::Caja::corte_cara`] (divergencia «Los objetos del escenario»): se
+/// cuenta en cuántas llamadas da lo mismo (corta o no).
+#[test]
+fn obj_trace_move() {
+    let (mut sin_planos, mut cortan, mut corte_igual) = (0, 0, 0);
+    let n = sin_nivel("Obj_TraceMove", |corrida, l| {
+        let ctx = format!("{corrida} Obj_TraceMove llamada {} paso {}", l.n, l.paso);
+        let r = vuelve(l);
+        if campo(l, "other.numPlanes", false) == 0 || campo(l, "obj.rideFlags", false) & 1 != 0 {
+            sin_planos += 1;
+            assert_eq!(r, 0, "{ctx}");
+            return;
+        }
+        assert!(!escalado(l, "other"), "{ctx}: objeto escalado");
+        let caja = caja_de(l, "other");
+        let (a, b) = (
+            sim::objetos::unidades(campo_fx(l, "obj.prevPos", false)),
+            sim::objetos::unidades(campo_fx(l, "obj.pos", false)),
+        );
+        let s = caja.segmento(a, b);
+        assert_eq!(s.is_some(), r != 0, "{ctx}: {a:?} → {b:?}");
+        if let Some(s) = s {
+            cortan += 1;
+            assert_eq!(s.dist, s32(bytes(l, "dist", true), 0), "{ctx}: distancia");
+            assert_eq!(s.punto, sv(bytes(l, "out", true), 0), "{ctx}: punto");
+            assert_eq!(s.normal, sv(bytes(l, "normal", true), 0), "{ctx}: normal");
+        }
+        let c = caja.corte_cara(ancho(a), ancho(b));
+        corte_igual += usize::from(c.is_some() == (r != 0));
+    });
+    eprintln!(
+        "Obj_TraceMove: {n} llamadas iguales ({sin_planos} sin planos, {cortan} cortan; corte_cara da lo mismo en {corte_igual})"
+    );
+}
+
+/// `inl_ScaleDamage`: el daño según la clase de la pieza ([`sim::proyectil::escalar`]).
+#[test]
+fn inl_scale_damage() {
+    let mut clases = std::collections::BTreeSet::new();
+    let n = sin_nivel("inl_ScaleDamage", |corrida, l| {
+        let (d, z) = (arg(l, "dmg"), arg(l, "zone"));
+        clases.insert(z);
+        assert_eq!(
+            sim::proyectil::escalar(d, z),
+            vuelve(l),
+            "{corrida} inl_ScaleDamage({d}, {z}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("inl_ScaleDamage: {n} llamadas iguales (clases {clases:?})");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Piezas y esferas de los objetos (`obj_collide.c`).
+
+/// Las palabras de la RAM que cambió la llamada, por su dirección (la `ram:` del nombre de la línea
+/// `mem`).
+fn mem_por_dir(l: &Llamada) -> BTreeMap<u32, u32> {
+    l.mem
+        .iter()
+        .filter_map(|m| {
+            let i = m.nombre.find("ram:")?;
+            let h: String = m.nombre[i + 4..]
+                .chars()
+                .take_while(char::is_ascii_hexdigit)
+                .collect();
+            Some((
+                u32::from_str_radix(&h, 16).ok()?,
+                m.despues.numero()? as u32,
+            ))
+        })
+        .collect()
+}
+
+/// Cuántas piezas tiene el objeto `arg` y un campo de la pieza `i` antes de la llamada.
+fn piezas_de(l: &Llamada, arg: &str) -> usize {
+    if dir(&l.antes[&format!("{arg}.parts")]) == 0 {
+        return 0;
+    }
+    campo(l, &format!("{arg}.numParts"), false) as usize
+}
+
+fn pieza(l: &Llamada, arg: &str, i: usize, c: &str) -> i32 {
+    campo(l, &format!("{arg}.parts[{i}].{c}"), false) as i32
+}
+
+/// Las piezas del objeto `arg` como las ve [`sim::rayo::piezas`].
+fn piezas_rayo(l: &Llamada, arg: &str) -> Vec<sim::rayo::Pieza> {
+    (0..piezas_de(l, arg))
+        .map(|i| sim::rayo::Pieza {
+            pos: ["vx", "vy", "vz"].map(|c| pieza(l, arg, i, &format!("pos.{c}"))),
+            radio_sq: pieza(l, arg, i, "radiusSq"),
+            clase: pieza(l, arg, i, "kind"),
+        })
+        .collect()
+}
+
+/// `Obj_RayParts` y `Obj_RayPartsFromPrev`: la primera pieza por orden que corta la recta
+/// ([`sim::rayo::piezas`]). No se comparan `touched` de las piezas cortadas ni `partHitDepth`: el
+/// port no los lleva (el único que lee `touched` es `Player_OnDamage` con las `PART_HIT5`, que se
+/// marcan con `Obj_PartsTouch`, y `partHitDepth` no lo lee nadie).
+fn rayo_piezas(nombre: &str, pos: impl Fn(&Llamada) -> Vec3Fx, arg_obj: &str) {
+    let mut cortan = 0;
+    let n = sin_nivel(nombre, |corrida, l| {
+        let (p, d, max) = (pos(l), sv(bytes(l, "dir", false), 0), arg(l, "maxSq"));
+        let r = sim::rayo::piezas(p, d, max, &piezas_rayo(l, arg_obj));
+        let ctx = format!("{corrida} {nombre}({p:?}, {d:?}, {max}) llamada {}", l.n);
+        assert_eq!(r.is_some(), vuelve(l) != 0, "{ctx}");
+        if let Some(i) = r {
+            cortan += 1;
+            assert_eq!(i as i32, s32(bytes(l, "out", true), 0), "{ctx}: pieza");
+        }
+    });
+    eprintln!("{nombre}: {n} llamadas iguales ({cortan} cortan)");
+}
+
+#[test]
+fn obj_ray_parts() {
+    rayo_piezas("Obj_RayParts", |l| vec3(bytes(l, "pos", false), 0), "obj");
+}
+
+#[test]
+fn obj_ray_parts_from_prev() {
+    rayo_piezas(
+        "Obj_RayPartsFromPrev",
+        |l| campo_fx(l, "obj.prevPos", false),
+        "other",
+    );
+}
+
+/// `Obj_TraceSphere` y `Obj_TraceFromPrev`: la recta contra la esfera de límites del objeto y la
+/// distancia aproximada a su centro ([`sim::rayo::esfera`]).
+fn rayo_esfera(nombre: &str, pos: impl Fn(&Llamada) -> Vec3Fx, arg_obj: &str) {
+    let mut cortan = 0;
+    let n = sin_nivel(nombre, |corrida, l| {
+        let (p, d) = (pos(l), sv(bytes(l, "dir", false), 0));
+        let c = campo_sv(l, &format!("{arg_obj}.bound"), false);
+        let r = campo(l, &format!("{arg_obj}.boundRadius"), false) as i32;
+        let e = sim::rayo::esfera(p, c, r, d);
+        let ctx = format!(
+            "{corrida} {nombre}({p:?}, {c:?}, {r}, {d:?}) llamada {}",
+            l.n
+        );
+        assert_eq!(e.is_some(), vuelve(l) != 0, "{ctx}");
+        if let Some(e) = e {
+            cortan += 1;
+            if arg_dir(l, "dist") != 0 {
+                assert_eq!(e, s32(bytes(l, "dist", true), 0), "{ctx}: distancia");
+            }
+        }
+    });
+    eprintln!("{nombre}: {n} llamadas iguales ({cortan} cortan)");
+}
+
+#[test]
+fn obj_trace_sphere() {
+    rayo_esfera(
+        "Obj_TraceSphere",
+        |l| vec3(bytes(l, "pos", false), 0),
+        "obj",
+    );
+}
+
+#[test]
+fn obj_trace_from_prev() {
+    rayo_esfera(
+        "Obj_TraceFromPrev",
+        |l| campo_fx(l, "obj.prevPos", false),
+        "other",
+    );
+}
+
+/// `Obj_BoundsTouch`: si las esferas de límites se tocan ([`sim::objetos::se_tocan`]).
+#[test]
+fn obj_bounds_touch() {
+    let mut tocan = 0;
+    let n = sin_nivel("Obj_BoundsTouch", |corrida, l| {
+        let (a, b) = (
+            campo_sv(l, "obj.bound", false),
+            campo_sv(l, "other.bound", false),
+        );
+        let (ra, rb) = (
+            campo(l, "obj.boundRadius", false) as i32,
+            campo(l, "other.boundRadius", false) as i32,
+        );
+        let t = sim::objetos::se_tocan(a, ra, b, rb);
+        tocan += usize::from(t);
+        assert_eq!(
+            t,
+            vuelve(l) != 0,
+            "{corrida} Obj_BoundsTouch({a:?}, {ra}, {b:?}, {rb}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Obj_BoundsTouch: {n} llamadas iguales ({tocan} se tocan)");
+}
+
+/// `Obj_SetPartKinds`: la clase, el radio y el daño de las piezas de las zonas dadas
+/// ([`sim::armas::poner_piezas`], el del jugador; el de los soldados hace lo mismo con los de partida
+/// de su modelo), con las piezas del vector; se compara con las palabras que cambia (`kind` +0x8,
+/// `damage` +0x10, `radius` +0x34, `radiusSq` +0x38, de 0x48 bytes por pieza).
+#[test]
+fn obj_set_part_kinds() {
+    let (mut cambian, mut sin_piezas) = (0, 0);
+    let n = sin_nivel("Obj_SetPartKinds", |corrida, l| {
+        let np = piezas_de(l, "obj");
+        if np == 0 {
+            sin_piezas += 1;
+            assert!(l.mem.is_empty(), "{corrida} llamada {}", l.n);
+            return;
+        }
+        let (zonas, clase, radio, dano) = (
+            arg(l, "zoneMask"),
+            arg(l, "kind"),
+            arg(l, "newRadius"),
+            arg(l, "damage"),
+        );
+        let partes: Vec<sim::armas::ParteJugador> = (0..np)
+            .map(|i| sim::armas::ParteJugador {
+                clase: pieza(l, "obj", i, "baseKind"),
+                radio: pieza(l, "obj", i, "baseRadius"),
+                junta: 0,
+                offset: [0; 3],
+                zonas: pieza(l, "obj", i, "zoneMask"),
+                dano: pieza(l, "obj", i, "damage"),
+                dano_base: pieza(l, "obj", i, "baseDamage"),
+            })
+            .collect();
+        let antes: Vec<sim::armas::PiezaArma> = (0..np)
+            .map(|i| sim::armas::PiezaArma {
+                clase: pieza(l, "obj", i, "kind"),
+                radio: pieza(l, "obj", i, "radius"),
+                dano: pieza(l, "obj", i, "damage"),
+                dano_base: pieza(l, "obj", i, "baseDamage"),
+            })
+            .collect();
+        let mut port = antes.clone();
+        sim::armas::poner_piezas(&mut port, &partes, zonas, clase, radio, dano);
+        let mem = mem_por_dir(l);
+        let base = dir(&l.antes["obj.parts"]);
+        let ctx = format!(
+            "{corrida} Obj_SetPartKinds({zonas:#x}, {clase}, {radio}, {dano}) llamada {}",
+            l.n
+        );
+        let mut cambiadas = 0;
+        for (i, (p, a)) in port.iter().zip(&antes).enumerate() {
+            let rsq = |r: i32| r.wrapping_mul(r);
+            let a_sq = pieza(l, "obj", i, "radiusSq");
+            for (off, v, va) in [
+                (0x8, p.clase, a.clase),
+                (0x10, p.dano, a.dano),
+                (0x34, p.radio, a.radio),
+                (
+                    0x38,
+                    if p.radio != a.radio || radio != 0 && partes[i].zonas & zonas != 0 {
+                        rsq(p.radio)
+                    } else {
+                        a_sq
+                    },
+                    a_sq,
+                ),
+            ] {
+                let nat = mem
+                    .get(&(base + (i * 0x48 + off) as u32))
+                    .map_or(va, |&w| w as i32);
+                assert_eq!(v, nat, "{ctx}: pieza {i} +{off:#x}");
+                cambiadas += usize::from(v != va);
+            }
+        }
+        // Todo lo que cambió en la RAM es de esas palabras.
+        assert!(cambiadas <= mem.len(), "{ctx}");
+        cambian += usize::from(cambiadas > 0);
+    });
+    eprintln!(
+        "Obj_SetPartKinds: {n} llamadas iguales ({cambian} cambian piezas, {sin_piezas} sin piezas)"
+    );
+}

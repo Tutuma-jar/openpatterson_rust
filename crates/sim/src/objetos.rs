@@ -210,8 +210,10 @@ pub struct Caja {
     /// Las esquinas de la caja en el espacio del objeto (`boxLo`, `boxHi`).
     pub lo: [i16; 3],
     pub hi: [i16; 3],
-    /// La esfera de límites: centro en el mundo y radio.
+    /// La esfera de límites: centro en el mundo y radio, y el centro en el espacio del objeto
+    /// (`boundLocal`).
     pub centro: [i16; 3],
+    pub local: [i16; 3],
     pub radio: i32,
     pub planos: [Plano; 6],
     /// El objeto del escenario ([`crate::escenario::Escenario::objetos`]) de quien es: entonces solo
@@ -254,6 +256,7 @@ impl Caja {
             lo: a,
             hi: b,
             centro: std::array::from_fn(|k| (i32::from(pos[k]) + c[k]) as i16),
+            local,
             radio,
             planos,
             objeto: None,
@@ -326,8 +329,13 @@ impl Caja {
         d2 < i64::from(r) * i64::from(r)
     }
 
+    /// Una dirección del mundo en el espacio del objeto (`Obj_DirToLocal`).
+    pub fn dir_local(&self, v: [i16; 3]) -> [i16; 3] {
+        girar(&self.al_objeto, v).map(|c| c as i16)
+    }
+
     /// Un punto del mundo en el espacio del objeto (`Obj_PointsToLocal`).
-    pub(crate) fn a_local(&self, p: [i16; 3]) -> [i16; 3] {
+    pub fn a_local(&self, p: [i16; 3]) -> [i16; 3] {
         let r: [i16; 3] =
             std::array::from_fn(|k| (i32::from(p[k]) - i32::from(self.pos[k])) as i16);
         girar(&self.al_objeto, r).map(|c| c as i16)
@@ -345,7 +353,7 @@ fn girar32(m: &Matriz, v: [i32; 3]) -> [i64; 3] {
 }
 
 /// Parte entera de una posición, recortada a 16 bits.
-pub(crate) fn unidades(p: Vec3Fx) -> [i16; 3] {
+pub fn unidades(p: Vec3Fx) -> [i16; 3] {
     [p.x, p.y, p.z].map(|c| (c.0 >> 16) as i16)
 }
 
@@ -432,7 +440,7 @@ pub fn chocar_movil(caja: &Caja, m: &mut Movil) -> Toque {
     let pies = caja.a_local([m.centro[0], y, m.centro[2]]);
     let cabeza = caja.a_local([m.centro[0], y.wrapping_sub(m.altura as i16), m.centro[2]]);
     let c = caja.a_local(m.centro);
-    let vel = girar(&caja.al_objeto, m.vel).map(|v| v as i16);
+    let vel = caja.dir_local(m.vel);
     if m.sobre {
         return t;
     }
