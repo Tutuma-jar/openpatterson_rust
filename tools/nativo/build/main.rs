@@ -10,6 +10,8 @@
 //!    funciones del SDK, al arnés en Rust; y escribe la tabla de funciones (dirección de MIPS -> la del x86);
 //! 6. lo junta todo en una biblioteca estática que enlaza Rust.
 
+#[path = "generador.rs"]
+mod generador;
 #[path = "parches.rs"]
 mod parches;
 #[path = "simbolos.rs"]
@@ -47,6 +49,10 @@ const CFLAGS: &[&str] = &[
     "-fno-strict-aliasing",
     "-fno-omit-frame-pointer",
     "-fno-delete-null-pointer-checks",
+    // Locales sin iniciar a cero: el C de m2c lee alguna (Trigger_InCylinder lee `dx` antes de darle valor) y clang
+    // toma esa lectura por inalcanzable y borra el cuerpo de la función (fase N2, UBSAN.md). En la consola el valor
+    // es el que quede en el registro; con las dos ramas iguales da lo mismo.
+    "-ftrivial-auto-var-init=zero",
     // Coma flotante de precisión simple exacta (la de la consola es software IEEE): SSE, no x87.
     "-msse2",
     "-mfpmath=sse",
@@ -63,10 +69,25 @@ const CFLAGS: &[&str] = &[
     "-Wno-error=implicit-int",
 ];
 
+/// Pila de los hilos del script: el JSON del AST de clang es profundo y serde_json lo lee y lo suelta con recursión
+/// (con la pila de 1 MB del hilo principal de Windows el script llegó a caer con 0xC0000409).
+const PILA: usize = 256 << 20;
+
 fn main() {
+    std::thread::Builder::new()
+        .stack_size(PILA)
+        .spawn(principal)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn principal() {
     println!("cargo::rustc-check-cfg=cfg(sin_decomp)");
     println!("cargo::rerun-if-env-changed=OPENPATTERSON_DECOMP");
     println!("cargo::rerun-if-env-changed=NATIVO_CLANG");
+    println!("cargo::rerun-if-env-changed=NATIVO_MODO");
+    println!("cargo::rustc-check-cfg=cfg(modo_normal, modo_limpio, modo_ubsan)");
     for dir in ["build", "parches", "include", "c"] {
         println!("cargo::rerun-if-changed={dir}");
     }
@@ -103,15 +124,157 @@ fn main() {
     flags.push("-include".into());
     flags.push(raiz.join("include/nativo.h").display().to_string());
 
+    // Opciones del C del juego según el modo (README, «Modos»): el registro de llamadas y los vectores necesitan
+    // -finstrument-functions; -fno-inline deja cada función con su propio marco (para leer sus argumentos).
+    let modo = env::var("NATIVO_MODO").unwrap_or_default();
+    let mut flags_juego: Vec<String> = Vec::new();
+    match modo.as_str() {
+        "" => flags_juego
+            .extend(["-finstrument-functions-after-inlining", "-fno-inline"].map(String::from)),
+        "limpio" => {}
+        "ubsan" => flags_juego.extend(
+            [
+                "-finstrument-functions-after-inlining",
+                "-fno-inline",
+                "-fsanitize=undefined",
+                "-fsanitize=signed-integer-overflow",
+                "-fsanitize-recover=all",
+                "-fno-sanitize=function",
+                // Leer por un puntero nulo es legal en la consola (memoria baja) y el arnés lo atiende y lo cuenta
+                // (--bajas); con este chequeo clang da por inalcanzable lo que sigue al aviso (UBSAN.md).
+                "-fno-sanitize=null",
+            ]
+            .map(String::from),
+        ),
+        m => panic!("NATIVO_MODO desconocido: {m} (vacío, limpio o ubsan)"),
+    }
+    println!(
+        "cargo::rustc-cfg=modo_{}",
+        if modo.is_empty() { "normal" } else { &modo }
+    );
+    // Opciones de más para el C del juego, para depurar (no se usan en ninguna prueba).
+    println!("cargo::rerun-if-env-changed=NATIVO_CFLAGS");
+    if let Ok(x) = env::var("NATIVO_CFLAGS") {
+        flags_juego.extend(x.split_whitespace().map(String::from));
+    }
+
     // 3 y 4. Compilación (en paralelo).
     let obj = out.join("obj");
     let _ = fs::remove_dir_all(&obj);
     fs::create_dir_all(&obj).unwrap();
     let simbolos = simbolos::Simbolos::leer(&decomp);
+
+    // Generadores desde clang (build/generador.rs): disposiciones, typedef y globales de game.h.
+    let gdir = out.join("gen");
+    let _ = fs::remove_dir_all(&gdir);
+    fs::create_dir_all(&gdir).unwrap();
+    let cab = gdir.join("cabecera.c");
+    fs::write(&cab, "#include \"game.h\"\n").unwrap();
+    let inc_level = format!("-I{}", c.join("src/level").display());
+    let con = |extra: &[&str], f: &Path| -> Vec<String> {
+        let mut a = flags.clone();
+        a.push(inc_level.clone());
+        a.extend(extra.iter().map(|s| s.to_string()));
+        a.push(f.display().to_string());
+        a
+    };
+    let disp_nativo =
+        generador::leer_disposiciones(&String::from_utf8_lossy(&generador::clang_salida(
+            &clang,
+            &con(
+                &["-Xclang", "-fdump-record-layouts-complete", "-fsyntax-only"],
+                &cab,
+            ),
+        )));
+    let (typedefs, globales_cab) = generador::leer_ast_cabecera(&generador::clang_salida(
+        &clang,
+        &con(&["-Xclang", "-ast-dump=json", "-fsyntax-only"], &cab),
+    ));
+    // La consola: mipsel sobre el decomp sin parchear y sin las cabeceras del nativo.
+    let cab_psx = gdir.join("cabecera_psx.c");
+    fs::write(&cab_psx, "#include \"game.h\"\n").unwrap();
+    let disp_consola =
+        generador::leer_disposiciones(&String::from_utf8_lossy(&generador::clang_salida(
+            &clang,
+            &[
+                "--target=mipsel-unknown-unknown-elf".to_string(),
+                "-DPORTABLE".into(),
+                "-std=gnu89".into(),
+                "-ffreestanding".into(),
+                "-nostdinc".into(),
+                "-w".into(),
+                format!("-I{}", decomp.join("include").display()),
+                format!("-I{}", decomp.join("src/level").display()),
+                "-Xclang".into(),
+                "-fdump-record-layouts-complete".into(),
+                "-fsyntax-only".into(),
+                cab_psx.display().to_string(),
+            ],
+        )));
+    let (informe, dif) = generador::comparar(&disp_nativo, &disp_consola);
+    fs::write(gdir.join("disposicion.txt"), &informe).unwrap();
+    if dif > 0 {
+        println!(
+            "cargo::warning={dif} diferencias de disposición entre el nativo y la consola: {}",
+            gdir.join("disposicion.txt").display()
+        );
+    }
+    let tipos = generador::Tipos::nuevo(typedefs, disp_nativo);
+    // Globales con dirección en el disco; las tablas sin tamaño, hasta el símbolo siguiente.
+    let mut globales = Vec::new();
+    for g in &globales_cab {
+        if g.nombre.starts_with("nat_") {
+            continue;
+        }
+        let simbolos::Clase::Dato(dir) = simbolos.clasificar(&g.nombre) else {
+            continue;
+        };
+        let t = tipos.tipo(&g.tipo);
+        let cuenta = match &t {
+            generador::Tipo::Void | generador::Tipo::FnPtr => continue,
+            generador::Tipo::Tabla(e, d) => match d.first().copied().flatten() {
+                Some(n) => n,
+                None => {
+                    let te = tipos.tam(e).max(1);
+                    simbolos
+                        .siguiente(dir)
+                        .map_or(1, |s| ((s - dir) / te).max(1))
+                }
+            },
+            _ => 1,
+        };
+        globales.push((g.nombre.clone(), t, cuenta));
+    }
+    let mut tipos_c = generador::escribir_tipos(&tipos, &globales, true);
+    tipos_c.push_str(&generador::escribir_clases_ctl(
+        &fs::read_to_string(c.join("src/level/level.h")).unwrap(),
+    ));
+    // Los datos con nombre del decomp (config/symbols*.txt), para nombrar lo que no está declarado en game.h.
+    tipos_c.push_str(
+        "
+const NatSimbolo nat_simbolos[] = {
+",
+    );
+    let datos = simbolos.datos();
+    for (d, n) in &datos {
+        tipos_c.push_str(&format!(
+            "    {{ \"{n}\", 0x{d:08X}u }},
+"
+        ));
+    }
+    tipos_c.push_str(&format!(
+        "}};
+const int nat_num_simbolos = {};
+",
+        datos.len()
+    ));
+    fs::write(gdir.join("tipos.c"), tipos_c).unwrap();
+
     let mut trabajos: Vec<(PathBuf, PathBuf, Vec<String>)> = Vec::new();
+    let mut unidades_gen: Vec<(String, String)> = Vec::new();
     for f in &fuentes {
         let src = c.join(f);
-        let mut extra = Vec::new();
+        let mut extra: Vec<String> = Vec::new();
         if f.starts_with("src/level/") {
             extra.push(format!("-I{}", c.join("src/level").display()));
         }
@@ -127,7 +290,57 @@ fn main() {
             src
         };
         let o = obj.join(format!("{}.obj", nombre_obj(f)));
+        extra.extend(flags_juego.iter().cloned());
+        unidades_gen.push((nombre_obj(f), f.clone()));
         trabajos.push((src, o, extra));
+    }
+    // Firmas de las funciones de cada unidad (AST de clang, en paralelo) y su tabla al final de la copia.
+    let raiz_c = c.display().to_string().replace('\\', "/");
+    en_paralelo(trabajos.len(), |i| {
+        let (src, _, extra) = &trabajos[i];
+        let mut a = flags.clone();
+        a.extend(extra.iter().filter(|x| x.starts_with("-I")).cloned());
+        a.extend(["-Xclang", "-ast-dump=json", "-fsyntax-only"].map(String::from));
+        a.push(src.display().to_string());
+        let json = generador::clang_salida(&clang, &a);
+        let mut fs_ = generador::leer_ast_unidad(&json, &tipos, &raiz_c);
+        if fs_.is_empty() {
+            // El asm traducido (ya preprocesado, sin líneas): todas las funciones del archivo, con línea 0.
+            fs_ = generador::leer_ast_unidad_suelta(
+                &json,
+                &tipos,
+                &src.display().to_string().replace('\\', "/"),
+            );
+            for f in &mut fs_ {
+                f.archivo = unidades_gen[i].1.clone();
+                f.linea = 0;
+            }
+        }
+        let mut texto = fs::read_to_string(src).unwrap();
+        texto.push_str(&generador::escribir_funciones(&unidades_gen[i].0, &fs_));
+        fs::write(src, texto).unwrap();
+    });
+    let mut fun_c = String::from(
+        "/* Generado por build/generador.rs: las tablas de funciones de cada unidad. */\n#include \"gen.h\"\n",
+    );
+    for (id, _) in &unidades_gen {
+        fun_c.push_str(&format!("extern const NatFnUnidad nat_fns_{id}[];\n"));
+    }
+    fun_c.push_str("const NatUnidad nat_unidades[] = {\n");
+    for (id, f) in &unidades_gen {
+        fun_c.push_str(&format!("    {{ nat_fns_{id}, \"{f}\" }},\n"));
+    }
+    fun_c.push_str(&format!(
+        "}};\nconst int nat_num_unidades = {};\n",
+        unidades_gen.len()
+    ));
+    fs::write(gdir.join("funciones.c"), fun_c).unwrap();
+    for n in ["tipos", "funciones"] {
+        trabajos.push((
+            gdir.join(format!("{n}.c")),
+            obj.join(format!("gen_{n}.obj")),
+            vec![inc_level.clone()],
+        ));
     }
     // El C propio del arnés.
     for e in fs::read_dir(raiz.join("c")).unwrap() {
@@ -283,6 +496,11 @@ fn main() {
     println!("cargo::rustc-link-arg-bins=/DYNAMICBASE:NO");
     println!("cargo::rustc-link-arg-bins=/FIXED");
     println!("cargo::rustc-link-arg-bins=/STACK:16777216");
+    // clang pide su runtime de UBSan, que no existe para i686-pc-windows-msvc: los manejadores están en c/ubsan.c.
+    if modo == "ubsan" {
+        println!("cargo::rustc-link-arg-bins=/NODEFAULTLIB:clang_rt.ubsan_standalone.lib");
+        println!("cargo::rustc-link-arg-bins=/NODEFAULTLIB:clang_rt.ubsan_standalone_cxx.lib");
+    }
     // Mapa de símbolos, para traducir a función una dirección del registro de excepciones.
     println!(
         "cargo::rustc-link-arg-bins=/MAP:{}",
@@ -373,6 +591,30 @@ fn preprocesar(clang: &Path, flags: &[String], extra: &[String], src: &Path, dst
             .arg("-o")
             .arg(dst),
     );
+}
+
+/// Corre `f(i)` para i en 0..n, repartido entre los núcleos.
+fn en_paralelo(n: usize, f: impl Fn(usize) + Sync) {
+    let hilos = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let siguiente = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..hilos {
+            std::thread::Builder::new()
+                .stack_size(PILA / 4)
+                .spawn_scoped(s, || {
+                    loop {
+                        let i = siguiente.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if i >= n {
+                            break;
+                        }
+                        f(i);
+                    }
+                })
+                .unwrap();
+        }
+    });
 }
 
 fn compilar_todo(clang: &Path, flags: &[String], trabajos: &[(PathBuf, PathBuf, Vec<String>)]) {

@@ -1,0 +1,806 @@
+//! Registro de llamadas y vectores por función, con los ganchos de `-finstrument-functions` (`c/llamadas.c`).
+//!
+//! - **Registro** (`--llamadas`): cuántas veces entra cada función del juego en cada paso (de un fin de fotograma al
+//!   siguiente) y la cobertura total. Apagado, el gancho vuelve enseguida; ni encendido ni apagado toca el estado del
+//!   juego, así que la traza no cambia (prueba `tests/nivel_1_1.rs`).
+//! - **Vectores** (`--vectores lista`): de cada función de la lista, hasta N llamadas distintas (por sus argumentos y
+//!   lo que apuntan). De cada una: los argumentos, leídos del marco con la firma generada por clang; las estructuras
+//!   apuntadas, campo a campo; lo que cambió en la memoria del juego (RAM y scratchpad), nombrado «objeto/campo»; y el
+//!   valor devuelto, que se ve con un trampolín puesto en la dirección de vuelta. Las funciones del SDK que se
+//!   interpretan desde el disco pasan por `sdk_entra`/`sdk_sale` (argumentos a0-a3 y v0).
+//!
+//! El programa es de un hilo: el estado vive en un `static mut` y solo se toca desde los ganchos y el fin de fotograma.
+
+use crate::mem;
+use crate::tablas::{self, Catalogo};
+use crate::traza::{self, Objetos};
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::PathBuf;
+
+struct Registro {
+    salida: BufWriter<File>,
+    cuentas: Vec<u32>,
+    tocadas: Vec<u32>,
+}
+
+struct Pendiente {
+    id: usize,
+    /// Número de la llamada capturada (1, 2...).
+    n: u32,
+    /// Lo apuntado por los argumentos antes de la llamada (para dar después solo lo que cambia).
+    apuntado: Vec<String>,
+    ret: u32,
+    tick: i32,
+    args: Vec<(String, String, u32)>,
+    ram: Vec<u8>,
+    scratch: Vec<u8>,
+    texto: String,
+    sdk: bool,
+}
+
+struct Vectores {
+    objetivo: HashSet<usize>,
+    max: u32,
+    hechos: HashMap<usize, u32>,
+    vistos: HashMap<usize, HashSet<u64>>,
+    dir: PathBuf,
+    archivos: HashMap<usize, BufWriter<File>>,
+    pila: Vec<Pendiente>,
+}
+
+struct Estado {
+    /// Dirección de la función - base -> id + 1 (0: no es una función conocida).
+    tabla: Vec<u32>,
+    base: u32,
+    /// (dirección, id) de cada función, ordenadas: para saber en qué función cae una dirección de vuelta.
+    inicios: Vec<(u32, usize)>,
+    registro: Option<Registro>,
+    total: Vec<u64>,
+    primer_paso: Vec<i32>,
+    vectores: Option<Vectores>,
+    cobertura: Option<PathBuf>,
+    dentro: bool,
+}
+
+static mut ESTADO: Option<Estado> = None;
+
+fn estado() -> Option<&'static mut Estado> {
+    unsafe { (&raw mut ESTADO).as_mut().and_then(Option::as_mut) }
+}
+
+unsafe extern "C" {
+    fn nat_tick() -> i32;
+    fn nat_trampolin();
+}
+
+/// Prepara los ganchos. `llamadas`: archivo del registro por paso; `cobertura`: resumen final; `vectores`: (lista de
+/// nombres, máximo por función, carpeta).
+pub fn iniciar(
+    llamadas: Option<PathBuf>,
+    cobertura: Option<PathBuf>,
+    vectores: Option<(Vec<String>, u32, PathBuf)>,
+) {
+    if llamadas.is_none() && cobertura.is_none() && vectores.is_none() {
+        return;
+    }
+    let cat = tablas::cat();
+    let base = cat.funciones.iter().map(|f| f.dir).min().unwrap_or(0);
+    let fin = cat.funciones.iter().map(|f| f.dir).max().unwrap_or(0);
+    let mut tabla = vec![0u32; (fin - base + 1) as usize];
+    for (&d, &i) in &cat.por_dir {
+        tabla[(d - base) as usize] = i as u32 + 1;
+    }
+    let n = cat.funciones.len();
+    let mut inicios: Vec<(u32, usize)> = cat.por_dir.iter().map(|(&d, &i)| (d, i)).collect();
+    inicios.sort();
+    let registro = llamadas.map(|p| {
+        let f = File::create(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        Registro {
+            salida: BufWriter::new(f),
+            cuentas: vec![0; n],
+            tocadas: Vec::new(),
+        }
+    });
+    let vectores = vectores.map(|(nombres, max, dir)| {
+        let _ = std::fs::create_dir_all(&dir);
+        let mut objetivo = HashSet::new();
+        for nom in &nombres {
+            let mut hay = false;
+            for (i, f) in cat.funciones.iter().enumerate() {
+                if &f.nombre == nom || f.nombre.strip_prefix("psx_") == Some(nom.as_str()) {
+                    objetivo.insert(i);
+                    hay = true;
+                }
+            }
+            if !hay {
+                crate::registro::apunta(&format!("vectores: {nom} no está en las tablas"));
+            }
+        }
+        Vectores {
+            objetivo,
+            max,
+            hechos: HashMap::new(),
+            vistos: HashMap::new(),
+            dir,
+            archivos: HashMap::new(),
+            pila: Vec::new(),
+        }
+    });
+    unsafe {
+        drop(std::ptr::replace(
+            &raw mut ESTADO,
+            Some(Estado {
+                tabla,
+                base,
+                inicios,
+                registro,
+                total: vec![0; n],
+                primer_paso: vec![-1; n],
+                vectores,
+                cobertura,
+                dentro: false,
+            }),
+        ));
+    }
+}
+
+/// Cuenta una entrada en la función `id` (registro y cobertura).
+fn contar(e: &mut Estado, id: usize) {
+    e.total[id] += 1;
+    if e.primer_paso[id] < 0 {
+        e.primer_paso[id] = unsafe { nat_tick() };
+    }
+    if let Some(r) = e.registro.as_mut() {
+        if r.cuentas[id] == 0 {
+            r.tocadas.push(id as u32);
+        }
+        r.cuentas[id] += 1;
+    }
+}
+
+fn id_de(e: &Estado, f: u32) -> Option<usize> {
+    match e.tabla.get(f.wrapping_sub(e.base) as usize) {
+        Some(&id) if id > 0 => Some(id as usize - 1),
+        _ => None,
+    }
+}
+
+/// Gancho de entrada (`__cyg_profile_func_enter`): `marco` es el ebp de la función.
+#[unsafe(no_mangle)]
+pub extern "C" fn nat_entra(f: u32, sitio: u32, marco: *mut u32) {
+    let Some(e) = estado() else { return };
+    let Some(id) = id_de(e, f) else { return };
+    contar(e, id);
+    if e.dentro {
+        return;
+    }
+    if let Some(v) = e.vectores.as_mut()
+        && v.objetivo.contains(&id)
+        && v.hechos.get(&id).copied().unwrap_or(0) < v.max
+    {
+        e.dentro = true;
+        captura_entra(id, marco, sitio);
+        e.dentro = false;
+    }
+}
+
+/// Lee los argumentos del marco según la firma (`ret a:t b:t...`, `include/gen.h`).
+fn argumentos(firma: &str, mut leer: impl FnMut(u32) -> u32) -> Vec<(String, String, u32)> {
+    let mut partes = firma.split_whitespace();
+    let ret = partes.next().unwrap_or("v");
+    let mut slot = 0;
+    let mut r = Vec::new();
+    // Estructura de más de 8 bytes devuelta por valor: puntero oculto delante.
+    if let Some(t) = ret.strip_prefix("r.")
+        && t.rsplit('.')
+            .next()
+            .and_then(|n| n.parse::<u32>().ok())
+            .unwrap_or(0)
+            > 8
+    {
+        r.push(("(vuelta)".into(), "p".into(), leer(slot)));
+        slot += 1;
+    }
+    for p in partes {
+        let (n, t) = p.split_once(':').unwrap_or((p, "u32"));
+        let palabras = match t {
+            "s64" | "u64" | "f64" => 2,
+            _ if t.starts_with("r.") => t
+                .rsplit('.')
+                .next()
+                .and_then(|n| n.parse::<u32>().ok())
+                .unwrap_or(4)
+                .div_ceil(4),
+            _ => 1,
+        };
+        r.push((n.to_string(), t.to_string(), leer(slot)));
+        slot += palabras;
+    }
+    r
+}
+
+#[repr(C)]
+struct InfoMemoria {
+    base: u32,
+    base_reserva: u32,
+    prot_reserva: u32,
+    tam: u32,
+    estado: u32,
+    prot: u32,
+    tipo: u32,
+}
+
+unsafe extern "system" {
+    fn VirtualQuery(dir: *const u8, info: *mut InfoMemoria, tam: usize) -> usize;
+}
+
+/// Si se pueden leer `tam` bytes en `dir` sin fallar.
+pub fn legible(dir: u32, tam: u32) -> bool {
+    if dir < 0x10000 {
+        return false;
+    }
+    let mut i = InfoMemoria {
+        base: 0,
+        base_reserva: 0,
+        prot_reserva: 0,
+        tam: 0,
+        estado: 0,
+        prot: 0,
+        tipo: 0,
+    };
+    let n = unsafe {
+        VirtualQuery(
+            dir as usize as *const u8,
+            &mut i,
+            std::mem::size_of::<InfoMemoria>(),
+        )
+    };
+    n != 0
+        && i.estado == 0x1000
+        && (i.prot & 0x66) != 0
+        && (i.prot & 0x101) == 0
+        && dir.wrapping_add(tam) <= i.base.wrapping_add(i.tam)
+}
+
+/// Las estructuras a las que apunta un argumento, campo a campo.
+fn apuntada(cat: &Catalogo, objs: &Objetos, nombre: &str, tipo: &str, v: u32, out: &mut String) {
+    let Some(t) = tipo.strip_prefix("p.") else {
+        return;
+    };
+    let Some(&ti) = cat.por_nombre.get(t) else {
+        return;
+    };
+    let tam = cat.tipos[ti].tam;
+    if v == 0 || !legible(v, tam) {
+        return;
+    }
+    let fmt = |x: u32| objs.puntero(cat, x);
+    for (n, c, off) in hojas_con_offsets(cat, ti) {
+        let val = tablas::texto(c.0, v + off, c.1, c.2, &fmt);
+        let _ = writeln!(out, "  *{nombre}.{n}={val}");
+    }
+}
+
+/// (nombre, (base, bit, bits), desplazamiento) de cada hoja de una estructura.
+fn hojas_con_offsets(cat: &Catalogo, t: usize) -> Vec<(String, (i32, u32, u32), u32)> {
+    let mut r = Vec::new();
+    fn rec(
+        cat: &Catalogo,
+        t: usize,
+        base: u32,
+        pre: &str,
+        r: &mut Vec<(String, (i32, u32, u32), u32)>,
+    ) {
+        for c in &cat.tipos[t].campos {
+            if c.alias {
+                continue;
+            }
+            for i in 0..c.cuenta() {
+                let n = traza::unir(pre, &c.nombre(i));
+                let off = base + c.off + i * c.tam;
+                if c.base == tablas::REG {
+                    if c.sub >= 0 {
+                        rec(cat, c.sub as usize, off, &n, r);
+                    }
+                } else if c.base != tablas::VOID {
+                    r.push((n, (c.base, c.bit, c.bits), off));
+                }
+            }
+        }
+    }
+    rec(cat, t, 0, "", &mut r);
+    r
+}
+
+fn hash(datos: &[u32]) -> u64 {
+    // FNV-1a.
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for d in datos {
+        for b in d.to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    h
+}
+
+fn foto() -> (Vec<u8>, Vec<u8>) {
+    let ram = mem::ram().to_vec();
+    let scr =
+        unsafe { std::slice::from_raw_parts(mem::SCRATCH as usize as *const u8, 0x400) }.to_vec();
+    (ram, scr)
+}
+
+/// Entrada en una función de la lista: argumentos, variedad y foto de la memoria.
+fn captura_entra(id: usize, marco: *mut u32, sitio: u32) {
+    let cat = tablas::cat();
+    let f = &cat.funciones[id];
+    let args = argumentos(&f.firma, |s| unsafe { *marco.add(2 + s as usize) });
+    if !empieza(id, args, false) {
+        return;
+    }
+    // Quién llama: la función que contiene la dirección de vuelta.
+    let desde = estado()
+        .and_then(|e| {
+            let i = e.inicios.partition_point(|x| x.0 <= sitio);
+            (i > 0).then(|| e.inicios[i - 1].1)
+        })
+        .map_or("?".to_string(), |k| cat.funciones[k].nombre.clone());
+    let Some(v) = estado().and_then(|e| e.vectores.as_mut()) else {
+        return;
+    };
+    let p = v.pila.last_mut().unwrap();
+    p.texto.insert_str(
+        0,
+        &format!(
+            "  desde {desde}
+"
+        ),
+    );
+    unsafe {
+        p.ret = *marco.add(1);
+        *marco.add(1) = nat_trampolin as *const () as usize as u32;
+    }
+}
+
+/// Decide si se captura esta llamada (variedad) y, si sí, apila su foto. Devuelve si se capturó.
+fn empieza(id: usize, args: Vec<(String, String, u32)>, sdk: bool) -> bool {
+    let cat = tablas::cat();
+    let Some(v) = estado().and_then(|e| e.vectores.as_mut()) else {
+        return false;
+    };
+    // Variedad: los valores de los argumentos y los bytes de lo que apuntan.
+    let mut clave: Vec<u32> = args.iter().map(|a| a.2).collect();
+    for (_, t, x) in &args {
+        if let Some(n) = t.strip_prefix("p.")
+            && let Some(&ti) = cat.por_nombre.get(n)
+        {
+            let tam = cat.tipos[ti].tam;
+            if *x != 0 && legible(*x, tam) {
+                for k in (0..tam).step_by(4) {
+                    clave.push(mem::r32(*x + k));
+                }
+            }
+        }
+    }
+    if !v.vistos.entry(id).or_default().insert(hash(&clave)) {
+        return false;
+    }
+    let n = {
+        let h = v.hechos.entry(id).or_default();
+        *h += 1;
+        *h
+    };
+    let objs = Objetos::de_ahora(cat);
+    let mut texto = String::new();
+    for (n, t, x) in &args {
+        let val = match t.as_str() {
+            "p" | "fp" | "u32" => objs.puntero(cat, *x),
+            _ if t.starts_with("p.") => objs.puntero(cat, *x),
+            "s8" => format!("{}", *x as i8),
+            "u8" => format!("{}", *x as u8),
+            "s16" => format!("{}", *x as i16),
+            "u16" => format!("{}", *x as u16),
+            "s32" => format!("{}", *x as i32),
+            "f32" => format!("{}", f32::from_bits(*x)),
+            _ => format!("0x{x:08X}"),
+        };
+        let _ = writeln!(texto, "  arg {n}:{t}={val}");
+    }
+    let mut ap = String::new();
+    for (n, t, x) in &args {
+        apuntada(cat, &objs, n, t, *x, &mut ap);
+    }
+    texto.push_str(&ap);
+    let (ram, scratch) = foto();
+    v.pila.push(Pendiente {
+        id,
+        n,
+        apuntado: ap.lines().map(String::from).collect(),
+        ret: 0,
+        tick: unsafe { nat_tick() },
+        args,
+        ram,
+        scratch,
+        texto,
+        sdk,
+    });
+    true
+}
+
+/// Vuelta de una función capturada (desde `nat_trampolin`): devuelve la dirección de vuelta original.
+#[unsafe(no_mangle)]
+pub extern "C" fn nat_vuelta(eax: u32, edx: u32) -> u32 {
+    let e = estado().unwrap();
+    let antes = e.dentro;
+    e.dentro = true;
+    let p = e.vectores.as_mut().unwrap().pila.pop().unwrap();
+    let ret = p.ret;
+    termina(p, eax, edx);
+    e.dentro = antes;
+    ret
+}
+
+/// La parte común de la vuelta: valor devuelto, estructuras apuntadas después y diferencias de memoria.
+fn termina(p: Pendiente, eax: u32, edx: u32) {
+    let cat = tablas::cat();
+    let f = &cat.funciones[p.id];
+    let objs = Objetos::de_ahora(cat);
+    let mut t = String::new();
+    let _ = writeln!(t, "llamada {} paso={}", p.n, p.tick);
+    t.push_str(&p.texto);
+    let ret = f
+        .firma
+        .split_whitespace()
+        .next()
+        .unwrap_or(if p.sdk { "u32" } else { "v" });
+    let ret = if p.sdk { "u32" } else { ret };
+    let val = match ret {
+        "v" => None,
+        "s8" => Some(format!("{}", eax as i8)),
+        "u8" => Some(format!("{}", eax as u8)),
+        "s16" => Some(format!("{}", eax as i16)),
+        "u16" => Some(format!("{}", eax as u16)),
+        "s32" => Some(format!("{}", eax as i32)),
+        "u32" => Some(format!("{eax} (0x{eax:08X})")),
+        "s64" | "u64" => Some(format!("{}", (eax as u64 | ((edx as u64) << 32)) as i64)),
+        "f32" | "f64" => Some("(coma flotante en st0: no se captura)".into()),
+        _ if ret.starts_with('p') || ret == "fp" => Some(objs.puntero(cat, eax)),
+        _ => Some(format!("eax=0x{eax:08X} edx=0x{edx:08X}")),
+    };
+    if let Some(v) = val {
+        let _ = writeln!(t, "  vuelve={v}");
+    }
+    // Lo apuntado, después.
+    let mut despues = String::new();
+    for (n, ty, x) in &p.args {
+        apuntada(cat, &objs, n, ty, *x, &mut despues);
+    }
+    // Solo lo que cambió (lo de la RAM sale también abajo, en «mem»; esto cubre lo que vive en la pila del x86).
+    let antes: HashSet<&str> = p.apuntado.iter().map(|s| s.as_str()).collect();
+    for l in despues.lines() {
+        if !antes.contains(l) {
+            let _ = writeln!(t, "  despues {}", l.trim_start());
+        }
+    }
+    // Memoria del juego: lo que cambió.
+    diferencias(cat, &objs, &p, &mut t);
+    escribir(p.id, &t);
+}
+
+/// Añade al archivo de vectores de la función `id`.
+fn escribir(id: usize, t: &str) {
+    let cat = tablas::cat();
+    let f = &cat.funciones[id];
+    let Some(v) = estado().and_then(|e| e.vectores.as_mut()) else {
+        return;
+    };
+    let dir = v.dir.clone();
+    let a = v.archivos.entry(id).or_insert_with(|| {
+        let nombre = f.nombre.strip_prefix("psx_").unwrap_or(&f.nombre);
+        let ruta = dir.join(format!("{nombre}.txt"));
+        let mut w = BufWriter::new(
+            File::create(&ruta).unwrap_or_else(|e| panic!("{}: {e}", ruta.display())),
+        );
+        let firma = if f.firma.is_empty() {
+            "(SDK: a0-a3 -> v0)"
+        } else {
+            &f.firma
+        };
+        let _ = writeln!(w, "# {} {} firma: {firma}", f.nombre, f.donde);
+        w
+    });
+    let _ = a.write_all(t.as_bytes());
+}
+
+/// Las regiones con nombre de la memoria del juego: objetos (y su `ctl` y su `render`) y globales.
+/// Una región con nombre de la memoria: (inicio, fin, nombre, tipo de la estructura, índice de la global).
+type Region = (u32, u32, String, Option<usize>, Option<usize>);
+
+fn regiones(cat: &Catalogo) -> Vec<Region> {
+    let mut r = Vec::new();
+    let t_obj = cat.tipo("Obj");
+    let tam = cat.tipos[t_obj].tam;
+    let (h, ctl, render) = (
+        cat.campo("Obj", "handle"),
+        cat.campo("Obj", "ctl"),
+        cat.campo("Obj", "render"),
+    );
+    let t_render = cat.por_nombre.get("RenderObj").copied();
+    let jugador = cat.global("g_pPlayerObj").map_or(0, |g| mem::r32(g.dir));
+    for o in traza::lista(cat) {
+        let nombre = if o == jugador {
+            "jugador".to_string()
+        } else {
+            format!("obj[{:08X}]", mem::r32(o + h))
+        };
+        r.push((o, o + tam, nombre.clone(), Some(t_obj), None));
+        let c = mem::r32(o + ctl);
+        let tc = if o == jugador {
+            cat.por_nombre.get("PlayerCtl").copied()
+        } else {
+            traza::tipo_ctl(cat, o)
+        };
+        if c != 0
+            && let Some(t) = tc
+        {
+            r.push((
+                c,
+                c + cat.tipos[t].tam,
+                format!("{nombre}.ctl"),
+                Some(t),
+                None,
+            ));
+        }
+        let rd = mem::r32(o + render);
+        if rd != 0
+            && let Some(t) = t_render
+        {
+            r.push((
+                rd,
+                rd + cat.tipos[t].tam,
+                format!("{nombre}.render"),
+                Some(t),
+                None,
+            ));
+        }
+    }
+    for (i, g) in cat.globales.iter().enumerate() {
+        let t = g.campo.tam * g.campo.cuenta();
+        if t > 0 {
+            r.push((g.dir, g.dir + t, format!("g.{}", g.nombre), None, Some(i)));
+        }
+    }
+    r.sort_by_key(|x| (x.0, std::cmp::Reverse(x.1)));
+    r
+}
+
+fn diferencias(cat: &Catalogo, objs: &Objetos, p: &Pendiente, t: &mut String) {
+    let ram = mem::ram();
+    let scr = unsafe { std::slice::from_raw_parts(mem::SCRATCH as usize as *const u8, 0x400) };
+    let regs = regiones(cat);
+    let mut cambios: Vec<u32> = Vec::new();
+    for (k, (a, b)) in p.ram.iter().zip(ram.iter()).enumerate() {
+        if a != b {
+            cambios.push(mem::RAM + k as u32);
+        }
+    }
+    for (k, (a, b)) in p.scratch.iter().zip(scr.iter()).enumerate() {
+        if a != b {
+            cambios.push(mem::SCRATCH + k as u32);
+        }
+    }
+    let viejo = |d: u32| -> u8 {
+        if d >= mem::RAM {
+            p.ram[(d - mem::RAM) as usize]
+        } else {
+            p.scratch[(d - mem::SCRATCH) as usize]
+        }
+    };
+    let fmt = |x: u32| objs.puntero(cat, x);
+    let mut hechos: HashSet<(String, u32)> = HashSet::new();
+    let mut lineas = Vec::new();
+    for &d in &cambios {
+        // La región más interior que lo contiene.
+        let reg = regs.iter().rev().find(|r| r.0 <= d && d < r.1);
+        let (nombre, dir_campo, base, bit, bits, bytes) = match reg {
+            Some((a, _, n, Some(ti), _)) => match cat.nombrar(*ti, d - a) {
+                Some((cn, c, off)) => (
+                    format!("{n}.{cn}"),
+                    a + off,
+                    c.base,
+                    c.bit,
+                    c.bits,
+                    tablas::bytes_de(c),
+                ),
+                None => (
+                    format!("{n}+0x{:X}", (d - a) & !3),
+                    d & !3,
+                    tablas::U32,
+                    0,
+                    0,
+                    4,
+                ),
+            },
+            Some((a, _, n, None, Some(gi))) => {
+                let g = &cat.globales[*gi];
+                let c = &g.campo;
+                let rel = d - a;
+                let i = rel.checked_div(c.tam).unwrap_or(0);
+                let nombre = c.nombre(i);
+                if c.base == tablas::REG && c.sub >= 0 {
+                    match cat.nombrar(c.sub as usize, rel - i * c.tam) {
+                        Some((cn, cc, off)) => (
+                            traza::unir(&format!("g.{nombre}"), &cn),
+                            a + i * c.tam + off,
+                            cc.base,
+                            cc.bit,
+                            cc.bits,
+                            tablas::bytes_de(cc),
+                        ),
+                        None => (
+                            format!("{n}+0x{:X}", rel & !3),
+                            d & !3,
+                            tablas::U32,
+                            0,
+                            0,
+                            4,
+                        ),
+                    }
+                } else {
+                    (
+                        traza::unir(&format!("g.{}", g.nombre), &nombre[g.nombre.len()..]),
+                        a + i * c.tam,
+                        c.base,
+                        c.bit,
+                        c.bits,
+                        tablas::bytes_de(c).max(1),
+                    )
+                }
+            }
+            _ => {
+                let w = d & !3;
+                let n = if let Some(s) = cat.simbolo(w).filter(|_| w < cat.fin_datos()) {
+                    format!("{s} (ram:{w:08X})")
+                } else if d >= mem::RAM {
+                    format!("ram:{w:08X}")
+                } else {
+                    format!("scratch:{w:08X}")
+                };
+                (n, w, tablas::U32, 0, 0, 4)
+            }
+        };
+        if !hechos.insert((nombre.clone(), dir_campo)) {
+            continue;
+        }
+        // Valor antes: el mismo campo leído de la foto.
+        let mut b8 = [0u8; 8];
+        for (k, x) in b8.iter_mut().enumerate().take(bytes.min(8) as usize) {
+            *x = viejo(dir_campo + k as u32);
+        }
+        let antes = tablas::texto_de_bytes(base, b8, bit, bits, &fmt);
+        let ahora = tablas::texto(base, dir_campo, bit, bits, &fmt);
+        if antes != ahora {
+            lineas.push(format!("  mem {nombre}: {antes} -> {ahora}"));
+        }
+    }
+    const MAX: usize = 300;
+    let total = lineas.len();
+    for l in lineas.into_iter().take(MAX) {
+        t.push_str(&l);
+        t.push('\n');
+    }
+    if total > MAX {
+        let _ = writeln!(t, "  mem ... ({} cambios más)", total - MAX);
+    }
+}
+
+/// Entrada en una función del SDK interpretada (`sdk.rs`, por la dirección de su envoltorio). Devuelve si hay que
+/// llamar a `sdk_sale` a la vuelta.
+pub fn sdk_entra(f: u32, args: &[u32]) -> bool {
+    let Some(e) = estado() else { return false };
+    let Some(id) = id_de(e, f) else { return false };
+    contar(e, id);
+    if e.dentro {
+        return false;
+    }
+    let Some(v) = e.vectores.as_mut() else {
+        return false;
+    };
+    if !v.objetivo.contains(&id) || v.hechos.get(&id).copied().unwrap_or(0) >= v.max {
+        return false;
+    }
+    let a = args
+        .iter()
+        .take(4)
+        .enumerate()
+        .map(|(i, x)| (format!("a{i}"), "u32".to_string(), *x))
+        .collect();
+    e.dentro = true;
+    let r = empieza(id, a, true);
+    e.dentro = false;
+    r
+}
+
+pub fn sdk_sale(v0: u32) {
+    let Some(e) = estado() else { return };
+    e.dentro = true;
+    if let Some(p) = e.vectores.as_mut().and_then(|v| v.pila.pop()) {
+        termina(p, v0, 0);
+    }
+    e.dentro = false;
+}
+
+/// Fin de fotograma: la línea del paso en el registro.
+pub fn fin_fotograma(tick: i32) {
+    let Some(e) = estado() else { return };
+    let cat = tablas::cat();
+    if let Some(r) = e.registro.as_mut() {
+        let mut l = format!("{tick}:");
+        for &id in &r.tocadas {
+            let _ = write!(
+                l,
+                " {}={}",
+                cat.funciones[id as usize].nombre, r.cuentas[id as usize]
+            );
+            r.cuentas[id as usize] = 0;
+        }
+        r.tocadas.clear();
+        let _ = writeln!(r.salida, "{l}");
+    }
+}
+
+/// Al acabar: vacía los archivos y escribe la cobertura (una línea por función: veces, primer paso, dónde).
+pub fn cerrar() {
+    let Some(e) = estado() else { return };
+    let cat = tablas::cat();
+    if let Some(r) = e.registro.as_mut() {
+        let _ = r.salida.flush();
+    }
+    // Las llamadas capturadas que no han vuelto (MainLoop, level_entry...): con lo que se sabe de la entrada.
+    let pendientes: Vec<Pendiente> = e
+        .vectores
+        .as_mut()
+        .map_or(Vec::new(), |v| std::mem::take(&mut v.pila));
+    for mut p in pendientes.into_iter().rev() {
+        p.texto.push_str(
+            "  (no vuelve antes de acabar el programa)
+",
+        );
+        p.ram.clear();
+        p.scratch.clear();
+        escribir(
+            p.id,
+            &format!(
+                "llamada {} paso={}
+{}",
+                p.n, p.tick, p.texto
+            ),
+        );
+    }
+    if let Some(v) = e.vectores.as_mut() {
+        for w in v.archivos.values_mut() {
+            let _ = w.flush();
+        }
+    }
+    if let Some(p) = &e.cobertura {
+        // Por nombre: las copias de una misma función (static inline en cada unidad) se suman.
+        let mut por: std::collections::BTreeMap<&str, (u64, i32, &str)> =
+            std::collections::BTreeMap::new();
+        for (i, f) in cat.funciones.iter().enumerate() {
+            let x = por.entry(&f.nombre).or_insert((0, -1, &f.donde));
+            x.0 += e.total[i];
+            if e.primer_paso[i] >= 0 && (x.1 < 0 || e.primer_paso[i] < x.1) {
+                x.1 = e.primer_paso[i];
+            }
+        }
+        let mut s = String::from("# función\tveces\tprimer_paso\tdónde\n");
+        for (n, (c, pp, d)) in por {
+            let _ = writeln!(s, "{n}\t{c}\t{pp}\t{d}");
+        }
+        let _ = std::fs::write(p, s);
+    }
+}

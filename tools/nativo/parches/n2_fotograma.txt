@@ -1,0 +1,23 @@
+Fin de fotograma, para la traza por paso y el registro de llamadas (fase N2, tools/nativo/FORMATO.md).
+
+Frame_Sync es lo primero que hace cada vuelta de MainLoop al acabar un fotograma (ya han corrido los pasos de objetos,
+DrawFrame y Sound_Update), antes de esperar al VSync. Ahí el arnés vuelca el estado y cierra las cuentas de llamadas
+del paso. nat_fin_fotograma no toca nada del juego: solo lee. Va detrás de las declaraciones (C89).
+
+@@ archivo: src/level/idle.c
+@@ buscar
+s32 Frame_Sync(void) {
+    DrawCtx *ctx;
+    s32 steps;
+    s32 half;
+    s32 now;
+
+@@ poner
+s32 Frame_Sync(void) {
+    DrawCtx *ctx;
+    s32 steps;
+    s32 half;
+    s32 now;
+
+    nat_fin_fotograma(); /* nativo: traza y registro de llamadas del paso */
+@@ fin

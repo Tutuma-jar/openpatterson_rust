@@ -75,6 +75,11 @@ pub fn terminar(motivo: &str, codigo: i32) -> ! {
         }
     }
     drop(g);
+    crate::traza::cerrar();
+    crate::llamadas::cerrar();
+    crate::ubsan::cerrar();
+    crate::mem::cerrar_bajas();
+    crate::visor::cerrar();
     let (ordenes, voces) = crate::spu::cuentas();
     let gpu = crate::gpu::GPU.lock().unwrap();
     let (ot, prim) = gpu
@@ -191,6 +196,14 @@ fn escribe_pad(buf: u32, paso: Option<crate::entrada::Paso>) {
             }
         }
     }
+}
+
+/// Fin de un fotograma de LEVEL (al entrar en Frame_Sync, parches/n2_fotograma.txt): traza y registro de llamadas.
+#[unsafe(no_mangle)]
+pub extern "C" fn nat_fin_fotograma() {
+    let t = unsafe { nat_tick() };
+    crate::traza::fin_fotograma();
+    crate::llamadas::fin_fotograma(t);
 }
 
 #[unsafe(no_mangle)]

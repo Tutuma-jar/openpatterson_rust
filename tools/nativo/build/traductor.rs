@@ -158,11 +158,17 @@ pub fn traducir(texto: &str, unidad: &str) -> Result<String, String> {
             pre.push_str(&format!("void asm_{f}(void);\n"));
         }
     }
-    // Los símbolos que el C ya declara (las tablas de la propia unidad, `const u32 x[]`) se adelantan con ese tipo.
+    // Los símbolos que el C ya declara (las tablas de la propia unidad, `const u32 x[]`, o `u32 x[]` si el juego
+    // escribe en ellas) se adelantan con ese tipo.
     let sin_cadenas = quitar_cadenas(texto);
     for s in &t.simbolos {
         if contiene_ident(&sin_cadenas, s) {
-            pre.push_str(&format!("extern const u32 {s}[];\n"));
+            let cualif = if sin_cadenas.contains(&format!("const u32 {s}[]")) {
+                "const "
+            } else {
+                ""
+            };
+            pre.push_str(&format!("extern {cualif}u32 {s}[];\n"));
         } else {
             pre.push_str(&format!("extern u8 {s}[];\n"));
         }

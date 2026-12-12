@@ -47,6 +47,62 @@ struct Registro {
 /// Lecturas bajas atendidas (para el informe y las pruebas).
 pub static LECTURAS_BAJAS: AtomicU32 = AtomicU32::new(0);
 
+/// Accesos bajos de una instrucción: (lecturas, escrituras, dirección más baja, más alta).
+type Cuenta = (u64, u64, u32, u32);
+
+/// Accesos bajos por instrucción (EIP). Para `--bajas`.
+static BAJAS: std::sync::Mutex<std::collections::BTreeMap<u32, Cuenta>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Archivo de `--bajas`.
+pub static BAJAS_ARCHIVO: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+
+/// Escribe `--bajas`, si se pidió.
+pub fn cerrar_bajas() {
+    if let Some(f) = BAJAS_ARCHIVO.lock().unwrap().take() {
+        let _ = std::fs::write(&f, resumen_bajas());
+    }
+}
+
+/// `--bajas`: los accesos a la memoria baja agrupados por función del juego (la que contiene cada EIP, por la tabla
+/// de funciones del generador) y, dentro, por instrucción.
+pub fn resumen_bajas() -> String {
+    use std::fmt::Write as _;
+    let b = BAJAS.lock().unwrap();
+    let cat = crate::tablas::cat();
+    let mut inicios: Vec<(u32, &str)> = cat
+        .funciones
+        .iter()
+        .map(|f| (f.dir, f.nombre.as_str()))
+        .collect();
+    inicios.sort();
+    let mut por_fn: std::collections::BTreeMap<String, Vec<(u32, Cuenta)>> = Default::default();
+    for (&eip, &v) in b.iter() {
+        let i = inicios.partition_point(|x| x.0 <= eip);
+        let n = match i.checked_sub(1).map(|i| inicios[i]) {
+            Some((d, n)) if eip - d < 0x10000 => n.to_string(),
+            _ => format!("x86:{eip:08X}"),
+        };
+        por_fn.entry(n).or_default().push((eip, v));
+    }
+    let mut s = String::from(
+        "función	lecturas	escrituras	direcciones
+",
+    );
+    for (f, v) in &por_fn {
+        let (l, e) = v.iter().fold((0, 0), |a, x| (a.0 + x.1.0, a.1 + x.1.1));
+        let (lo, hi) = v
+            .iter()
+            .fold((u32::MAX, 0), |a, x| (a.0.min(x.1.2), a.1.max(x.1.3)));
+        let _ = writeln!(s, "{f}	{l}	{e}	0x{lo:04X}-0x{hi:04X}");
+        for (eip, (l, e, lo, hi)) in v {
+            let _ = writeln!(s, "    eip 0x{eip:08X}	{l}	{e}	0x{lo:04X}-0x{hi:04X}");
+        }
+    }
+    s
+}
+
 /// Reserva la RAM y el scratchpad e instala el VEH. Aborta si las direcciones no están libres.
 pub fn iniciar() {
     unsafe {
@@ -176,6 +232,17 @@ unsafe extern "system" fn manejador(p: *mut Punteros) -> i32 {
             Some(len) => {
                 set_ctx32(c, C_EIP, eip + len);
                 let n = LECTURAS_BAJAS.fetch_add(1, Ordering::SeqCst);
+                {
+                    let mut b = BAJAS.lock().unwrap();
+                    let e = b.entry(eip).or_insert((0, 0, u32::MAX, 0));
+                    if tipo == 1 {
+                        e.1 += 1;
+                    } else {
+                        e.0 += 1;
+                    }
+                    e.2 = e.2.min(dir);
+                    e.3 = e.3.max(dir);
+                }
                 if n < 64 {
                     let que = if tipo == 1 { "escritura" } else { "lectura" };
                     crate::registro::apunta(&format!(
@@ -204,15 +271,24 @@ unsafe fn informa_fallo(reg: &Registro, c: *mut u8) {
             pila.push_str(&format!(" {:08X}", r32(esp + 4 * k)));
         }
         crate::registro::apunta(&format!(
-            "EXCEPCIÓN {:08X} en 0x{:08X} (acceso {} 0x{:08X}) eip 0x{:08X} ebp 0x{:08X} esp 0x{esp:08X} pila:{pila}",
+            "EXCEPCIÓN {:08X} en 0x{:08X} (acceso {} 0x{:08X}) eip 0x{:08X} ebp 0x{:08X} esp 0x{esp:08X} eax 0x{:08X} ebx 0x{:08X}              ecx 0x{:08X} edx 0x{:08X} esi 0x{:08X} edi 0x{:08X} pila:{pila}",
             reg.codigo,
             reg.direccion,
             reg.info[0],
             reg.info[1],
             ctx32(c, C_EIP),
             ctx32(c, 0xB4),
+            ctx32(c, C_REG[0]),
+            ctx32(c, C_REG[3]),
+            ctx32(c, C_REG[1]),
+            ctx32(c, C_REG[2]),
+            ctx32(c, C_REG[6]),
+            ctx32(c, C_REG[7]),
         ));
         crate::registro::vaciar();
+        // Lo que se pueda guardar de las salidas antes de que el proceso caiga.
+        crate::traza::cerrar();
+        cerrar_bajas();
     }
 }
 
@@ -264,6 +340,8 @@ fn escribe_baja(dir: u32, ancho: u32, v: u32) {
 }
 
 const C_EFLAGS: usize = 0xC0;
+/// XMM0 en el CONTEXT: área FXSAVE de ExtendedRegisters (0xCC) más 0xA0.
+const C_XMM: usize = 0xCC + 0xA0;
 
 /// Banderas de una operación lógica (CF = OF = 0).
 unsafe fn banderas_logicas(c: *mut u8, r: u32, ancho: u32) {
@@ -346,9 +424,11 @@ unsafe fn emula(eip: u32, dir: u32, c: *mut u8) -> Option<u32> {
     let b = |i: u32| r8(eip + i);
     let mut i = 0u32;
     let mut op16 = false;
+    let mut rep = 0u8;
     loop {
         match b(i) {
             0x66 => op16 = true,
+            0xF2 | 0xF3 => rep = b(i),
             0x26 | 0x2E | 0x36 | 0x3E | 0x64 | 0x65 => {}
             _ => break,
         }
@@ -373,6 +453,29 @@ unsafe fn emula(eip: u32, dir: u32, c: *mut u8) -> Option<u32> {
             (true, 0xB7) => pon_reg(c, reg, w, lee_baja(dir, 2)),
             (true, 0xBE) => pon_reg(c, reg, w, lee_baja(dir, 1) as u8 as i8 as i32 as u32),
             (true, 0xBF) => pon_reg(c, reg, w, lee_baja(dir, 2) as u16 as i16 as i32 as u32),
+            // Copias de 4 u 8 bytes por un registro XMM (movss, movsd, movq): las genera clang para copiar
+            // estructuras pequeñas, como el SVECTOR que Flash_Init lee de un puntero nulo.
+            (true, 0x10 | 0x7E) if rep != 0 && !(op == 0x7E && rep != 0xF3) => {
+                let n = if rep == 0xF3 && op == 0x10 { 4 } else { 8 };
+                let x = c.add(C_XMM + 16 * reg);
+                std::ptr::write_bytes(x, 0, 16);
+                for k in 0..n {
+                    *x.add(k as usize) = lee_baja(dir + k, 1) as u8;
+                }
+            }
+            (true, 0x11) if rep != 0 => {
+                let n = if rep == 0xF3 { 4 } else { 8 };
+                let x = c.add(C_XMM + 16 * reg);
+                for k in 0..n {
+                    escribe_baja(dir + k, 1, *x.add(k as usize) as u32);
+                }
+            }
+            (true, 0xD6) if op16 => {
+                let x = c.add(C_XMM + 16 * reg);
+                for k in 0..8 {
+                    escribe_baja(dir + k, 1, *x.add(k as usize) as u32);
+                }
+            }
             (true, _) => return None,
             (false, 0x8A) => pon_reg(c, reg, 1, lee_baja(dir, 1)),
             (false, 0x8B) => pon_reg(c, reg, w, lee_baja(dir, w)),
@@ -405,6 +508,12 @@ unsafe fn emula(eip: u32, dir: u32, c: *mut u8) -> Option<u32> {
                 };
                 banderas_logicas(c, lee_baja(dir, w) & v, w);
                 i += w;
+            }
+            // push de un campo (argumento leído de la memoria baja).
+            (false, 0xFF) if reg == 6 => {
+                let esp = ctx32(c, C_ESP).wrapping_sub(4);
+                set_ctx32(c, C_ESP, esp);
+                w32(esp, lee_baja(dir, 4));
             }
             (false, 0x38) => {
                 resta(c, lee_baja(dir, 1), lee_reg(c, reg, 1), 1);

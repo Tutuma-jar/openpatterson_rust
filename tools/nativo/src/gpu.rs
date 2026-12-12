@@ -19,6 +19,9 @@ pub struct Gpu {
     pub sync_cb: u32,
     pub disp: [i16; 4],
     pub draw: [i16; 4],
+    /// Desplazamiento y página del último PutDrawEnv (para el visor).
+    pub ofs: (i32, i32),
+    pub tpage: u32,
 }
 
 pub static GPU: Mutex<Option<Gpu>> = Mutex::new(None);
@@ -32,6 +35,8 @@ pub fn iniciar() {
         sync_cb: 0,
         disp: [0; 4],
         draw: [0; 4],
+        ofs: (0, 0),
+        tpage: 0,
     });
 }
 
@@ -104,6 +109,16 @@ pub extern "C" fn ClearOTagR(ot: u32, n: u32) -> u32 {
 /// DrawOTag: recorre la lista desde `p` y guarda cada primitiva (las etiquetas vacías no cuentan).
 #[unsafe(no_mangle)]
 pub extern "C" fn DrawOTag(p: u32) {
+    con(|g| {
+        let d = g.draw;
+        crate::visor::draw_otag(
+            p,
+            &g.vram,
+            (d[0] as i32, d[1] as i32, d[2] as i32, d[3] as i32),
+            g.ofs,
+            g.tpage,
+        )
+    });
     let mut lista = Vec::new();
     let mut a = p;
     let mut vueltas = 0u32;
@@ -195,6 +210,15 @@ pub extern "C" fn PutDispEnv(env: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn PutDrawEnv(env: u32) -> u32 {
     let r = rect(env);
-    con(|g| g.draw = [r.0 as i16, r.1 as i16, r.2 as i16, r.3 as i16]);
+    let cat = crate::tablas::cat();
+    let ofs = cat.campo("DRAWENV", "ofs");
+    let ox = mem::r16(env + ofs) as i16 as i32;
+    let oy = mem::r16(env + ofs + 2) as i16 as i32;
+    let tp = mem::r16(env + cat.campo("DRAWENV", "tpage")) as u32;
+    con(|g| {
+        g.draw = [r.0 as i16, r.1 as i16, r.2 as i16, r.3 as i16];
+        g.ofs = (ox, oy);
+        g.tpage = tp;
+    });
     env
 }

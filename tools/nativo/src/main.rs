@@ -15,6 +15,8 @@ mod entrada;
 mod gpu;
 mod gte;
 #[cfg(not(sin_decomp))]
+mod llamadas;
+#[cfg(not(sin_decomp))]
 mod mem;
 #[cfg(not(sin_decomp))]
 mod mips;
@@ -28,6 +30,14 @@ mod sistema;
 mod spu;
 #[cfg(not(sin_decomp))]
 mod tabla;
+#[cfg(not(sin_decomp))]
+mod tablas;
+#[cfg(not(sin_decomp))]
+mod traza;
+#[cfg(not(sin_decomp))]
+mod ubsan;
+#[cfg(not(sin_decomp))]
+mod visor;
 
 use std::path::PathBuf;
 
@@ -41,6 +51,16 @@ struct Opciones {
     entrada: Option<PathBuf>,
     volcado: Option<PathBuf>,
     registro: Option<PathBuf>,
+    traza: Option<PathBuf>,
+    llamadas: Option<PathBuf>,
+    cobertura: Option<PathBuf>,
+    vectores: Option<PathBuf>,
+    vectores_max: u32,
+    vectores_dir: Option<PathBuf>,
+    ubsan: Option<PathBuf>,
+    bajas: Option<PathBuf>,
+    png: Option<(i32, PathBuf)>,
+    sdk_prueba: Option<(PathBuf, u32)>,
 }
 
 fn opciones() -> Result<Opciones, String> {
@@ -56,6 +76,16 @@ fn opciones() -> Result<Opciones, String> {
         entrada: None,
         volcado: None,
         registro: None,
+        traza: None,
+        llamadas: None,
+        cobertura: None,
+        vectores: None,
+        vectores_max: 20,
+        vectores_dir: None,
+        ubsan: None,
+        bajas: None,
+        png: None,
+        sdk_prueba: None,
     };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
@@ -78,6 +108,25 @@ fn opciones() -> Result<Opciones, String> {
             "--entrada" => o.entrada = Some(v()?.into()),
             "--volcado" => o.volcado = Some(v()?.into()),
             "--registro" => o.registro = Some(v()?.into()),
+            "--traza" => o.traza = Some(v()?.into()),
+            "--llamadas" => o.llamadas = Some(v()?.into()),
+            "--cobertura" => o.cobertura = Some(v()?.into()),
+            "--vectores" => o.vectores = Some(v()?.into()),
+            "--vectores-max" => o.vectores_max = num(v()?)?,
+            "--vectores-dir" => o.vectores_dir = Some(v()?.into()),
+            "--ubsan" => o.ubsan = Some(v()?.into()),
+            "--bajas" => o.bajas = Some(v()?.into()),
+            "--retardo-carga" => {}
+            "--sdk-prueba" => {
+                let x = v()?;
+                let (n, f) = x.split_once(':').ok_or("--sdk-prueba N:ARCHIVO")?;
+                o.sdk_prueba = Some((f.into(), num(n.to_string())?));
+            }
+            "--png" => {
+                let x = v()?;
+                let (p, d) = x.split_once(':').ok_or("--png PASO:CARPETA")?;
+                o.png = Some((num(p.to_string())? as i32, d.into()));
+            }
             _ => return Err(format!("opción desconocida: {k}")),
         }
     }
@@ -129,6 +178,38 @@ fn main() {
         inicio_visto: false,
         lineas: Vec::new(),
     });
+    if let Some(t) = &o.traza {
+        traza::abrir(
+            t,
+            &format!(
+                "mision={} nivel={} dificultad={} semilla={}",
+                o.mision, o.nivel, o.dificultad, o.semilla
+            ),
+        );
+    }
+    let vectores = o.vectores.as_ref().map(|p| {
+        let t = std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        let nombres: Vec<String> = t
+            .lines()
+            .map(|l| l.split('#').next().unwrap().trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        let dir = o
+            .vectores_dir
+            .clone()
+            .unwrap_or_else(|| p.with_extension(""));
+        (nombres, o.vectores_max, dir)
+    });
+    llamadas::iniciar(o.llamadas.clone(), o.cobertura.clone(), vectores);
+    if let Some(b) = &o.bajas {
+        *mem::BAJAS_ARCHIVO.lock().unwrap() = Some(b.clone());
+    }
+    if let Some(u) = &o.ubsan {
+        ubsan::abrir(u.clone());
+    }
+    if let Some((p, d)) = &o.png {
+        visor::pedir(*p, d.clone());
+    }
     mem::iniciar();
     gpu::iniciar();
     spu::iniciar();
@@ -138,6 +219,14 @@ fn main() {
     });
     let _ = cd::DISCO.set(d);
     arranque::cargar_slus();
+    if std::env::args().any(|a| a == "--retardo-carga") {
+        print!("{}", sdk::retardo_carga());
+        return;
+    }
+    if let Some((f, n)) = &o.sdk_prueba {
+        sdk::prueba(f, *n, o.semilla);
+        return;
+    }
     arranque::correr(&o);
 }
 

@@ -43,6 +43,22 @@ const u32 Tri_SubdivideJumps2P[] IN_TEXT = {
 /* nativo: Tri_SubdivideJumps2P va en jtbl_80013670 */
 @@ fin
 
+2b. Comp_BoxOverlapResult (y su copia de LEVEL2P) es una palabra de `.text` en la que Compartment_DrawPolys guarda lo que
+   devuelve Comp_BoxOverlap: en la consola se escribe; aquí, `const`, caía en una página de solo lectura (fase N2:
+   niveles 5_2 y 8_1 hacia el paso 600-900).
+@@ archivo: src/main/game_80010000.c
+@@ buscar
+const u32 Comp_BoxOverlapResult[] IN_TEXT = { 0 };
+@@ poner
+u32 Comp_BoxOverlapResult[] = { 0 }; /* nativo: se escribe */
+@@ fin
+@@ archivo: src/main/game_80010000.c
+@@ buscar
+const u32 Comp_BoxOverlapResult2P[] IN_TEXT = { 0 };
+@@ poner
+u32 Comp_BoxOverlapResult2P[] = { 0 }; /* nativo: se escribe */
+@@ fin
+
 3. game_800169FC.c: VectorNormalS es una rutina con tres entradas (VectorNormalS en +0x0, VECTOR -> SVECTOR;
    VectorNormal en +0x14, VECTOR -> VECTOR; VectorNormalSS en +0x44, SVECTOR -> SVECTOR) que comparten la llamada a
    VectorNormal_Core y el final. En C son tres rutinas con las mismas instrucciones de cada camino:

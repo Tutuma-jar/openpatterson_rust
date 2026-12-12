@@ -44,6 +44,9 @@ void nat_break(unsigned int code);
 /* La pila de MIPS que usa el asm transliterado del SLUS (registro $sp). SetSp la cambia; la del x86 no se mueve. */
 extern unsigned int nat_mips_sp;
 
+/* Fin de un fotograma de LEVEL (parches/n2_fotograma.txt): traza por paso y registro de llamadas. */
+void nat_fin_fotograma(void);
+
 /* Entrega los callbacks de CD pendientes (la interrupción del CD) y devuelve `p` (parches/cd_espera.txt). */
 void *nat_cd_sondea(void *p);
 

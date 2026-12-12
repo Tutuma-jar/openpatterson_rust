@@ -52,6 +52,23 @@ impl Simbolos {
         Simbolos { tabla }
     }
 
+    /// Los datos con nombre (no funciones), por dirección.
+    pub fn datos(&self) -> Vec<(u32, String)> {
+        let mut v: Vec<(u32, String)> = self
+            .tabla
+            .iter()
+            .filter(|(_, (_, f))| !*f)
+            .map(|(n, (d, _))| (*d, n.clone()))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// La dirección del primer símbolo detrás de `dir` (para el tamaño de una tabla sin declarar).
+    pub fn siguiente(&self, dir: u32) -> Option<u32> {
+        self.tabla.values().map(|v| v.0).filter(|&d| d > dir).min()
+    }
+
     pub fn clasificar(&self, nombre: &str) -> Clase {
         if let Some(&(dir, funcion)) = self.tabla.get(nombre) {
             return if funcion {
