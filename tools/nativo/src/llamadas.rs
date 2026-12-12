@@ -49,6 +49,15 @@ struct Vectores {
     dir: PathBuf,
     archivos: HashMap<usize, BufWriter<File>>,
     pila: Vec<Pendiente>,
+    /// Cada copia de una función a la primera con su nombre: las `static inline` están una vez por unidad de
+    /// compilación y comparten archivo, cuenta y llamadas ya vistas.
+    canon: HashMap<usize, usize>,
+}
+
+impl Vectores {
+    fn clave(&self, id: usize) -> usize {
+        self.canon.get(&id).copied().unwrap_or(id)
+    }
 }
 
 struct Estado {
@@ -112,11 +121,14 @@ pub fn iniciar(
     let vectores = vectores.map(|(nombres, max, dir)| {
         let _ = std::fs::create_dir_all(&dir);
         let mut objetivo = HashSet::new();
+        let mut canon = HashMap::new();
         for nom in &nombres {
             let mut hay = false;
+            let mut primera = None;
             for (i, f) in cat.funciones.iter().enumerate() {
                 if &f.nombre == nom || f.nombre.strip_prefix("psx_") == Some(nom.as_str()) {
                     objetivo.insert(i);
+                    canon.insert(i, *primera.get_or_insert(i));
                     hay = true;
                 }
             }
@@ -132,6 +144,7 @@ pub fn iniciar(
             dir,
             archivos: HashMap::new(),
             pila: Vec::new(),
+            canon,
         }
     });
     unsafe {
@@ -189,7 +202,7 @@ pub extern "C" fn nat_entra(f: u32, sitio: u32, marco: *mut u32) {
     }
     if let Some(v) = e.vectores.as_mut()
         && v.objetivo.contains(&id)
-        && v.hechos.get(&id).copied().unwrap_or(0) < v.max
+        && v.hechos.get(&v.clave(id)).copied().unwrap_or(0) < v.max
     {
         e.dentro = true;
         captura_entra(id, marco, sitio);
@@ -396,11 +409,16 @@ fn empieza(id: usize, args: Vec<(String, String, u32)>, sdk: bool) -> bool {
             }
         }
     }
-    if !v.vistos.entry(id).or_default().insert(hash(&clave)) {
+    if !v
+        .vistos
+        .entry(v.clave(id))
+        .or_default()
+        .insert(hash(&clave))
+    {
         return false;
     }
     let n = {
-        let h = v.hechos.entry(id).or_default();
+        let h = v.hechos.entry(v.clave(id)).or_default();
         *h += 1;
         *h
     };
@@ -509,7 +527,7 @@ fn escribir(id: usize, t: &str) {
         return;
     };
     let dir = v.dir.clone();
-    let a = v.archivos.entry(id).or_insert_with(|| {
+    let a = v.archivos.entry(v.clave(id)).or_insert_with(|| {
         let nombre = f.nombre.strip_prefix("psx_").unwrap_or(&f.nombre);
         let ruta = dir.join(format!("{nombre}.txt"));
         let mut w = BufWriter::new(
@@ -717,7 +735,10 @@ pub fn sdk_entra(f: u32, args: &[u32]) -> bool {
     if let Some(w) = e.rand.as_mut() {
         let cat = tablas::cat();
         if cat.funciones[id].nombre == "psx_rand" {
-            let quien = cat.funciones.get(e.ultima).map_or("?", |f| f.nombre.as_str());
+            let quien = cat
+                .funciones
+                .get(e.ultima)
+                .map_or("?", |f| f.nombre.as_str());
             let _ = writeln!(w, "{} {quien}", unsafe { nat_tick() });
         }
     }
@@ -727,7 +748,7 @@ pub fn sdk_entra(f: u32, args: &[u32]) -> bool {
     let Some(v) = e.vectores.as_mut() else {
         return false;
     };
-    if !v.objetivo.contains(&id) || v.hechos.get(&id).copied().unwrap_or(0) >= v.max {
+    if !v.objetivo.contains(&id) || v.hechos.get(&v.clave(id)).copied().unwrap_or(0) >= v.max {
         return false;
     }
     let a = args
