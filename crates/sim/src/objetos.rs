@@ -611,6 +611,21 @@ pub fn separar(a: &mut Jugador, b: &mut Jugador, pa: Vec3Fx, pb: Vec3Fx) {
     b.mov.z -= Fx(ez);
 }
 
+/// `Obj_Hurt` sobre la salud `vida` (16.16) de un objeto con `invulnerable` pasos de invulnerabilidad
+/// (`invulnFrames`): si le queda alguno no hace nada (tampoco la flecha del golpe ni su cuenta) y
+/// devuelve `None`; si no, resta el daño y devuelve si se ha quedado a cero o menos, con la salud en 0.
+pub fn herir(vida: &mut i32, invulnerable: i32, dano: i32) -> Option<bool> {
+    if invulnerable > 0 {
+        return None;
+    }
+    *vida = vida.wrapping_sub(dano);
+    if *vida <= 0 {
+        *vida = 0;
+        return Some(true);
+    }
+    Some(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2383,13 +2383,17 @@ impl Mundo {
         // `Obj_Hurt` cuenta el golpe (`Player_CountHitTaken`) hasta que `Player_Die` le quita el
         // `onDamage` (el paso siguiente al de morir); los de una pieza (la explosión), solo si hacen
         // daño, y los de un proyectil, siempre.
-        if self.jugadores[i].muerte <= 1 && (g.explosion.is_none() || dano != 0) {
+        // Con pasos de invulnerabilidad `Obj_Hurt` no hace nada: ni daño, ni cuenta, ni flecha.
+        let invulnerable = self.jugadores[i].armas.anim.invulnerable > 0;
+        if !invulnerable && self.jugadores[i].muerte <= 1 && (g.explosion.is_none() || dano != 0) {
             self.estadisticas.recibidos += 1;
         }
         let j = &mut self.jugadores[i];
         j.causa = g.tipo;
         let vivo = j.muerte == 0;
-        j.herir(dano);
+        if !j.herir(dano) {
+            return;
+        }
         // `Obj_Hurt` de LEVEL2P: con varios jugadores, una baja al que mata a otro y una menos al
         // que se mata.
         if vivo && j.muerte > 0 && self.jugadores.len() > 1 {
@@ -3245,6 +3249,28 @@ mod tests {
     }
 
     #[test]
+    fn el_jugador_invulnerable_no_pierde_salud() {
+        // Con pasos de invulnerabilidad (`invulnFrames`, que pone el programa del arma) `Obj_Hurt` no
+        // hace nada: ni daño, ni la flecha del golpe, ni lo cuenta (obj_collide.c, `Obj_Hurt`).
+        let esc = escenario();
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.add_jugador(inicio(1500, 2048));
+        m.paso(&esc, &[Comando::default(), Comando::default()]);
+        m.jugadores[0].armas.municion[0] = 30;
+        for _ in 0..30 {
+            m.jugadores[1].armas.anim.invulnerable = 100;
+            let mut c = vec![Comando::default(); 2];
+            c[0].acciones = accion::DISPARAR;
+            m.paso(&esc, &c);
+        }
+        let herido = &m.jugadores[1];
+        assert_eq!(herido.vida, crate::armas::VIDA_MAX);
+        assert_eq!(herido.golpes, [0; 4]);
+        assert_eq!(m.estadisticas.recibidos, 0);
+    }
+
+    #[test]
     fn un_jugador_golpea_a_otro_cuerpo_a_cuerpo() {
         let esc = escenario();
         let mut m = Mundo::new(1);
@@ -3547,6 +3573,36 @@ mod tests {
         let (vx, vz) = (i64::from(p.vel.x.0), i64::from(p.vel.z.0));
         let x = (x0 + vx * ((1500 << 16) - z0) / vz) >> 16;
         assert!(x.abs() < 10, "en z = 1500 la bala va por x = {x}");
+    }
+
+    #[test]
+    fn la_bala_retrasada_nace_con_el_previo_en_su_sitio() {
+        // Con `WEAPON_PULL_BACK` la bala retrocede desde la boca, y `Projectile_SetTracer`
+        // (`Bullet_Create`, tras `Projectile_Create`) deja `prevPos = pos` ya retrocedida: su primer
+        // tramo de choque empieza donde nace, no en la boca.
+        let mut esc = escenario();
+        esc.armas[0].banderas |= crate::armas::banderas::RETRASAR;
+        esc.armas[0].boca = vec![vec![[0, 0, 100]; 64]; 16];
+        esc.armas[0].cola = vec![vec![[0, 0, 0]; 64]; 16];
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.paso(&esc, &[Comando::default()]);
+        m.jugadores[0].armas.municion[0] = 30;
+        let mut bala = None;
+        for _ in 0..30 {
+            let c = Comando {
+                acciones: accion::DISPARAR,
+                ..Comando::default()
+            };
+            m.paso(&esc, &[c]);
+            if let Some(p) = m.proyectiles.first() {
+                bala = Some(p.clone());
+                break;
+            }
+        }
+        let p = bala.expect("no ha salido la bala");
+        assert!(p.pos.z.0 >> 16 < 100, "no ha retrocedido: {:?}", p.pos);
+        assert_eq!(p.previo, p.pos);
     }
 
     #[test]

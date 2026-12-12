@@ -401,15 +401,17 @@ impl Jugador {
         }
     }
 
-    /// Resta salud (`Obj_Hurt`); a 0, muere.
-    pub fn herir(&mut self, dano: i32) {
-        if self.muerte > 0 {
-            return;
-        }
-        self.vida = self.vida.saturating_sub(dano);
-        if self.vida <= 0 {
-            self.vida = 0;
-            self.muerte = 1;
+    /// Resta salud (`Obj_Hurt`, [`crate::objetos::herir`]); a 0, muere. Con pasos de invulnerabilidad
+    /// (`invulnFrames`, que pone el programa del arma) no hace nada y devuelve falso.
+    pub fn herir(&mut self, dano: i32) -> bool {
+        match crate::objetos::herir(&mut self.vida, self.armas.anim.invulnerable, dano) {
+            None => false,
+            Some(muere) => {
+                if muere && self.muerte == 0 {
+                    self.muerte = 1;
+                }
+                true
+            }
         }
     }
 
