@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
-//! oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--presentacion 1] [--registro 1]
+//! oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--presentacion 1] [--registro 1]
 //! oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
 //! oraculo filtrar <traza del nativo> <salida>
 //! oraculo cobertura <lista de funciones> <cobertura.txt>...
@@ -15,7 +15,8 @@
 //! - `entrada` pasa una grabación al archivo de entrada del nativo (el mando por paso).
 //! - `nativo` la corre en el nativo (`ORACULO_NATIVO`, o el de `ORACULO_TARGET`) y deja en la carpeta
 //!   la entrada, la traza, el registro de llamadas y la cobertura; con `--vectores`, también los
-//!   vectores de las funciones de la lista (en `<carpeta>/vectores`); con `--registro 1`, el registro del
+//!   vectores de las funciones de la lista (en `<carpeta>/vectores`, hasta `--vectores-max` llamadas
+//!   distintas por función, 20 si no se da); con `--registro 1`, el registro del
 //!   nativo (`printf` del juego y lo que apunta el arnés).
 //! - `comparar` reproduce la grabación en el port y la compara paso a paso con la traza del nativo:
 //!   primera diferencia, primera de cada campo, objetos sin pareja y, con `--llamadas`, qué corrió en
@@ -58,7 +59,7 @@ mod cli {
 
     const USO: &str = "uso:
   oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
-  oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--presentacion 1] [--registro 1]
+  oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--presentacion 1] [--registro 1]
   oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
   oraculo filtrar <traza del nativo> <salida>
   oraculo port <imagen> <grabación.opgrab> <salida>
@@ -167,6 +168,9 @@ mod cli {
                         "--vectores-dir".into(),
                         Path::new(dir).join("vectores").display().to_string(),
                     ]);
+                    if let Some(n) = opcion(&opciones, "vectores-max") {
+                        extra.extend(["--vectores-max".into(), n.into()]);
+                    }
                 }
                 let s = correr::nativo(
                     &exe,
