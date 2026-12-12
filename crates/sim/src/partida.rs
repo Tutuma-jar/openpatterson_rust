@@ -375,7 +375,7 @@ impl Default for Partida {
 
 /// Distancia aproximada en planta (`Vec_ApproxDistXZ`): la suma de las dos menos la mitad de la
 /// menor, en 16.16.
-pub(crate) fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
+pub fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
     let dx = b.x.0.wrapping_sub(a.x.0).wrapping_abs();
     let dz = b.z.0.wrapping_sub(a.z.0).wrapping_abs();
     dx.wrapping_add(dz).wrapping_sub(dx.min(dz) >> 1)

@@ -203,3 +203,81 @@ fn obj_update_matrix() {
     }
     eprintln!("Obj_UpdateMatrix: {n} llamadas con escala 1 iguales");
 }
+
+/// Compara una función de `inlines.h` con argumentos enteros con nombre y una vuelta.
+fn inline_n(nombre: &str, args: &[&str], port: impl Fn(&[i32]) -> i32) {
+    let mut n = 0;
+    for (corrida, v) in vectores(nombre) {
+        for l in &v.llamadas {
+            let a: Vec<i32> = args.iter().map(|x| arg(l, x)).collect();
+            assert_eq!(
+                port(&a),
+                vuelve(l),
+                "{corrida} {nombre}{a:?} llamada {}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    eprintln!("{nombre}: {n} llamadas iguales");
+}
+
+#[test]
+fn inl_abs() {
+    inline_n("inl_Abs", &["x"], |a| a[0].wrapping_abs());
+}
+
+#[test]
+fn inl_min() {
+    inline_n("inl_Min", &["a", "b"], |a| a[0].min(a[1]));
+}
+
+#[test]
+fn inl_max() {
+    inline_n("inl_Max", &["a", "b"], |a| a[0].max(a[1]));
+}
+
+#[test]
+fn inl_min3() {
+    inline_n("inl_Min3", &["a", "b", "c"], |a| a[0].min(a[1]).min(a[2]));
+}
+
+#[test]
+fn inl_max3() {
+    inline_n("inl_Max3", &["a", "b", "c"], |a| a[0].max(a[1]).max(a[2]));
+}
+
+#[test]
+fn libc_abs() {
+    sdk_1("libc_abs", i32::wrapping_abs);
+}
+
+#[test]
+fn libc_labs() {
+    sdk_1("libc_labs", i32::wrapping_abs);
+}
+
+/// `Vec_ApproxDistXZ` frente a `sim::partida::distancia_xz`, con los dos vectores de la llamada.
+#[test]
+fn vec_approx_dist_xz() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let mut n = 0;
+    for (corrida, v) in vectores("Vec_ApproxDistXZ") {
+        for l in &v.llamadas {
+            let a = l.campos_antes("vec");
+            let b = l.campos_antes("vec2");
+            let p = |c: &oraculo::vectores::Campos| {
+                let g = |k: &str| Fx(c.get(k).unwrap() as i32);
+                Vec3Fx::new(g("x"), g("y"), g("z"))
+            };
+            assert_eq!(
+                sim::partida::distancia_xz(p(&a), p(&b)),
+                vuelve(l),
+                "{corrida} Vec_ApproxDistXZ llamada {}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    eprintln!("Vec_ApproxDistXZ: {n} llamadas iguales");
+}
