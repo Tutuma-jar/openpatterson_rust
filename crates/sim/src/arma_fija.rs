@@ -130,12 +130,12 @@ fn al_mundo(pos: Vec3Fx, rot: [Angulo; 3], v: [i16; 3]) -> [i32; 3] {
 
 /// La guiñada y el cabeceo (en unidades) de `desde` hacia `hasta` (`Vec_AnglesTo`).
 pub fn angulos(desde: [i32; 3], hasta: [i32; 3]) -> (i32, i32) {
-    let d: [i32; 3] = std::array::from_fn(|k| hasta[k] - desde[k]);
+    // `Vec_AnglesTo` resta los puntos en 16.16 de 32 bits y desplaza (`(to->vx - from->vx) >> 16`,
+    // projectile.c:799-808): la diferencia da la vuelta en 16 bits, la de `ratan2` y la del cuadrado
+    // de la GTE (`gte_sqr_r2`, IR1-IR3) por igual.
+    let d: [i32; 3] = std::array::from_fn(|k| i32::from(hasta[k].wrapping_sub(desde[k]) as i16));
     // `SquareRoot0` de la suma en 32 bits (MAC de la GTE).
-    let planta = raiz0(
-        d[0].wrapping_mul(d[0])
-            .wrapping_add(d[2].wrapping_mul(d[2])),
-    );
+    let planta = raiz0((d[0] * d[0]).wrapping_add(d[2] * d[2]));
     (ratan2(d[0], d[2]), -ratan2(d[1], planta))
 }
 
@@ -471,5 +471,18 @@ impl crate::Mundo {
             .alcance(2);
         self.sonar(esc, s);
         a.vars[gvar::ESPERA] = 2;
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    /// `Vec_AnglesTo` resta en 16.16 de 32 bits: con los puntos a 40000 unidades en x, la diferencia da la
+    /// vuelta a 40000 − 65536 = −25536, en la guiñada y en la distancia en planta del cabeceo.
+    #[test]
+    fn la_diferencia_da_la_vuelta_en_16_bits() {
+        assert_eq!(
+            super::angulos([-20000, 0, 0], [20000, 1000, 0]),
+            super::angulos([0, 0, 0], [40000 - 65536, 1000, 0])
+        );
     }
 }
