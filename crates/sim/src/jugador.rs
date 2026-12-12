@@ -512,8 +512,9 @@ impl Jugador {
                         Some(a) => *a,
                         None => crate::camara::CamaraMuerte::preparar(m, rand),
                     };
-                    self.camara =
-                        Some(Box::new(crate::camara::CamaraMuerte::new(anim, self, e, rand)));
+                    self.camara = Some(Box::new(crate::camara::CamaraMuerte::new(
+                        anim, self, e, rand,
+                    )));
                     self.armas.poner_anim(&esc.armas, ANIM_MUERTE, false);
                 }
             } else if self.camara.is_some() && self.armas.anim.canales[0].hasta == -1 {

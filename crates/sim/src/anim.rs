@@ -247,7 +247,12 @@ impl PideSonido {
         // a 3D, porque la voz no lleva `VOICE_NOT_3D`.
         let banderas = if self.b & 3 != 0 {
             use crate::sonido::voz;
-            voz::PLANO_AL_EMPEZAR | if self.b & 2 != 0 { voz::PLANO_AL_AZAR } else { 0 }
+            voz::PLANO_AL_EMPEZAR
+                | if self.b & 2 != 0 {
+                    voz::PLANO_AL_AZAR
+                } else {
+                    0
+                }
         } else {
             0
         };

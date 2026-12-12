@@ -266,7 +266,9 @@ impl Junta {
     /// espacio del objeto.
     pub fn punto(&self, v: [i16; 3]) -> [i32; 3] {
         std::array::from_fn(|k| {
-            let s: i32 = (0..3).map(|q| i32::from(self.m[k][q]) * i32::from(v[q])).sum();
+            let s: i32 = (0..3)
+                .map(|q| i32::from(self.m[k][q]) * i32::from(v[q]))
+                .sum();
             i32::from((((i32::from(self.pos[k])) << 12).wrapping_add(s) >> 12) as i16)
         })
     }

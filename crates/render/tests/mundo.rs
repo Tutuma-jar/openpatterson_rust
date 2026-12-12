@@ -50,16 +50,19 @@ fn quad_flags(
     let br = ([r, b, z], [255, 255]);
     let mut m = MeshData::new();
     for tri in [[tl, tr, bl], [tr, br, bl]] {
-        m.push_flags(&Tri {
-            pos: tri.map(|v| v.0),
-            color: [color; 3],
-            tex: tex.map(|(clut, tpage)| TriTex {
-                uv: tri.map(|v| v.1),
-                clut,
-                tpage,
-            }),
-            blend,
-        }, flags);
+        m.push_flags(
+            &Tri {
+                pos: tri.map(|v| v.0),
+                color: [color; 3],
+                tex: tex.map(|(clut, tpage)| TriTex {
+                    uv: tri.map(|v| v.1),
+                    clut,
+                    tpage,
+                }),
+                blend,
+            },
+            flags,
+        );
     }
     m
 }

@@ -39,7 +39,8 @@ impl SkyMeshes {
     /// La luna vista con `camera`: un rectángulo de la pantalla (`Moon_Draw`), o nada si no se ve.
     pub fn mirar(&self, gpu: &mut Gpu, camera: &render::Camera) {
         if let Some(m) = self.moon_mesh {
-            let data = render::cielo::moon_mesh(self.luna.0, self.luna.1, camera).unwrap_or_default();
+            let data =
+                render::cielo::moon_mesh(self.luna.0, self.luna.1, camera).unwrap_or_default();
             gpu.update_mesh(m, &data);
         }
     }

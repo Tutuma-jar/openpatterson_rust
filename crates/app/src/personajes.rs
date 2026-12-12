@@ -45,12 +45,11 @@ fn mezcla(prev: &Postura, t: &Postura, k: i8) -> Postura {
     if k <= 0 {
         return prev.clone();
     }
-    let q = t
-        .q
-        .iter()
-        .enumerate()
-        .map(|(i, &b)| prev.q.get(i).map_or(b, |&a| slerp(a, b, k as u8)))
-        .collect();
+    let q =
+        t.q.iter()
+            .enumerate()
+            .map(|(i, &b)| prev.q.get(i).map_or(b, |&a| slerp(a, b, k as u8)))
+            .collect();
     let raiz = std::array::from_fn(|i| {
         let (p, t) = (i32::from(prev.raiz[i]), i32::from(t.raiz[i]));
         (match k {
@@ -74,28 +73,31 @@ fn entre(a: &Postura, b: &Postura, t: f32) -> Postura {
     }
     let v = |q: &Quat| [q.x, q.y, q.z, q.w].map(f32::from);
     let largo = |v: [f32; 4]| v.iter().map(|c| c * c).sum::<f32>().sqrt();
-    let q = a
-        .q
-        .iter()
-        .zip(&b.q)
-        .map(|(qa, qb)| {
-            let va = v(qa);
-            let mut vb = v(qb);
-            if (0..4).map(|i| va[i] * vb[i]).sum::<f32>() < 0.0 {
-                vb = vb.map(|c| -c);
-            }
-            let m: [f32; 4] = std::array::from_fn(|i| va[i] + (vb[i] - va[i]) * t);
-            let (la, lb, l) = (largo(va), largo(vb), largo(m));
-            let k = if l > 0.0 { (la + (lb - la) * t) / l } else { 0.0 };
-            let c = |x: f32| (x * k).round() as i16;
-            Quat {
-                x: c(m[0]),
-                y: c(m[1]),
-                z: c(m[2]),
-                w: c(m[3]),
-            }
-        })
-        .collect();
+    let q =
+        a.q.iter()
+            .zip(&b.q)
+            .map(|(qa, qb)| {
+                let va = v(qa);
+                let mut vb = v(qb);
+                if (0..4).map(|i| va[i] * vb[i]).sum::<f32>() < 0.0 {
+                    vb = vb.map(|c| -c);
+                }
+                let m: [f32; 4] = std::array::from_fn(|i| va[i] + (vb[i] - va[i]) * t);
+                let (la, lb, l) = (largo(va), largo(vb), largo(m));
+                let k = if l > 0.0 {
+                    (la + (lb - la) * t) / l
+                } else {
+                    0.0
+                };
+                let c = |x: f32| (x * k).round() as i16;
+                Quat {
+                    x: c(m[0]),
+                    y: c(m[1]),
+                    z: c(m[2]),
+                    w: c(m[3]),
+                }
+            })
+            .collect();
     let raiz = std::array::from_fn(|i| {
         let (p, q) = (f32::from(a.raiz[i]), f32::from(b.raiz[i]));
         (p + (q - p) * t).round() as i16
@@ -124,7 +126,13 @@ fn vestir(
     let n = pose_anim(bsd, def, 0)
         .and_then(|a| a.frames(&bsd.anim_keys).first())
         .map_or(p.q.len(), |f| usize::from(f.num_joints));
-    let s = skin(&bsd.bones, def.bones?, &p.q[..n.min(p.q.len())], p.raiz, set);
+    let s = skin(
+        &bsd.bones,
+        def.bones?,
+        &p.q[..n.min(p.q.len())],
+        p.raiz,
+        set,
+    );
     Some((
         render::escena::skin_mesh_alpha(mesh, &s, semi, alfa),
         s.joints,
@@ -299,7 +307,10 @@ pub fn limites_caja(def: &ObjDef) -> (Vec3, f32) {
     let (a, b) = (def.corners[0], def.corners[7]);
     let l: [i32; 3] = std::array::from_fn(|i| (i32::from(b[i]) - i32::from(a[i])).abs());
     let c: [f32; 3] = std::array::from_fn(|i| (i32::from(a[i]) + (l[i] >> 1)) as f32);
-    (Vec3::from(c), ((l[0].max(l[1]).max(l[2]) + 0x1E) >> 1) as f32)
+    (
+        Vec3::from(c),
+        ((l[0].max(l[1]).max(l[2]) + 0x1E) >> 1) as f32,
+    )
 }
 
 /// Una matriz de giro de la GTE (4.12, `m · v`).
@@ -498,7 +509,10 @@ impl Personajes {
                     // El vértice de la boca del arma que lleva en la mano.
                     a.boca = en.c.acoples.first().and_then(|x| {
                         let w = esc.armas_enemigo.iter().find(|w| w.modelo == x.modelo)?;
-                        let v = bsd.obj_def(x.modelo)?.verts.get(usize::try_from(w.boca).ok()?)?;
+                        let v = bsd
+                            .obj_def(x.modelo)?
+                            .verts
+                            .get(usize::try_from(w.boca).ok()?)?;
                         Some(Vec3::new(f32::from(v[0]), f32::from(v[1]), f32::from(v[2])))
                     });
                     for x in &en.c.acoples {

@@ -142,7 +142,8 @@ pub fn stars(height: u8, rng: &mut Rand) -> Stars {
     let mut pos = Vec::with_capacity(STARS);
     let mut colors = Vec::with_capacity(STARS);
     for _ in 0..STARS {
-        let y = i32::from(-((i32::from(height) << 8) + ((rng.rand() * 0x5FFF) >> 15) as i32) as i16);
+        let y =
+            i32::from(-((i32::from(height) << 8) + ((rng.rand() * 0x5FFF) >> 15) as i32) as i16);
         let r2 = (0x6FFF - y) * (y + 0x6FFF);
         let len = (r2.max(0) as f32).sqrt();
         let a = ((rng.rand() >> 3) & 0xFFF) as f32 * TAU / 4096.0;
@@ -316,7 +317,10 @@ mod tests {
         assert_eq!(b[0][0], [0xFF; 3]);
         assert_eq!(b[4][1], b[5][0]);
         // Sin relámpago, nada cambia.
-        assert_eq!(sky_bands([100, 50, 20], 0, 0), sky_bands([100, 50, 20], 0, 0));
+        assert_eq!(
+            sky_bands([100, 50, 20], 0, 0),
+            sky_bands([100, 50, 20], 0, 0)
+        );
         // Seis pasos blanco, luego 14 de bajada; el trueno en el penúltimo.
         let mut r = Relampagos {
             pasos: 0x14,

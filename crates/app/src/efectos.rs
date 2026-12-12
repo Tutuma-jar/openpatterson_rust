@@ -125,7 +125,8 @@ impl Vista {
 
     /// Un desplazamiento `o` en píxeles, en el mundo a la profundidad `z`.
     fn al_mundo(&self, o: [i32; 2], z: f32) -> Vec3 {
-        self.derecha * (o[0] as f32 * z / (self.k * 1.6)) + self.vertical * (o[1] as f32 * z / self.k)
+        self.derecha * (o[0] as f32 * z / (self.k * 1.6))
+            + self.vertical * (o[1] as f32 * z / self.k)
     }
 
     /// Lo que se abren a cada lado los extremos de una línea de `a` a `b` en la pantalla

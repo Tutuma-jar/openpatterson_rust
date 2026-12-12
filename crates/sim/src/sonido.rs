@@ -192,7 +192,10 @@ impl crate::Mundo {
         let Some(pos) = self.entidades.get(h).map(|e| e.pos) else {
             return;
         };
-        self.sonar(esc, Sonido::new(0, snd0::ENTRADA_M9L4, Some(h), pos, 0x1_0000));
+        self.sonar(
+            esc,
+            Sonido::new(0, snd0::ENTRADA_M9L4, Some(h), pos, 0x1_0000),
+        );
     }
 
     /// `DelayedSound_Create`: el casquillo suena de 8 a 23 pasos después (como mucho 5 a la vez).
