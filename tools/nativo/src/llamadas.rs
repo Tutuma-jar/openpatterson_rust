@@ -356,7 +356,26 @@ fn apuntada(cat: &Catalogo, objs: &Objetos, nombre: &str, tipo: &str, v: u32, ou
         let val = tablas::texto(c.0, v + off, c.1, c.2, &fmt);
         let _ = writeln!(out, "  *{nombre}.{n}={val}");
     }
+    // De un `Obj`, también sus piezas (`parts[0..numParts]`, `ObjPart`): las leen los choques entre objetos.
+    if cat.tiene_obj() && ti == cat.tipo("Obj") {
+        let n = u32::from(mem::r16(v + cat.campo("Obj", "numParts")));
+        let p = mem::r32(v + cat.campo("Obj", "parts"));
+        let tp = cat.tipo("ObjPart");
+        let tam_p = cat.tipos[tp].tam;
+        if p != 0 && n <= MAX_PIEZAS && legible(p, n * tam_p) {
+            let hojas = hojas_con_offsets(cat, tp);
+            for i in 0..n {
+                for (h, c, off) in &hojas {
+                    let val = tablas::texto(c.0, p + i * tam_p + off, c.1, c.2, &fmt);
+                    let _ = writeln!(out, "  *{nombre}.parts[{i}].{h}={val}");
+                }
+            }
+        }
+    }
 }
+
+/// Cuántas piezas de un `Obj` se escriben como mucho (las de un personaje son 17).
+const MAX_PIEZAS: u32 = 64;
 
 /// (nombre, (base, bit, bits), desplazamiento) de cada hoja de una estructura.
 fn hojas_con_offsets(cat: &Catalogo, t: usize) -> Vec<(String, (i32, u32, u32), u32)> {

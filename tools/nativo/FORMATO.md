@@ -170,6 +170,8 @@ llamada 1 paso=0
 - `desde`: la función que llama (por la dirección de vuelta).
 - `arg`: cada argumento con su tipo; si es un puntero a una estructura conocida, detrás van sus campos antes de la
   llamada (`*arg.campo=`).
+  Si es un `Obj`, también los campos de sus piezas (`*arg.parts[i].campo=`, las `numParts`, hasta 64), antes de
+  la llamada.
 - `*arg[0..32]=XX XX …`: de un puntero sin tipo de estructura (`p`, o `p.` de un tipo simple), sus primeros 32 bytes
   en hexadecimal, si se pueden leer (fase N3).
 - `gte rot=… tras=… luz=… color=… fondo=… ofs=X,Y h=…`: los registros de control del GTE al entrar (fase N3): las
