@@ -899,50 +899,82 @@ impl Mundo {
             let lejos = mas(ojo, dir.map(|c| (c * j.armas.zoom * 8) << 4));
             let blanco =
                 rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
-            let o = unidades(ojo);
-            let mut mejor = distancia_aprox(std::array::from_fn(|k| blanco[k] - o[k]));
-            let mut marca = 0;
-            for en in &self.enemigos {
-                if en.muerto() || en.c.radio_limites == 0 {
-                    continue;
-                }
-                let p = unidades(en.c.pos);
-                let centro = en.centro().map(i32::from);
-                // `Obj_TraceSphere`: la distancia del centro a la recta (producto vectorial con la
-                // dirección unitaria) contra el radio.
-                let d: [i64; 3] = std::array::from_fn(|k| i64::from(centro[k] - o[k]));
-                let u = dir.map(i64::from);
-                let s = [
-                    (d[1] * u[2] - d[2] * u[1]) >> 12,
-                    (d[2] * u[0] - d[0] * u[2]) >> 12,
-                    (d[0] * u[1] - d[1] * u[0]) >> 12,
-                ];
-                let r = i64::from(en.c.radio_limites);
-                if s.iter().map(|x| x * x).sum::<i64>() > r * r {
-                    continue;
-                }
-                let dist = distancia_aprox(std::array::from_fn(|k| o[k] - p[k]));
-                if dist < mejor {
-                    mejor = dist;
-                    if dist >= crate::jugador::CERCA_MIRA {
-                        marca |= bajo_mira::ENEMIGO;
-                        if dist >= crate::jugador::LEJOS_MIRA {
-                            marca |= bajo_mira::LEJOS;
-                        }
-                    }
-                }
-            }
+            let (_, marca) = self.mira_objetos(esc, ojo, blanco);
             self.jugadores[i].sobre_enemigo = marca;
         }
     }
 
-    /// Crea los proyectiles de lo que sale del arma del jugador `i` (`Player_Fire`,
-    /// `Player_ThrowGrenade`, las creadoras de `projectile.c`). En los modos de mira libre las balas van
-    /// hacia la mira (`Projectile_AimFromCamera`) desde `aimFrom` (`Player_UpdateAim`): la boca del arma
-    /// si la mira queda a 80 o más en planta más allá de ella, y si no (o con el zum suave), el ojo. Con
-    /// la mira telescópica salen del ojo hacia la mira; el cohete y la granada, de la boca (la mano)
-    /// con el giro del jugador, y lo demás, de la boca por el eje del arma (`Projectile_Aim`). Las armas
-    /// con `WEAPON_PULL_BACK` los retroceden tres cuartos de lo que la boca dista del cuerpo.
+    /// Lo que la mira encuentra entre el ojo y el punto `blanco` del escenario (`Player_UpdateAim`):
+    /// cada objeto que la mira ve (vivo, sin `OBJ2_NO_TOUCH`, `OBJ2_BULLET` ni `OBJ2_NO_AIM`) cuya esfera
+    /// de límites corta la recta del ojo al blanco (`Obj_TraceSphere`, también detrás del ojo) y, si es
+    /// un objeto del escenario con caja, cuyo tramo del ojo al blanco corta la caja (`Obj_TraceLine`),
+    /// cuenta con lo que dista el ojo de su posición (`inl_DistVec`). El más cercano, si está antes que el
+    /// blanco, lo acerca a esa distancia por la misma recta. Un soldado o un perro que es el más cercano
+    /// hasta entonces a 0x4B0 o más marca [`bajo_mira::ENEMIGO`], y a 0xABE o más, también
+    /// [`bajo_mira::LEJOS`]. Devuelve el blanco y las marcas.
+    pub(crate) fn mira_objetos(
+        &self,
+        esc: &Escenario,
+        ojo: Vec3Fx,
+        blanco: [i32; 3],
+    ) -> ([i32; 3], u8) {
+        let o = unidades(ojo);
+        let d: [i32; 3] = std::array::from_fn(|k| blanco[k].wrapping_sub(o[k]) as i16 as i32);
+        let largo = distancia_aprox(d);
+        let dir = crate::trig::vector_normal(d).0.map(|c| c as i16);
+        // Los que la mira ve, con su distancia y si son soldados o perros.
+        let mut vistos: Vec<(i32, bool)> = Vec::new();
+        for en in &self.enemigos {
+            if en.muerto() || rayo::esfera(ojo, en.centro(), en.c.radio_limites, dir).is_none() {
+                continue;
+            }
+            let p = unidades(en.c.pos);
+            vistos.push((distancia_aprox(std::array::from_fn(|k| o[k] - p[k])), true));
+        }
+        // Los del escenario: los rompibles (`TYPE_BREAKABLE`), las cajas fantasma (`TYPE_BOX_GHOST`) y
+        // las ametralladoras fijas llevan `OBJ2_NO_AIM` (prop.c, `Prop_Create`, `Box_Create`,
+        // `FixedGun_Create`); el resto lleva `OBJ_PROP` y su caja de seis planos.
+        let desde = o.map(|c| c as i16);
+        let hasta = blanco.map(|c| c as i16);
+        for ob in &self.objetos {
+            let Some(def) = esc.objetos.get(usize::from(ob.def)) else {
+                continue;
+            };
+            if ob.muerto || def.arma_fija.is_some() || matches!(def.tipo, 0x1778 | 0x1779) {
+                continue;
+            }
+            let Some(c) = def.caja.and_then(|c| esc.cajas.get(usize::from(c))) else {
+                continue;
+            };
+            let caja = self.caja_de(esc, c, ob.entidad);
+            if rayo::esfera(ojo, caja.centro, caja.radio, dir).is_none()
+                || caja.segmento(desde, hasta).is_none()
+            {
+                continue;
+            }
+            let p = caja.pos.map(i32::from);
+            vistos.push((distancia_aprox(std::array::from_fn(|k| o[k] - p[k])), false));
+        }
+        let (mut mejor, mut marca) = (largo, 0);
+        for (dist, enemigo) in vistos {
+            if dist < mejor {
+                mejor = dist;
+                if dist >= crate::jugador::CERCA_MIRA && enemigo {
+                    marca |= bajo_mira::ENEMIGO;
+                    if dist >= crate::jugador::LEJOS_MIRA {
+                        marca |= bajo_mira::LEJOS;
+                    }
+                }
+            }
+        }
+        if mejor == largo {
+            return (blanco, marca);
+        }
+        let t = largo + 1;
+        let cerca = std::array::from_fn(|k| (o[k] + d[k].wrapping_mul(mejor) / t) as i16 as i32);
+        (cerca, marca)
+    }
+
     /// Los disparos de los jugadores del paso. `Obj_UpdateAll` lee el siguiente de la lista antes de
     /// actualizar cada objeto, y `Projectile_Create` añade el proyectil al final (`ObjList_Append`;
     /// todo lo demás entra tras la cámara). El jugador 0 es el último de los que no son proyectiles
@@ -962,6 +994,13 @@ impl Mundo {
         }
     }
 
+    /// Crea los proyectiles de lo que sale del arma del jugador `i` (`Player_Fire`,
+    /// `Player_ThrowGrenade`, las creadoras de `projectile.c`). En los modos de mira libre las balas van
+    /// hacia la mira (`Projectile_AimFromCamera`) desde `aimFrom` (`Player_UpdateAim`): la boca del arma
+    /// si la mira queda a 80 o más en planta más allá de ella, y si no (o con el zum suave), el ojo. Con
+    /// la mira telescópica salen del ojo hacia la mira; el cohete y la granada, de la boca (la mano)
+    /// con el giro del jugador, y lo demás, de la boca por el eje del arma (`Projectile_Aim`). Las armas
+    /// con `WEAPON_PULL_BACK` los retroceden tres cuartos de lo que la boca dista del cuerpo.
     pub(crate) fn disparar(&mut self, esc: &Escenario, i: usize, d: Disparo) {
         let Some(j) = self.jugadores.get(i) else {
             return;
@@ -980,6 +1019,8 @@ impl Mundo {
             direccion(guinada_mira, cabeceo_mira).map(|c| (c * j.armas.zoom * 8) << 4),
         );
         let mira = rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
+        // Y el objeto que la mira encuentra antes, que la acerca (`ctl->aim`).
+        let (mira, _) = self.mira_objetos(esc, ojo, mira);
         // La boca (la mano en las granadas) y la trasera del arma con la pose de ahora
         // (`Weapon_GetBarrelPoints`: `RenderObj_JointToWorld` con la matriz del jugador y a la altura
         // del ojo).
@@ -3461,6 +3502,51 @@ mod tests {
         assert!(m.objetos[0].vida < 100 << 16);
         // Cada bala que lo hiere cuenta un acierto (`Obj_Hurt` con `OBJ_PROP`).
         assert_eq!(m.estadisticas.aciertos as usize, chispas);
+    }
+
+    #[test]
+    fn la_mira_se_acerca_al_objeto_que_tapa_el_blanco() {
+        // Un `TYPE_PROP` alto en z = 1500 tapa la recta del ojo por la mira. `Player_UpdateAim` acerca el
+        // blanco (`ctl->aim`) a lo que dista el ojo de la posición del objeto por la misma recta, y la
+        // bala, que sale de la boca (a 60 a la derecha), va hacia ese punto y no hacia el de detrás.
+        let mut esc = escenario();
+        let mut c = crate::objetos::Caja::new([0, 0, 1500], [0; 3], [-50, -2000, -50], [50, 0, 50]);
+        c.objeto = Some(0);
+        esc.cajas = vec![c];
+        esc.objetos = vec![crate::escenario::DefObjeto {
+            tipo: 0x1770,
+            pos: [0, 0, 1500],
+            caja: Some(0),
+            vida: 100,
+            danable: true,
+            ..Default::default()
+        }];
+        esc.armas[0].boca = vec![vec![[60, 0, 100]; 64]; 16];
+        esc.armas[0].cola = vec![vec![[60, 0, 0]; 64]; 16];
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.add_objeto(&esc, 0);
+        m.paso(&esc, &[Comando::default()]);
+        m.jugadores[0].armas.municion[0] = 30;
+        let mut bala = None;
+        for _ in 0..30 {
+            let c = Comando {
+                acciones: accion::DISPARAR,
+                ..Comando::default()
+            };
+            m.paso(&esc, &[c]);
+            if let Some(p) = m.proyectiles.first() {
+                bala = Some(p.clone());
+                break;
+            }
+        }
+        let p = bala.expect("no ha salido la bala");
+        assert_eq!(p.pos.x.0 >> 16, 60, "no sale de la boca");
+        // Donde cruza z = 1500: cerca de x = 0 (la recta de la mira), no a medio camino de la boca.
+        let (x0, z0) = (i64::from(p.pos.x.0), i64::from(p.pos.z.0));
+        let (vx, vz) = (i64::from(p.vel.x.0), i64::from(p.vel.z.0));
+        let x = (x0 + vx * ((1500 << 16) - z0) / vz) >> 16;
+        assert!(x.abs() < 10, "en z = 1500 la bala va por x = {x}");
     }
 
     #[test]
