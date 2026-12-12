@@ -20,7 +20,13 @@ const MARCA_CLUT: u16 = (0x3E0 >> 4) | (0xFC << 6);
 const MARCA_GRIS: u8 = 0x50;
 /// Colores de la trazadora en la punta y en la cola (`Bullet_Create`, `Pellet_Create`:
 /// `Projectile_SetTracer`).
-const TRAZADORA: [[u8; 3]; 2] = [[0xE6, 0xB4, 0x46], [0x28, 0x14, 0x0A]];
+pub const TRAZADORA: [[u8; 3]; 2] = [[0xE6, 0xB4, 0x46], [0x28, 0x14, 0x0A]];
+
+/// Si el proyectil lleva trazadora (`PROJ_TRACER`, que pone `Projectile_SetTracer`: las balas y los
+/// perdigones de `Bullet_Create` y `Pellet_Create`).
+pub fn con_trazadora(clase: Clase) -> bool {
+    matches!(clase, Clase::Bala | Clase::Perdigon)
+}
 /// La imagen del fogonazo del arma del jugador (`Flash_Init`: 31×31 en (0x3F0, 0x80) de la VRAM, en 4
 /// bits, CLUT en (0x3E0, 0xF9), sumando): coordenadas en su página (x 0x3C0), CLUT y página.
 const FOGONAZO_UV: [u8; 2] = [0xC0, 0x80];
@@ -489,7 +495,7 @@ impl Efectos {
         // ahora (`Projectile_DrawTracer`). No se dibuja con la punta detrás de la cámara o a 8192 o más
         // de profundidad, ni con la cola detrás.
         for p in &mundo.proyectiles {
-            if matches!(p.clase, Clase::Bala | Clase::Perdigon) {
+            if con_trazadora(p.clase) {
                 let punta = Vec3::from(p.pos.to_f32());
                 // Tras su primer paso, la bala del soldado sale de la boca (`PROJ_FROM_START`).
                 let cola = Vec3::from(p.salida.map_or(p.previo, |(s, _)| s).to_f32());

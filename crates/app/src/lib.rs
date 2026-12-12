@@ -38,6 +38,7 @@ mod vibracion;
 mod video;
 
 /// `FormatNumber`, para las pruebas del oráculo.
+pub use efectos::{TRAZADORA, con_trazadora};
 pub use hud::cifras;
 
 use std::f32::consts::{PI, TAU};

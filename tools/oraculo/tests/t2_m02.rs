@@ -466,8 +466,9 @@ fn walls_zone_at() {
 
 /// `Floor_ListZones`, `Zones_Collect`, `Walls_ListZones`: la lista de zonas son todas las registradas, en
 /// el orden de `g_Zones` (no hay compartimento cargándose durante la partida). En el port son todas las del
-/// nivel, en el orden del fichero (divergencia «Se dibuja el nivel entero»): la prueba solo comprueba que el
-/// escenario de las demás pruebas es el que mira el nativo.
+/// nivel, en el orden del fichero (divergencia «Se dibuja el nivel entero»): la prueba no compara el port,
+/// solo comprueba que el escenario de las demás pruebas (rehecho con las zonas del nativo) es el que mira
+/// el nativo.
 fn lista_de_zonas(nombre: &str, cuenta: &str, lista: &str) {
     let n = con_nivel(nombre, |corrida, niv, l| {
         let mut zonas = BTreeMap::new();
@@ -1992,6 +1993,116 @@ fn format_number() {
     eprintln!("FormatNumber: {n} llamadas iguales");
 }
 
+/// `Projectile_SetTracer`: los colores de la trazadora (los del port, [`app::TRAZADORA`]), `PROJ_TRACER` y
+/// `PROJ_TRACER_READY` en `ctl->flags`, y `prevPos = pos`. Solo la llaman `Bullet_Create` y
+/// `Pellet_Create`, y el port dibuja la trazadora de las balas y los perdigones
+/// ([`app::con_trazadora`]). Que el port deje `previo = pos` tras el retroceso de `WEAPON_PULL_BACK` lo
+/// prueba `sim::proyectil::tests::la_bala_retrasada_nace_con_el_previo_en_su_sitio`: en las grabaciones
+/// ningún arma retrocede y todas llegan con `prevPos == pos`.
+#[test]
+fn projectile_set_tracer() {
+    let (mut n, mut retrocedidas) = (0, 0);
+    for (corrida, v) in vectores("Projectile_SetTracer") {
+        for l in &v.llamadas {
+            let desde = l.desde.as_deref().unwrap_or("");
+            assert!(
+                matches!(desde, "Bullet_Create" | "Pellet_Create"),
+                "{corrida} desde {desde}"
+            );
+            let clase = if desde == "Bullet_Create" {
+                sim::proyectil::Clase::Bala
+            } else {
+                sim::proyectil::Clase::Perdigon
+            };
+            assert!(app::con_trazadora(clase));
+            let colores = ["r0", "g0", "b0", "r1", "g1", "b1"].map(|a| arg(l, a) as u8);
+            assert_eq!(
+                [
+                    [colores[0], colores[1], colores[2]],
+                    [colores[3], colores[4], colores[5]]
+                ],
+                app::TRAZADORA,
+                "{corrida} llamada {}",
+                l.n
+            );
+            let pos = campo_fx(l, "obj.pos", false);
+            if campo_fx(l, "obj.prevPos", false) != pos {
+                retrocedidas += 1;
+            }
+            assert_eq!(
+                campo_fx(l, "obj.prevPos", true),
+                pos,
+                "{corrida} llamada {}",
+                l.n
+            );
+            let flags = l
+                .mem
+                .iter()
+                .find(|m| m.nombre.ends_with(".ctl.flags"))
+                .map(|m| {
+                    (
+                        m.antes.numero().unwrap_or(0),
+                        m.despues.numero().unwrap_or(0),
+                    )
+                });
+            let (a, d) =
+                flags.unwrap_or_else(|| panic!("{corrida} llamada {}: sin ctl.flags", l.n));
+            assert_eq!(d, a | 0xA0, "{corrida} llamada {}", l.n);
+            n += 1;
+        }
+    }
+    eprintln!(
+        "Projectile_SetTracer: {n} llamadas iguales ({retrocedidas} con prevPos distinto de pos)"
+    );
+}
+
+/// `Obj_Hurt` (LEVEL): la salud, `OBJ_DEAD` y `ST_DIED` del herido con [`sim::objetos::herir`], la que usan
+/// el jugador (`Jugador::herir`) y los soldados y perros (`Enemigo::herir`). El daño de la llamada ya viene
+/// escalado; el truco del daño (×4 con un jugador causante con `PL_CHEAT_DAMAGE`) no sale en las
+/// grabaciones. La cuenta de bajas y aciertos y la flecha del golpe las lleva el port en sus llamadoras.
+#[test]
+fn obj_hurt() {
+    const OBJ_PLAYER: i64 = 0x1;
+    const OBJ_DEAD: i64 = 0x2000_0000;
+    const ST_DIED: i64 = 0x4000;
+    let (mut n, mut mueren, mut jugador, mut invulnerables) = (0, 0, 0, 0);
+    for (corrida, v) in vectores("Obj_Hurt") {
+        for l in &v.llamadas {
+            let que = format!("{corrida} llamada {} paso {}", l.n, l.paso);
+            let mut vida = campo(l, "obj.health", false) as i32;
+            let invulnerable = campo(l, "obj.invulnFrames", false) as i32;
+            let flags = campo(l, "obj.flags", false);
+            let estado = campo(l, "obj.state", false);
+            let r = sim::objetos::herir(&mut vida, invulnerable, arg(l, "damage"));
+            assert_eq!(
+                i64::from(vida),
+                campo(l, "obj.health", true),
+                "{que}: salud"
+            );
+            let (flags2, estado2) = (campo(l, "obj.flags", true), campo(l, "obj.state", true));
+            // A cero, el que no estaba muerto (o el jugador, siempre) queda `OBJ_DEAD` con `ST_DIED`.
+            let marca = r == Some(true) && (flags & OBJ_PLAYER != 0 || flags & OBJ_DEAD == 0);
+            assert_eq!(
+                flags2,
+                if marca { flags | OBJ_DEAD } else { flags },
+                "{que}: flags"
+            );
+            assert_eq!(
+                estado2,
+                if marca { estado | ST_DIED } else { estado },
+                "{que}: state"
+            );
+            n += 1;
+            mueren += usize::from(marca);
+            jugador += usize::from(flags & OBJ_PLAYER != 0);
+            invulnerables += usize::from(invulnerable > 0);
+        }
+    }
+    eprintln!(
+        "Obj_Hurt: {n} llamadas iguales ({jugador} al jugador, {mueren} mueren, {invulnerables} invulnerables)"
+    );
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Cajas de los objetos (`obj_collide.c`).
 
@@ -2137,8 +2248,11 @@ fn obj_dir_to_local() {
     eprintln!("Obj_DirToLocal: {n} llamadas iguales");
 }
 
-/// `Obj_TraceLine`: el segmento contra los planos de la caja ([`sim::objetos::Caja::segmento`]): si la
-/// corta y, entonces, la distancia, el punto, la normal (en el mundo) y las banderas del plano.
+/// `Obj_TraceLine`: el segmento contra los planos de la caja ([`sim::objetos::Caja::segmento`], la que usa
+/// la mira del port, `Mundo::mira_objetos`, como `Player_UpdateAim`): si la corta y, entonces, la
+/// distancia, el punto, la normal (en el mundo) y las banderas del plano. Las llamadas son de
+/// `Player_UpdateAim` y de `Obj_TraceMove`; el port no usa la segunda (divergencia «Los objetos del
+/// escenario»).
 #[test]
 fn obj_trace_line() {
     let mut cortes = 0;
@@ -2250,10 +2364,11 @@ fn obj_collide() {
 }
 
 /// `Obj_TraceMove`: el tramo del paso del proyectil (`prevPos` → `pos`, en unidades con
-/// `inl_ToSV16`, [`sim::objetos::unidades`]) contra la caja de `other` con `Obj_TraceLine`
-/// ([`sim::objetos::Caja::segmento`]); sin planos o yendo encima, nada. Además, el port para las balas
-/// en las cajas con [`sim::objetos::Caja::corte_cara`] (divergencia «Los objetos del escenario»): se
-/// cuenta en cuántas llamadas da lo mismo (corta o no).
+/// `inl_ToSV16`) contra la caja de `other` con `Obj_TraceLine`; sin planos o yendo encima, nada. El port
+/// no lo hace así: para las balas en las cajas con [`sim::objetos::Caja::corte_cara`] (divergencia «Los
+/// objetos del escenario»). La prueba rehace la cuenta del original con piezas del port
+/// ([`sim::objetos::unidades`], [`sim::objetos::Caja::segmento`]) y cuenta en cuántas llamadas
+/// `corte_cara` da lo mismo (corta o no): no compara el código del juego.
 #[test]
 fn obj_trace_move() {
     let (mut sin_planos, mut cortan, mut corte_igual) = (0, 0, 0);
@@ -2383,7 +2498,10 @@ fn obj_ray_parts_from_prev() {
 }
 
 /// `Obj_TraceSphere` y `Obj_TraceFromPrev`: la recta contra la esfera de límites del objeto y la
-/// distancia aproximada a su centro ([`sim::rayo::esfera`]).
+/// distancia aproximada a su centro ([`sim::rayo::esfera`], la que usa la mira del port,
+/// `Mundo::mira_objetos`, como `Player_UpdateAim`). Las balas del port no la usan contra los soldados y
+/// los jugadores (`Obj_TraceFromPrev` en `Obj_CollideAll`: divergencia «Las balas contra soldados y
+/// jugadores»), así que la prueba de `Obj_TraceFromPrev` solo compara la cuenta con los datos.
 fn rayo_esfera(nombre: &str, pos: impl Fn(&Llamada) -> Vec3Fx, arg_obj: &str) {
     let mut cortan = 0;
     let n = sin_nivel(nombre, |corrida, l| {
@@ -2455,7 +2573,7 @@ fn obj_bounds_touch() {
 /// `damage` +0x10, `radius` +0x34, `radiusSq` +0x38, de 0x48 bytes por pieza).
 #[test]
 fn obj_set_part_kinds() {
-    let (mut cambian, mut sin_piezas) = (0, 0);
+    let (mut cambian, mut sin_piezas, mut enemigos) = (0, 0, 0);
     let n = sin_nivel("Obj_SetPartKinds", |corrida, l| {
         let np = piezas_de(l, "obj");
         if np == 0 {
@@ -2488,8 +2606,35 @@ fn obj_set_part_kinds() {
                 dano_base: pieza(l, "obj", i, "baseDamage"),
             })
             .collect();
+        // Los soldados y los perros, con la suya (`enemigo::poner_piezas`: el radio de partida es el del
+        // modelo por `ANCHO_PIEZAS`); el resto (el jugador), con la del arma.
+        let tipo = campo(l, "obj.type", false);
         let mut port = antes.clone();
-        sim::armas::poner_piezas(&mut port, &partes, zonas, clase, radio, dano);
+        if matches!(tipo, 0x1402 | 0x1405) {
+            enemigos += 1;
+            let ancho = sim::enemigo::ANCHO_PIEZAS;
+            let modelo: Vec<sim::escenario::Parte> = partes
+                .iter()
+                .map(|p| {
+                    assert_eq!(p.radio % ancho, 0, "{corrida} llamada {}", l.n);
+                    sim::escenario::Parte {
+                        clase: p.clase,
+                        radio: p.radio / ancho,
+                        zonas: p.zonas,
+                        dano: p.dano,
+                        dano_base: p.dano_base,
+                    }
+                })
+                .collect();
+            let mut piezas: Vec<[i32; 3]> =
+                antes.iter().map(|p| [p.clase, p.radio, p.dano]).collect();
+            sim::enemigo::poner_piezas(&mut piezas, &modelo, zonas, clase, radio, dano);
+            for (q, p) in port.iter_mut().zip(&piezas) {
+                (q.clase, q.radio, q.dano) = (p[0], p[1], p[2]);
+            }
+        } else {
+            sim::armas::poner_piezas(&mut port, &partes, zonas, clase, radio, dano);
+        }
         let mem = mem_por_dir(l);
         let base = dir(&l.antes["obj.parts"]);
         let ctx = format!(
@@ -2526,7 +2671,7 @@ fn obj_set_part_kinds() {
         cambian += usize::from(cambiadas > 0);
     });
     eprintln!(
-        "Obj_SetPartKinds: {n} llamadas iguales ({cambian} cambian piezas, {sin_piezas} sin piezas)"
+        "Obj_SetPartKinds: {n} llamadas iguales ({cambian} cambian piezas, {sin_piezas} sin piezas, {enemigos} de soldados y perros)"
     );
 }
 
