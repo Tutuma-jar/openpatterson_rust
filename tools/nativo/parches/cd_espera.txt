@@ -1,0 +1,24 @@
+Lecturas de CD (libds) del SLUS y de LEVEL.
+
+En la consola, DsRead lanza la lectura y vuelve; la interrupción del CD llama al callback de lectura más tarde, y
+CdLoadFile (y sus copias en LEVEL) espera dando vueltas sobre g_CdReadBusy hasta que el callback lo pone a 0. El nativo
+no tiene interrupciones asíncronas: la lectura se hace al momento y su callback queda pendiente; llega en el primer
+punto en que el programa mira el indicador de lectura en curso, en DsReadSync o en el VSync siguiente (src/cd.rs).
+Para eso, cada uso de g_CdReadBusy pasa por nat_cd_sondea, que entrega lo pendiente y devuelve la dirección de la
+variable (la del disco). Dentro de la macro el nombre no se vuelve a expandir: `g_CdReadBusy` es el símbolo.
+
+@@ archivo: src/main/main_text2.c
+@@ buscar
+extern volatile s32 g_CdReadBusy[]; /* lectura en curso */
+@@ poner
+extern volatile s32 g_CdReadBusy[]; /* lectura en curso */
+#define g_CdReadBusy ((volatile s32 *) nat_cd_sondea((void *) g_CdReadBusy)) /* nativo: llega la interrupción */
+@@ fin
+
+@@ archivo: src/level/cd.c
+@@ buscar
+extern volatile s32 g_CdReadBusy;
+@@ poner
+extern volatile s32 g_CdReadBusy;
+#define g_CdReadBusy (*(volatile s32 *) nat_cd_sondea((void *) &g_CdReadBusy)) /* nativo: llega la interrupción */
+@@ fin

@@ -1,0 +1,94 @@
+Sentencias __asm__ sueltas de LEVEL, pasadas a C instrucción a instrucción.
+
+Cada GTE es el GTE en software del arnés (nat_gte_*, include/gte_nativo.h): mtc2/ctc2 escriben un registro de datos o
+de control, mfc2/cfc2 lo leen, lwc2/swc2 cargan o guardan un registro de datos en memoria, `cop2 imm` es la orden.
+`la $r, sym` + `lwc2 $n, o($r)` es cargar la palabra de sym + o. Los `nop` sobran (sin latencias).
+
+1. level.h: ASSERT_FAIL (`break 0, 1023`) y FATAL_STOP (`break 0`): el arnés apunta el código y para.
+@@ archivo: src/level/level.h
+@@ buscar
+#define ASSERT_FAIL() __asm__ volatile("break 0, 1023")
+#define FATAL_STOP() __asm__ volatile("break 0")
+@@ poner
+#define ASSERT_FAIL() nat_break(1023) /* nativo: break 0, 1023 */
+#define FATAL_STOP() nat_break(0) /* nativo: break 0 */
+@@ fin
+
+2. sky.c, Moon_Draw: la $9/$10/$11 = g_MoonPos/g_MoonRight/g_MoonDown; lwc2 $0..$5 = sus dos palabras (V0, V1, V2).
+@@ archivo: src/level/sky.c
+@@ desde
+    __asm__ volatile(GTE_INSNS("la $9, g_MoonPos\n\tla $10, g_MoonRight\n\tla $11, g_MoonDown\n\t"
+@@ hasta
+                     : : : "$9", "$10", "$11");
+@@ poner
+    /* nativo: la $9/$10/$11 y lwc2 $0..$5 */
+    nat_gte_mtc2(0, NAT_W(&g_MoonPos, 0));
+    nat_gte_mtc2(1, NAT_W(&g_MoonPos, 4));
+    nat_gte_mtc2(2, NAT_W(&g_MoonRight, 0));
+    nat_gte_mtc2(3, NAT_W(&g_MoonRight, 4));
+    nat_gte_mtc2(4, NAT_W(&g_MoonDown, 0));
+    nat_gte_mtc2(5, NAT_W(&g_MoonDown, 4));
+@@ fin
+
+3. hit_indicator.c: li $10, 400; ctc2 $10, $26 (H = 400); la $11/$15/$10 = g_HitQuadV0/V1/V2; lwc2 $0..$5; cop2 0x0280030 (RTPT).
+@@ archivo: src/level/hit_indicator.c
+@@ desde
+    __asm__ volatile(GTE_INSNS("li $10, 400\n\tctc2 $10, $26\n\t"
+@@ hasta
+                     : : : "$10", "$11", "$15");
+@@ poner
+    /* nativo: ctc2 400 -> H; lwc2 $0..$5 de g_HitQuadV0/V1/V2; RTPT */
+    nat_gte_ctc2(26, 400);
+    nat_gte_mtc2(0, NAT_W(&g_HitQuadV0, 0));
+    nat_gte_mtc2(1, NAT_W(&g_HitQuadV0, 4));
+    nat_gte_mtc2(2, NAT_W(&g_HitQuadV1, 0));
+    nat_gte_mtc2(3, NAT_W(&g_HitQuadV1, 4));
+    nat_gte_mtc2(4, NAT_W(&g_HitQuadV2, 0));
+    nat_gte_mtc2(5, NAT_W(&g_HitQuadV2, 4));
+    nat_gte_cop2(0x0280030);
+@@ fin
+
+4. objects.c: mfc2 %0..%2, $25..$27 (MAC1-3).
+@@ archivo: src/level/objects.c
+@@ buscar
+            __asm__ volatile(GTE_INSNS("mfc2 %0, $25\n mfc2 %1, $26\n mfc2 %2, $27") : "=r"(x), "=r"(y), "=r"(z));
+@@ poner
+            x = nat_gte_mfc2(25); /* nativo: mfc2 $25..$27 */
+            y = nat_gte_mfc2(26);
+            z = nat_gte_mfc2(27);
+@@ fin
+
+5. projectile.c, Vec_DirToAngles: mtc2 $9..$11 = dir->vx, angle, dir->vz; cop2 0x0A00428 (SQR); mfc2 $25..$27.
+@@ archivo: src/level/projectile.c
+@@ desde
+    __asm__ volatile(GTE_INSNS("mtc2 %3, $9\n\tmtc2 %4, $10\n\tmtc2 %5, $11\n\tnop\n\tnop\n\tcop2 0x0A00428\n\t"
+@@ hasta
+                     : "=r"(x), "=r"(y), "=r"(z) : "r"(dir->vx), "r"(angle), "r"(dir->vz));
+@@ poner
+    /* nativo: mtc2 $9..$11; SQR; mfc2 $25..$27 */
+    nat_gte_mtc2(9, (u32) (s32) dir->vx);
+    nat_gte_mtc2(10, (u32) angle);
+    nat_gte_mtc2(11, (u32) (s32) dir->vz);
+    nat_gte_cop2(0x0A00428);
+    x = nat_gte_mfc2(25);
+    y = nat_gte_mfc2(26);
+    z = nat_gte_mfc2(27);
+@@ fin
+
+6. projectile.c: li $10, 0x1F800198; swc2 $19, 0($10) (SZ3 al scratchpad).
+@@ archivo: src/level/projectile.c
+@@ buscar
+    __asm__ volatile(GTE_INSNS("li $10, 0x1F800198\n\tswc2 $19, 0($10)") : : : "$10", "memory");
+@@ poner
+    *(u32 *) 0x1F800198 = nat_gte_mfc2(19); /* nativo: swc2 $19, 0x1F800198 */
+@@ fin
+
+7. prop.c: mtc2 $9, $10 = lookX; mtc2 $11 = lookZ.
+@@ archivo: src/level/prop.c
+@@ buscar
+        __asm__ volatile(GTE_INSNS("mtc2 %0, $9\n\tmtc2 %0, $10\n\tmtc2 %1, $11") : : "r"(lookX), "r"(lookZ));
+@@ poner
+        nat_gte_mtc2(9, (u32) lookX); /* nativo: mtc2 $9, $10, $11 */
+        nat_gte_mtc2(10, (u32) lookX);
+        nat_gte_mtc2(11, (u32) lookZ);
+@@ fin

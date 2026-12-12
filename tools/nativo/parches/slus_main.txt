@@ -1,0 +1,40 @@
+main_text2.c (arranque, heap y CD del SLUS).
+
+1. Las entradas de los overlays fijadas con `.set` de MIPS: en el nativo `level_entry` es la función de C de LEVEL y
+   g_Overlays (en los datos del disco) se corrige con la tabla de funciones del arnés.
+@@ archivo: src/main/main_text2.c
+@@ desde
+__asm__(".globl shell_entry\n\t.set shell_entry, 0x8005FC28\n\t"
+@@ hasta
+        ".globl level2p_entry\n\t.set level2p_entry, 0x8005F280");
+@@ poner
+/* nativo: sin los .set de las entradas de los overlays */
+@@ fin
+
+2. INTS_OFF/INTS_ON: mfc0/mtc0 $12 (cortar y reponer las interrupciones, con el estado guardado en la pila de MIPS).
+   El nativo no tiene interrupciones asíncronas (los callbacks los llama el arnés en puntos fijos): no hacen nada.
+@@ archivo: src/main/main_text2.c
+@@ desde
+#define INTS_OFF() \
+@@ hasta
+mtc0 $2, $12\n\tnop") : : : "$2")
+@@ poner
+#define INTS_OFF() ((void) 0) /* nativo: mfc0/mtc0 $12 sin interrupciones */
+#define INTS_ON() ((void) 0)
+@@ fin
+
+3. `.align 3` de MIPS (relleno hasta la función o los datos siguientes): sin sentido en el x86, y `.align 3` del
+   ensamblador del x86 pediría 3 bytes.
+@@ archivo: src/main/main_text2.c
+@@ buscar
+ * pedirlo. */
+__asm__(".align 3");
+@@ poner
+ * pedirlo. */
+@@ fin
+@@ archivo: src/main/main_text2.c
+@@ buscar
+/* Fin del archivo fuente original: relleno hasta 0x80037D90, donde empiezan los datos. */
+__asm__(".align 3");
+@@ poner
+@@ fin

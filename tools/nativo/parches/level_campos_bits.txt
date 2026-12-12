@@ -1,0 +1,35 @@
+Campos de bits de tipos mezclados en level.h.
+
+El objetivo i686-pc-windows-msvc coloca los campos de bits con las reglas de MSVC: cada cambio de tipo abre una unidad
+nueva alineada a su tipo, y un campo normal detrás de un `u32 x : 1` empieza tras los 4 bytes de la unidad. gcc (el de
+la consola) los junta. Con `u8` en todos los bits de la palabra quedan en el mismo byte y bit que en gcc (little
+endian), y los campos de detrás en su desplazamiento comentado. Leer o escribir un bit da lo mismo con `u8` que con
+`u32`.
+
+1. EntityDef 0x30: var14 (u8), var15, var16, respawns (u32) -> u8. var4 sigue en 0x32.
+@@ archivo: src/level/level.h
+@@ buscar
+    u32 var15 : 1; /* bit 1: variable 15 */
+    u32 var16 : 1; /* bit 2: variable 16 */
+    u32 respawns : 1;
+@@ poner
+    u8 var15 : 1; /* nativo: u8 (bit 1) */
+    u8 var16 : 1; /* nativo: u8 (bit 2) */
+    u8 respawns : 1; /* nativo: u8 (bit 3) */
+@@ fin
+
+2. EntityDefPickup 0x58: offscreen (u32) -> u8. x59 sigue en 0x59.
+@@ archivo: src/level/level.h
+@@ buscar
+    u32 offscreen : 1; /* 0x58, bit 0: variable 19; se borra fuera de pantalla a los `offscreenFrames`. Palabra en
+@@ poner
+    u8 offscreen : 1; /* nativo: u8. 0x58, bit 0: variable 19; se borra fuera de pantalla a los `offscreenFrames`. Palabra en
+@@ fin
+
+3. PickupDrop 0x58: offscreen (u32) -> u8. pad59 sigue en 0x59 y amount en 0x5C.
+@@ archivo: src/level/level.h
+@@ buscar
+    u32 offscreen : 1; /* 0x58 */
+@@ poner
+    u8 offscreen : 1; /* nativo: u8. 0x58 */
+@@ fin

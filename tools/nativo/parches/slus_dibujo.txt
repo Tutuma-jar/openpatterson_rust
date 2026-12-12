@@ -1,0 +1,95 @@
+Dibujo del SLUS en asm transliterado (game_80010000.c con comp_draw.h y skin_asm.h; game_800169FC.c). Lo pasa a C
+build/traductor.rs; estos cambios lo preparan.
+
+1. IN_TEXT: datos en `.text` (como el original). En el x86 basta que sean datos.
+@@ archivo: src/main/game_80010000.c
+@@ buscar
+#define IN_TEXT __attribute__((section(".text")))
+@@ poner
+#define IN_TEXT /* nativo: datos normales */
+@@ fin
+
+2. La tabla de saltos de Tri_Subdivide (jtbl_80011B28, entrada 0, y Tri_SubdivideJumps detrás, con las direcciones de
+   las etiquetas `caseN`): en el nativo la tabla lleva el número de caso y `jr $t0` es un `switch`
+   (traductor.rs). Igual para LEVEL2P.
+@@ archivo: src/main/game_80010000.c
+@@ buscar
+const u32 jtbl_80011B28[] IN_TEXT = { 0 };
+@@ poner
+const u32 jtbl_80011B28[] = { 0, 1, 2, 3, 4, 5, 6, 7 }; /* nativo: número de caso */
+@@ fin
+@@ archivo: src/main/game_80010000.c
+@@ desde
+SUBDIVIDE_CASES;
+const u32 Tri_SubdivideJumps[] IN_TEXT = {
+@@ hasta
+};
+@@ poner
+/* nativo: Tri_SubdivideJumps va en jtbl_80011B28 */
+@@ fin
+@@ archivo: src/main/game_80010000.c
+@@ buscar
+const u32 jtbl_80013670[] IN_TEXT = { 0 };
+@@ poner
+const u32 jtbl_80013670[] = { 0, 1, 2, 3, 4, 5, 6, 7 }; /* nativo: número de caso */
+@@ fin
+@@ archivo: src/main/game_80010000.c
+@@ desde
+SUBDIVIDE_CASES;
+const u32 Tri_SubdivideJumps2P[] IN_TEXT = {
+@@ hasta
+};
+@@ poner
+/* nativo: Tri_SubdivideJumps2P va en jtbl_80013670 */
+@@ fin
+
+3. game_800169FC.c: VectorNormalS es una rutina con tres entradas (VectorNormalS en +0x0, VECTOR -> SVECTOR;
+   VectorNormal en +0x14, VECTOR -> VECTOR; VectorNormalSS en +0x44, SVECTOR -> SVECTOR) que comparten la llamada a
+   VectorNormal_Core y el final. En C son tres rutinas con las mismas instrucciones de cada camino:
+   - VectorNormalS: lw $t0-$t2 de $a0; (b a la parte común) move $a3, $ra; jal VectorNormal_Core; sh $t0-$t2 en $a1.
+   - VectorNormal: lw $t0-$t2 de $a0; move $a3, $ra; jal VectorNormal_Core; sw $t0-$t2 en $a1; move $ra, $a3; jr $ra.
+   - VectorNormalSS: lh $t0-$t2 de $a0; la parte común de VectorNormalS.
+@@ archivo: src/main/game_800169FC.c
+@@ desde
+void VectorNormalS(void) {
+@@ hasta
+/* libgte. Parte común
+@@ poner
+void VectorNormalS(void) {
+    r_t0 = LW(r_a0, 0);
+    r_t1 = LW(r_a0, 4);
+    r_t2 = LW(r_a0, 8);
+    r_a3 = r_ra + r_zero;
+    __asm__ __volatile__(GTE_INSNS("jal VectorNormal_Core\n\tnop") : "=r"(r_ra) :  : "memory");
+    SH(r_a1, 0) = r_t0;
+    SH(r_a1, 2) = r_t1;
+    SH(r_a1, 4) = r_t2;
+    r_ra = r_a3 + r_zero;
+}
+
+void VectorNormal(void) {
+    r_t0 = LW(r_a0, 0);
+    r_t1 = LW(r_a0, 4);
+    r_t2 = LW(r_a0, 8);
+    r_a3 = r_ra + r_zero;
+    __asm__ __volatile__(GTE_INSNS("jal VectorNormal_Core\n\tnop") : "=r"(r_ra) :  : "memory");
+    SW(r_a1, 0) = r_t0;
+    SW(r_a1, 4) = r_t1;
+    SW(r_a1, 8) = r_t2;
+    r_ra = r_a3 + r_zero;
+}
+
+void VectorNormalSS(void) {
+    r_t0 = LH(r_a0, 0);
+    r_t1 = LH(r_a0, 2);
+    r_t2 = LH(r_a0, 4);
+    r_a3 = r_ra + r_zero;
+    __asm__ __volatile__(GTE_INSNS("jal VectorNormal_Core\n\tnop") : "=r"(r_ra) :  : "memory");
+    SH(r_a1, 0) = r_t0;
+    SH(r_a1, 2) = r_t1;
+    SH(r_a1, 4) = r_t2;
+    r_ra = r_a3 + r_zero;
+}
+
+/* libgte. Parte común
+@@ fin
