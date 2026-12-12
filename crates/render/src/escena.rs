@@ -20,7 +20,9 @@ pub fn tsp_tri_con(tsp: &Tsp, face: &Face, tex: &FaceTex) -> Option<Tri> {
     for (i, &v) in face.verts.iter().enumerate() {
         let p = tsp.vertices.get(usize::from(v))?;
         pos[i] = [p.x, p.y, p.z];
-        // Hay compartimentos con menos colores que vértices: neutro.
+        // En el disco cada compartimento tiene un color por vértice (`numColors` = `numVerts`, lo
+        // comprueba `assets/tests/disco.rs`); a un archivo suelto que traiga menos, neutro: el original
+        // leería lo que siga a la tabla.
         color[i] = tsp
             .colors
             .get(usize::from(v))

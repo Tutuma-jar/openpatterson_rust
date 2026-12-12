@@ -3,9 +3,10 @@
 //!
 //! Controles: clic para capturar el ratón (Esc lo suelta), WASD para andar y moverse de lado, las
 //! flechas para girar y mirar arriba y abajo, Espacio para saltar, C o Ctrl para agacharse o
-//! levantarse, V para el modo vuelo (sin gravedad ni choques: ahí E y Q suben y bajan y Mayús va
-//! rápido), Retroceso para volver al inicio, N y B para el nivel siguiente y el anterior, F para quitar
-//! o poner la niebla y M para pasar los personajes a su siguiente animación. Con el ratón capturado, el
+//! levantarse. Herramientas de desarrollo, sin la shell o con `desarrollo`: V para el modo vuelo (sin
+//! gravedad ni choques: ahí E y Q suben y bajan y Mayús va rápido), Retroceso para volver al inicio, N
+//! y B para el nivel siguiente y el anterior (solo sin la shell), F para quitar o poner la niebla y M
+//! para pasar los personajes a su siguiente animación. Con el ratón capturado, el
 //! botón izquierdo dispara y el derecho (o X) apunta; R recarga y Tab cambia de arma. En un mapa de
 //! partida, T (SELECT en el mando) enseña o quita el marcador y, acabada la partida, sale.
 //!
@@ -18,6 +19,7 @@
 //! nivel), `traza` (escribe la traza de la sesión o de la reproducción), `captura` (dibuja un
 //! fotograma en ese PNG y sale) y `pasos` (pasos de lógica antes de la captura). `bot` (con una
 //! semilla) hace que el jugador propio juegue solo con comandos al azar, para probar la red sin manos.
+//! `desarrollo` (sin valor) deja las herramientas de desarrollo también en la partida de la shell.
 //!
 //! En red (`servidor`: `ws://equipo:7777`), el nivel y la semilla los pone el servidor y los comandos
 //! de cada paso, de todos los jugadores, llegan de él (`net`); la cámara va en el jugador propio y los
@@ -255,6 +257,9 @@ pub struct Visor {
     /// La shell, si se arrancó en ella (sin nivel, reproducción, servidor ni vídeo pedidos): tras cada
     /// nivel se vuelve a ella.
     shell: Option<shell::ShellApp>,
+    /// `--desarrollo`: las herramientas de desarrollo también en la partida que lanza la shell (ver
+    /// [`Self::herramientas`]).
+    desarrollo: bool,
     /// El resultado del nivel ganado, mientras se ve la pantalla de fin.
     ganado: Option<game::partida::ResultadoNivel>,
     /// El último paso de la aplicación no avanzó el mundo (pausa, o en red sin pasos que llegaran):
@@ -469,17 +474,14 @@ fn vista_lejos(camera: &Camera, view_dist: i32) -> impl Fn(Vec3, f32) -> bool + 
 /// MODEL_GERMAN_GRENADE) y el cohete (`Rocket_Create`).
 const MODELOS_PROYECTIL: [u32; 3] = [0x55A5_1DAB, 0x6128_2777, 0x9EED_43D5];
 
-/// El giro con que se ve una granada en vuelo. El original le da un giro al azar al lanzarla
-/// (`spinVel`), que no está en la simulación: aquí da vueltas a ritmo fijo mientras vuela y se queda
-/// quieta al rodar.
+/// El giro con que se ve una granada (`Projectile_Draw`: `Matrix_FromPosRotScale` con su `spin`), a
+/// `alpha` del paso: el del paso anterior es el de ahora menos lo que ha girado (`spinVel`).
 fn giro_granada(p: &sim::proyectil::Proyectil, alpha: f32) -> [i16; 3] {
-    // En el paso anterior le quedaba un paso más de vida.
-    let x = if p.rodando {
-        0
-    } else {
-        ((f32::from(p.vida) + 1.0 - alpha) * 400.0) as i32 & 0xFFF
-    };
-    [x as i16, 0, 0]
+    let g = &p.granada;
+    std::array::from_fn(|k| {
+        let atras = f64::from(g.giro_vel[k]) * f64::from(1.0 - alpha);
+        ((f64::from(g.giro[k]) - atras) as i64 >> 16) as i16 & 0xFFF
+    })
 }
 
 /// El punto a `alpha` del camino de `a` a `b`, en unidades.
@@ -731,8 +733,20 @@ impl Visor {
         }
     }
 
+    /// Si valen las herramientas de desarrollo, que el original no tiene: el modo vuelo (V), volver al
+    /// inicio (Retroceso), la siguiente animación (M), cambiar de nivel (N, B) y la niebla (F). Sin la
+    /// shell (con `nivel`, `reproducir`, `video` o en red) siempre; con ella, solo con `--desarrollo`.
+    fn herramientas(&self) -> bool {
+        self.shell.is_none() || self.desarrollo
+    }
+
     fn cambiar_nivel(&mut self, delta: isize) {
         if self.ids.is_empty() {
+            return;
+        }
+        // La campaña la lleva la shell: el resultado del nivel se apunta al que lanzó.
+        if self.shell.is_some() {
+            log::info!("con la shell el nivel lo elige la shell");
             return;
         }
         if self.red.is_some() {
@@ -820,6 +834,9 @@ impl Visor {
             if input.held(k) || input.pressed(k) {
                 c.acciones |= a;
             }
+        }
+        if !self.herramientas() {
+            c.acciones &= !(accion::VOLAR | accion::REINICIAR | accion::SIGUIENTE_ANIMACION);
         }
         // Con el ratón capturado: el izquierdo dispara y el derecho apunta (el clic que lo captura no
         // dispara: aún no estaba capturado).
@@ -1189,6 +1206,7 @@ impl Visor {
         e.sync_texturas(gpu);
         e.arma
             .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
+        // Dos veces: el paso anterior queda igual al actual y la interpolación no salta.
         e.cuerpos.sync(&e.mundo, self.yo);
         e.cuerpos.sync(&e.mundo, self.yo);
         if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
@@ -1577,10 +1595,9 @@ impl Visor {
                     let Some(k) = k else {
                         return ver(d);
                     };
+                    // Sin objeto (no creado o borrado, `Obj_Delete`), no se ve.
                     let h = e.mundo.guiones.objetos.get(k).copied().flatten()?;
-                    let Some(en) = e.mundo.entidades.get(h) else {
-                        return ver(d);
-                    };
+                    let en = e.mundo.entidades.get(h)?;
                     // A medio camino entre el paso anterior y este, como los personajes.
                     let (mut pos, mut rot) = match e.objetos_antes.iter().find(|a| a.0 == h) {
                         Some(&(_, p, r)) => (
@@ -1813,6 +1830,7 @@ impl App for Visor {
             pantalla: Pantalla::Nivel,
             pausa: None,
             shell: None,
+            desarrollo: platform::arg("desarrollo").is_some(),
             ganado: None,
             quieto: false,
             #[cfg(not(target_arch = "wasm32"))]
@@ -2075,13 +2093,13 @@ impl App for Visor {
                 return;
             }
         }
-        if input.pressed(Key::KeyN) {
+        if input.pressed(Key::KeyN) && self.herramientas() {
             self.cambiar_nivel(1);
         }
-        if input.pressed(Key::KeyB) {
+        if input.pressed(Key::KeyB) && self.herramientas() {
             self.cambiar_nivel(-1);
         }
-        if input.pressed(Key::KeyF) {
+        if input.pressed(Key::KeyF) && self.herramientas() {
             self.fog = !self.fog;
             log::info!("niebla: {}", if self.fog { "sí" } else { "no" });
         }

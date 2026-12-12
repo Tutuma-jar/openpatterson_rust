@@ -259,6 +259,7 @@ local (con CORS) en vez de pedirlo.
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
 | `bot` | el jugador propio juega solo con comandos al azar desde esa semilla, para probar la red sin manos |
+| `desarrollo` | sin valor: las herramientas de desarrollo (V, Retroceso, F y M; N y B nunca) también en la partida que lanza la shell |
 
 **Controles de la shell** (con un mando, sus botones; con el teclado como mando): flechas o W, A, S, D para moverse; espacio, la X
 (elegir, pasar página); Intro, START (aceptar; salta los vídeos de arranque); Esc o retroceso, el
@@ -276,12 +277,19 @@ escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/sha
 | W, S, A, D | andar adelante y atrás, y de lado |
 | Espacio | saltar |
 | C o Ctrl | agacharse o levantarse |
-| V | modo vuelo, sin gravedad ni choques: ahí E y Q suben y bajan y Mayús va 4 veces más rápido |
 | clic izquierdo (con el ratón capturado) | disparar; mantenido, sigue disparando con las armas que lo permiten |
 | clic derecho o X | apuntar (pies quietos; con el fusil de francotirador, la mira telescópica) |
 | clic central o Z | volver a centrar la mira movida con las flechas |
 | R | recargar |
 | Tab | cambiar de arma |
+
+Las herramientas de desarrollo, que el original no tiene, valen sin la shell (con `nivel`,
+`reproducir`, `video` o `servidor`); en la partida que lanza la shell, solo con `desarrollo`, y N y B
+nunca, porque la campaña la lleva la shell:
+
+| tecla | qué hace |
+|---|---|
+| V | modo vuelo, sin gravedad ni choques: ahí E y Q suben y bajan y Mayús va 4 veces más rápido |
 | Retroceso | volver al punto de inicio |
 | N, B | nivel siguiente y anterior |
 | F | quitar o poner la niebla |
