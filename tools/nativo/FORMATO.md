@@ -36,15 +36,18 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
 - Shell (`c/shell/arranque.c`), un estado de los menús por fotograma (`g_ShellFrame`):
 
   ```text
-  paso=0000012C semilla=2781E494 menu=m_title cursor=00000001:m_title_i_n_game opcion=00000000 mision=00000000
-    nivel=00000000 dificultad=00000000 hecho=00000000 opciones=AF35FC3B
+  paso=00000177 semilla=9CFBAE39 menu=m_movie_b1 cursor=00000000:m_i_b1 opcion=FFFFFFFF lanzar=00000001
+    mision=00000000 nivel=00000000 dificultad=00000000 hecho=00000000 opciones=AF35FC3B mando=00000000
   ```
 
   (en una sola línea) `menu`: el nombre de `g_pCurMenu` (`-` si aún no hay); `cursor`: `id:nombre` del elemento
   elegido (`menu->cur`); `opcion`: el índice (`MenuImage.index`) de la opción actual del elemento, o `FFFFFFFF`;
-  `mision`, `nivel`, `dificultad`: los de `g_GameOpts` (lo que lanzaría); `hecho`: `g_ShellDone` (1 al lanzar); `opciones`:
-  FNV-1a de 32 bits de los 0x780 bytes de `g_GameOpts` (opciones y progreso guardado). En los nombres, los espacios y
-  lo no imprimible van como `_`.
+  `lanzar`, `mision`, `nivel`: `g_LaunchMode`, `g_LaunchMission` y `g_LaunchLevel` (`Game_SetLaunch`, lo que se pasa a
+  LEVEL); `dificultad`: la de `g_GameOpts`; `hecho`: `g_ShellDone` (1 al lanzar); `opciones`: FNV-1a de 32 bits de los
+  0x780 bytes de `g_GameOpts` (opciones y progreso guardado); `mando`: `g_PadBits1`, los botones del mando 1 que leyó
+  `Pad_Update` en ese fotograma. La línea se escribe tras `Pad_Update` y antes de `Menu_RunFrame`: el estado es el que
+  dejó el fotograma anterior y el mando, el que va a leer este. En los nombres, los espacios y lo no imprimible van como
+  `_`. `tools/oraculo` (`oraculo::shell`) repite esos botones en la shell del port y compara.
 
 ## Traza (`--traza`)
 

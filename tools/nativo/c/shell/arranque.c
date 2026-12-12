@@ -7,6 +7,7 @@
 #include "game.h"
 
 extern s32 g_ShellFrame;
+extern u32 g_PadBits1;
 extern u32 nat_semilla_rand(void);
 
 extern u32 nat_interpreta(u32 dir, u32 a0, u32 a1, u32 a2, u32 a3);
@@ -69,7 +70,9 @@ static u32 suma_opciones(void) {
 }
 
 /* Línea del volcado de la shell: fotograma, semilla de rand, pantalla, cursor (id y nombre del elemento), opción
- * del elemento (su índice o -1), misión, nivel y dificultad que lanzaría, g_ShellDone, y la suma de g_GameOpts. */
+ * del elemento (su índice o -1), lo que se lanza (g_LaunchMode, g_LaunchMission, g_LaunchLevel: Game_SetLaunch),
+ * la dificultad, g_ShellDone, la suma de g_GameOpts y los botones del mando 1 que leyó Pad_Update en el fotograma
+ * (g_PadBits1, a lógica positiva): con ellos el port repite la entrada fotograma a fotograma (tools/oraculo). */
 s32 nat_volcado(char *out) {
     char *p = out;
     Menu *m = g_pCurMenu;
@@ -95,16 +98,20 @@ s32 nat_volcado(char *out) {
     } else {
         p = texto(p, "- opcion=-");
     }
+    p = texto(p, " lanzar=");
+    p = hex(p, (u32) g_LaunchMode);
     p = texto(p, " mision=");
-    p = hex(p, (u32) g_GameOpts.mission);
+    p = hex(p, (u32) g_LaunchMission);
     p = texto(p, " nivel=");
-    p = hex(p, (u32) g_GameOpts.level);
+    p = hex(p, (u32) g_LaunchLevel);
     p = texto(p, " dificultad=");
     p = hex(p, (u32) g_GameOpts.difficulty);
     p = texto(p, " hecho=");
     p = hex(p, (u32) g_ShellDone);
     p = texto(p, " opciones=");
     p = hex(p, suma_opciones());
+    p = texto(p, " mando=");
+    p = hex(p, (u32) g_PadBits1 & 0xFFFF);
     *p = 0;
     return p - out;
 }

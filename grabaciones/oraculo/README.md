@@ -9,7 +9,9 @@ nativo del decomp (`tools/nativo`) y se pueda comparar con el port paso a paso.
 | `X.opgrab` | La grabación del port (`replay generar ... --mando 1`). |
 | `X.nativo` | La traza del nativo con esa entrada, filtrada (`oraculo filtrar`): solo números, solo los campos que vuelca el port (`g.g_TickCount`, `rand.semilla`, `jugador.obj` y `obj[H]` de soldados y perros). Ningún dato del juego. |
 | `X.estado` | Lo que da hoy `replay oraculo` para ese escenario (primera diferencia, primera de cada campo, objetos sin pareja). Se compara en cada pasada: si cambia, `replay oraculo` sale con 1. |
-| `n3/` | Escenarios preparados para N3, que el nativo aún no corre (ver abajo). |
+| `shell_X.nativo` | El volcado de `nativo_shell` con la entrada `shell_X.entrada`, filtrado (`oraculo filtrar-shell`): por fotograma de la shell, pantalla y elemento elegido como FNV-1a de su nombre, opción, misión y nivel que se lanzan, `g_ShellDone` y los botones que leyó el juego. Sin `.opgrab`: el port repite esos botones (`oraculo::shell`). |
+| `shell_X.entrada` | La entrada de `nativo_shell` (por fotogramas, `tools/nativo/src/entrada.rs`). |
+| `n3/` | Escenarios preparados para N3 (ver abajo). |
 
 ## Comandos
 
@@ -48,6 +50,16 @@ pasos; los otros 17 escenarios regenerados con el nativo arreglado salen idénti
 - `level2p_12_1.opgrab`: dos jugadores en el mapa de LEVEL2P (`12_1`), 1800 pasos de mando, con la
   entrada de cada pad (`.j0.entrada`, `.j1.entrada`). El nativo de N2 solo construye el juego de un
   jugador: le falta el segundo pad y las opciones de la partida a dos.
-- El shell (menús) no tiene escenario: el port no tiene shell que grabar. Para N3 queda la
-  especificación: entrada por fotogramas (el `g_TickCount` no avanza en los menús), recorrer el menú
-  principal hasta empezar `1_1` y comparar desde el primer paso del nivel.
+
+## La shell (N3)
+
+`shell_1_1`: desde el arranque (vídeos de EA, DWI y MOH), START en el título, el vídeo de la misión
+y las tres páginas del informe hasta lanzar 1_1. El estado de los menús se compara fotograma a
+fotograma (`g_ShellFrame`); los vídeos acaban al momento en los dos lados (el nativo no decodifica
+STR: `tools/nativo/README.md`). Regenerarlo:
+
+```text
+nativo_shell --pasos 3000 --entrada grabaciones/oraculo/shell_1_1.entrada --volcado <carpeta>/shell.vol
+oraculo filtrar-shell <carpeta>/shell.vol grabaciones/oraculo/shell_1_1.nativo
+oraculo shell <imagen.cue> grabaciones/oraculo/shell_1_1.nativo
+```

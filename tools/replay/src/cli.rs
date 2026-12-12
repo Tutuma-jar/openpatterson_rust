@@ -195,11 +195,14 @@ fn oraculo(args: &[String]) -> Result<Resultado, String> {
     };
     let actualizar = opcion(&opciones, "actualizar").is_some_and(|v| v != "0");
     let mut disco = abrir(imagen)?;
+    // Las grabaciones de nivel (`X.opgrab` con su `X.nativo`) y las de la shell (`shell_X.nativo`, el volcado
+    // filtrado de `nativo_shell`, sin `.opgrab`: la entrada es la del propio volcado).
     let mut grabaciones: Vec<PathBuf> = std::fs::read_dir(carpeta)
         .map_err(|e| format!("{carpeta}: {e}"))?
         .filter_map(|e| Some(e.ok()?.path()))
         .filter(|p| {
-            p.extension().is_some_and(|x| x == "opgrab") && p.with_extension("nativo").exists()
+            (p.extension().is_some_and(|x| x == "opgrab") && p.with_extension("nativo").exists())
+                || es_shell(p)
         })
         .collect();
     grabaciones.sort();
@@ -211,18 +214,24 @@ fn oraculo(args: &[String]) -> Result<Resultado, String> {
     let (mut distintas, mut iguales_al_nativo) = (0, 0);
     for path in &grabaciones {
         let nombre = path.display().to_string();
-        let g = leer(path)?;
         let nativo = path.with_extension("nativo");
         let texto =
             std::fs::read_to_string(&nativo).map_err(|e| format!("{}: {e}", nativo.display()))?;
-        let port = oraculo::correr::port(&mut disco, &g)?;
-        let inf = oraculo::comparar::comparar(&texto, &port)?;
-        let obtenido = inf.texto();
-        if inf.primera.is_none() {
+        let (obtenido, primera) = if es_shell(path) {
+            let n = oraculo::shell::leer_nativo(&texto)?;
+            let port = oraculo::shell::port(&mut disco, &n)?;
+            let inf = oraculo::shell::comparar(&n, &port);
+            (inf.texto(), inf.primera)
+        } else {
+            let g = leer(path)?;
+            let port = oraculo::correr::port(&mut disco, &g)?;
+            let inf = oraculo::comparar::comparar(&texto, &port)?;
+            (inf.texto(), inf.primera.map(|d| d.to_string()))
+        };
+        if primera.is_none() {
             iguales_al_nativo += 1;
         }
-        let resumen = inf
-            .primera
+        let resumen = primera
             .as_ref()
             .map_or("igual que el nativo".to_string(), |d| {
                 format!("primera diferencia: {d}")
@@ -261,6 +270,14 @@ fn oraculo(args: &[String]) -> Result<Resultado, String> {
     } else {
         Resultado::Distinta
     })
+}
+
+/// Una grabación de la shell en `grabaciones/oraculo`: `shell_X.nativo` sin `.opgrab`.
+fn es_shell(p: &std::path::Path) -> bool {
+    p.extension().is_some_and(|x| x == "nativo")
+        && p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("shell_"))
+        && !p.with_extension("opgrab").exists()
 }
 
 fn generar(args: &[String]) -> Result<(), String> {

@@ -6,6 +6,8 @@
 //! oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
 //! oraculo filtrar <traza del nativo> <salida>
 //! oraculo cobertura <lista de funciones> <cobertura.txt>...
+//! oraculo shell <imagen> <volcado de nativo_shell>
+//! oraculo filtrar-shell <volcado de nativo_shell> <salida>
 //! ```
 //!
 //! - `entrada` pasa una grabación al archivo de entrada del nativo (el mando por paso).
@@ -18,6 +20,10 @@
 //! - `filtrar` deja de una traza del nativo solo los números de los campos que vuelca el port (lo que
 //!   se guarda en `grabaciones/oraculo`).
 //! - `cobertura` dice qué funciones de la lista no corrieron en ninguna de las coberturas.
+//! - `shell` repite en la shell del port los botones del volcado de `nativo_shell` y compara el estado
+//!   de los menús fotograma a fotograma (`oraculo::shell`).
+//! - `filtrar-shell` deja el volcado de `nativo_shell` sin los nombres del disco (lo que se guarda en
+//!   `grabaciones/oraculo` como `shell_*.nativo`).
 //!
 //! Código de salida: 0 si va bien (en `comparar`, si es igual), 1 si `comparar` da diferencias y 2 si
 //! hay un error.
@@ -51,7 +57,9 @@ mod cli {
   oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
   oraculo filtrar <traza del nativo> <salida>
   oraculo port <imagen> <grabación.opgrab> <salida>
-  oraculo cobertura <lista de funciones> <cobertura.txt>...";
+  oraculo cobertura <lista de funciones> <cobertura.txt>...
+  oraculo shell <imagen> <volcado de nativo_shell>
+  oraculo filtrar-shell <volcado de nativo_shell> <salida>";
 
     type Partidos<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
 
@@ -149,6 +157,20 @@ mod cli {
                     s.traza.display(),
                     s.aproximados
                 );
+                Ok(true)
+            }
+            ("shell", [imagen, v]) => {
+                let mut disco =
+                    disc::open_path(Path::new(imagen)).map_err(|e| format!("{imagen}: {e}"))?;
+                let nativo = oraculo::shell::leer_nativo(&leer(v)?)?;
+                let port = oraculo::shell::port(&mut disco, &nativo)?;
+                let inf = oraculo::shell::comparar(&nativo, &port);
+                print!("{}", inf.texto());
+                Ok(inf.primera.is_none())
+            }
+            ("filtrar-shell", [v, salida]) => {
+                let t = oraculo::shell::filtrar(&leer(v)?)?;
+                std::fs::write(salida, t).map_err(|e| format!("{salida}: {e}"))?;
                 Ok(true)
             }
             ("comparar", [imagen, g, t]) => {

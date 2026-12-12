@@ -1,0 +1,23 @@
+# La shell desde el arranque hasta lanzar 1_1 (nativo_shell, por fotogramas, VSync/2): los vídeos del arranque,
+# el título (START), el vídeo de la misión y las tres páginas del informe (X). Volcado: shell_1_1.nativo
+# (oraculo filtrar-shell); se compara con la shell del port en replay oraculo.
+@fotogramas
+400*0000
+4*0800
+60*0000
+4*0040
+60*0000
+4*0040
+60*0000
+4*0040
+60*0000
+4*0040
+60*0000
+4*0040
+60*0000
+4*0040
+60*0000
+4*0040
+60*0000
+4*0040
+200*0000
