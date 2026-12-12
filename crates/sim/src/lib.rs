@@ -21,6 +21,7 @@ mod gte;
 pub mod guion;
 pub mod hash;
 pub mod jugador;
+pub mod mando;
 pub mod mundo;
 pub mod objetos;
 pub mod paredes;

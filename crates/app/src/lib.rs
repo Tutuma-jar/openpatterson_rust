@@ -2297,72 +2297,37 @@ fn marcador(e: &Escena) -> Vec<String> {
     out
 }
 
-/// Por debajo de esto, un stick se toma por suelto (la calibración de `CtlAxisDefaultCalibration`).
-const ZONA_MUERTA: f32 = 0.2;
-
-/// Añade al comando `c` el mando con el esquema de control de serie del original (el 1 de
-/// `CtlLoadScheme`): X dispara, triángulo salta, círculo cambia de arma, L2 agacha, cuadrado usa,
-/// R2 apunta y L3 vuelve a centrar la mira; el stick izquierdo anda y gira y el derecho va de lado y
-/// mira; la cruceta anda (con triángulo, mira) y gira, y L1 y R1 van de lado. Los ejes que ya da el
-/// teclado se quedan. Mantener L1, L2, R1 y R2 con triángulo y arriba, o con X y abajo, pone los
-/// trucos (`PlayerApplyOptions`).
+/// Añade al comando `c` el mando, traducido con el esquema de control de serie del original
+/// ([`sim::mando::comando`], la función pura que también sirve para pasar las grabaciones al nativo
+/// del decomp). Los botones son los mantenidos y los pulsados y soltados desde el paso anterior; los
+/// sticks pasan a los bytes del mando analógico. Las acciones se suman a las del teclado y los ejes
+/// que ya da el teclado se quedan.
 fn con_mando(input: &Input, c: &mut Comando) {
     let Some(m) = input.mando() else {
         return;
     };
-    let b = |mascara: u16| m.botones & mascara == mascara;
-    for (bit, a) in [
-        (boton::CRUZ, accion::DISPARAR),
-        (boton::TRIANGULO, accion::SALTAR),
-        (boton::CIRCULO, accion::ENFUNDAR),
-        (boton::L2, accion::AGACHARSE),
-        (boton::CUADRADO, accion::USAR),
-        (boton::R2, accion::APUNTAR),
-        (boton::L3, accion::APUNTAR_LIBRE),
+    let [ix, iy, dx, dy] = m.ejes;
+    let mut ejes = [0; 4];
+    ejes[sim::mando::EJE_IX] = sim::mando::byte_de_eje(ix);
+    ejes[sim::mando::EJE_IY] = sim::mando::byte_de_eje(iy);
+    ejes[sim::mando::EJE_DX] = sim::mando::byte_de_eje(dx);
+    ejes[sim::mando::EJE_DY] = sim::mando::byte_de_eje(dy);
+    let botones = (0..16)
+        .map(|k| 1u16 << k)
+        .filter(|&b| input.boton_mando(b))
+        .fold(0, |a, b| a | b);
+    let d = sim::mando::comando(&sim::mando::Pad { botones, ejes });
+    c.acciones |= d.acciones;
+    for (actual, mando) in [
+        (&mut c.andar, d.andar),
+        (&mut c.lateral, d.lateral),
+        (&mut c.girar, d.girar),
+        (&mut c.mirar, d.mirar),
     ] {
-        if input.boton_mando(bit) {
-            c.acciones |= a;
-        }
-    }
-    let trucos = boton::L1 | boton::L2 | boton::R1 | boton::R2;
-    if b(trucos | boton::TRIANGULO | boton::ARRIBA) {
-        c.acciones |= accion::TRUCO_SALTO;
-    }
-    if b(trucos | boton::CRUZ | boton::ABAJO) {
-        c.acciones |= accion::TRUCO_DANO;
-    }
-    let stick = |v: f32| {
-        if v.abs() < ZONA_MUERTA {
-            0
-        } else {
-            (v * 127.0).round().clamp(-127.0, 127.0) as i8
-        }
-    };
-    let digital = |pos: u16, neg: u16| 127 * (i8::from(b(pos)) - i8::from(b(neg)));
-    let eje = |actual: &mut i8, analogico: i8, digital: i8| {
         if *actual == 0 {
-            *actual = if digital != 0 { digital } else { analogico };
+            *actual = mando;
         }
-    };
-    let [lx, ly, rx, ry] = m.ejes;
-    let cruceta = digital(boton::ARRIBA, boton::ABAJO);
-    let triangulo = b(boton::TRIANGULO);
-    eje(
-        &mut c.andar,
-        stick(-ly),
-        if triangulo { 0 } else { cruceta },
-    );
-    eje(
-        &mut c.mirar,
-        stick(-ry),
-        if triangulo { cruceta } else { 0 },
-    );
-    eje(
-        &mut c.girar,
-        stick(lx),
-        digital(boton::DERECHA, boton::IZQUIERDA),
-    );
-    eje(&mut c.lateral, stick(rx), digital(boton::R1, boton::L1));
+    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
