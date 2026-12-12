@@ -49,10 +49,28 @@ fn rect(p: u32) -> (i32, i32, i32, i32) {
     (h(0), h(2), h(4), h(6))
 }
 
-/// Dirección de 24 bits de la tabla de ordenación a dirección del proceso.
+unsafe extern "system" {
+    fn GetCurrentThreadStackLimits(bajo: *mut usize, alto: *mut usize);
+}
+
+/// Dirección de 24 bits de la tabla de ordenación a dirección del proceso. Lo que no cae en la RAM de la consola es
+/// una primitiva en la pila: las locales de las funciones del juego (como los sprites de `Screen_ShowImage`, la pantalla
+/// de fin de nivel), que en la consola están en la RAM y en el x86 en la pila del hilo, por encima de los 16 MB. La pila
+/// (`/STACK` de 16 MB, `build/main.rs`) ocupa una sola ventana de 16 MB, y el byte alto sale de ella.
 pub fn dir24(v: u32) -> u32 {
     let v = v & 0x00FF_FFFF;
-    if v < mem::RAM_TAM { mem::RAM | v } else { v }
+    if v < mem::RAM_TAM {
+        return mem::RAM | v;
+    }
+    let (mut bajo, mut alto) = (0usize, 0usize);
+    // SAFETY: solo escribe los dos límites de la pila del hilo actual.
+    unsafe { GetCurrentThreadStackLimits(&mut bajo, &mut alto) };
+    let alto = alto as u32;
+    let mut c = (alto & 0xFF00_0000) | v;
+    if c >= alto {
+        c = c.wrapping_sub(0x0100_0000);
+    }
+    if (c as usize) < bajo { v } else { c }
 }
 
 #[unsafe(no_mangle)]

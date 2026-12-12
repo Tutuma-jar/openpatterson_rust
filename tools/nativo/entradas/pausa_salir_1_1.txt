@@ -1,0 +1,30 @@
+# Pausa y salida del nivel (1_1), por fotogramas: cubre 11 de las 12 funciones de pausa y fin de nivel de M13 (README,
+# «Entradas»; UpdateLevelStats solo corre al ganar el nivel). Mando analógico todo el rato (ejes 80 en el centro: RX RY LX LY), para que la pausa mire los ejes
+# (Pause_StrafeEdge, Pause_YawEdge). Botones: 0800 START, 2000 derecha, 0040 X.
+@fotogramas
+20*0000 80 80 80 80
+# START con el texto de la misión en pantalla (g_TextCount 3): SaveLayers lo aparta con inl_CopyText; START otra vez
+# pasados 10 fotogramas continúa y lo devuelve.
+4*0800 80 80 80 80
+30*0000 80 80 80 80
+4*0800 80 80 80 80
+250*0000 80 80 80 80
+# START: pausa (ShowMain: SaveLayers, inl_CopyText, MuteVoices).
+4*0800 80 80 80 80
+40*0000 80 80 80 80
+# Palanca derecha a la derecha y vuelta (giro), palanca izquierda a la derecha y vuelta (lateral): cambian la opción.
+4*0000 FF 80 80 80
+20*0000 80 80 80 80
+4*0000 80 80 FF 80
+20*0000 80 80 80 80
+# Derecha: «salir».
+4*2000 80 80 80 80
+20*0000 80 80 80 80
+# X (actúa al soltar): pide confirmación (ShowConfirm).
+4*0040 80 80 80 80
+20*0000 80 80 80 80
+# Derecha: «sí». X: sale (PauseSprites_Reset, Level_Exit, Level_ShowEndScreen, ShutdownSystem).
+4*2000 80 80 80 80
+20*0000 80 80 80 80
+4*0040 80 80 80 80
+200*0000 80 80 80 80

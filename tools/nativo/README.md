@@ -65,6 +65,8 @@ Pruebas:
   - dos corridas de 2 000 pasos dan la misma traza, y con `--llamadas`, `--cobertura` y `--vectores` también.
 - `tests/gte_cruzado.rs`: la comprobación cruzada del GTE (abajo).
 - `tests/niveles.rs`: los 24 niveles de un jugador que hay en el disco corren 2 000 pasos sin entrada.
+- `tests/pausa.rs`: con `entradas/pausa_salir_1_1.txt` (por fotogramas) 1_1 pausa, continúa, vuelve a pausar, sale y
+  el nivel acaba; cubre 11 de las 12 funciones de pausa y fin de nivel de M13 (`UpdateLevelStats` solo corre al ganar).
 - `tests/programas.rs`: `nativo_level2p` y `nativo_shell` corren 10 000 pasos sin entrada con dos corridas iguales; la
   shell pasa los vídeos del arranque y llega al título; la partida a dos avanza sin entrada (con un mando se pausaba).
 
@@ -151,6 +153,10 @@ de evaluación de `Menu_ParseRsc` y `LOAD_STILL` (abajo, en «Diferencias del x8
   `idx` sin valor. Cada guion de menú se leía con un tamaño ajeno, el montón lineal de la shell (0x57800) se agotaba en
   la primera pantalla y la shell se quedaba en `m_movie_dwi`. Se buscó la forma en todo el C (shell, LEVEL, LEVEL2P y
   SLUS): solo estos dos sitios.
+- **Primitivas en la pila** (`src/gpu.rs`, `dir24`): la tabla de ordenación enlaza con 24 bits. En la consola todo está
+  en la RAM; en el x86 las locales están en la pila del hilo, por encima de los 16 MB, y `DrawOTag` seguía un enlace a
+  la pantalla de fin (`Screen_ShowImage`, sprites locales) hasta una dirección que no es. Lo que no cae en la RAM se
+  busca en la ventana de 16 MB de la pila. `tests/pausa.rs`.
 
 ## Qué se compila
 
