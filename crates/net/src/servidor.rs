@@ -12,7 +12,7 @@ use crate::protocolo::{AlCliente, AlServidor, PROTOCOLO, codificar, decodificar}
 pub type Id = u32;
 
 /// Comandos que esperan como mucho en la cola de un jugador: los que llegan de más se unen al último,
-/// para que un equipo que va algo rápido no acumule retraso.
+/// para que un equipo que va algo rápido no acumule retraso, salvo si así se perdería una pulsación.
 pub const COLA_MAX: usize = 4;
 
 /// Las huellas que se guardan para comparar, en pasos hacia atrás.
@@ -65,6 +65,8 @@ struct Conexion {
     cola: VecDeque<(u32, Comando)>,
     /// Lo que mantiene, para los pasos en que no llega su comando.
     ultimo: Comando,
+    /// El último comando recibido, tal cual llegó (sin unir).
+    recibido: Comando,
     /// El número del último comando suyo que ha entrado en un paso.
     confirmado: u32,
     /// Ocupa la plaza de otro que se fue: su primer paso le hace volver al inicio.
@@ -149,13 +151,35 @@ impl Servidor {
                 if c.jugador.is_none() {
                     return;
                 }
-                let llena = c.cola.len() >= COLA_MAX;
+                // Las acciones que se pulsan en este comando (sueltas en el anterior recibido).
+                let nuevas = comando.acciones & !c.recibido.acciones;
+                let recibido = std::mem::replace(&mut c.recibido, comando);
+                // Lo que verá el mundo `k` pasos antes del último de la cola (`k` = 0, el último).
+                let previo = |c: &Conexion, k: usize| {
+                    c.cola
+                        .len()
+                        .checked_sub(k + 1)
+                        .map_or(c.ultimo, |i| c.cola[i].1)
+                };
+                let atras = previo(c, 0).acciones;
+                // Unido al último, una acción que se vuelve a pulsar no se vería si el último ya la tiene
+                // (se soltó dentro de él) o el de antes la mantiene: entonces va aparte.
+                let unible =
+                    c.cola.len() >= COLA_MAX && nuevas & (atras | previo(c, 1).acciones) == 0;
                 match c.cola.back_mut() {
-                    Some((n, ultimo)) if llena => {
+                    Some((n, ultimo)) if unible => {
                         *n = numero;
                         *ultimo = crate::unir(*ultimo, comando);
                     }
-                    _ => c.cola.push_back((numero, comando)),
+                    _ => {
+                        if nuevas & atras != 0 {
+                            // El último la tiene de una unión y se soltó antes de este: un paso con
+                            // ella suelta, para que la pulsación se vea.
+                            let n = c.cola.back().map_or(c.confirmado, |&(n, _)| n);
+                            c.cola.push_back((n, crate::repetido(recibido)));
+                        }
+                        c.cola.push_back((numero, comando));
+                    }
                 }
             }
             Ok(AlServidor::Huella { paso, huella }) => self.huella(id, paso, huella),

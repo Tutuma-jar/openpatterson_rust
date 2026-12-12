@@ -313,6 +313,36 @@ fn la_cola_no_crece() {
 }
 
 #[test]
+fn con_la_cola_llena_no_se_pierden_pulsaciones() {
+    let mut srv = Servidor::new(config(4));
+    srv.conectar(1);
+    srv.recibir(1, &Cliente::new().salida()[0]);
+    // Cuatro vacíos llenan la cola; luego dispara, suelta, dispara, suelta y dispara.
+    let disparos = [0, 0, 0, 0, 1, 0, 1, 0, 1];
+    for (n, &d) in disparos.iter().enumerate() {
+        let m = AlServidor::Comando {
+            numero: n as u32 + 1,
+            comando: Comando {
+                acciones: if d == 1 { accion::DISPARAR } else { 0 },
+                ..Default::default()
+            },
+        };
+        srv.recibir(1, &codificar(&m));
+    }
+    for _ in 0..disparos.len() {
+        srv.paso();
+    }
+    let mut antes = false;
+    let mut pulsaciones = 0;
+    for c in &srv.grabacion().comandos {
+        let ahora = c[0].tiene(accion::DISPARAR);
+        pulsaciones += usize::from(ahora && !antes);
+        antes = ahora;
+    }
+    assert_eq!(pulsaciones, 3, "{:?}", srv.grabacion().comandos);
+}
+
+#[test]
 fn rechazos() {
     let mut srv = Servidor::new(config(2));
     // Otra versión de la simulación.
