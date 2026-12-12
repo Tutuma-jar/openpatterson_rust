@@ -32,7 +32,7 @@ pub struct Control {
     /// Tope de VSync por si la lógica no avanza (carga atascada).
     pub max_vsync: u32,
     /// Botones del mando 1 por paso (formato de g_PadButtons; `entrada.rs`).
-    pub entrada: Vec<u16>,
+    pub entrada: Vec<crate::entrada::Paso>,
     pub volcado: Option<BufWriter<File>>,
     pub ultimo_tick: i32,
     pub inicio_visto: bool,
@@ -109,9 +109,11 @@ fn tick() {
         let g = CONTROL.lock().unwrap();
         let c = g.as_ref();
         let t = unsafe { nat_tick() }.max(0) as usize;
-        let botones = c.and_then(|c| c.entrada.get(t).copied()).unwrap_or(0);
+        let paso = c
+            .and_then(|c| c.entrada.get(t).copied())
+            .unwrap_or_default();
         if PAD_ACTIVO.load(Ordering::SeqCst) {
-            escribe_pad(PAD1.load(Ordering::SeqCst), Some(botones));
+            escribe_pad(PAD1.load(Ordering::SeqCst), Some(paso));
             escribe_pad(PAD2.load(Ordering::SeqCst), None);
         }
         (
@@ -164,19 +166,24 @@ fn volcar() {
     }
 }
 
-fn escribe_pad(buf: u32, botones: Option<u16>) {
+fn escribe_pad(buf: u32, paso: Option<crate::entrada::Paso>) {
     if buf == 0 {
         return;
     }
     let b = buf as usize as *mut u8;
     unsafe {
-        match botones {
-            // Mando digital (0x41): botones en lógica negativa, el byte 2 con los bits altos de g_PadButtons.
-            Some(m) => {
+        match paso {
+            // Botones en lógica negativa, el byte 2 con los bits altos de g_PadButtons; con ejes, analógico (0x73).
+            Some(p) => {
                 *b = 0;
-                *b.add(1) = 0x41;
-                *b.add(2) = !(m >> 8) as u8;
-                *b.add(3) = !(m & 0xFF) as u8;
+                *b.add(1) = if p.ejes.is_some() { 0x73 } else { 0x41 };
+                *b.add(2) = !(p.botones >> 8) as u8;
+                *b.add(3) = !(p.botones & 0xFF) as u8;
+                if let Some(e) = p.ejes {
+                    for (k, v) in e.iter().enumerate() {
+                        *b.add(4 + k) = *v;
+                    }
+                }
             }
             None => {
                 *b = 0xFF;
@@ -291,7 +298,7 @@ pub extern "C" fn PadGetState(puerto: u32) -> u32 {
     if puerto == 0 { 6 } else { 0 }
 }
 
-/// Mando digital: no tiene modos ni actuadores.
+/// Sin actuadores ni cambio de modo (el tipo lo decide la entrada de cada paso).
 #[unsafe(no_mangle)]
 pub extern "C" fn PadInfoMode(_p: u32, _t: u32, _o: u32) -> u32 {
     0

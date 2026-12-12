@@ -31,7 +31,7 @@ nativo_level --mision 1 --nivel 1 --pasos 10000 --volcado volcado.txt --registro
 | `--dificultad` | `GameOpts.difficulty` (0-2) | 1 |
 | `--semilla` | semilla de `rand` de PSY-Q al empezar | 0 |
 | `--pasos` | se para al llegar `g_TickCount` a este paso | 10000 |
-| `--entrada` | archivo con los botones del mando 1 por paso (`src/entrada.rs`) | sin pulsar nada |
+| `--entrada` | archivo con los botones (y, si acaso, los ejes) del mando 1 por paso (`src/entrada.rs`) | sin pulsar nada |
 | `--volcado` | volcado mínimo: una línea por paso (`g_TickCount`, semilla de `rand`, posición y salud del jugador) | — |
 | `--registro` | `printf` del juego y lo que apunta el arnés | — |
 
@@ -84,7 +84,7 @@ La libc de PSY-Q choca de nombre con la CRT de MSVC: el C del juego la ve con el
 | GPU | `src/gpu.rs` | VRAM de 1024×512 (`LoadImage`, `MoveImage`, `ClearImage`) y la tabla de ordenación de cada `DrawOTag` recorrida y guardada. No rasteriza. |
 | CD | `src/cd.rs`, `src/disco.rs` | Lector propio de cue/bin e ISO 9660. `DsRead` copia al momento y su callback llega en el primer punto en que el programa mira si acabó (`g_CdReadBusy`), en `DsReadSync` o en el VSync siguiente. |
 | SPU | `src/spu.rs` | RAM de sonido, 24 voces que avanzan por sus bloques ADPCM según el tono (fin, bucle, IRQ) y transferencias con su callback en el VSync siguiente. Las órdenes se cuentan y los encendidos se apuntan. |
-| Sistema y mandos | `src/sistema.rs`, `src/entrada.rs` | VSync determinista (abajo), callbacks, contadores, `SetSp` (la pila de MIPS del asm transliterado, no la del x86), mando 1 digital desde el archivo de entrada, mando 2 desconectado. |
+| Sistema y mandos | `src/sistema.rs`, `src/entrada.rs` | VSync determinista (abajo), callbacks, contadores, `SetSp` (la pila de MIPS del asm transliterado, no la del x86), mando 1 desde el archivo de entrada (digital, o analógico en los pasos que dan ejes), mando 2 desconectado. |
 
 **VSync.** No hay reloj: cada `VSync(-1)` o `VSync(0)` hace pasar un VSync (y `VSync(n)`, n). En cada uno llegan las
 lecturas de CD pendientes, los mandos toman la entrada del paso, avanza la SPU y se llama al callback de VSync del
@@ -95,7 +95,7 @@ se llama), `PutDispEnv`/`PutDrawEnv` (se guardan); `DsInit`, `DsClose`, `DsReset
 `DsDataCallback`/`DsReadyCallback`/`DsSyncCallback` (se guardan, no se llaman: no hay XA ni vídeo); `SsInit`, `SsQuit`,
 `SpuInitHot`, `SpuSetCommon*`; `ResetCallback`, `StopCallback`, `InterruptCallback`, `StartRCnt`, `StopRCnt`,
 `EnterCriticalSection`, `ExitCriticalSection`, `DisableEvent`, `FlushCache`, `_96_remove`; `PadInfoMode`,
-`PadSetMainMode` (0: mando digital), `PadSetAct`, `PadSetActAlign`. `InitGeom` se interpreta desde la instrucción
+`PadSetMainMode` (0), `PadSetAct`, `PadSetActAlign`. `InitGeom` se interpreta desde la instrucción
 que sigue a `_patch_gte` (que parchea el núcleo con la BIOS). La tarjeta de memoria y el MDEC no se piden en LEVEL.
 
 ## Lo que no hace
