@@ -267,6 +267,58 @@ pub fn prueba(archivo: &std::path::Path, n: u32, semilla: u32) {
     std::fs::write(archivo, s).unwrap_or_else(|e| panic!("{}: {e}", archivo.display()));
 }
 
+/// `--angulos-prueba N:archivo`: N llamadas al `Vec_AnglesTo` del C (projectile.c:792-815, compilado en el nativo,
+/// con su `ratan2` y `SquareRoot0` del SLUS) con entradas al azar (xorshift desde `semilla`). Una de cada dos lleva
+/// puntos en 16.16 con dx y dz del rango del juego (|d| < 0x1000 unidades); las otras, puntos enteros
+/// (`SVECTOR << 16`, como `Projectile_AimAngles` y `V2_StartDive`) en todo el rango de 16 bits, así que la
+/// diferencia da la vuelta. `height` es 0, como en todas las llamadas del juego. Una línea por llamada:
+/// `Vec_AnglesTo`, from (3), to (3), height, `out.x` y `out.y`, en decimal. La lee `tools/oraculo/tests/t2_m02.rs`
+/// (`vec_angles_to_al_azar`).
+pub fn angulos_prueba(archivo: &std::path::Path, n: u32, semilla: u32) {
+    type F = unsafe extern "C" fn(u32, u32, u32, i32);
+    let f = crate::tablas::cat()
+        .funciones
+        .iter()
+        .find(|f| f.nombre == "Vec_AnglesTo")
+        .unwrap_or_else(|| panic!("el nativo no tiene Vec_AnglesTo"));
+    let f: F = unsafe { std::mem::transmute(f.dir as usize) };
+    let mut x = semilla as u64 ^ 0x9E37_79B9_7F4A_7C15;
+    let mut azar = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x as u32
+    };
+    let mut s = String::new();
+    for i in 0..n {
+        let (from, to) = if i % 2 == 0 {
+            let mut d = || ((azar() % 0x2000) as i32 - 0x1000) << 16 | (azar() & 0xFFFF) as i32;
+            let from: [i32; 4] = [d(), d() >> 2, d(), 0];
+            let mut to = [0i32; 4];
+            for k in 0..3 {
+                to[k] = from[k].wrapping_add(d() >> if k == 1 { 2 } else { 0 });
+            }
+            (from, to)
+        } else {
+            let mut d = || i32::from(azar() as i16) << 16;
+            ([d(), d(), d(), 0], [d(), d(), d(), 0])
+        };
+        // El juego solo la llama con `height` 0.
+        let h = 0;
+        let mut out = [0i32; 3];
+        unsafe {
+            f(
+                from.as_ptr() as u32,
+                to.as_ptr() as u32,
+                out.as_mut_ptr() as u32,
+                h,
+            )
+        };
+        escribe(&mut s, "Vec_AnglesTo", &[&from[..3], &to[..3], &[h], &out[..2]]);
+    }
+    std::fs::write(archivo, s).unwrap_or_else(|e| panic!("{}: {e}", archivo.display()));
+}
+
 unsafe extern "C" {
     /// `VectorNormal` y `VectorNormalSS` del SLUS transliteradas (`game_800169FC.c` con `parches/slus_dibujo.txt`):
     /// las que corre el juego en el nativo. Su `VectorNormal_Core` recibe los datos en `$t0`-`$t2`, así que el

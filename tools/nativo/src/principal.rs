@@ -89,6 +89,7 @@ struct Opciones {
     presentacion: Option<PathBuf>,
     png: Option<(i32, PathBuf)>,
     sdk_prueba: Option<(PathBuf, u32)>,
+    angulos_prueba: Option<(PathBuf, u32)>,
     fotogramas: bool,
     /// LEVEL2P: g_MultStage, g_MultChar1, g_MultChar2, g_MultLimit y g_MultWeapons (los de la shell por defecto).
     escenario: u32,
@@ -123,6 +124,7 @@ fn opciones() -> Result<Opciones, String> {
         presentacion: None,
         png: None,
         sdk_prueba: None,
+        angulos_prueba: None,
         fotogramas: false,
         escenario: 0,
         personaje1: 1,
@@ -183,6 +185,11 @@ fn opciones() -> Result<Opciones, String> {
                 let x = v()?;
                 let (n, f) = x.split_once(':').ok_or("--sdk-prueba N:ARCHIVO")?;
                 o.sdk_prueba = Some((f.into(), num(n.to_string())?));
+            }
+            "--angulos-prueba" => {
+                let x = v()?;
+                let (n, f) = x.split_once(':').ok_or("--angulos-prueba N:ARCHIVO")?;
+                o.angulos_prueba = Some((f.into(), num(n.to_string())?));
             }
             "--png" => {
                 let x = v()?;
@@ -304,6 +311,10 @@ fn main() {
     }
     if let Some((f, n)) = &o.sdk_prueba {
         sdk::prueba(f, *n, o.semilla);
+        return;
+    }
+    if let Some((f, n)) = &o.angulos_prueba {
+        sdk::angulos_prueba(f, *n, o.semilla);
         return;
     }
     arranque::correr(&o);
