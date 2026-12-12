@@ -171,6 +171,8 @@ impl Mundo {
         // Los soldados y los perros, que en el original se mueven antes que el jugador, lo ven como
         // estaba al empezar el paso.
         let jugadores_antes = self.otros_jugadores(esc);
+        // Y la mira de cada jugador ve a los de número menor como estaban (`Mundo::candidatos_mira`).
+        let esferas_antes = self.esferas_jugadores();
         for i in 0..self.jugadores.len() {
             let original = comandos.get(i).copied().unwrap_or_default();
             // Los mandos cambiados por un potenciador; la burla lee la cruceta sin cambiar.
@@ -303,7 +305,7 @@ impl Mundo {
             self.sonar(esc, s);
         }
         self.partida_jugadores(esc, &sucesos);
-        self.mirar_enemigos(esc);
+        self.mirar_enemigos(esc, &esferas_antes);
         // La acción en los volúmenes donde estaba cada jugador (`Obj_NotifyTriggers`, en
         // `Player_Update` antes de `Obj_Move`: con la máscara del paso anterior) y luego los
         // volúmenes en los que entra o sale (`Obj_UpdateTriggers`).
@@ -319,7 +321,7 @@ impl Mundo {
         self.choques(esc, &antes);
         self.montar(esc, &usar);
         self.cuerpo_a_cuerpo(esc, &antes);
-        self.disparos(esc, disparos);
+        self.disparos(esc, disparos, &esferas_antes);
         self.paso_proyectiles(esc);
         // Lo que sueltan los enemigos que acaban de morir.
         let mut sueltos = Vec::new();

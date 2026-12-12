@@ -657,6 +657,15 @@ pub struct Candidato<'a> {
     pub marca: bool,
 }
 
+/// La esfera de límites de un jugador al empezar el paso, para la mira de los demás
+/// ([`Mundo::esferas_jugadores`]): el centro y el radio (`bound`, `boundRadius`) y la posición.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EsferaJugador {
+    pub centro: [i16; 3],
+    pub radio: i32,
+    pub pos: Vec3Fx,
+}
+
 /// Si la mira ve los objetos del escenario de tipo `tipo`: los que no llevan `OBJ2_NO_AIM`, que son
 /// `TYPE_PROP` (0x1770, prop.c:197-199), `TYPE_SOLID_PROP` (0x1776, prop.c:577-579), `TYPE_BOX` y
 /// `TYPE_BOX2` (0x1777 y 0x177A, `BoxProp_Create`, prop.c:681-692). Lo llevan, entre otros, el V2
@@ -954,7 +963,7 @@ impl Mundo {
     /// del arma que la suelte: el soldado o perro
     /// vivo más cercano cuya esfera de límites corta la recta del ojo por la mira (también detrás) y
     /// queda antes que el escenario, a 0x4B0 o más, frena el giro, y a 0xABE o más, lo frena más.
-    pub(crate) fn mirar_enemigos(&mut self, esc: &Escenario) {
+    pub(crate) fn mirar_enemigos(&mut self, esc: &Escenario, antes: &[Option<EsferaJugador>]) {
         for i in 0..self.jugadores.len() {
             let j = &self.jugadores[i];
             let mira = matches!(
@@ -979,7 +988,7 @@ impl Mundo {
             let lejos = mas(ojo, dir.map(|c| (c * j.armas.zoom * 8) << 4));
             let blanco =
                 rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
-            let (_, marca) = self.mira_objetos(esc, i, ojo, blanco);
+            let (_, marca) = self.mira_objetos(esc, i, ojo, blanco, antes);
             self.jugadores[i].sobre_enemigo = marca;
         }
     }
@@ -990,20 +999,42 @@ impl Mundo {
     /// que no llevan `OBJ2_NO_AIM` (solo `TYPE_PROP`, `TYPE_SOLID_PROP` y `TYPE_BOX`, con su caja) y
     /// los otros jugadores vivos, que solo hay en dos jugadores (LEVEL2P, donde el otro jugador marca la
     /// mira: level2p/player.c, `Player_UpdateAim`). El original los recorre en el orden de `g_pObjectList` (divergencia
-    /// «La mira y el orden de los objetos»).
+    /// «La mira y el orden de los objetos»). `antes` son las esferas de los jugadores al empezar el paso
+    /// ([`Mundo::candidatos_mira`]).
     pub(crate) fn mira_objetos(
         &self,
         esc: &Escenario,
         yo: usize,
         ojo: Vec3Fx,
         blanco: [i32; 3],
+        antes: &[Option<EsferaJugador>],
     ) -> ([i32; 3], u8) {
-        mira_cerca(ojo, blanco, &self.candidatos_mira(esc, yo))
+        mira_cerca(ojo, blanco, &self.candidatos_mira(esc, yo, antes))
+    }
+
+    /// La esfera de límites de cada jugador ahora (`None` si no tiene entidad), para dársela a
+    /// [`Mundo::candidatos_mira`] como la de antes de su paso.
+    pub fn esferas_jugadores(&self) -> Vec<Option<EsferaJugador>> {
+        self.jugadores
+            .iter()
+            .map(|j| {
+                self.entidades.get(j.entidad).map(|e| EsferaJugador {
+                    centro: crate::objetos::limites(j, e),
+                    radio: j.armas.radio_limites,
+                    pos: e.pos,
+                })
+            })
+            .collect()
     }
 
     /// Los objetos que mira la mira del jugador `yo` ([`Mundo::mira_objetos`]), en su orden, cada uno con
     /// la esfera que le da el original (`bound`, `boundRadius`).
-    pub fn candidatos_mira<'a>(&self, esc: &'a Escenario, yo: usize) -> Vec<Candidato<'a>> {
+    pub fn candidatos_mira<'a>(
+        &self,
+        esc: &'a Escenario,
+        yo: usize,
+        antes: &[Option<EsferaJugador>],
+    ) -> Vec<Candidato<'a>> {
         let mut cands: Vec<Candidato<'a>> = Vec::new();
         for en in &self.enemigos {
             if en.muerto() {
@@ -1047,11 +1078,26 @@ impl Mundo {
                 continue;
             };
             // `boundRadius` del jugador: 200 al crearlo, y lo cambia su programa del arma
-            // (`QRY_BOUND_RADIUS`, anim_cmd.c:699-700).
-            cands.push(Candidato {
+            // (`QRY_BOUND_RADIUS`, anim_cmd.c:699-700). `Obj_UpdateAll` actualiza los objetos en el
+            // orden de `g_pObjectList`, donde cada jugador entra delante de los anteriores (el 1
+            // delante del 0 en LEVEL2P), y `Player_UpdateAim` corre en `Player_Control`, antes de
+            // moverse y de `Obj_UpdateAnim` (level2p/player.c:3085-3291 y 1332). Así que el jugador
+            // `yo` ve a los de número menor como al empezar el paso, y a los de número mayor, ya
+            // movidos y con el programa de su arma corrido.
+            let ahora = EsferaJugador {
                 centro: crate::objetos::limites(j, e),
                 radio: j.armas.radio_limites,
                 pos: e.pos,
+            };
+            let s = if k < yo {
+                antes.get(k).copied().flatten().unwrap_or(ahora)
+            } else {
+                ahora
+            };
+            cands.push(Candidato {
+                centro: s.centro,
+                radio: s.radio,
+                pos: s.pos,
                 caja: None,
                 marca: true,
             });
@@ -1065,11 +1111,16 @@ impl Mundo {
     /// (`CreateCameraAndPlayer`; en LEVEL2P el segundo entra delante de él), así que lo que dispara no se
     /// mueve en ese paso si no hay ningún proyectil en la lista: ni de antes, ni de los soldados de este
     /// paso, ni del otro jugador.
-    pub(crate) fn disparos(&mut self, esc: &Escenario, disparos: Vec<(usize, Disparo)>) {
+    pub(crate) fn disparos(
+        &mut self,
+        esc: &Escenario,
+        disparos: Vec<(usize, Disparo)>,
+        antes: &[Option<EsferaJugador>],
+    ) {
         let ultimo = self.proyectiles.is_empty() && disparos.iter().all(|&(i, _)| i == 0);
         for (i, d) in disparos {
             let n = self.proyectiles.len();
-            self.disparar(esc, i, d);
+            self.disparar_con(esc, i, d, antes);
             if ultimo && i == 0 {
                 for p in &mut self.proyectiles[n..] {
                     p.quieto = true;
@@ -1085,7 +1136,19 @@ impl Mundo {
     /// la mira telescópica salen del ojo hacia la mira; el cohete y la granada, de la boca (la mano)
     /// con el giro del jugador, y lo demás, de la boca por el eje del arma (`Projectile_Aim`). Las armas
     /// con `WEAPON_PULL_BACK` los retroceden tres cuartos de lo que la boca dista del cuerpo.
+    #[cfg(test)]
     pub(crate) fn disparar(&mut self, esc: &Escenario, i: usize, d: Disparo) {
+        self.disparar_con(esc, i, d, &[]);
+    }
+
+    /// [`Mundo::disparar`] con las esferas de los jugadores al empezar el paso, para la mira.
+    pub(crate) fn disparar_con(
+        &mut self,
+        esc: &Escenario,
+        i: usize,
+        d: Disparo,
+        antes: &[Option<EsferaJugador>],
+    ) {
         let Some(j) = self.jugadores.get(i) else {
             return;
         };
@@ -1104,7 +1167,7 @@ impl Mundo {
         );
         let mira = rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
         // Y el objeto que la mira encuentra antes, que la acerca (`ctl->aim`).
-        let (mira, _) = self.mira_objetos(esc, i, ojo, mira);
+        let (mira, _) = self.mira_objetos(esc, i, ojo, mira, antes);
         // La boca (la mano en las granadas) y la trasera del arma con la pose de ahora
         // (`Weapon_GetBarrelPoints`: `RenderObj_JointToWorld` con la matriz del jugador y a la altura
         // del ojo).
