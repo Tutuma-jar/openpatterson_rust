@@ -2601,6 +2601,7 @@ impl Ctx<'_> {
         guinada: i32,
         rapidez: i32,
         vel_y: Option<i32>,
+        rand: &mut Rand,
     ) {
         let pos = punto_en(self.c, f, junta);
         let cab = self.c.rot[0] >> 16;
@@ -2612,6 +2613,7 @@ impl Ctx<'_> {
             guinada,
             h,
             y,
+            rand,
         ));
     }
 
@@ -2634,7 +2636,7 @@ impl Ctx<'_> {
             } else if orden & orden::SOLTAR_GRANADA != 0 && i == 2 {
                 if x.flags & att::VISTO != 0 {
                     let g = self.c.rot[1] >> 16;
-                    self.granada(f, x.junta, g, 0, Some(-0x1_0000));
+                    self.granada(f, x.junta, g, 0, Some(-0x1_0000), rand);
                     self.c.acoples[i].flags = (x.flags | att::USADO) & !att::VISTO;
                 }
             } else if orden & orden::LANZAR != 0 {
@@ -2649,7 +2651,7 @@ impl Ctx<'_> {
                     }
                     let y = if d > 2000 { -0x23_0000 } else { -0x1E_0000 };
                     let g = self.c.rot[1] >> 16;
-                    self.granada(f, x.junta, g, rapidez, Some(y));
+                    self.granada(f, x.junta, g, rapidez, Some(y), rand);
                     self.c.acoples[i].flags = (x.flags | att::USADO) & !att::VISTO;
                 }
             } else if orden & orden::LANZAR_RECTO != 0 {
@@ -2659,7 +2661,7 @@ impl Ctx<'_> {
                     let g = ratan2(p[0] - q[0], p[2] - q[2]);
                     let d = (self.distancia_xz(pos) - 700).max(0);
                     let rapidez = ((d >> 4) + 50).min(150);
-                    self.granada(f, x.junta, g, rapidez, None);
+                    self.granada(f, x.junta, g, rapidez, None, rand);
                     self.c.acoples[i].flags = (x.flags | att::USADO) & !att::VISTO;
                 }
             } else if x.flags & att::USADO == 0 {

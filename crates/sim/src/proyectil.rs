@@ -162,6 +162,68 @@ pub struct EstadoGranada {
     pub peticion: u32,
     /// El personaje que la tiene en la mano (`hAttach`, articulación 0x11).
     pub pegada: Option<Handle>,
+    /// El giro con que se dibuja (`ProjectileCtl.spin`, 16.16 de 4096 por vuelta, en el orden YXZ de
+    /// `Matrix_FromPosRotScale`), aparte del rumbo con que se mueve.
+    #[serde(default)]
+    pub giro: [i32; 3],
+    /// Lo que gana `giro` por paso (`spinVel`).
+    #[serde(default)]
+    pub giro_vel: [i32; 3],
+}
+
+impl EstadoGranada {
+    /// El giro al azar de `Grenade_Create` (y de la que se despide, `REQ_GRENADE_TOSS`): un giro en x
+    /// de 0 a 4095 y luego [`Self::sortear_giro_vel`].
+    pub(crate) fn sortear_giro(&mut self, rand: &mut crate::rand::Rand) {
+        self.giro = [rand.hasta(4096) << 16, 0, 0];
+        self.sortear_giro_vel(rand);
+    }
+
+    /// `spinVel` al azar: de 200 a 849 por paso en x y de 10 a 39 en y.
+    pub(crate) fn sortear_giro_vel(&mut self, rand: &mut crate::rand::Rand) {
+        let x = (rand.hasta(650) + 200) << 16;
+        let y = (rand.hasta(30) + 10) << 16;
+        self.giro_vel = [x, y, 0];
+    }
+
+    /// El giro de un paso en `Projectile_Update` (no en la mano): suma `spinVel` y, rodando por el
+    /// suelo, se tumba (z a 1024) y frena a la mitad el giro en y.
+    fn girar(&mut self, rodando: bool) {
+        for k in 0..3 {
+            self.giro[k] = self.giro[k].wrapping_add(self.giro_vel[k]);
+        }
+        if rodando {
+            self.giro_vel[1] >>= 1;
+            self.giro[2] = 0x0400_0000;
+        }
+    }
+
+    /// Parada al rodar: deja de girar, con x a 0 y tumbada.
+    fn parar_giro(&mut self) {
+        self.giro_vel = [0; 3];
+        self.giro[0] = 0;
+        self.giro[2] = 0x0400_0000;
+    }
+
+    /// El giro al rebotar (`Projectile_OnCollide` con `PROJ_RICOCHETS`): al empezar a rodar deja de
+    /// girar en x; el giro en x y en y se queda a la mitad y cambia de sentido si tiene el mismo signo
+    /// que el rumbo nuevo (`rot`: cabeceo 0 y guiñada `rumbo`, 16.16); si ya no gira, toma ese rumbo.
+    fn rebotar_giro(&mut self, empieza_a_rodar: bool, rumbo: i32) {
+        if empieza_a_rodar {
+            self.giro_vel[0] = 0;
+        }
+        self.giro_vel[0] >>= 1;
+        self.giro_vel[1] >>= 1;
+        let rot = [0, rumbo, 0];
+        for k in 0..2 {
+            if rot[k] ^ self.giro[k] >= 0 {
+                self.giro_vel[k] = self.giro_vel[k].wrapping_neg();
+            }
+        }
+        if self.giro_vel[0] == 0 && self.giro_vel[1] == 0 {
+            self.giro = rot;
+        }
+    }
 }
 
 /// Peticiones de los personajes a una granada (`REQ_GRENADE_*`).
@@ -524,9 +586,12 @@ pub(crate) fn granada(
     guinada: i32,
     rapidez: i32,
     vel_y: i32,
+    rand: &mut crate::rand::Rand,
 ) -> Proyectil {
     let mut vel = velocidad(direccion(guinada, 0), rapidez);
     vel.y = Fx(vel_y);
+    let mut granada = EstadoGranada::default();
+    granada.sortear_giro(rand);
     Proyectil {
         clase: Clase::Granada,
         tirador,
@@ -545,7 +610,7 @@ pub(crate) fn granada(
         salida: None,
         contado: false,
         rebota: false,
-        granada: EstadoGranada::default(),
+        granada,
     }
 }
 
@@ -996,6 +1061,7 @@ impl Mundo {
                 p.vida = VIDA_GRANADA;
                 p.espoleta = ESPOLETA;
                 p.gravedad = GRAVEDAD_GRANADA;
+                p.granada.sortear_giro(r);
                 nuevos.push(p);
                 ejes.push(direccion(guinada, cabeceo));
             }
@@ -1210,10 +1276,8 @@ impl Mundo {
             };
             let rot = self.enemigos[k].c.rot;
             // El giro de la granada en el aire: `spin.x`, `spinVel.x` y `spinVel.y`.
-            for _ in 0..3 {
-                self.rand.rand();
-            }
             let p = &mut self.proyectiles[i];
+            p.granada.sortear_giro(&mut self.rand);
             suelta(p);
             lanzar(p, rot, 0x19, -0x21_0000);
             p.vida = p.vida.wrapping_add(8);
@@ -1233,6 +1297,8 @@ impl Mundo {
                 return;
             };
             p.granada.pegada = Some(self.enemigos[k].entidad);
+            p.granada.giro = [0; 3];
+            p.granada.giro_vel = [0; 3];
             p.vida = 0x78;
             p.espoleta = 0x5A;
             p.granada.sin_gravedad = true;
@@ -1263,10 +1329,8 @@ impl Mundo {
             (rapidez + 0x1E, -0x19_0000)
         };
         // El giro en el aire: `spinVel.x` y `spinVel.y`.
-        for _ in 0..2 {
-            self.rand.rand();
-        }
         let p = &mut self.proyectiles[i];
+        p.granada.sortear_giro_vel(&mut self.rand);
         p.granada.pegada = None;
         suelta(p);
         lanzar(p, rot, quiere.min(0x41), vel_y);
@@ -1545,6 +1609,8 @@ impl Mundo {
     /// el suelo y estalla si toca a alguien.
     fn mover_granada(&mut self, esc: &Escenario, i: usize, objetivos: &[Objetivo]) -> bool {
         let p = &mut self.proyectiles[i];
+        // `Projectile_Update`: el giro con que se dibuja.
+        p.granada.girar(p.rodando);
         // `Projectile_Update` suma su gravedad propia (no tras chocar) y luego `Obj_Move` la de
         // todo objeto que no está en el suelo, con su tope.
         if !p.choco && !p.granada.sin_gravedad {
@@ -1595,6 +1661,7 @@ impl Mundo {
                 // Rodando contra una pared: sale reflejada a media velocidad, por el suelo, y
                 // suena el golpe de rodar.
                 p.vel = Vec3Fx::new(Fx(r[0] - r[0] / 4), Fx::CERO, Fx(r[2] - r[2] / 4));
+                p.granada.rebotar_giro(false, rumbo_de(p.vel));
                 let pos = p.pos;
                 let m = 7 + self.rand.hasta(2) as i16;
                 self.sonar(
@@ -1628,6 +1695,10 @@ impl Mundo {
                     p.vel.z =
                         Fx((i64::from(p.vel.z.0) * i64::from(RODAR_MIN) / i64::from(h)) as i32);
                 }
+            }
+            let rueda = p.rodando;
+            p.granada.rebotar_giro(rueda, rumbo_de(p.vel));
+            if rueda {
                 // El choque con el que empieza a rodar ya cuenta como choque rodando.
                 self.avisar_granada(i);
             }
@@ -1643,6 +1714,7 @@ impl Mundo {
             if rapidez <= freno {
                 p.vel.x = Fx::CERO;
                 p.vel.z = Fx::CERO;
+                p.granada.parar_giro();
             } else {
                 let k = i64::from(rapidez - freno);
                 p.vel.x = Fx((i64::from(h[0]) * k / i64::from(rapidez)) as i32);
@@ -2837,6 +2909,12 @@ fn reflejar(v: Vec3Fx, n: [i16; 3]) -> Vec3Fx {
     )
 }
 
+/// La guiñada (16.16) del rumbo en planta de la velocidad `v` (`Vec_DirToAngles`); 0 si no se mueve
+/// en planta.
+fn rumbo_de(v: Vec3Fx) -> i32 {
+    ratan2(v.x.0, v.z.0) << 16
+}
+
 /// El jugador que disparó el proyectil `p`.
 fn autor_de(p: &Proyectil) -> Option<u8> {
     match p.tirador {
@@ -3370,6 +3448,7 @@ mod tests {
                 0,
                 40,
                 0,
+                &mut crate::rand::Rand::new(1),
             ));
             for _ in 0..20 {
                 m.paso(&esc, &[]);
@@ -3394,7 +3473,14 @@ mod tests {
                 }),
             ),
         ] {
-            let mut g = granada(t, Vec3Fx::de_unidades([x, -20, 0]), 0, 0, 0);
+            let mut g = granada(
+                t,
+                Vec3Fx::de_unidades([x, -20, 0]),
+                0,
+                0,
+                0,
+                &mut crate::rand::Rand::new(1),
+            );
             g.gravedad = 0;
             m.proyectiles.push(g);
         }
@@ -3469,6 +3555,55 @@ mod tests {
         assert_eq!(m.explosiones.len(), 1);
     }
 
+    /// El giro con que se dibuja la granada (`spin`): sale al azar de la partida al lanzarla
+    /// (`Grenade_Create`), suma `spinVel` cada paso en el aire, deja de girar en x al empezar a rodar,
+    /// rueda tumbada y, parada, se queda quieta con x a 0.
+    #[test]
+    fn la_granada_gira_en_el_aire_y_se_tumba_al_rodar() {
+        let esc = escenario();
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.paso(&esc, &[Comando::default()]);
+        let mut r = m.rand.clone();
+        m.disparar(
+            &esc,
+            0,
+            Disparo {
+                tipo: tipo::GRANADA,
+                dano: DANO_GRANADA,
+                carga: 10,
+            },
+        );
+        let g = &m.proyectiles[0].granada;
+        assert_eq!(g.giro, [r.hasta(4096) << 16, 0, 0]);
+        let vel = [(r.hasta(650) + 200) << 16, (r.hasta(30) + 10) << 16, 0];
+        assert_eq!(g.giro_vel, vel);
+        let antes = g.giro;
+        m.paso_proyectiles(&esc);
+        let p = &m.proyectiles[0];
+        assert!(!p.choco);
+        assert_eq!(p.granada.giro[0], antes[0].wrapping_add(vel[0]));
+        let mut rodo = false;
+        for _ in 1..ESPOLETA - 1 {
+            m.paso_proyectiles(&esc);
+            let p = &m.proyectiles[0];
+            if p.rodando {
+                // Se tumba en el paso que sigue al choque con el que empieza a rodar.
+                if rodo {
+                    assert_eq!(p.granada.giro[2], 0x0400_0000);
+                } else {
+                    assert_eq!(p.granada.giro_vel[0], 0);
+                }
+                rodo = true;
+            }
+        }
+        assert!(rodo);
+        let p = &m.proyectiles[0];
+        assert_eq!((p.vel.x, p.vel.z), (Fx::CERO, Fx::CERO));
+        assert_eq!(p.granada.giro_vel, [0; 3]);
+        assert_eq!((p.granada.giro[0], p.granada.giro[2]), (0, 0x0400_0000));
+    }
+
     /// Una granada de soldado lanzada a −30 por paso cae con 5 por paso² (`accelY` 3 y la gravedad
     /// de `Obj_Move` 2): de 100 por encima del suelo, toca a los 14 pasos (con 3, a los 22).
     #[test]
@@ -3476,8 +3611,14 @@ mod tests {
         let esc = escenario();
         let mut m = Mundo::new(1);
         let pos = Vec3Fx::new(Fx::CERO, Fx::ent(-100), Fx::CERO);
-        m.proyectiles
-            .push(granada(Tirador::Jugador(0), pos, 0, 0, -30 << 16));
+        m.proyectiles.push(granada(
+            Tirador::Jugador(0),
+            pos,
+            0,
+            0,
+            -30 << 16,
+            &mut crate::rand::Rand::new(1),
+        ));
         let mut pasos = 0;
         while !m.proyectiles[0].choco {
             m.paso_proyectiles(&esc);
