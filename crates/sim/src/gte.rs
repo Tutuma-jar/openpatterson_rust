@@ -84,3 +84,100 @@ pub fn girar(m: &Matriz, v: [i16; 3]) -> [i32; 3] {
             >> 12) as i32
     })
 }
+
+/// Un registro IR de la GTE con `lm = 0`: saturado a 16 bits.
+fn ir16(x: i64) -> i32 {
+    x.clamp(-0x8000, 0x7FFF) as i32
+}
+
+/// `ApplyRotMatrix` de libgte (SLUS 0x8001556C): `rtv0` con la matriz de giro y el resultado leído de IR1–3,
+/// saturado a 16 bits. La matriz de la GTE es de 16 bits.
+pub fn aplicar_giro(m: &Matriz, v: [i16; 3]) -> [i32; 3] {
+    m.map(|f| {
+        ir16(
+            (0..3)
+                .map(|k| i64::from(f[k] as i16) * i64::from(v[k]))
+                .sum::<i64>()
+                >> 12,
+        )
+    })
+}
+
+/// `ApplyMatrixLV` de libgte (SLUS 0x800163E8): `m · v >> 12` con `v` de 32 bits, que el original parte en
+/// `v >> 15` y `v & 0x7FFF` (con el signo aparte) y junta como `(m · alto) · 8 + (m · bajo) >> 12`.
+pub fn aplicar_lv(m: &Matriz, v: [i32; 3]) -> [i32; 3] {
+    let partes = v.map(|x| {
+        if x >= 0 {
+            (x >> 15, x & 0x7FFF)
+        } else {
+            let y = x.wrapping_neg();
+            ((y >> 15).wrapping_neg(), (y & 0x7FFF).wrapping_neg())
+        }
+    });
+    m.map(|f| {
+        let fila = f.map(|e| i64::from(e as i16));
+        // El alto entra en IR (16 bits); el producto sin desplazar se lee de MAC (32 bits).
+        let alto = (0..3)
+            .map(|k| fila[k] * i64::from(partes[k].0 as i16))
+            .sum::<i64>() as i32;
+        let bajo = ((0..3)
+            .map(|k| fila[k] * i64::from(partes[k].1))
+            .sum::<i64>()
+            >> 12) as i32;
+        bajo.wrapping_add(alto.wrapping_mul(8))
+    })
+}
+
+/// `MulMatrix2` de libgte (SLUS 0x8001BD08): `a · b`, columna a columna por la GTE (`rtv0` con IR saturado a 16
+/// bits).
+pub fn mul_matrix2(a: &Matriz, b: &Matriz) -> Matriz {
+    std::array::from_fn(|r| {
+        std::array::from_fn(|c| {
+            ir16(
+                (0..3)
+                    .map(|k| i64::from(a[r][k] as i16) * i64::from(b[k][c] as i16))
+                    .sum::<i64>()
+                    >> 12,
+            )
+        })
+    })
+}
+
+/// `TransposeMatrix` de libgte (SLUS 0x8001BC28).
+pub fn traspuesta(m: &Matriz) -> Matriz {
+    std::array::from_fn(|r| std::array::from_fn(|c| m[c][r]))
+}
+
+/// `RotMatrixX` de libgte (SLUS 0x80015FC8): `Rx(r) · m`. El ángulo se toma con su signo de 32 bits; cada elemento
+/// nuevo es la suma de los dos productos desplazada 12 de una vez y guardada en 16 bits.
+pub fn rot_x(r: i32, m: &Matriz) -> Matriz {
+    use crate::trig::{rcos, rsin};
+    let a = if r >= 0 {
+        r & 0xFFF
+    } else {
+        r.wrapping_neg() & 0xFFF
+    };
+    let (s, c) = if r >= 0 {
+        (rsin(a), rcos(a))
+    } else {
+        (-rsin(a), rcos(a))
+    };
+    let e = |x: i32| x as i16 as i32;
+    let mut o = *m;
+    for k in 0..3 {
+        let (y, z) = (e(m[1][k]), e(m[2][k]));
+        o[1][k] = e(c.wrapping_mul(y).wrapping_sub(s.wrapping_mul(z)) >> 12);
+        o[2][k] = e(s.wrapping_mul(y).wrapping_add(c.wrapping_mul(z)) >> 12);
+    }
+    o
+}
+
+/// La salida de una granada (`Grenade_Create`, projectile.c:1201): la identidad girada con `RotMatrixX` del
+/// cabeceo y `(0, 0, rapidez)` por ella (`rtv0`, sin traslación). Devuelve la velocidad vertical y la de avance, en
+/// unidades.
+pub fn lanzamiento(cabeceo: i32, rapidez: i32) -> (i32, i32) {
+    let i = [[0x1000, 0, 0], [0, 0x1000, 0], [0, 0, 0x1000]];
+    let m = rot_x(cabeceo, &i);
+    let v = girar(&m, [0, 0, rapidez as i16]);
+    (v[1], v[2])
+}

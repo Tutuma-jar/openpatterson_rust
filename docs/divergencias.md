@@ -207,8 +207,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   gira, porque su mando la rehace. Como el jugador se mueve antes que los objetos, el arrastre se suma
   a su posición después de moverse, sin los choques con el escenario de `Obj_Move`: los arregla la
   pasada de choques. Los soldados y los perros no van encima de nada.
-- **`VectorNormalSS`** (libgte) sale en el original de una tabla; aquí, de la raíz entera. El empuje
-  del jugador contra un soldado o un perro puede diferir en una unidad.
 - **Modo vuelo.** Un modo de desarrollo que no está en el original (V): sin gravedad ni choques, a 24
   unidades por paso (×4 con Mayús).
 - **Herramientas de desarrollo.** Además del vuelo, Retroceso devuelve al jugador a su punto de inicio,

@@ -94,8 +94,11 @@ incluidos con `#[path]` solo en la prueba). Hace dos cosas:
    del port, con 2 millones de entradas al azar. No hay ninguna diferencia.
 2. Las funciones de libgte que el port reescribe, contra las del SLUS corridas por el intérprete
    (`--sdk-prueba 100000`, semilla 7). La mitad de las entradas son del rango del juego y la otra mitad
-   («extremo») de todo el rango. Desde T1 no hay ninguna diferencia en las 14 comprobaciones (antes: `ratan2`
-   22 131, `SquareRoot12` 49 902, `SquareRoot0` extremo 24 971, `RotMatrix` 47 788, `RotMatrixYXZ` 46 755). La
+   («extremo») de todo el rango. Desde T1 no hay ninguna diferencia en las comprobaciones (antes: `ratan2`
+   22 131, `SquareRoot12` 49 902, `SquareRoot0` extremo 24 971, `RotMatrix` 47 788, `RotMatrixYXZ` 46 755; y en la
+   segunda tanda de T1, con las funciones de matrices del port de antes: `ApplyMatrixLV` 49 990, `ApplyRotMatrix`
+   extremo 49 429, `MulMatrix2` extremo 49 999, `VectorNormal` 49 345, `VectorNormalSS` 49 302 y la granada 49 379).
+   `VectorNormal` y `VectorNormalSS` son las transliteraciones del nativo (`src/libgte.c` no las tiene del SLUS). La
    prueba lee la tabla de `ratan2` del SLUS del disco, como el port, y falla si sale alguna diferencia. Los ejemplos
    se escriben en `CARGO_TARGET_TMPDIR/gte_cruzado.txt`.
 

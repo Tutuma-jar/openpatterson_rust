@@ -19,7 +19,7 @@ use crate::anim::{self, Animador, Entorno, sys};
 use crate::entidad::Handle;
 use crate::escenario::{ArmaEnemigo, ClaseActor, Escenario, Foto, ModeloActor};
 use crate::fijo::{Fx, Vec3Fx};
-use crate::gte::{Matriz, girar, rot_yxz};
+use crate::gte::{Matriz, aplicar_giro, girar, lanzamiento, rot_yxz};
 use crate::paredes::{Choque, Sonda, deslizar_ia};
 use crate::proyectil::{self, Clase, Proyectil, Tirador};
 use crate::rand::Rand;
@@ -2604,9 +2604,9 @@ impl Ctx<'_> {
         rand: &mut Rand,
     ) {
         let pos = punto_en(self.c, f, junta);
-        let cab = self.c.rot[0] >> 16;
-        let y = vel_y.unwrap_or(-((rsin(cab) * rapidez) >> 12) << 16);
-        let h = (rcos(cab) * rapidez) >> 12;
+        // `RotMatrixX` del cabeceo y `rtv0` de (0, 0, rapidez) (projectile.c:1201).
+        let (vy, h) = lanzamiento(self.c.rot[0] >> 16, rapidez);
+        let y = vel_y.unwrap_or(vy << 16);
         self.sal.proyectiles.push(proyectil::granada(
             Tirador::Enemigo(self.yo),
             pos,
@@ -2782,7 +2782,8 @@ impl Entorno for Ctx<'_> {
         }
         self.c.paso_pose = v;
         let m = rot_yxz(angulos(self.c.rot));
-        let w = girar(&m, v.map(|x| x as i16));
+        // `ApplyRotMatrix(&sv, &v)`.
+        let w = aplicar_giro(&m, v.map(|x| x as i16));
         for k in 0..3 {
             self.c.mov[k] = self.c.mov[k].wrapping_add(w[k] << 16);
         }

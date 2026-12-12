@@ -115,14 +115,30 @@ fn apunta(d: &mut Diferencias, f: &'static str, igual: bool, ejemplo: impl FnOnc
 /// Las comprobaciones de `--sdk-prueba 100000` con semilla 7: la mitad con entradas del rango del juego y la otra
 /// mitad («extremo») con todo el rango. Ninguna puede diferir.
 const ESPERADO: &[(&str, u64)] = &[
+    ("ApplyMatrixLV", 0),
+    ("ApplyMatrixLV extremo", 0),
+    ("ApplyRotMatrix", 0),
+    ("ApplyRotMatrix extremo", 0),
+    ("Granada", 0),
+    ("Granada extremo", 0),
+    ("MulMatrix2", 0),
+    ("MulMatrix2 extremo", 0),
     ("RotMatrix", 0),
     ("RotMatrix extremo", 0),
+    ("RotMatrixX", 0),
+    ("RotMatrixX extremo", 0),
     ("RotMatrixYXZ", 0),
     ("RotMatrixYXZ extremo", 0),
     ("SquareRoot0", 0),
     ("SquareRoot0 extremo", 0),
     ("SquareRoot12", 0),
     ("SquareRoot12 extremo", 0),
+    ("TransposeMatrix", 0),
+    ("TransposeMatrix extremo", 0),
+    ("VectorNormal", 0),
+    ("VectorNormal extremo", 0),
+    ("VectorNormalSS", 0),
+    ("VectorNormalSS extremo", 0),
     ("ratan2", 0),
     ("ratan2 extremo", 0),
     ("rcos", 0),
@@ -130,6 +146,11 @@ const ESPERADO: &[(&str, u64)] = &[
     ("rsin", 0),
     ("rsin extremo", 0),
 ];
+
+/// Una matriz 3×3 de nueve números por filas.
+fn mat(n: &[i32]) -> gte_port::Matriz {
+    std::array::from_fn(|r| std::array::from_fn(|c| n[3 * r + c]))
+}
 
 /// Instala en el libgte del port la tabla de `ratan2` del SLUS, leída con el lector del nativo.
 fn instala_tabla_atan(disco: &std::path::Path) {
@@ -246,6 +267,101 @@ fn libgte_del_port_frente_al_slus_del_disco() {
                         "{}({r:?}) = {:?} (disco) / {port:?} (port)",
                         p[0],
                         &n[3..12]
+                    )
+                })
+            }
+            // Fase T1: las de matrices y vectores (`sdk::matrices` del nativo).
+            "ApplyRotMatrix" => {
+                let port =
+                    gte_port::aplicar_giro(&mat(&n[0..9]), [n[9], n[10], n[11]].map(|x| x as i16));
+                apunta(&mut d, nombre, port[..] == n[12..15], || {
+                    format!(
+                        "ApplyRotMatrix{:?} = {:?} (disco) / {port:?} (port)",
+                        &n[0..12],
+                        &n[12..15]
+                    )
+                })
+            }
+            "ApplyMatrixLV" => {
+                let port = gte_port::aplicar_lv(&mat(&n[0..9]), [n[9], n[10], n[11]]);
+                apunta(&mut d, nombre, port[..] == n[12..15], || {
+                    format!(
+                        "ApplyMatrixLV{:?} = {:?} (disco) / {port:?} (port)",
+                        &n[0..12],
+                        &n[12..15]
+                    )
+                })
+            }
+            "MulMatrix2" => {
+                let port: Vec<i32> = gte_port::mul_matrix2(&mat(&n[0..9]), &mat(&n[9..18]))
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect();
+                apunta(&mut d, nombre, port == n[18..27], || {
+                    format!(
+                        "MulMatrix2{:?} = {:?} (disco) / {port:?} (port)",
+                        &n[0..18],
+                        &n[18..27]
+                    )
+                })
+            }
+            "TransposeMatrix" => {
+                let port: Vec<i32> = gte_port::traspuesta(&mat(&n[0..9]))
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect();
+                apunta(&mut d, nombre, port == n[9..18], || {
+                    format!(
+                        "TransposeMatrix{:?} = {:?} (disco) / {port:?} (port)",
+                        &n[0..9],
+                        &n[9..18]
+                    )
+                })
+            }
+            "RotMatrixX" => {
+                let port: Vec<i32> = gte_port::rot_x(n[0], &mat(&n[1..10]))
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect();
+                apunta(&mut d, nombre, port == n[10..19], || {
+                    format!(
+                        "RotMatrixX{:?} = {:?} (disco) / {port:?} (port)",
+                        &n[0..10],
+                        &n[10..19]
+                    )
+                })
+            }
+            "Granada" => {
+                let port = gte_port::lanzamiento(n[0], n[1]);
+                apunta(&mut d, nombre, [port.0, port.1] == n[2..4], || {
+                    format!(
+                        "Granada({}, {}) = {:?} (disco) / {port:?} (port)",
+                        n[0],
+                        n[1],
+                        &n[2..4]
+                    )
+                })
+            }
+            "VectorNormal" => {
+                let (v, suma) = libgte::vector_normal([n[0], n[1], n[2]]);
+                apunta(&mut d, nombre, v[..] == n[3..6] && suma == n[6], || {
+                    format!(
+                        "VectorNormal{:?} = {:?} (disco) / {v:?} {suma} (port)",
+                        &n[0..3],
+                        &n[3..7]
+                    )
+                })
+            }
+            "VectorNormalSS" => {
+                let (v, _) = libgte::vector_normal([n[0], n[1], n[2]]);
+                apunta(&mut d, nombre, v[..] == n[3..6], || {
+                    format!(
+                        "VectorNormalSS{:?} = {:?} (disco) / {v:?} (port)",
+                        &n[0..3],
+                        &n[3..6]
                     )
                 })
             }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::escenario::{Escenario, Foto, Suelta};
 use crate::fijo::Vec3Fx;
-use crate::gte::{Matriz, girar, rot_yxz};
+use crate::gte::{Matriz, aplicar_lv, mul_matrix2, rot_yxz, traspuesta};
 use crate::rand::Rand;
 use crate::trig::{raiz12, ratan2};
 
@@ -101,24 +101,19 @@ impl Acople {
             return;
         };
         let om = rot_yxz(rot.map(|r| r >> 16));
-        let w = girar(&om, p.map(|x| x as i16));
+        // `ApplyMatrixLV(&obj->m, m.t, &t)`.
+        let w = aplicar_lv(&om, p);
         let base = [pos.x.0 >> 16, pos.y.0 >> 16, pos.z.0 >> 16];
         self.pos = std::array::from_fn(|k| (w[k] + base[k]) << 16);
         // `MulMatrix2(&obj->m, &m)`.
-        self.m = std::array::from_fn(|r| {
-            std::array::from_fn(|c| {
-                ((0..3)
-                    .map(|k| i64::from(om[r][k]) * i64::from(j.m[k][c]))
-                    .sum::<i64>()
-                    >> 12) as i32
-            })
-        });
+        self.m = mul_matrix2(&om, &j.m.map(|f| f.map(i32::from)));
     }
 
     /// `Matrix_ToAngles`: los ángulos de su matriz.
     pub fn angulos_de_la_matriz(&self) -> [i32; 3] {
-        // La traspuesta.
-        let m = |r: usize, c: usize| self.m[c][r];
+        // `TransposeMatrix(&att->mtx, &m)`.
+        let t = traspuesta(&self.m);
+        let m = |r: usize, c: usize| t[r][c];
         let s = ((m(1, 1) * m(1, 1)) >> 12) + ((m(0, 1) * m(0, 1)) >> 12);
         // `SquareRoot12`.
         let len = raiz12(s);

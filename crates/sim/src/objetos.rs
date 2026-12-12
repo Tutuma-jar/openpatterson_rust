@@ -14,7 +14,6 @@ use crate::fijo::{Fx, Vec3Fx};
 use crate::gte::{Matriz, girar, punto, rot_yxz};
 pub use crate::jugador::RADIO;
 use crate::jugador::{ALTURA_AGACHADO, Jugador};
-use crate::trig::isqrt;
 
 /// Radio de la esfera de límites del jugador (`boundRadius`, `Player_Init`).
 pub const RADIO_LIMITES: i32 = 200;
@@ -548,15 +547,9 @@ pub fn chocar(caja: &Caja, j: &mut Jugador, e: &mut Entidad, centro: [i16; 3], a
     }
 }
 
-/// Un vector de 16 bits a longitud 4096 (`VectorNormalSS`). La de libgte sale de una tabla; aquí, de la
-/// raíz entera.
+/// Un vector de 16 bits a longitud 4096 (`VectorNormalSS`, con la tabla de `1/√` de libgte).
 fn normalizar(v: [i16; 3]) -> [i32; 3] {
-    let l = v.map(i64::from);
-    let n = isqrt((l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) as u64) as i64;
-    if n == 0 {
-        return [0; 3];
-    }
-    l.map(|c| (c * 4096 / n) as i32)
+    crate::trig::vector_normal(v.map(i32::from)).0
 }
 
 /// El jugador `j` (en `pos`) se aparta del que está en `otro` (de radio `radio`) lo que se meten el

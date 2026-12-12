@@ -12,7 +12,7 @@ use crate::anim::{Animador, Entorno, PideSonido};
 use crate::entidad::Entidad;
 use crate::escenario::{Escenario, ModeloCamara};
 use crate::fijo::{Fx, Vec3Fx};
-use crate::gte::{girar, rot_yxz};
+use crate::gte::{aplicar_giro, girar, rot_yxz};
 use crate::jugador::Jugador;
 use crate::paredes::deslizar;
 use crate::rand::Rand;
@@ -100,7 +100,8 @@ impl Entorno for EntornoCamara<'_> {
             self.en_suelo = false;
         }
         let m = rot_yxz(self.rot.map(|r| r >> 16));
-        let w = girar(&m, f.avance);
+        // `ApplyRotMatrix(&sv, &v)`.
+        let w = aplicar_giro(&m, f.avance);
         for k in 0..3 {
             self.mov[k] = self.mov[k].wrapping_add(w[k] << 16);
         }

@@ -324,3 +324,59 @@ mod tests {
         assert_eq!(raiz0(i32::MIN), ((rsin(4000) << 15) as u32 >> 12) as i32);
     }
 }
+
+/// `rsqrt_table` del SLUS (0x8002DD3C), 192 entradas: ⌊32768 / √(k + 64)⌋, que es ⌊√(2³⁰ / (k + 64))⌋. Se calcula
+/// (da lo mismo que la del disco, comprobado en la fase T1).
+const fn tabla_rsqrt() -> [i32; 192] {
+    let mut t = [0i32; 192];
+    let mut k = 0;
+    while k < 192 {
+        let n = (1u64 << 30) / (k as u64 + 64);
+        // Raíz entera por bisección (const).
+        let (mut lo, mut hi) = (0u64, 1u64 << 16);
+        while lo < hi {
+            let m = (lo + hi).div_ceil(2);
+            if m * m <= n {
+                lo = m;
+            } else {
+                hi = m - 1;
+            }
+        }
+        t[k] = lo as i32;
+        k += 1;
+    }
+    t
+}
+
+const RSQRT: [i32; 192] = tabla_rsqrt();
+
+/// `VectorNormal`, `VectorNormalS` y `VectorNormalSS` de libgte (SLUS 0x800169FC, con `VectorNormal_Core` en
+/// 0x80016A70): `v` a longitud 4096. Las componentes entran en IR1–3 (16 bits); la suma de los cuadrados (`sqr0`,
+/// 32 bits) se normaliza con `LZCS` a un número par de ceros, sus 8 bits altos buscan `1/√` en `rsqrt_table` y cada
+/// componente sale de `gpf` (`IR0 · IR`, sin desplazar) desplazada `(31 − ceros) / 2`. Devuelve también la suma de
+/// los cuadrados, que queda en `v0`.
+pub fn vector_normal(v: [i32; 3]) -> ([i32; 3], i32) {
+    let ir = v.map(|c| i32::from(c as i16));
+    let suma = ir
+        .iter()
+        .map(|&c| c.wrapping_mul(c))
+        .fold(0i32, i32::wrapping_add);
+    if suma == 0 {
+        // LZCR = 32: el desplazamiento sale −1 (31 en el `srav`) y los MAC son 0.
+        return ([0; 3], 0);
+    }
+    let ceros = (if suma < 0 { !suma } else { suma }).leading_zeros() as i32 & !1;
+    let desp = (31 - ceros) >> 1;
+    let t = if ceros >= 24 {
+        suma << (ceros - 24)
+    } else {
+        suma >> (24 - ceros)
+    };
+    // Con una suma negativa (más de 2³¹: en la consola el `add` salta antes) el índice se sale de la tabla.
+    let f = usize::try_from(t - 64)
+        .ok()
+        .and_then(|i| RSQRT.get(i))
+        .copied()
+        .unwrap_or(0);
+    (ir.map(|c| f.wrapping_mul(c) >> (desp & 31)), suma)
+}
