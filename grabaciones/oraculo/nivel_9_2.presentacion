@@ -1,0 +1,4528 @@
+# presentación del nativo v1 programa=nativo_level
+@ 1
+sonido banco=0 muestra=24 vol=65536 vol_azar=0 tono=32768 tono_azar=13108 bucle=0 alcance=0 banderas=0
+spu voz=0 dir=01010 tono=0800 vol=12288,12288
+@ 3
+ot n=313 F4:16 FT4:3 GT3:291 MODO:1 TILE:2
+spu voz=1 dir=2F180 tono=04AC vol=5376,5376
+@ 4
+ot n=343 F4:16 FT4:3 GT3:321 MODO:1 TILE:2
+@ 5
+ot n=350 F4:16 FT4:3 GT3:328 MODO:1 TILE:2
+@ 6
+ot n=417 F4:16 FT4:3 GT3:395 MODO:1 TILE:2
+@ 7
+ot n=462 F4:16 FT4:3 GT3:440 MODO:1 TILE:2
+@ 8
+ot n=503 F4:16 FT4:3 GT3:481 MODO:1 TILE:2
+@ 9
+ot n=543 F4:16 FT4:3 GT3:521 MODO:1 TILE:2
+@ 10
+ot n=572 F4:16 FT4:3 GT3:550 MODO:1 TILE:2
+@ 11
+ot n=555 F4:16 FT4:3 GT3:533 MODO:1 TILE:2
+@ 12
+ot n=543 F4:16 FT4:3 GT3:521 MODO:1 TILE:2
+@ 13
+ot n=502 F4:16 FT4:3 GT3:480 MODO:1 TILE:2
+@ 14
+ot n=531 F4:16 FT4:3 GT3:509 MODO:1 TILE:2
+@ 15
+ot n=563 F4:16 FT4:3 GT3:541 MODO:1 TILE:2
+@ 16
+ot n=532 F4:16 FT4:3 GT3:510 MODO:1 TILE:2
+@ 17
+ot n=539 F4:16 FT4:2 GT3:518 MODO:1 TILE:2
+@ 18
+ot n=539 F4:16 FT4:2 GT3:518 MODO:1 TILE:2
+@ 19
+ot n=526 F4:16 FT4:2 GT3:505 MODO:1 TILE:2
+@ 20
+ot n=489 F4:16 FT4:2 GT3:468 MODO:1 TILE:2
+@ 21
+ot n=502 F4:16 FT4:2 GT3:481 MODO:1 TILE:2
+@ 22
+ot n=509 F4:16 FT4:2 GT3:488 MODO:1 TILE:2
+@ 23
+ot n=525 F4:16 FT4:2 GT3:504 MODO:1 TILE:2
+@ 24
+ot n=521 F4:16 FT4:2 GT3:500 MODO:1 TILE:2
+@ 25
+ot n=518 F4:16 FT4:2 GT3:497 MODO:1 TILE:2
+@ 26
+ot n=471 F4:16 FT4:2 GT3:450 MODO:1 TILE:2
+@ 27
+ot n=473 F4:16 FT4:2 GT3:452 MODO:1 TILE:2
+@ 28
+ot n=479 F4:16 FT4:2 GT3:458 MODO:1 TILE:2
+@ 29
+ot n=621 F4:16 FT4:2 GT3:600 MODO:1 TILE:2
+@ 30
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 31
+ot n=530 F4:16 FT4:2 GT3:509 MODO:1 TILE:2
+@ 32
+ot n=532 F4:16 FT4:2 GT3:511 MODO:1 TILE:2
+@ 33
+ot n=520 F4:16 FT4:2 GT3:499 MODO:1 TILE:2
+@ 34
+ot n=521 F4:16 FT4:2 GT3:500 MODO:1 TILE:2
+@ 35
+ot n=526 F4:16 FT4:2 GT3:505 MODO:1 TILE:2
+@ 36
+ot n=499 F4:16 FT4:2 GT3:478 MODO:1 TILE:2
+@ 37
+ot n=512 F4:16 FT4:2 GT3:491 MODO:1 TILE:2
+@ 38
+ot n=515 F4:16 FT4:2 GT3:494 MODO:1 TILE:2
+@ 39
+ot n=516 F4:16 FT4:2 GT3:495 MODO:1 TILE:2
+@ 40
+ot n=723 F4:16 FT4:2 GT3:702 MODO:1 TILE:2
+@ 41
+ot n=713 F4:16 FT4:2 GT3:692 MODO:1 TILE:2
+@ 42
+ot n=711 F4:16 FT4:2 GT3:690 MODO:1 TILE:2
+@ 43
+ot n=841 F4:16 FT4:2 GT3:820 MODO:1 TILE:2
+@ 44
+ot n=998 F4:16 FT4:2 GT3:977 MODO:1 TILE:2
+sonido banco=4 muestra=10 vol=131072 vol_azar=0 tono=32768 tono_azar=6553 bucle=0 alcance=0 banderas=0
+@ 45
+ot n=998 F4:16 FT4:2 GT3:977 MODO:1 TILE:2
+@ 46
+ot n=1014 F4:16 FT4:2 GT3:993 MODO:1 TILE:2
+@ 47
+ot n=720 F4:16 FT4:2 GT3:699 MODO:1 TILE:2
+@ 48
+ot n=722 F4:16 FT4:2 GT3:701 MODO:1 TILE:2
+@ 49
+ot n=717 F4:16 FT4:2 GT3:696 MODO:1 TILE:2
+@ 50
+ot n=726 F4:16 FT4:2 GT3:705 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 51
+ot n=721 F4:16 FT4:3 GT3:698 LG:1 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=082A vol=4288,4288
+spu voz=2 dir=39450 tono=0800 vol=10688,10688
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 52
+ot n=719 F3:1 F4:16 FT4:2 GT3:697 MODO:1 TILE:2
+spu voz=3 dir=259C0 tono=052E vol=10688,10688
+@ 53
+ot n=706 F3:1 F4:16 FT4:2 GT3:684 MODO:1 TILE:2
+@ 54
+ot n=665 F3:1 F4:16 FT4:2 GT3:643 MODO:1 TILE:2
+@ 55
+ot n=670 F3:1 F4:16 FT4:2 GT3:648 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 56
+ot n=662 F3:1 F4:16 FT4:3 GT3:638 LG:1 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0875 vol=4224,4224
+sonido banco=0 muestra=27 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 57
+ot n=642 F3:1 F4:16 FT4:2 GT3:620 MODO:1 TILE:2
+spu voz=4 dir=32EB0 tono=03DF vol=10688,10688
+spu voz=5 dir=24970 tono=0B95 vol=10688,10688
+@ 58
+ot n=668 F3:1 F4:16 FT4:2 GT3:646 MODO:1 TILE:2
+@ 59
+ot n=693 F3:1 F4:16 FT4:2 GT3:671 MODO:1 TILE:2
+@ 60
+ot n=689 F3:1 F4:16 FT4:2 GT3:667 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 61
+ot n=701 F3:1 F4:16 FT4:3 GT3:677 LG:1 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=088B vol=4224,4224
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 62
+ot n=704 F3:1 F4:16 FT4:2 GT3:682 MODO:1 TILE:2
+spu voz=7 dir=24970 tono=0A2B vol=10688,10688
+@ 63
+ot n=722 F3:1 F4:16 FT4:2 GT3:700 MODO:1 TILE:2
+@ 64
+ot n=721 F3:1 F4:16 FT4:2 GT3:699 MODO:1 TILE:2
+@ 65
+ot n=706 F3:1 F4:16 FT4:2 GT3:684 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=4 muestra=7 vol=131072 vol_azar=0 tono=32768 tono_azar=6553 bucle=0 alcance=0 banderas=0
+@ 66
+ot n=713 F3:1 F4:16 FT4:3 GT3:689 LG:1 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=07F4 vol=4160,4160
+spu voz=8 dir=65FE0 tono=043F vol=1984,1984
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 67
+ot n=723 F3:1 F4:16 FT4:2 GT3:701 MODO:1 TILE:2
+spu voz=9 dir=33BC0 tono=03E1 vol=10688,10688
+spu voz=10 dir=24970 tono=088A vol=10688,10688
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 68
+ot n=728 F3:1 F4:16 FT4:2 GT3:706 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=076B vol=1216,1216
+spu voz=11 dir=129F0 tono=0B17 vol=5184,5248
+@ 69
+ot n=711 F3:1 F4:16 FT4:2 GT3:689 MODO:1 TILE:2
+@ 70
+ot n=708 F3:1 F4:16 FT4:2 GT3:686 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=3 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 71
+ot n=738 F3:1 F4:16 FT4:3 GT3:715 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=07E0 vol=4160,4160
+spu voz=12 dir=26970 tono=044B vol=960,960
+spu voz=13 dir=10510 tono=0BB7 vol=10304,10304
+sonido banco=4 muestra=7 vol=131072 vol_azar=0 tono=32768 tono_azar=6553 bucle=0 alcance=0 banderas=0
+@ 72
+ot n=730 F3:1 F4:16 FT4:2 GT3:708 MODO:1 TILE:2
+spu voz=1 dir=65FE0 tono=0451 vol=1920,1920
+@ 73
+ot n=719 F3:1 F4:16 FT4:2 GT3:697 MODO:1 TILE:2
+@ 74
+ot n=727 F3:1 F4:16 FT4:2 GT3:705 MODO:1 TILE:2
+@ 75
+ot n=721 F3:1 F4:16 FT4:2 GT3:699 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 76
+ot n=702 F3:1 F4:16 FT4:3 GT3:678 LG:1 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=076B vol=4160,4160
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 77
+ot n=694 F3:1 F4:16 FT4:2 GT3:672 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=0451 vol=832,832
+spu voz=11 dir=259C0 tono=0BAA vol=10688,10688
+@ 78
+ot n=689 F3:1 F4:16 FT4:2 GT3:667 MODO:1 TILE:2
+@ 79
+ot n=695 F3:1 F4:16 FT4:2 GT3:673 MODO:1 TILE:2
+@ 80
+ot n=693 F3:1 F4:16 FT4:2 GT3:671 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 81
+ot n=703 F3:1 F4:16 FT4:3 GT3:679 LG:1 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=075B vol=4160,4160
+spu voz=9 dir=26970 tono=0466 vol=896,896
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 82
+ot n=684 F3:1 F4:16 FT4:2 GT3:662 MODO:1 TILE:2
+spu voz=10 dir=24970 tono=0507 vol=10688,10688
+@ 83
+ot n=690 F3:1 F4:16 FT4:2 GT3:668 MODO:1 TILE:2
+@ 84
+ot n=682 F3:1 F4:16 FT4:2 GT3:660 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 85
+ot n=687 F3:1 F4:16 FT4:2 GT3:665 MODO:1 TILE:2
+spu voz=11 dir=39450 tono=0800 vol=10688,10688
+@ 86
+ot n=704 F3:1 F4:16 FT4:2 GT3:682 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 87
+ot n=689 F3:1 F4:16 FT4:2 GT3:667 MODO:1 TILE:2
+spu voz=5 dir=26970 tono=048C vol=896,896
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 88
+ot n=659 F3:1 F4:16 FT4:2 GT3:636 LG:1 MODO:1 TILE:2
+spu voz=12 dir=4DD80 tono=0804 vol=1344,1344
+@ 89
+ot n=653 F3:1 F4:16 FT4:2 GT3:630 LG:1 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 90
+ot n=657 F3:1 F4:16 FT4:2 GT3:635 MODO:1 TILE:2
+spu voz=11 dir=26970 tono=04C8 vol=1024,1024
+spu voz=13 dir=129F0 tono=0BAC vol=8512,8576
+@ 91
+ot n=673 F3:1 F4:16 FT4:2 GT3:651 MODO:1 TILE:2
+@ 92
+ot n=672 F3:1 F4:16 FT4:2 GT3:650 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 93
+ot n=686 F3:1 F4:16 FT4:2 GT3:663 LG:1 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=085C vol=1536,1536
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 94
+ot n=709 F3:1 F4:16 FT4:3 GT3:684 LG:2 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=086E vol=4160,4160
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 95
+ot n=711 F3:1 F4:16 FT4:2 GT3:689 MODO:1 TILE:2
+spu voz=7 dir=129F0 tono=0B7F vol=8512,8512
+spu voz=14 dir=259C0 tono=06C2 vol=10688,10688
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 96
+ot n=716 F3:1 F4:16 FT4:2 GT3:694 MODO:1 TILE:2
+spu voz=15 dir=26970 tono=0407 vol=896,896
+@ 97
+ot n=714 F3:1 F4:16 FT4:2 GT3:692 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 98
+ot n=715 F3:1 F4:16 FT4:2 GT3:692 LG:1 MODO:1 TILE:2
+spu voz=9 dir=4DD80 tono=0840 vol=1728,1728
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 99
+ot n=725 F3:1 F4:16 FT4:3 GT3:700 LG:2 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=087E vol=4160,4160
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 100
+ot n=716 F3:1 F4:16 FT4:2 GT3:694 MODO:1 TILE:2
+spu voz=10 dir=26970 tono=03E0 vol=1344,1344
+spu voz=13 dir=0CDB0 tono=0625 vol=8512,8576
+spu voz=16 dir=129F0 tono=05DB vol=9216,12096
+@ 101
+ot n=717 F3:1 F4:16 FT4:2 GT3:695 MODO:1 TILE:2
+@ 102
+ot n=719 F3:1 F4:16 FT4:2 GT3:697 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 103
+ot n=721 F3:1 F4:16 FT4:2 GT3:698 LG:1 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=0786 vol=1856,1856
+@ 104
+ot n=718 F3:1 F4:16 FT4:2 GT3:695 LG:1 MODO:1 TILE:2
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 105
+ot n=716 F3:1 F4:16 FT4:2 GT3:694 MODO:1 TILE:2
+spu voz=6 dir=129F0 tono=08A1 vol=8512,8576
+@ 106
+ot n=711 F3:1 F4:16 FT4:2 GT3:689 MODO:1 TILE:2
+@ 107
+ot n=714 F3:1 F4:16 FT4:2 GT3:692 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 108
+ot n=713 F3:1 F4:16 FT4:2 GT3:690 LG:1 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=0814 vol=2048,2048
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=3 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 109
+ot n=711 F3:1 F4:16 FT4:2 GT3:689 MODO:1 TILE:2
+spu voz=8 dir=26970 tono=0467 vol=1536,1536
+spu voz=11 dir=10510 tono=09C7 vol=8576,8576
+@ 110
+ot n=709 F3:1 F4:16 FT4:2 GT3:687 MODO:1 TILE:2
+@ 111
+ot n=687 F3:1 F4:16 FT4:2 GT3:665 MODO:1 TILE:2
+@ 112
+ot n=678 F3:1 F4:16 FT4:2 GT3:656 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 113
+ot n=692 F3:1 F4:16 FT4:2 GT3:669 LG:1 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0852 vol=2240,2240
+sonido banco=0 muestra=25 vol=65536 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 114
+ot n=680 F3:1 F4:16 FT4:2 GT3:658 MODO:1 TILE:2
+spu voz=1 dir=2FF10 tono=04C2 vol=1216,1216
+spu voz=4 dir=0B010 tono=0B7A vol=8576,8576
+@ 115
+ot n=687 F3:1 F4:16 FT4:2 GT3:665 MODO:1 TILE:2
+@ 116
+ot n=700 F3:1 F4:16 FT4:2 GT3:678 MODO:1 TILE:2
+@ 117
+ot n=686 F3:1 F4:16 FT4:2 GT3:664 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 118
+ot n=686 F3:1 F4:16 FT4:2 GT3:663 LG:1 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=0857 vol=2432,2432
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 119
+ot n=701 F3:1 F4:16 FT4:2 GT3:679 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=0405 vol=1856,1856
+spu voz=9 dir=39450 tono=0800 vol=10688,10688
+spu voz=10 dir=129F0 tono=0BCA vol=8576,8576
+@ 120
+ot n=691 F3:1 F4:16 FT4:2 GT3:669 MODO:1 TILE:2
+@ 121
+ot n=695 F3:1 F4:16 FT4:2 GT3:673 MODO:1 TILE:2
+@ 122
+ot n=660 F3:1 F4:16 FT4:2 GT3:638 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 123
+ot n=668 F3:1 F4:16 FT4:2 GT3:645 LG:1 MODO:1 TILE:2
+spu voz=11 dir=26970 tono=04B9 vol=3200,3200
+spu voz=12 dir=4DD80 tono=083F vol=2624,2624
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 124
+ot n=658 F3:1 F4:16 FT4:2 GT3:636 MODO:1 TILE:2
+spu voz=9 dir=0E850 tono=0B4B vol=8576,8576
+@ 125
+ot n=663 F3:1 F4:16 FT4:2 GT3:641 MODO:1 TILE:2
+@ 126
+ot n=671 F3:1 F4:16 FT4:2 GT3:649 MODO:1 TILE:2
+@ 127
+ot n=701 F3:1 F4:16 FT4:2 GT3:679 MODO:1 TILE:2
+@ 128
+ot n=699 F3:1 F4:16 FT4:2 GT3:677 MODO:1 TILE:2
+@ 129
+ot n=713 F3:1 F4:16 FT4:2 GT3:691 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 130
+ot n=717 F3:1 F4:16 FT4:2 GT3:695 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=042A vol=2112,2112
+@ 131
+ot n=706 F3:1 F4:16 FT4:2 GT3:684 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 132
+ot n=705 F3:1 F4:16 FT4:2 GT3:683 MODO:1 TILE:2
+spu voz=5 dir=26970 tono=0341 vol=3200,3200
+@ 133
+ot n=705 F3:1 F4:16 FT4:2 GT3:683 MODO:1 TILE:2
+@ 134
+ot n=711 F3:1 F4:16 FT4:2 GT3:689 MODO:1 TILE:2
+@ 135
+ot n=721 F4:16 FT4:2 GT3:700 MODO:1 TILE:2
+@ 136
+ot n=720 F4:16 FT4:2 GT3:699 MODO:1 TILE:2
+@ 137
+ot n=722 F4:16 FT4:2 GT3:701 MODO:1 TILE:2
+@ 138
+ot n=714 F4:16 FT4:2 GT3:693 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 139
+ot n=711 F4:16 FT4:2 GT3:690 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=0438 vol=2304,2304
+@ 140
+ot n=704 F4:16 FT4:2 GT3:683 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 141
+ot n=713 F4:16 FT4:2 GT3:692 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=0493 vol=3136,3136
+@ 142
+ot n=704 F4:16 FT4:2 GT3:683 MODO:1 TILE:2
+@ 143
+ot n=704 F4:16 FT4:2 GT3:683 MODO:1 TILE:2
+@ 144
+ot n=701 F4:16 FT4:2 GT3:680 MODO:1 TILE:2
+@ 145
+ot n=695 F4:16 FT4:2 GT3:674 MODO:1 TILE:2
+@ 146
+ot n=686 F4:16 FT4:2 GT3:665 MODO:1 TILE:2
+@ 147
+ot n=686 F4:16 FT4:2 GT3:665 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 148
+ot n=694 F4:16 FT4:2 GT3:673 MODO:1 TILE:2
+spu voz=3 dir=26970 tono=04B9 vol=2496,2560
+@ 149
+ot n=698 F4:16 FT4:2 GT3:677 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 150
+ot n=693 F4:16 FT4:2 GT3:672 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=0499 vol=3328,3328
+@ 151
+ot n=687 F4:16 FT4:2 GT3:666 MODO:1 TILE:2
+@ 152
+ot n=700 F4:16 FT4:2 GT3:679 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 153
+ot n=704 F4:16 FT4:2 GT3:683 MODO:1 TILE:2
+spu voz=5 dir=39450 tono=0800 vol=10688,10688
+@ 154
+ot n=706 F4:16 FT4:2 GT3:685 MODO:1 TILE:2
+@ 155
+ot n=707 F4:16 FT4:2 GT3:686 MODO:1 TILE:2
+@ 156
+ot n=661 F4:16 FT4:2 GT3:640 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 157
+ot n=658 F4:16 FT4:2 GT3:637 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=0367 vol=2688,2688
+@ 158
+ot n=651 F4:16 FT4:2 GT3:630 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 159
+ot n=660 F4:16 FT4:2 GT3:639 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=0438 vol=3520,3520
+@ 160
+ot n=670 F4:16 FT4:2 GT3:649 MODO:1 TILE:2
+@ 161
+ot n=685 F4:16 FT4:2 GT3:664 MODO:1 TILE:2
+@ 162
+ot n=703 F4:16 FT4:2 GT3:682 MODO:1 TILE:2
+@ 163
+ot n=702 F4:16 FT4:2 GT3:681 MODO:1 TILE:2
+@ 164
+ot n=643 F4:16 FT4:2 GT3:622 MODO:1 TILE:2
+@ 165
+ot n=583 F4:16 FT4:2 GT3:562 MODO:1 TILE:2
+@ 166
+ot n=586 F4:16 FT4:2 GT3:565 MODO:1 TILE:2
+@ 167
+ot n=597 F4:16 FT4:2 GT3:576 MODO:1 TILE:2
+@ 168
+ot n=603 F4:16 FT4:2 GT3:582 MODO:1 TILE:2
+@ 169
+ot n=646 F4:16 FT4:2 GT3:625 MODO:1 TILE:2
+@ 170
+ot n=667 F4:16 FT4:2 GT3:646 MODO:1 TILE:2
+@ 171
+ot n=667 F4:16 FT4:2 GT3:646 MODO:1 TILE:2
+@ 172
+ot n=672 F4:16 FT4:2 GT3:651 MODO:1 TILE:2
+@ 173
+ot n=672 F4:16 FT4:2 GT3:651 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 174
+ot n=674 F4:16 FT4:2 GT3:653 MODO:1 TILE:2
+spu voz=3 dir=26970 tono=03C9 vol=1024,1024
+@ 175
+ot n=692 F4:16 FT4:2 GT3:671 MODO:1 TILE:2
+@ 176
+ot n=686 F4:16 FT4:2 GT3:665 MODO:1 TILE:2
+@ 177
+ot n=694 F4:16 FT4:2 GT3:673 MODO:1 TILE:2
+@ 178
+ot n=702 F4:16 FT4:2 GT3:681 MODO:1 TILE:2
+@ 179
+ot n=687 F4:16 FT4:2 GT3:666 MODO:1 TILE:2
+@ 180
+ot n=685 F4:16 FT4:2 GT3:664 MODO:1 TILE:2
+@ 181
+ot n=690 F4:16 FT4:2 GT3:669 MODO:1 TILE:2
+@ 182
+ot n=666 F4:16 FT4:2 GT3:645 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 183
+ot n=665 F3:1 F4:16 FT4:3 GT3:642 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=07C1 vol=4800,4864
+spu voz=2 dir=259C0 tono=0B73 vol=10688,10688
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 184
+ot n=644 F3:1 F4:16 FT4:2 GT3:622 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=0343 vol=1344,1344
+@ 185
+ot n=491 F3:1 F4:16 FT4:2 GT3:469 MODO:1 TILE:2
+@ 186
+ot n=508 F3:1 F4:16 FT4:2 GT3:486 MODO:1 TILE:2
+@ 187
+ot n=503 F3:1 F4:16 FT4:2 GT3:481 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=27 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 188
+ot n=511 F3:1 F4:16 FT4:2 GT3:489 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=0795 vol=4672,4928
+spu voz=6 dir=32EB0 tono=03CB vol=10688,10688
+spu voz=7 dir=24970 tono=0555 vol=10688,10688
+@ 189
+ot n=507 F3:1 F4:16 FT4:2 GT3:485 MODO:1 TILE:2
+@ 190
+ot n=497 F3:1 F4:16 FT4:2 GT3:475 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 191
+ot n=466 F3:1 F4:16 FT4:2 GT3:444 MODO:1 TILE:2
+spu voz=2 dir=39450 tono=0800 vol=10688,10688
+@ 192
+ot n=477 F3:1 F4:16 FT4:2 GT3:455 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 193
+ot n=492 F3:1 F4:16 FT4:2 GT3:470 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=07E7 vol=192,9280
+spu voz=8 dir=26970 tono=0490 vol=1408,1408
+spu voz=9 dir=33BC0 tono=0426 vol=10688,10688
+spu voz=10 dir=259C0 tono=0BF7 vol=10688,10688
+@ 194
+ot n=463 F3:1 F4:16 FT4:2 GT3:441 MODO:1 TILE:2
+@ 195
+ot n=445 F3:1 F4:16 FT4:2 GT3:423 MODO:1 TILE:2
+@ 196
+ot n=446 F3:1 F4:16 FT4:2 GT3:424 MODO:1 TILE:2
+@ 197
+ot n=449 F3:1 F4:16 FT4:2 GT3:427 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=27 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 198
+ot n=482 F3:1 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=089C vol=4672,4736
+spu voz=11 dir=32EB0 tono=0431 vol=10688,10688
+spu voz=12 dir=259C0 tono=0775 vol=10688,10688
+@ 199
+ot n=493 F3:1 F4:16 FT4:2 GT3:471 MODO:1 TILE:2
+@ 200
+ot n=481 F3:1 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 201
+ot n=495 F3:1 F4:16 FT4:2 GT3:473 MODO:1 TILE:2
+@ 202
+ot n=531 F3:1 F4:16 FT4:2 GT3:509 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=27 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 203
+ot n=522 F3:1 F4:16 FT4:2 GT3:500 MODO:1 TILE:2
+spu voz=10 dir=4DD80 tono=07C3 vol=4608,4672
+spu voz=13 dir=26970 tono=04A6 vol=1792,1792
+spu voz=14 dir=32EB0 tono=03F2 vol=10688,10688
+spu voz=15 dir=24970 tono=07A9 vol=10688,10688
+@ 204
+ot n=505 F3:1 F4:16 FT4:2 GT3:483 MODO:1 TILE:2
+@ 205
+ot n=497 F3:1 F4:16 FT4:2 GT3:475 MODO:1 TILE:2
+@ 206
+ot n=522 F3:1 F4:16 FT4:2 GT3:500 MODO:1 TILE:2
+@ 207
+ot n=517 F3:1 F4:16 FT4:2 GT3:495 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 208
+ot n=513 F3:1 F4:16 FT4:2 GT3:491 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=034A vol=2560,2624
+@ 209
+ot n=512 F3:1 F4:16 FT4:2 GT3:490 MODO:1 TILE:2
+@ 210
+ot n=522 F3:1 F4:16 FT4:2 GT3:500 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 211
+ot n=517 F3:1 F4:16 FT4:2 GT3:495 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=07E3 vol=4544,4608
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 212
+ot n=523 F3:1 F4:16 FT4:2 GT3:501 MODO:1 TILE:2
+spu voz=5 dir=26970 tono=03DB vol=1856,1856
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 213
+ot n=523 F3:1 F4:16 FT4:2 GT3:501 MODO:1 TILE:2
+spu voz=6 dir=11900 tono=0AE2 vol=18624,0
+@ 214
+ot n=518 F3:1 F4:16 FT4:2 GT3:496 MODO:1 TILE:2
+@ 215
+ot n=509 F3:1 F4:16 FT4:2 GT3:487 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 216
+ot n=518 F3:1 F4:16 FT4:2 GT3:496 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0880 vol=4480,4608
+spu voz=7 dir=259C0 tono=095E vol=10688,10688
+@ 217
+ot n=516 F3:1 F4:16 FT4:2 GT3:494 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 218
+ot n=492 F3:1 F4:16 FT4:2 GT3:470 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=03AE vol=2624,2624
+@ 219
+ot n=503 F3:1 F4:16 FT4:2 GT3:481 MODO:1 TILE:2
+@ 220
+ot n=511 F3:1 F4:16 FT4:2 GT3:489 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 221
+ot n=492 F3:1 F4:16 FT4:2 GT3:470 MODO:1 TILE:2
+spu voz=8 dir=4DD80 tono=078C vol=4480,4608
+spu voz=9 dir=26970 tono=03B8 vol=2048,2048
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 222
+ot n=513 F3:1 F4:16 FT4:2 GT3:491 MODO:1 TILE:2
+spu voz=6 dir=33BC0 tono=0438 vol=10688,10688
+spu voz=11 dir=24970 tono=0458 vol=10688,10688
+@ 223
+ot n=520 F3:1 F4:16 FT4:2 GT3:498 MODO:1 TILE:2
+@ 224
+ot n=493 F3:1 F4:16 FT4:2 GT3:471 MODO:1 TILE:2
+@ 225
+ot n=503 F3:1 F4:16 FT4:2 GT3:481 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 226
+ot n=522 F3:1 F4:16 FT4:2 GT3:500 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=07E8 vol=4480,4544
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 227
+ot n=503 F3:1 F4:16 FT4:2 GT3:481 MODO:1 TILE:2
+spu voz=10 dir=26970 tono=0432 vol=2624,2624
+spu voz=12 dir=39450 tono=0800 vol=10688,10688
+spu voz=13 dir=259C0 tono=066E vol=10688,10688
+@ 228
+ot n=492 F3:1 F4:16 FT4:2 GT3:470 MODO:1 TILE:2
+@ 229
+ot n=502 F3:1 F4:16 FT4:2 GT3:480 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 230
+ot n=470 F3:1 F4:16 FT4:2 GT3:448 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=0470 vol=2240,2304
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 231
+ot n=468 F3:1 F4:16 FT4:2 GT3:446 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=07E0 vol=4416,4480
+sonido banco=0 muestra=27 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 232
+ot n=484 F3:1 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+spu voz=12 dir=32EB0 tono=03E3 vol=10688,10688
+spu voz=14 dir=24970 tono=08B0 vol=10688,10688
+@ 233
+ot n=395 F3:1 F4:16 FT4:2 GT3:373 MODO:1 TILE:2
+@ 234
+ot n=585 F3:1 F4:16 FT4:3 GT3:562 MODO:1 TILE:2
+@ 235
+ot n=411 F3:1 F4:16 FT4:2 GT3:389 MODO:1 TILE:2
+@ 236
+ot n=445 F3:1 F4:16 FT4:2 GT3:423 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 237
+ot n=447 F3:1 F4:16 FT4:2 GT3:425 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=0397 vol=2432,2432
+@ 238
+ot n=447 F3:1 F4:16 FT4:2 GT3:425 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 239
+ot n=450 F3:1 F4:16 FT4:2 GT3:428 MODO:1 TILE:2
+spu voz=3 dir=26970 tono=0453 vol=2304,2368
+@ 240
+ot n=458 F3:1 F4:16 FT4:2 GT3:436 MODO:1 TILE:2
+@ 241
+ot n=458 F3:1 F4:16 FT4:2 GT3:436 MODO:1 TILE:2
+@ 242
+ot n=450 F3:1 F4:16 FT4:2 GT3:428 MODO:1 TILE:2
+@ 243
+ot n=453 F3:1 F4:16 FT4:2 GT3:431 MODO:1 TILE:2
+@ 244
+ot n=460 F3:1 F4:16 FT4:2 GT3:438 MODO:1 TILE:2
+@ 245
+ot n=459 F3:1 F4:16 FT4:2 GT3:437 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 246
+ot n=451 F3:1 F4:16 FT4:2 GT3:429 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=0445 vol=2496,2496
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 247
+ot n=453 F3:1 F4:16 FT4:2 GT3:431 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=08B3 vol=4352,4352
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 248
+ot n=458 F3:1 F4:16 FT4:2 GT3:436 MODO:1 TILE:2
+spu voz=6 dir=24970 tono=0749 vol=10688,10688
+@ 249
+ot n=460 F3:1 F4:16 FT4:2 GT3:438 MODO:1 TILE:2
+@ 250
+ot n=447 F3:1 F4:16 FT4:2 GT3:425 MODO:1 TILE:2
+@ 251
+ot n=433 F3:1 F4:16 FT4:2 GT3:411 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 252
+ot n=443 F3:1 F4:16 FT4:2 GT3:421 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=0820 vol=4288,4352
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 253
+ot n=441 F3:1 F4:16 FT4:2 GT3:419 MODO:1 TILE:2
+spu voz=5 dir=33BC0 tono=03D3 vol=10688,10688
+spu voz=8 dir=259C0 tono=09B1 vol=10688,10688
+@ 254
+ot n=421 F3:1 F4:16 FT4:2 GT3:399 MODO:1 TILE:2
+@ 255
+ot n=425 F3:1 F4:16 FT4:2 GT3:403 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 256
+ot n=440 F3:1 F4:16 FT4:2 GT3:418 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=04AD vol=2368,2368
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 257
+ot n=450 F3:1 F4:16 FT4:2 GT3:428 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0855 vol=4224,4288
+sonido banco=0 muestra=27 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 258
+ot n=422 F3:1 F4:16 FT4:2 GT3:400 MODO:1 TILE:2
+spu voz=9 dir=32EB0 tono=0406 vol=10688,10688
+spu voz=10 dir=259C0 tono=059D vol=10688,10688
+@ 259
+ot n=431 F3:1 F4:16 FT4:2 GT3:409 MODO:1 TILE:2
+@ 260
+ot n=441 F3:1 F4:16 FT4:2 GT3:419 MODO:1 TILE:2
+@ 261
+ot n=440 F3:1 F4:16 FT4:2 GT3:418 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 262
+ot n=446 F3:1 F4:16 FT4:2 GT3:424 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=0758 vol=4288,4352
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 263
+ot n=442 F3:1 F4:16 FT4:2 GT3:420 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+spu voz=8 dir=24970 tono=0901 vol=10688,10688
+@ 264
+ot n=444 F3:1 F4:16 FT4:2 GT3:422 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 265
+ot n=448 F3:1 F4:16 FT4:2 GT3:426 MODO:1 TILE:2
+spu voz=5 dir=26970 tono=04AC vol=2240,2304
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=45875 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 266
+ot n=411 F3:1 F4:16 FT4:2 GT3:389 MODO:1 TILE:2
+spu voz=11 dir=26970 tono=05E7 vol=3264,3264
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 267
+ot n=407 F3:1 F4:16 FT4:2 GT3:385 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=0853 vol=4352,4352
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 268
+ot n=418 F3:1 F4:16 FT4:2 GT3:396 MODO:1 TILE:2
+spu voz=1 dir=259C0 tono=097F vol=10688,10688
+sonido banco=0 muestra=15 vol=32768 vol_azar=0 tono=45875 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 269
+ot n=418 F3:1 F4:16 FT4:2 GT3:396 MODO:1 TILE:2
+spu voz=12 dir=26970 tono=04C5 vol=2112,2176
+@ 270
+ot n=423 F3:1 F4:16 FT4:2 GT3:401 MODO:1 TILE:2
+@ 271
+ot n=435 F3:1 F4:16 FT4:2 GT3:413 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 272
+ot n=449 F3:1 F4:16 FT4:2 GT3:427 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=07D1 vol=4224,4288
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 273
+ot n=460 F3:1 F4:16 FT4:2 GT3:438 MODO:1 TILE:2
+spu voz=7 dir=0E850 tono=0B38 vol=19136,576
+@ 274
+ot n=475 F3:1 F4:16 FT4:2 GT3:453 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 275
+ot n=475 F3:1 F4:16 FT4:2 GT3:453 MODO:1 TILE:2
+spu voz=8 dir=26970 tono=03C3 vol=2112,2176
+@ 276
+ot n=460 F3:1 F4:16 FT4:2 GT3:438 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 277
+ot n=458 F3:1 F4:16 FT4:2 GT3:436 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=0766 vol=4224,4288
+@ 278
+ot n=476 F3:1 F4:16 FT4:2 GT3:454 MODO:1 TILE:2
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 279
+ot n=477 F3:1 F4:16 FT4:2 GT3:455 MODO:1 TILE:2
+spu voz=3 dir=0CDB0 tono=09BA vol=17088,2816
+@ 280
+ot n=459 F3:1 F4:16 FT4:2 GT3:437 MODO:1 TILE:2
+@ 281
+ot n=458 F3:1 F4:16 FT4:2 GT3:436 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 282
+ot n=476 F3:1 F4:16 FT4:2 GT3:454 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=07F3 vol=4224,4288
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 283
+ot n=455 F3:1 F4:16 FT4:2 GT3:433 MODO:1 TILE:2
+spu voz=9 dir=33BC0 tono=03F9 vol=10688,10688
+spu voz=10 dir=24970 tono=0B79 vol=10688,10688
+@ 284
+ot n=486 F3:1 F4:16 FT4:2 GT3:464 MODO:1 TILE:2
+@ 285
+ot n=474 F3:1 F4:16 FT4:2 GT3:452 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 286
+ot n=706 F3:1 F4:16 FT4:3 GT3:683 MODO:1 TILE:2
+spu voz=6 dir=26970 tono=0390 vol=2432,2432
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 287
+ot n=730 F3:1 F4:16 FT4:3 GT3:706 LG:1 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=0804 vol=4288,4288
+@ 288
+ot n=893 F3:1 F4:16 FT4:2 GT3:871 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 289
+ot n=1101 F3:1 F4:16 FT4:3 GT3:1077 LG:1 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=079C vol=3456,3456
+@ 290
+ot n=1080 F3:1 F4:16 FT4:2 GT3:1057 LG:1 MODO:1 TILE:2
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 291
+ot n=1059 F3:2 F4:16 FT4:2 GT3:1036 MODO:1 TILE:2
+spu voz=10 dir=24970 tono=08EC vol=10688,10688
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 292
+ot n=1078 F3:2 F4:16 FT4:3 GT3:1053 LG:1 MODO:1 TILE:2
+spu voz=11 dir=4DD80 tono=0825 vol=4160,4160
+@ 293
+ot n=1079 F3:2 F4:16 FT4:2 GT3:1056 MODO:1 TILE:2
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 294
+ot n=1077 F3:2 F4:16 FT4:2 GT3:1054 MODO:1 TILE:2
+spu voz=2 dir=0CDB0 tono=0603 vol=6976,13248
+@ 295
+ot n=1049 F3:2 F4:16 FT4:2 GT3:1026 MODO:1 TILE:2
+@ 296
+ot n=1062 F3:2 F4:16 FT4:2 GT3:1039 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 297
+ot n=1032 F3:2 F4:16 FT4:3 GT3:1007 LG:1 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0812 vol=4096,4096
+spu voz=8 dir=39450 tono=0800 vol=10688,10688
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 298
+ot n=1006 F3:2 F4:16 FT4:2 GT3:983 MODO:1 TILE:2
+spu voz=9 dir=24970 tono=0740 vol=10688,10688
+@ 299
+ot n=995 F3:2 F4:16 FT4:2 GT3:972 MODO:1 TILE:2
+@ 300
+ot n=985 F3:2 F4:16 FT4:2 GT3:962 MODO:1 TILE:2
+@ 301
+ot n=974 F3:2 F4:16 FT4:2 GT3:951 MODO:1 TILE:2
+@ 302
+ot n=988 F3:2 F4:16 FT4:2 GT3:965 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 303
+ot n=992 F3:2 F4:16 FT4:3 GT3:967 LG:1 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=07AC vol=4032,4032
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 304
+ot n=953 F3:2 F4:16 FT4:3 GT3:928 LG:1 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=0791 vol=3072,3072
+spu voz=8 dir=24970 tono=09E0 vol=10688,10688
+@ 305
+ot n=997 F3:2 F4:16 FT4:2 GT3:973 LG:1 MODO:1 TILE:2
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 306
+ot n=1012 F3:2 F4:16 FT4:2 GT3:989 MODO:1 TILE:2
+spu voz=6 dir=0CDB0 tono=079A vol=12032,8128
+@ 307
+ot n=1018 F3:2 F4:16 FT4:2 GT3:995 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=1 muestra=1 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 308
+ot n=1012 F3:2 F4:16 FT4:3 GT3:987 LG:1 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=086A vol=3968,3968
+spu voz=10 dir=4FE10 tono=0800 vol=8000,8000
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 309
+ot n=1059 F3:2 F4:16 FT4:3 GT3:1035 MODO:1 TILE:2
+spu voz=12 dir=4DD80 tono=0808 vol=3072,3072
+spu voz=13 dir=129F0 tono=05EF vol=8704,12672
+@ 310
+ot n=1052 F3:2 F4:16 FT4:2 GT3:1029 MODO:1 TILE:2
+@ 311
+ot n=1017 F3:2 F4:16 FT4:2 GT3:994 MODO:1 TILE:2
+@ 312
+ot n=1020 F3:2 F4:16 FT4:2 GT3:997 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 313
+ot n=1070 F3:2 F4:16 FT4:3 GT3:1045 LG:1 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=07A7 vol=2688,2688
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 314
+ot n=1072 F3:2 F4:16 FT4:3 GT3:1047 LG:1 MODO:1 TILE:2
+spu voz=8 dir=4DD80 tono=07EB vol=3008,3008
+spu voz=9 dir=129F0 tono=093A vol=9344,9344
+@ 315
+ot n=1026 F3:2 F4:16 FT4:2 GT3:1002 LG:1 MODO:1 TILE:2
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 316
+ot n=1042 F3:2 F4:16 FT4:2 GT3:1019 MODO:1 TILE:2
+spu voz=11 dir=24970 tono=0A1A vol=10688,10688
+@ 317
+ot n=1035 F3:2 F4:16 FT4:2 GT3:1012 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 318
+ot n=1138 F3:2 F4:16 FT4:3 GT3:1114 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0866 vol=3392,3392
+spu voz=3 dir=129F0 tono=0725 vol=8704,8704
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 319
+ot n=536 F3:2 F4:16 FT4:2 GT3:512 LG:1 MODO:1 TILE:2
+spu voz=14 dir=4DD80 tono=07A0 vol=3456,3456
+@ 320
+ot n=882 F3:2 F4:16 FT4:3 GT3:857 LG:1 MODO:1 TILE:2
+@ 321
+ot n=901 F3:2 F4:16 FT4:2 GT3:878 MODO:1 TILE:2
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 322
+ot n=1024 F3:2 F4:16 FT4:2 GT3:1001 MODO:1 TILE:2
+spu voz=15 dir=129F0 tono=0965 vol=11584,9280
+sonido banco=0 muestra=29 vol=65536 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 323
+ot n=1051 F3:1 F4:16 FT4:3 GT3:1027 LG:1 MODO:1 TILE:2
+spu voz=9 dir=34470 tono=033C vol=5376,5376
+spu voz=13 dir=4DD80 tono=089B vol=2560,2560
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 324
+ot n=1009 F3:1 F4:16 FT4:3 GT3:984 LG:2 MODO:1 TILE:2
+spu voz=16 dir=4DD80 tono=079F vol=2816,2816
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 325
+ot n=993 F3:1 F4:16 FT4:2 GT3:971 MODO:1 TILE:2
+spu voz=1 dir=0B010 tono=0822 vol=9792,9792
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 326
+ot n=298 F3:1 F4:16 FT4:2 GT3:276 MODO:1 TILE:2
+spu voz=5 dir=0CDB0 tono=0593 vol=10176,10944
+@ 327
+ot n=306 F3:1 F4:16 FT4:2 GT3:284 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 328
+ot n=304 F3:1 F4:16 FT4:2 GT3:282 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=07FB vol=3520,3520
+spu voz=7 dir=129F0 tono=042C vol=8512,8512
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 329
+ot n=316 F3:1 F4:16 FT4:2 GT3:294 MODO:1 TILE:2
+spu voz=10 dir=4DD80 tono=07F7 vol=3648,3776
+@ 330
+ot n=332 F3:1 F4:16 FT4:2 GT3:310 MODO:1 TILE:2
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 331
+ot n=335 F3:1 F4:16 FT4:2 GT3:313 MODO:1 TILE:2
+spu voz=3 dir=0E850 tono=077B vol=10432,10368
+@ 332
+ot n=317 F3:1 F4:16 FT4:2 GT3:295 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 333
+ot n=301 F3:1 F4:16 FT4:2 GT3:279 MODO:1 TILE:2
+spu voz=11 dir=4DD80 tono=082B vol=0,6976
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 334
+ot n=314 F3:1 F4:16 FT4:2 GT3:292 MODO:1 TILE:2
+spu voz=12 dir=4DD80 tono=08BE vol=0,7168
+spu voz=15 dir=0E850 tono=04CF vol=6272,12672
+@ 335
+ot n=324 F3:1 F4:16 FT4:2 GT3:302 MODO:1 TILE:2
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 336
+ot n=124 F3:1 F4:16 FT4:2 GT3:102 MODO:1 TILE:2
+spu voz=4 dir=11900 tono=0434 vol=15680,4928
+@ 337
+ot n=124 F3:1 F4:16 FT4:2 GT3:102 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 338
+ot n=128 F3:1 F4:16 FT4:2 GT3:106 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0893 vol=0,6784
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 339
+ot n=120 F3:1 F4:16 FT4:2 GT3:98 MODO:1 TILE:2
+spu voz=8 dir=4DD80 tono=07C5 vol=3264,3392
+@ 340
+ot n=124 F3:1 F4:16 FT4:2 GT3:102 MODO:1 TILE:2
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 341
+ot n=124 F3:1 F4:16 FT4:2 GT3:102 MODO:1 TILE:2
+@ 342
+ot n=118 F3:1 F4:16 FT4:2 GT3:96 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 343
+ot n=133 F3:1 F4:16 FT4:2 GT3:111 MODO:1 TILE:2
+spu voz=13 dir=4DD80 tono=07AE vol=3136,3136
+spu voz=14 dir=0B010 tono=0ABA vol=8192,8192
+@ 344
+ot n=124 F3:1 F4:16 FT4:2 GT3:102 MODO:1 TILE:2
+@ 345
+ot n=127 F3:1 F4:16 FT4:2 GT3:105 MODO:1 TILE:2
+@ 346
+ot n=135 F3:1 F4:16 FT4:2 GT3:113 MODO:1 TILE:2
+@ 347
+ot n=137 F3:1 F4:16 FT4:2 GT3:115 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 348
+ot n=137 F3:1 F4:16 FT4:2 GT3:115 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=0741 vol=3008,3008
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 349
+ot n=128 F3:1 F4:16 FT4:2 GT3:105 LG:1 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=07B0 vol=4160,4160
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 350
+ot n=127 F3:1 F4:16 FT4:2 GT3:105 MODO:1 TILE:2
+spu voz=7 dir=129F0 tono=0772 vol=14720,6272
+@ 351
+ot n=129 F3:1 F4:16 FT4:2 GT3:107 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 352
+ot n=137 F3:1 F4:16 FT4:2 GT3:114 LG:1 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=078D vol=3136,3136
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 353
+ot n=129 F3:1 F4:16 FT4:2 GT3:105 LG:2 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=08AD vol=3008,3008
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 354
+ot n=152 F3:1 F4:16 FT4:2 GT3:129 LG:1 MODO:1 TILE:2
+spu voz=9 dir=4DD80 tono=07D7 vol=4160,4160
+spu voz=10 dir=129F0 tono=0670 vol=10368,10240
+spu voz=11 dir=11900 tono=06CE vol=9152,9152
+@ 355
+ot n=151 F3:1 F4:16 FT4:2 GT3:129 MODO:1 TILE:2
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 356
+ot n=151 F4:16 FT4:2 GT3:130 MODO:1 TILE:2
+spu voz=12 dir=0CDB0 tono=0AF1 vol=12416,8896
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 357
+ot n=152 F4:16 FT4:2 GT3:130 LG:1 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=07EB vol=2944,3008
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=3 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 358
+ot n=159 F4:16 FT4:2 GT3:137 LG:1 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0761 vol=2816,2816
+spu voz=14 dir=10510 tono=0AD8 vol=9088,9088
+sonido banco=0 muestra=15 vol=32768 vol_azar=0 tono=45875 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 359
+ot n=145 F4:16 FT4:2 GT3:123 LG:1 MODO:1 TILE:2
+spu voz=16 dir=26970 tono=0646 vol=1472,1472
+@ 360
+ot n=132 F4:16 FT4:2 GT3:111 MODO:1 TILE:2
+sonido banco=0 muestra=25 vol=131072 vol_azar=0 tono=32768 tono_azar=0 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 361
+ot n=334 F4:16 FT4:3 GT3:312 MODO:1 TILE:2
+spu voz=7 dir=2FF10 tono=0400 vol=10688,10688
+spu voz=8 dir=129F0 tono=073D vol=10560,10816
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 362
+ot n=336 F4:16 FT4:2 GT3:314 LG:1 MODO:1 TILE:2
+spu voz=17 dir=4DD80 tono=084B vol=2944,2944
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 363
+ot n=348 F4:16 FT4:2 GT3:327 MODO:1 TILE:2
+spu voz=18 dir=4DD80 tono=07DC vol=2752,2752
+spu voz=19 dir=129F0 tono=0711 vol=9088,9088
+spu voz=20 dir=0E850 tono=07DA vol=8192,8192
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 364
+ot n=356 F4:16 FT4:3 GT3:333 LG:1 MODO:1 TILE:2
+spu voz=21 dir=4DD80 tono=084A vol=4032,4032
+@ 365
+ot n=364 F4:16 FT4:2 GT3:343 MODO:1 TILE:2
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 366
+ot n=380 F4:16 FT4:2 GT3:359 MODO:1 TILE:2
+spu voz=13 dir=11900 tono=0612 vol=12352,8704
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 367
+ot n=390 F4:16 FT4:2 GT3:368 LG:1 MODO:1 TILE:2
+spu voz=10 dir=4DD80 tono=082E vol=2944,2944
+sonido banco=0 muestra=15 vol=32768 vol_azar=0 tono=45875 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 368
+ot n=402 F4:16 FT4:2 GT3:381 MODO:1 TILE:2
+spu voz=11 dir=26970 tono=0650 vol=1472,1472
+spu voz=14 dir=4DD80 tono=0880 vol=2752,2752
+spu voz=15 dir=11900 tono=0AAA vol=9216,9216
+spu voz=22 dir=0E850 tono=0491 vol=8000,8064
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 369
+ot n=419 F4:16 FT4:3 GT3:396 LG:1 MODO:1 TILE:2
+spu voz=12 dir=4DD80 tono=085A vol=3968,4032
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 370
+ot n=415 F4:16 FT4:2 GT3:394 MODO:1 TILE:2
+spu voz=23 dir=0CDB0 tono=0ADD vol=13952,7104
+@ 371
+ot n=422 F4:16 FT4:2 GT3:401 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 372
+ot n=421 F4:16 FT4:2 GT3:399 LG:1 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=082B vol=2944,2944
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 373
+ot n=413 F4:16 FT4:2 GT3:392 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=0833 vol=2752,2752
+spu voz=6 dir=0E850 tono=075D vol=9152,9152
+spu voz=8 dir=0E850 tono=073C vol=7872,7872
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 374
+ot n=427 F4:16 FT4:3 GT3:404 LG:1 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0873 vol=3968,3968
+@ 375
+ot n=426 F4:16 FT4:2 GT3:405 MODO:1 TILE:2
+sonido banco=0 muestra=3 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 376
+ot n=432 F4:16 FT4:2 GT3:411 MODO:1 TILE:2
+spu voz=9 dir=10510 tono=05AB vol=13632,7488
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 377
+ot n=431 F4:16 FT4:2 GT3:409 LG:1 MODO:1 TILE:2
+spu voz=15 dir=4DD80 tono=0808 vol=2944,2944
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 378
+ot n=434 F4:16 FT4:2 GT3:413 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=07B4 vol=2752,2752
+spu voz=16 dir=0E850 tono=065E vol=9152,9216
+spu voz=19 dir=129F0 tono=0872 vol=7680,7680
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 379
+ot n=442 F4:16 FT4:3 GT3:419 LG:1 MODO:1 TILE:2
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 380
+ot n=445 F4:16 FT4:2 GT3:424 MODO:1 TILE:2
+spu voz=11 dir=0E850 tono=04E6 vol=14080,6848
+sonido banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 381
+ot n=442 F4:16 FT4:2 GT3:421 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=047C vol=1152,1152
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=45875 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 382
+ot n=450 F4:16 FT4:2 GT3:429 MODO:1 TILE:2
+spu voz=13 dir=26970 tono=0534 vol=3008,3008
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 383
+ot n=436 F4:16 FT4:2 GT3:415 MODO:1 TILE:2
+spu voz=17 dir=4DD80 tono=07A8 vol=2752,2752
+spu voz=20 dir=0E850 tono=0535 vol=7936,7936
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 384
+ot n=448 F4:16 FT4:3 GT3:426 MODO:1 TILE:2
+spu voz=23 dir=4DD80 tono=0749 vol=3968,4032
+@ 385
+ot n=458 F4:16 FT4:2 GT3:437 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=32768 vol_azar=0 tono=58982 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 386
+ot n=454 F4:16 FT4:2 GT3:433 MODO:1 TILE:2
+spu voz=18 dir=26970 tono=07FD vol=1984,1984
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 387
+ot n=456 F4:16 FT4:2 GT3:435 MODO:1 TILE:2
+spu voz=21 dir=26970 tono=042B vol=2304,2304
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=3 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 388
+ot n=456 F4:16 FT4:2 GT3:435 MODO:1 TILE:2
+spu voz=10 dir=4DD80 tono=084F vol=2752,2752
+spu voz=14 dir=10510 tono=0593 vol=7744,7744
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 389
+ot n=453 F4:16 FT4:3 GT3:431 MODO:1 TILE:2
+spu voz=12 dir=4DD80 tono=0878 vol=3968,4032
+spu voz=19 dir=11900 tono=04AA vol=9152,9152
+@ 390
+ot n=460 F4:16 FT4:2 GT3:439 MODO:1 TILE:2
+@ 391
+ot n=460 F4:16 FT4:2 GT3:439 MODO:1 TILE:2
+@ 392
+ot n=467 F4:16 FT4:2 GT3:446 MODO:1 TILE:2
+@ 393
+ot n=459 F4:16 FT4:2 GT3:438 MODO:1 TILE:2
+@ 394
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+@ 395
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+@ 396
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 397
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=03B2 vol=2624,2624
+@ 398
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+@ 399
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+@ 400
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+@ 401
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+@ 402
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+@ 403
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+@ 404
+ot n=448 F4:16 FT4:2 GT3:427 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 405
+ot n=464 F4:16 FT4:3 GT3:442 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0897 vol=3968,4032
+spu voz=3 dir=0E850 tono=0625 vol=9152,9152
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 406
+ot n=456 F4:16 FT4:2 GT3:435 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=0485 vol=2880,2880
+@ 407
+ot n=462 F4:16 FT4:2 GT3:441 MODO:1 TILE:2
+@ 408
+ot n=456 F4:16 FT4:2 GT3:435 MODO:1 TILE:2
+@ 409
+ot n=463 F4:16 FT4:2 GT3:442 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 410
+ot n=457 F4:16 FT4:3 GT3:435 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=0811 vol=3968,4032
+spu voz=6 dir=0CDB0 tono=09BB vol=9152,9152
+@ 411
+ot n=463 F4:16 FT4:3 GT3:441 MODO:1 TILE:2
+@ 412
+ot n=463 F4:16 FT4:3 GT3:441 MODO:1 TILE:2
+@ 413
+ot n=460 F4:16 FT4:3 GT3:438 MODO:1 TILE:2
+@ 414
+ot n=636 F4:16 FT4:4 GT3:613 MODO:1 TILE:2
+@ 415
+ot n=630 F4:16 FT4:3 GT3:608 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 416
+ot n=632 F4:16 FT4:3 GT3:610 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=0450 vol=3072,3072
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 417
+ot n=648 F4:16 FT4:4 GT3:624 LG:1 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=0829 vol=3968,4032
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 418
+ot n=636 F4:16 FT4:3 GT3:614 MODO:1 TILE:2
+spu voz=8 dir=11900 tono=059F vol=12288,9088
+@ 419
+ot n=643 F4:16 FT4:3 GT3:621 MODO:1 TILE:2
+@ 420
+ot n=646 F4:16 FT4:3 GT3:624 MODO:1 TILE:2
+@ 421
+ot n=653 F4:16 FT4:3 GT3:631 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 422
+ot n=650 F4:16 FT4:4 GT3:626 LG:1 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=080B vol=3968,4032
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 423
+ot n=653 F4:16 FT4:3 GT3:631 MODO:1 TILE:2
+spu voz=9 dir=0B010 tono=0A46 vol=12160,9216
+@ 424
+ot n=647 F4:16 FT4:3 GT3:625 MODO:1 TILE:2
+@ 425
+ot n=656 F4:16 FT4:3 GT3:634 MODO:1 TILE:2
+@ 426
+ot n=647 F4:16 FT4:3 GT3:625 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 427
+ot n=656 F4:16 FT4:3 GT3:633 LG:1 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=082B vol=3968,4032
+sonido banco=0 muestra=24 vol=65536 vol_azar=0 tono=32768 tono_azar=13108 bucle=0 alcance=0 banderas=0
+spu voz=0 dir=01010 tono=0800 vol=12288,12288
+@ 428
+ot n=312 F4:16 FT4:3 GT3:290 MODO:1 TILE:2
+spu voz=1 dir=2F180 tono=04C6 vol=5376,5376
+@ 429
+ot n=364 F4:16 FT4:3 GT3:342 MODO:1 TILE:2
+@ 430
+ot n=348 F4:16 FT4:3 GT3:326 MODO:1 TILE:2
+@ 431
+ot n=371 F4:16 FT4:3 GT3:349 MODO:1 TILE:2
+@ 432
+ot n=435 F4:16 FT4:3 GT3:413 MODO:1 TILE:2
+@ 433
+ot n=504 F4:16 FT4:3 GT3:482 MODO:1 TILE:2
+@ 434
+ot n=519 F4:16 FT4:3 GT3:497 MODO:1 TILE:2
+@ 435
+ot n=530 F4:16 FT4:3 GT3:508 MODO:1 TILE:2
+@ 436
+ot n=539 F4:16 FT4:3 GT3:517 MODO:1 TILE:2
+@ 437
+ot n=548 F4:16 FT4:3 GT3:526 MODO:1 TILE:2
+@ 438
+ot n=555 F4:16 FT4:3 GT3:533 MODO:1 TILE:2
+@ 439
+ot n=566 F4:16 FT4:3 GT3:544 MODO:1 TILE:2
+@ 440
+ot n=588 F4:16 FT4:3 GT3:566 MODO:1 TILE:2
+@ 441
+ot n=657 F4:16 FT4:3 GT3:635 MODO:1 TILE:2
+@ 442
+ot n=673 F4:16 FT4:3 GT3:651 MODO:1 TILE:2
+@ 443
+ot n=707 F4:16 FT4:2 GT3:686 MODO:1 TILE:2
+@ 444
+ot n=702 F4:16 FT4:2 GT3:681 MODO:1 TILE:2
+@ 445
+ot n=699 F4:16 FT4:2 GT3:678 MODO:1 TILE:2
+@ 446
+ot n=674 F4:16 FT4:2 GT3:653 MODO:1 TILE:2
+@ 447
+ot n=698 F4:16 FT4:2 GT3:677 MODO:1 TILE:2
+@ 448
+ot n=698 F4:16 FT4:2 GT3:677 MODO:1 TILE:2
+@ 449
+ot n=698 F4:16 FT4:2 GT3:677 MODO:1 TILE:2
+@ 450
+ot n=694 F4:16 FT4:2 GT3:673 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 451
+ot n=694 F4:16 FT4:2 GT3:673 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 452
+ot n=693 F4:16 FT4:2 GT3:672 MODO:1 TILE:2
+@ 453
+ot n=693 F4:16 FT4:2 GT3:672 MODO:1 TILE:2
+@ 454
+ot n=663 F4:16 FT4:2 GT3:642 MODO:1 TILE:2
+@ 455
+ot n=656 F4:16 FT4:2 GT3:635 MODO:1 TILE:2
+@ 456
+ot n=650 F4:16 FT4:2 GT3:629 MODO:1 TILE:2
+@ 457
+ot n=656 F4:16 FT4:2 GT3:635 MODO:1 TILE:2
+@ 458
+ot n=637 F4:16 FT4:2 GT3:616 MODO:1 TILE:2
+@ 459
+ot n=647 F4:16 FT4:2 GT3:626 MODO:1 TILE:2
+@ 460
+ot n=663 F4:16 FT4:2 GT3:642 MODO:1 TILE:2
+@ 461
+ot n=674 F4:16 FT4:2 GT3:653 MODO:1 TILE:2
+@ 462
+ot n=674 F4:16 FT4:2 GT3:653 MODO:1 TILE:2
+@ 463
+ot n=676 F4:16 FT4:2 GT3:655 MODO:1 TILE:2
+@ 464
+ot n=679 F4:16 FT4:2 GT3:658 MODO:1 TILE:2
+@ 465
+ot n=677 F4:16 FT4:2 GT3:656 MODO:1 TILE:2
+@ 466
+ot n=674 F4:16 FT4:2 GT3:653 MODO:1 TILE:2
+@ 467
+ot n=680 F4:16 FT4:2 GT3:659 MODO:1 TILE:2
+@ 468
+ot n=678 F4:16 FT4:2 GT3:657 MODO:1 TILE:2
+@ 469
+ot n=677 F4:16 FT4:2 GT3:656 MODO:1 TILE:2
+@ 470
+ot n=676 F4:16 FT4:2 GT3:655 MODO:1 TILE:2
+@ 471
+ot n=674 F4:16 FT4:2 GT3:653 MODO:1 TILE:2
+@ 472
+ot n=675 F4:16 FT4:2 GT3:654 MODO:1 TILE:2
+@ 473
+ot n=673 F4:16 FT4:2 GT3:652 MODO:1 TILE:2
+@ 474
+ot n=671 F4:16 FT4:2 GT3:650 MODO:1 TILE:2
+@ 475
+ot n=669 F4:16 FT4:2 GT3:648 MODO:1 TILE:2
+@ 476
+ot n=670 F4:16 FT4:2 GT3:649 MODO:1 TILE:2
+@ 477
+ot n=661 F4:16 FT4:2 GT3:640 MODO:1 TILE:2
+@ 478
+ot n=663 F4:16 FT4:2 GT3:642 MODO:1 TILE:2
+@ 479
+ot n=657 F4:16 FT4:2 GT3:636 MODO:1 TILE:2
+@ 480
+ot n=655 F4:16 FT4:2 GT3:634 MODO:1 TILE:2
+@ 481
+ot n=664 F4:16 FT4:2 GT3:643 MODO:1 TILE:2
+@ 482
+ot n=658 F4:16 FT4:2 GT3:637 MODO:1 TILE:2
+@ 483
+ot n=655 F4:16 FT4:2 GT3:634 MODO:1 TILE:2
+@ 484
+ot n=654 F4:16 FT4:2 GT3:633 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 485
+ot n=659 F4:16 FT4:2 GT3:638 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 486
+ot n=650 F4:16 FT4:2 GT3:629 MODO:1 TILE:2
+@ 487
+ot n=650 F4:16 FT4:2 GT3:629 MODO:1 TILE:2
+@ 488
+ot n=619 F4:16 FT4:2 GT3:598 MODO:1 TILE:2
+@ 489
+ot n=617 F4:16 FT4:2 GT3:596 MODO:1 TILE:2
+@ 490
+ot n=619 F4:16 FT4:2 GT3:598 MODO:1 TILE:2
+@ 491
+ot n=622 F4:16 FT4:2 GT3:601 MODO:1 TILE:2
+@ 492
+ot n=628 F4:16 FT4:2 GT3:607 MODO:1 TILE:2
+@ 493
+ot n=657 F4:16 FT4:2 GT3:636 MODO:1 TILE:2
+@ 494
+ot n=676 F4:16 FT4:2 GT3:655 MODO:1 TILE:2
+@ 495
+ot n=647 F4:16 FT4:2 GT3:626 MODO:1 TILE:2
+@ 496
+ot n=632 F4:16 FT4:2 GT3:611 MODO:1 TILE:2
+@ 497
+ot n=593 F4:16 FT4:2 GT3:572 MODO:1 TILE:2
+@ 498
+ot n=588 F4:16 FT4:2 GT3:567 MODO:1 TILE:2
+@ 499
+ot n=605 F4:16 FT4:2 GT3:584 MODO:1 TILE:2
+@ 500
+ot n=572 F4:16 FT4:2 GT3:551 MODO:1 TILE:2
+@ 501
+ot n=566 F4:16 FT4:2 GT3:545 MODO:1 TILE:2
+@ 502
+ot n=575 F4:16 FT4:2 GT3:554 MODO:1 TILE:2
+@ 503
+ot n=607 F4:16 FT4:2 GT3:586 MODO:1 TILE:2
+@ 504
+ot n=590 F4:16 FT4:2 GT3:569 MODO:1 TILE:2
+@ 505
+ot n=583 F4:16 FT4:2 GT3:562 MODO:1 TILE:2
+@ 506
+ot n=591 F4:16 FT4:2 GT3:570 MODO:1 TILE:2
+@ 507
+ot n=592 F4:16 FT4:2 GT3:571 MODO:1 TILE:2
+@ 508
+ot n=586 F4:16 FT4:2 GT3:565 MODO:1 TILE:2
+@ 509
+ot n=583 F4:16 FT4:2 GT3:562 MODO:1 TILE:2
+@ 510
+ot n=575 F4:16 FT4:2 GT3:554 MODO:1 TILE:2
+@ 511
+ot n=568 F4:16 FT4:2 GT3:547 MODO:1 TILE:2
+@ 512
+ot n=563 F4:16 FT4:2 GT3:542 MODO:1 TILE:2
+@ 513
+ot n=564 F4:16 FT4:2 GT3:543 MODO:1 TILE:2
+@ 514
+ot n=567 F4:16 FT4:2 GT3:546 MODO:1 TILE:2
+@ 515
+ot n=566 F4:16 FT4:2 GT3:545 MODO:1 TILE:2
+@ 516
+ot n=564 F4:16 FT4:2 GT3:543 MODO:1 TILE:2
+@ 517
+ot n=565 F4:16 FT4:2 GT3:544 MODO:1 TILE:2
+@ 518
+ot n=562 F4:16 FT4:2 GT3:541 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 519
+ot n=565 F4:16 FT4:2 GT3:544 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 520
+ot n=563 F4:16 FT4:2 GT3:542 MODO:1 TILE:2
+@ 521
+ot n=565 F4:16 FT4:2 GT3:544 MODO:1 TILE:2
+@ 522
+ot n=530 F4:16 FT4:2 GT3:509 MODO:1 TILE:2
+@ 523
+ot n=530 F4:16 FT4:2 GT3:509 MODO:1 TILE:2
+@ 524
+ot n=524 F4:16 FT4:2 GT3:503 MODO:1 TILE:2
+@ 525
+ot n=528 F4:16 FT4:2 GT3:507 MODO:1 TILE:2
+@ 526
+ot n=544 F4:16 FT4:2 GT3:523 MODO:1 TILE:2
+@ 527
+ot n=557 F4:16 FT4:2 GT3:536 MODO:1 TILE:2
+@ 528
+ot n=570 F4:16 FT4:2 GT3:549 MODO:1 TILE:2
+@ 529
+ot n=579 F4:16 FT4:2 GT3:558 MODO:1 TILE:2
+@ 530
+ot n=582 F4:16 FT4:2 GT3:561 MODO:1 TILE:2
+@ 531
+ot n=587 F4:16 FT4:2 GT3:566 MODO:1 TILE:2
+@ 532
+ot n=585 F4:16 FT4:2 GT3:564 MODO:1 TILE:2
+@ 533
+ot n=586 F4:16 FT4:2 GT3:565 MODO:1 TILE:2
+@ 534
+ot n=584 F4:16 FT4:2 GT3:563 MODO:1 TILE:2
+@ 535
+ot n=588 F4:16 FT4:2 GT3:567 MODO:1 TILE:2
+@ 536
+ot n=587 F4:16 FT4:2 GT3:566 MODO:1 TILE:2
+@ 537
+ot n=589 F4:16 FT4:2 GT3:568 MODO:1 TILE:2
+@ 538
+ot n=582 F4:16 FT4:2 GT3:561 MODO:1 TILE:2
+@ 539
+ot n=596 F4:16 FT4:2 GT3:575 MODO:1 TILE:2
+@ 540
+ot n=598 F4:16 FT4:2 GT3:577 MODO:1 TILE:2
+@ 541
+ot n=600 F4:16 FT4:2 GT3:579 MODO:1 TILE:2
+@ 542
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+@ 543
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+@ 544
+ot n=596 F4:16 FT4:2 GT3:575 MODO:1 TILE:2
+@ 545
+ot n=588 F4:16 FT4:2 GT3:567 MODO:1 TILE:2
+@ 546
+ot n=584 F4:16 FT4:2 GT3:563 MODO:1 TILE:2
+@ 547
+ot n=586 F4:16 FT4:2 GT3:565 MODO:1 TILE:2
+@ 548
+ot n=580 F4:16 FT4:2 GT3:559 MODO:1 TILE:2
+@ 549
+ot n=589 F4:16 FT4:2 GT3:568 MODO:1 TILE:2
+@ 550
+ot n=582 F4:16 FT4:2 GT3:561 MODO:1 TILE:2
+@ 551
+ot n=579 F4:16 FT4:2 GT3:558 MODO:1 TILE:2
+@ 552
+ot n=578 F4:16 FT4:2 GT3:557 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 553
+ot n=578 F4:16 FT4:2 GT3:557 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 554
+ot n=584 F4:16 FT4:2 GT3:563 MODO:1 TILE:2
+@ 555
+ot n=585 F4:16 FT4:2 GT3:564 MODO:1 TILE:2
+@ 556
+ot n=546 F4:16 FT4:2 GT3:525 MODO:1 TILE:2
+@ 557
+ot n=546 F4:16 FT4:2 GT3:525 MODO:1 TILE:2
+@ 558
+ot n=535 F4:16 FT4:2 GT3:514 MODO:1 TILE:2
+@ 559
+ot n=537 F4:16 FT4:2 GT3:516 MODO:1 TILE:2
+@ 560
+ot n=549 F4:16 FT4:2 GT3:528 MODO:1 TILE:2
+@ 561
+ot n=565 F4:16 FT4:2 GT3:544 MODO:1 TILE:2
+@ 562
+ot n=581 F4:16 FT4:2 GT3:560 MODO:1 TILE:2
+@ 563
+ot n=593 F4:16 FT4:2 GT3:572 MODO:1 TILE:2
+@ 564
+ot n=595 F4:16 FT4:2 GT3:574 MODO:1 TILE:2
+@ 565
+ot n=597 F4:16 FT4:2 GT3:576 MODO:1 TILE:2
+@ 566
+ot n=597 F4:16 FT4:2 GT3:576 MODO:1 TILE:2
+@ 567
+ot n=598 F4:16 FT4:2 GT3:577 MODO:1 TILE:2
+@ 568
+ot n=597 F4:16 FT4:2 GT3:576 MODO:1 TILE:2
+@ 569
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+@ 570
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+@ 571
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+@ 572
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+@ 573
+ot n=594 F4:16 FT4:2 GT3:573 MODO:1 TILE:2
+@ 574
+ot n=595 F4:16 FT4:2 GT3:574 MODO:1 TILE:2
+@ 575
+ot n=598 F4:16 FT4:2 GT3:577 MODO:1 TILE:2
+@ 576
+ot n=592 F4:16 FT4:2 GT3:571 MODO:1 TILE:2
+@ 577
+ot n=592 F4:16 FT4:2 GT3:571 MODO:1 TILE:2
+@ 578
+ot n=589 F4:16 FT4:2 GT3:568 MODO:1 TILE:2
+@ 579
+ot n=581 F4:16 FT4:2 GT3:560 MODO:1 TILE:2
+@ 580
+ot n=573 F4:16 FT4:2 GT3:552 MODO:1 TILE:2
+@ 581
+ot n=568 F4:16 FT4:2 GT3:547 MODO:1 TILE:2
+@ 582
+ot n=567 F4:16 FT4:2 GT3:546 MODO:1 TILE:2
+@ 583
+ot n=568 F4:16 FT4:2 GT3:547 MODO:1 TILE:2
+@ 584
+ot n=570 F4:16 FT4:2 GT3:549 MODO:1 TILE:2
+@ 585
+ot n=569 F4:16 FT4:2 GT3:548 MODO:1 TILE:2
+@ 586
+ot n=571 F4:16 FT4:2 GT3:550 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 587
+ot n=575 F4:16 FT4:2 GT3:554 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 588
+ot n=574 F4:16 FT4:2 GT3:553 MODO:1 TILE:2
+@ 589
+ot n=575 F4:16 FT4:2 GT3:554 MODO:1 TILE:2
+@ 590
+ot n=544 F4:16 FT4:2 GT3:523 MODO:1 TILE:2
+@ 591
+ot n=537 F4:16 FT4:2 GT3:516 MODO:1 TILE:2
+@ 592
+ot n=528 F4:16 FT4:2 GT3:507 MODO:1 TILE:2
+@ 593
+ot n=534 F4:16 FT4:2 GT3:513 MODO:1 TILE:2
+@ 594
+ot n=548 F4:16 FT4:2 GT3:527 MODO:1 TILE:2
+@ 595
+ot n=567 F4:16 FT4:2 GT3:546 MODO:1 TILE:2
+@ 596
+ot n=575 F4:16 FT4:2 GT3:554 MODO:1 TILE:2
+@ 597
+ot n=590 F4:16 FT4:2 GT3:569 MODO:1 TILE:2
+@ 598
+ot n=594 F4:16 FT4:2 GT3:573 MODO:1 TILE:2
+@ 599
+ot n=597 F4:16 FT4:2 GT3:576 MODO:1 TILE:2
+@ 600
+ot n=595 F4:16 FT4:2 GT3:574 MODO:1 TILE:2
+@ 601
+ot n=594 F4:16 FT4:2 GT3:573 MODO:1 TILE:2
+@ 602
+ot n=595 F4:16 FT4:2 GT3:574 MODO:1 TILE:2
+@ 603
+ot n=598 F4:16 FT4:2 GT3:577 MODO:1 TILE:2
+@ 604
+ot n=598 F4:16 FT4:2 GT3:577 MODO:1 TILE:2
+@ 605
+ot n=598 F4:16 FT4:2 GT3:577 MODO:1 TILE:2
+@ 606
+ot n=589 F4:16 FT4:2 GT3:568 MODO:1 TILE:2
+@ 607
+ot n=585 F4:16 FT4:2 GT3:564 MODO:1 TILE:2
+@ 608
+ot n=594 F4:16 FT4:2 GT3:573 MODO:1 TILE:2
+@ 609
+ot n=594 F4:16 FT4:2 GT3:573 MODO:1 TILE:2
+@ 610
+ot n=591 F4:16 FT4:2 GT3:570 MODO:1 TILE:2
+@ 611
+ot n=574 F4:16 FT4:2 GT3:553 MODO:1 TILE:2
+@ 612
+ot n=562 F4:16 FT4:2 GT3:541 MODO:1 TILE:2
+@ 613
+ot n=554 F4:16 FT4:2 GT3:533 MODO:1 TILE:2
+@ 614
+ot n=555 F4:16 FT4:2 GT3:534 MODO:1 TILE:2
+@ 615
+ot n=530 F4:16 FT4:2 GT3:509 MODO:1 TILE:2
+@ 616
+ot n=507 F4:16 FT4:2 GT3:486 MODO:1 TILE:2
+@ 617
+ot n=485 F4:16 FT4:2 GT3:464 MODO:1 TILE:2
+@ 618
+ot n=475 F4:16 FT4:2 GT3:454 MODO:1 TILE:2
+@ 619
+ot n=476 F4:16 FT4:2 GT3:455 MODO:1 TILE:2
+@ 620
+ot n=465 F4:16 FT4:2 GT3:444 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 621
+ot n=441 F4:16 FT4:2 GT3:420 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 622
+ot n=432 F4:16 FT4:2 GT3:411 MODO:1 TILE:2
+@ 623
+ot n=440 F4:16 FT4:2 GT3:419 MODO:1 TILE:2
+@ 624
+ot n=419 F4:16 FT4:2 GT3:398 MODO:1 TILE:2
+@ 625
+ot n=416 F4:16 FT4:2 GT3:395 MODO:1 TILE:2
+@ 626
+ot n=413 F4:16 FT4:2 GT3:392 MODO:1 TILE:2
+@ 627
+ot n=430 F4:16 FT4:2 GT3:409 MODO:1 TILE:2
+@ 628
+ot n=451 F4:16 FT4:2 GT3:430 MODO:1 TILE:2
+@ 629
+ot n=467 F4:16 FT4:2 GT3:446 MODO:1 TILE:2
+@ 630
+ot n=485 F4:16 FT4:2 GT3:464 MODO:1 TILE:2
+@ 631
+ot n=502 F4:16 FT4:2 GT3:481 MODO:1 TILE:2
+@ 632
+ot n=496 F4:16 FT4:2 GT3:475 MODO:1 TILE:2
+@ 633
+ot n=505 F4:16 FT4:2 GT3:484 MODO:1 TILE:2
+@ 634
+ot n=505 F4:16 FT4:2 GT3:484 MODO:1 TILE:2
+@ 635
+ot n=508 F4:16 FT4:2 GT3:487 MODO:1 TILE:2
+@ 636
+ot n=526 F4:16 FT4:2 GT3:505 MODO:1 TILE:2
+@ 637
+ot n=528 F4:16 FT4:2 GT3:507 MODO:1 TILE:2
+@ 638
+ot n=528 F4:16 FT4:2 GT3:507 MODO:1 TILE:2
+@ 639
+ot n=528 F4:16 FT4:2 GT3:507 MODO:1 TILE:2
+@ 640
+ot n=527 F4:16 FT4:2 GT3:506 MODO:1 TILE:2
+@ 641
+ot n=526 F4:16 FT4:2 GT3:505 MODO:1 TILE:2
+@ 642
+ot n=530 F4:16 FT4:2 GT3:509 MODO:1 TILE:2
+@ 643
+ot n=526 F4:16 FT4:2 GT3:505 MODO:1 TILE:2
+@ 644
+ot n=517 F4:16 FT4:2 GT3:496 MODO:1 TILE:2
+@ 645
+ot n=520 F4:16 FT4:2 GT3:499 MODO:1 TILE:2
+@ 646
+ot n=516 F4:16 FT4:2 GT3:495 MODO:1 TILE:2
+@ 647
+ot n=516 F4:16 FT4:2 GT3:495 MODO:1 TILE:2
+@ 648
+ot n=503 F4:16 FT4:2 GT3:482 MODO:1 TILE:2
+@ 649
+ot n=489 F4:16 FT4:2 GT3:468 MODO:1 TILE:2
+@ 650
+ot n=487 F4:16 FT4:2 GT3:466 MODO:1 TILE:2
+@ 651
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 652
+ot n=484 F4:16 FT4:2 GT3:463 MODO:1 TILE:2
+@ 653
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 654
+ot n=479 F4:16 FT4:2 GT3:458 MODO:1 TILE:2
+@ 655
+ot n=485 F4:16 FT4:2 GT3:464 MODO:1 TILE:2
+@ 656
+ot n=485 F4:16 FT4:2 GT3:464 MODO:1 TILE:2
+@ 657
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 658
+ot n=479 F4:16 FT4:2 GT3:458 MODO:1 TILE:2
+@ 659
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 660
+ot n=487 F4:16 FT4:2 GT3:466 MODO:1 TILE:2
+@ 661
+ot n=493 F4:16 FT4:2 GT3:472 MODO:1 TILE:2
+@ 662
+ot n=484 F4:16 FT4:2 GT3:463 MODO:1 TILE:2
+@ 663
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 664
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 665
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 666
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 667
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 668
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 669
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 670
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 671
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 672
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 673
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 674
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 675
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 676
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 677
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 678
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 679
+ot n=479 F4:16 FT4:2 GT3:458 MODO:1 TILE:2
+@ 680
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 681
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 682
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 683
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 684
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 685
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 686
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 687
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 688
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 689
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 690
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 691
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 692
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 693
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 694
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 695
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 696
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 697
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 698
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 699
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 700
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 701
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 702
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 703
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 704
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 705
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 706
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 707
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 708
+ot n=479 F4:16 FT4:2 GT3:458 MODO:1 TILE:2
+@ 709
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 710
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 711
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 712
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 713
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 714
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 715
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 716
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 717
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 718
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 719
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 720
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 721
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 722
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 723
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 724
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 725
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 726
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 727
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 728
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 729
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 730
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 731
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 732
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 733
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 734
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 735
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 736
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 737
+ot n=479 F4:16 FT4:2 GT3:458 MODO:1 TILE:2
+@ 738
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 739
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 740
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 741
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 742
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 743
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 744
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 745
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 746
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 747
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 748
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 749
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 750
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 751
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 752
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 753
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 754
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 755
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 756
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 757
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 758
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 759
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 760
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 761
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 762
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 763
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 764
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 765
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 766
+ot n=479 F4:16 FT4:2 GT3:458 MODO:1 TILE:2
+@ 767
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 768
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 769
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 770
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 771
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 772
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 773
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 774
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 775
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 776
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 777
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 778
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 779
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 780
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 781
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 782
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 783
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 784
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 785
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 786
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 787
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 788
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 789
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 790
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 791
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 792
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 793
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 794
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 795
+ot n=479 F4:16 FT4:2 GT3:458 MODO:1 TILE:2
+@ 796
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 797
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 798
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 799
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 800
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 801
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 802
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 803
+ot n=480 F4:16 FT4:2 GT3:459 MODO:1 TILE:2
+@ 804
+ot n=482 F4:16 FT4:2 GT3:461 MODO:1 TILE:2
+@ 805
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 806
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 807
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 808
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 809
+ot n=488 F4:16 FT4:2 GT3:467 MODO:1 TILE:2
+@ 810
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 811
+ot n=481 F4:16 FT4:2 GT3:460 MODO:1 TILE:2
+@ 812
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 813
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 814
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 815
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 816
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 817
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 818
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 819
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 820
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 821
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 822
+ot n=483 F4:16 FT4:2 GT3:462 MODO:1 TILE:2
+@ 823
+ot n=491 F4:16 FT4:2 GT3:470 MODO:1 TILE:2
+@ 824
+ot n=495 F4:16 FT4:2 GT3:474 MODO:1 TILE:2
+@ 825
+ot n=470 F4:16 FT4:2 GT3:449 MODO:1 TILE:2
+@ 826
+ot n=468 F4:16 FT4:2 GT3:447 MODO:1 TILE:2
+@ 827
+ot n=439 F4:16 FT4:2 GT3:418 MODO:1 TILE:2
+@ 828
+ot n=406 F4:16 FT4:2 GT3:385 MODO:1 TILE:2
+@ 829
+ot n=383 F4:16 FT4:2 GT3:362 MODO:1 TILE:2
+@ 830
+ot n=369 F4:16 FT4:2 GT3:348 MODO:1 TILE:2
+@ 831
+ot n=353 F4:16 FT4:2 GT3:332 MODO:1 TILE:2
+@ 832
+ot n=310 F4:16 FT4:2 GT3:289 MODO:1 TILE:2
+@ 833
+ot n=297 F4:16 FT4:2 GT3:276 MODO:1 TILE:2
+@ 834
+ot n=290 F4:16 FT4:2 GT3:269 MODO:1 TILE:2
+@ 835
+ot n=277 F4:16 FT4:2 GT3:256 MODO:1 TILE:2
+@ 836
+ot n=268 F4:16 FT4:2 GT3:247 MODO:1 TILE:2
+@ 837
+ot n=271 F4:16 FT4:2 GT3:250 MODO:1 TILE:2
+@ 838
+ot n=274 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+@ 839
+ot n=274 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+@ 840
+ot n=278 F4:16 FT4:2 GT3:257 MODO:1 TILE:2
+@ 841
+ot n=279 F4:16 FT4:2 GT3:258 MODO:1 TILE:2
+@ 842
+ot n=281 F4:16 FT4:2 GT3:260 MODO:1 TILE:2
+@ 843
+ot n=279 F4:16 FT4:2 GT3:258 MODO:1 TILE:2
+@ 844
+ot n=283 F4:16 FT4:2 GT3:262 MODO:1 TILE:2
+@ 845
+ot n=284 F4:16 FT4:2 GT3:263 MODO:1 TILE:2
+@ 846
+ot n=292 F4:16 FT4:2 GT3:271 MODO:1 TILE:2
+@ 847
+ot n=301 F4:16 FT4:2 GT3:280 MODO:1 TILE:2
+@ 848
+ot n=287 F4:16 FT4:2 GT3:266 MODO:1 TILE:2
+@ 849
+ot n=299 F4:16 FT4:2 GT3:278 MODO:1 TILE:2
+@ 850
+ot n=298 F4:16 FT4:2 GT3:277 MODO:1 TILE:2
+@ 851
+ot n=296 F4:16 FT4:2 GT3:275 MODO:1 TILE:2
+@ 852
+ot n=301 F4:16 FT4:2 GT3:280 MODO:1 TILE:2
+@ 853
+ot n=296 F4:16 FT4:2 GT3:275 MODO:1 TILE:2
+@ 854
+ot n=296 F4:16 FT4:2 GT3:275 MODO:1 TILE:2
+@ 855
+ot n=294 F4:16 FT4:2 GT3:273 MODO:1 TILE:2
+@ 856
+ot n=294 F4:16 FT4:2 GT3:273 MODO:1 TILE:2
+@ 857
+ot n=294 F4:16 FT4:2 GT3:273 MODO:1 TILE:2
+@ 858
+ot n=288 F4:16 FT4:2 GT3:267 MODO:1 TILE:2
+@ 859
+ot n=294 F4:16 FT4:2 GT3:273 MODO:1 TILE:2
+@ 860
+ot n=291 F4:16 FT4:2 GT3:270 MODO:1 TILE:2
+@ 861
+ot n=294 F4:16 FT4:2 GT3:273 MODO:1 TILE:2
+@ 862
+ot n=296 F4:16 FT4:2 GT3:275 MODO:1 TILE:2
+@ 863
+ot n=291 F4:16 FT4:2 GT3:270 MODO:1 TILE:2
+@ 864
+ot n=296 F4:16 FT4:2 GT3:275 MODO:1 TILE:2
+@ 865
+ot n=287 F4:16 FT4:2 GT3:266 MODO:1 TILE:2
+@ 866
+ot n=282 F4:16 FT4:2 GT3:261 MODO:1 TILE:2
+@ 867
+ot n=289 F4:16 FT4:2 GT3:268 MODO:1 TILE:2
+@ 868
+ot n=327 F4:16 FT4:2 GT3:306 MODO:1 TILE:2
+@ 869
+ot n=317 F4:16 FT4:2 GT3:296 MODO:1 TILE:2
+@ 870
+ot n=310 F4:16 FT4:2 GT3:289 MODO:1 TILE:2
+@ 871
+ot n=316 F4:16 FT4:2 GT3:295 MODO:1 TILE:2
+@ 872
+ot n=312 F4:16 FT4:2 GT3:291 MODO:1 TILE:2
+@ 873
+ot n=310 F4:16 FT4:2 GT3:289 MODO:1 TILE:2
+@ 874
+ot n=307 F4:16 FT4:2 GT3:286 MODO:1 TILE:2
+@ 875
+ot n=305 F4:16 FT4:2 GT3:284 MODO:1 TILE:2
+@ 876
+ot n=281 F4:16 FT4:2 GT3:260 MODO:1 TILE:2
+@ 877
+ot n=280 F4:16 FT4:2 GT3:259 MODO:1 TILE:2
+@ 878
+ot n=281 F4:16 FT4:2 GT3:260 MODO:1 TILE:2
+@ 879
+ot n=278 F4:16 FT4:2 GT3:257 MODO:1 TILE:2
+@ 880
+ot n=275 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+@ 881
+ot n=276 F4:16 FT4:2 GT3:255 MODO:1 TILE:2
+@ 882
+ot n=274 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+@ 883
+ot n=274 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+@ 884
+ot n=274 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+sonido banco=4 muestra=9 vol=131072 vol_azar=0 tono=32768 tono_azar=6553 bucle=0 alcance=0 banderas=0
+@ 885
+ot n=270 F4:16 FT4:2 GT3:249 MODO:1 TILE:2
+spu voz=1 dir=69CC0 tono=0443 vol=1856,0
+@ 886
+ot n=271 F4:16 FT4:2 GT3:250 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=3 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 887
+ot n=264 F4:16 FT4:2 GT3:243 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0876 vol=1408,0
+spu voz=3 dir=4DD80 tono=07AD vol=1088,0
+spu voz=4 dir=11900 tono=097A vol=9280,0
+spu voz=5 dir=10510 tono=05A9 vol=9536,0
+@ 888
+ot n=270 F4:16 FT4:2 GT3:249 MODO:1 TILE:2
+@ 889
+ot n=267 F4:16 FT4:2 GT3:246 MODO:1 TILE:2
+@ 890
+ot n=272 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+@ 891
+ot n=272 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+@ 892
+ot n=247 F4:16 FT4:2 GT3:226 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 893
+ot n=248 F4:16 FT4:2 GT3:227 MODO:1 TILE:2
+spu voz=6 dir=26970 tono=04CA vol=1408,0
+@ 894
+ot n=247 F4:16 FT4:2 GT3:226 MODO:1 TILE:2
+@ 895
+ot n=242 F4:16 FT4:2 GT3:221 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 896
+ot n=249 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+spu voz=7 dir=26970 tono=034C vol=1344,0
+@ 897
+ot n=249 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+@ 898
+ot n=255 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 899
+ot n=253 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+@ 900
+ot n=254 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 901
+ot n=254 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 902
+ot n=255 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 903
+ot n=255 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=0477 vol=1920,0
+@ 904
+ot n=253 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+@ 905
+ot n=262 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 906
+ot n=261 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+spu voz=5 dir=26970 tono=037D vol=1792,0
+@ 907
+ot n=272 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+@ 908
+ot n=264 F4:16 FT4:2 GT3:243 MODO:1 TILE:2
+@ 909
+ot n=272 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+@ 910
+ot n=270 F4:16 FT4:2 GT3:249 MODO:1 TILE:2
+@ 911
+ot n=261 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 912
+ot n=254 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=03D2 vol=2240,0
+@ 913
+ot n=268 F4:16 FT4:2 GT3:247 MODO:1 TILE:2
+@ 914
+ot n=267 F4:16 FT4:2 GT3:246 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 915
+ot n=280 F4:16 FT4:2 GT3:259 MODO:1 TILE:2
+spu voz=3 dir=26970 tono=0345 vol=960,960
+@ 916
+ot n=289 F4:16 FT4:2 GT3:268 MODO:1 TILE:2
+@ 917
+ot n=316 F4:16 FT4:2 GT3:295 MODO:1 TILE:2
+@ 918
+ot n=320 F4:16 FT4:2 GT3:299 MODO:1 TILE:2
+@ 919
+ot n=311 F4:16 FT4:2 GT3:290 MODO:1 TILE:2
+@ 920
+ot n=329 F4:16 FT4:2 GT3:308 MODO:1 TILE:2
+@ 921
+ot n=344 F4:16 FT4:2 GT3:323 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 922
+ot n=397 F4:16 FT4:2 GT3:376 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=0402 vol=1600,1600
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 923
+ot n=757 F4:16 FT4:4 GT3:734 MODO:1 TILE:2
+spu voz=4 dir=39450 tono=0800 vol=10688,10688
+@ 924
+ot n=765 F4:16 FT4:2 GT3:744 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 925
+ot n=778 F4:16 FT4:2 GT3:757 MODO:1 TILE:2
+spu voz=6 dir=26970 tono=041F vol=1472,1472
+@ 926
+ot n=727 F4:16 FT4:2 GT3:706 MODO:1 TILE:2
+@ 927
+ot n=731 F4:16 FT4:2 GT3:710 MODO:1 TILE:2
+@ 928
+ot n=747 F4:16 FT4:2 GT3:726 MODO:1 TILE:2
+@ 929
+ot n=737 F4:16 FT4:2 GT3:716 MODO:1 TILE:2
+@ 930
+ot n=727 F4:16 FT4:2 GT3:706 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 931
+ot n=760 F4:16 FT4:2 GT3:739 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=0358 vol=1728,1728
+@ 932
+ot n=797 F4:16 FT4:2 GT3:776 MODO:1 TILE:2
+@ 933
+ot n=782 F4:16 FT4:2 GT3:761 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 934
+ot n=796 F4:16 FT4:2 GT3:775 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=03D9 vol=1664,1664
+@ 935
+ot n=796 F4:16 FT4:2 GT3:775 MODO:1 TILE:2
+@ 936
+ot n=802 F4:16 FT4:2 GT3:781 MODO:1 TILE:2
+@ 937
+ot n=808 F4:16 FT4:2 GT3:787 MODO:1 TILE:2
+@ 938
+ot n=801 F4:16 FT4:2 GT3:780 MODO:1 TILE:2
+@ 939
+ot n=810 F4:16 FT4:2 GT3:789 MODO:1 TILE:2
+@ 940
+ot n=799 F4:16 FT4:2 GT3:778 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 941
+ot n=806 F4:16 FT4:2 GT3:785 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=0480 vol=2048,2048
+@ 942
+ot n=797 F4:16 FT4:2 GT3:776 MODO:1 TILE:2
+@ 943
+ot n=805 F4:16 FT4:2 GT3:784 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 944
+ot n=806 F4:16 FT4:2 GT3:785 MODO:1 TILE:2
+spu voz=3 dir=26970 tono=03F4 vol=1984,1984
+@ 945
+ot n=810 F4:16 FT4:2 GT3:789 MODO:1 TILE:2
+@ 946
+ot n=808 F4:16 FT4:2 GT3:787 MODO:1 TILE:2
+@ 947
+ot n=825 F4:16 FT4:2 GT3:804 MODO:1 TILE:2
+@ 948
+ot n=799 F4:16 FT4:2 GT3:778 MODO:1 TILE:2
+@ 949
+ot n=801 F4:16 FT4:2 GT3:780 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 950
+ot n=795 F4:16 FT4:2 GT3:774 MODO:1 TILE:2
+spu voz=5 dir=26970 tono=0492 vol=2304,2304
+@ 951
+ot n=787 F4:16 FT4:2 GT3:766 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 952
+ot n=796 F4:16 FT4:2 GT3:775 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=048E vol=3072,0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 953
+ot n=769 F4:16 FT4:2 GT3:748 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=0425 vol=2240,2240
+@ 954
+ot n=782 F4:16 FT4:2 GT3:761 MODO:1 TILE:2
+@ 955
+ot n=790 F4:16 FT4:2 GT3:769 MODO:1 TILE:2
+@ 956
+ot n=793 F4:16 FT4:2 GT3:772 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 957
+ot n=790 F4:16 FT4:2 GT3:769 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 958
+ot n=810 F4:16 FT4:2 GT3:789 MODO:1 TILE:2
+@ 959
+ot n=802 F4:16 FT4:2 GT3:781 MODO:1 TILE:2
+@ 960
+ot n=771 F4:16 FT4:2 GT3:750 MODO:1 TILE:2
+@ 961
+ot n=757 F4:16 FT4:2 GT3:736 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 962
+ot n=761 F4:16 FT4:2 GT3:740 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=04A8 vol=2624,2624
+@ 963
+ot n=748 F4:16 FT4:2 GT3:727 MODO:1 TILE:2
+@ 964
+ot n=779 F4:16 FT4:2 GT3:758 MODO:1 TILE:2
+@ 965
+ot n=778 F4:16 FT4:2 GT3:757 MODO:1 TILE:2
+@ 966
+ot n=799 F4:16 FT4:2 GT3:778 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 967
+ot n=806 F4:16 FT4:2 GT3:785 MODO:1 TILE:2
+spu voz=3 dir=26970 tono=044F vol=2624,2624
+@ 968
+ot n=817 F4:16 FT4:2 GT3:796 MODO:1 TILE:2
+@ 969
+ot n=825 F4:16 FT4:2 GT3:804 MODO:1 TILE:2
+@ 970
+ot n=817 F4:16 FT4:2 GT3:796 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 971
+ot n=819 F4:16 FT4:2 GT3:798 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=033F vol=2944,2944
+sonido banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 972
+ot n=813 F4:16 FT4:2 GT3:792 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=0433 vol=3200,0
+@ 973
+ot n=821 F4:16 FT4:2 GT3:800 MODO:1 TILE:2
+@ 974
+ot n=822 F4:16 FT4:2 GT3:801 MODO:1 TILE:2
+@ 975
+ot n=819 F4:16 FT4:2 GT3:798 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 976
+ot n=823 F4:16 FT4:2 GT3:802 MODO:1 TILE:2
+spu voz=5 dir=26970 tono=0424 vol=2944,2944
+@ 977
+ot n=813 F4:16 FT4:2 GT3:792 MODO:1 TILE:2
+@ 978
+ot n=811 F4:16 FT4:2 GT3:790 MODO:1 TILE:2
+@ 979
+ot n=826 F4:16 FT4:2 GT3:805 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 980
+ot n=813 F4:16 FT4:2 GT3:792 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=049D vol=3136,3136
+@ 981
+ot n=824 F4:16 FT4:2 GT3:803 MODO:1 TILE:2
+@ 982
+ot n=822 F4:16 FT4:2 GT3:801 MODO:1 TILE:2
+@ 983
+ot n=806 F4:16 FT4:2 GT3:785 MODO:1 TILE:2
+@ 984
+ot n=788 F4:16 FT4:2 GT3:767 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 985
+ot n=803 F4:16 FT4:2 GT3:782 MODO:1 TILE:2
+spu voz=3 dir=26970 tono=03D4 vol=3136,3136
+@ 986
+ot n=816 F4:16 FT4:2 GT3:795 MODO:1 TILE:2
+@ 987
+ot n=820 F4:16 FT4:2 GT3:799 MODO:1 TILE:2
+@ 988
+ot n=802 F4:16 FT4:2 GT3:781 MODO:1 TILE:2
+@ 989
+ot n=806 F4:16 FT4:2 GT3:785 MODO:1 TILE:2
+@ 990
+ot n=800 F4:16 FT4:2 GT3:779 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 991
+ot n=789 F4:16 FT4:2 GT3:768 MODO:1 TILE:2
+spu voz=4 dir=39450 tono=0800 vol=10688,10688
+@ 992
+ot n=788 F4:16 FT4:2 GT3:767 MODO:1 TILE:2
+@ 993
+ot n=776 F4:16 FT4:2 GT3:755 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 994
+ot n=743 F4:16 FT4:2 GT3:722 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=0461 vol=3328,0
+@ 995
+ot n=755 F4:16 FT4:2 GT3:734 MODO:1 TILE:2
+@ 996
+ot n=751 F4:16 FT4:2 GT3:730 MODO:1 TILE:2
+@ 997
+ot n=738 F4:16 FT4:2 GT3:717 MODO:1 TILE:2
+@ 998
+ot n=759 F4:16 FT4:2 GT3:738 MODO:1 TILE:2
+@ 999
+ot n=779 F4:16 FT4:2 GT3:758 MODO:1 TILE:2
+@ 1000
+ot n=793 F4:16 FT4:2 GT3:772 MODO:1 TILE:2
+@ 1001
+ot n=805 F4:16 FT4:2 GT3:784 MODO:1 TILE:2
+@ 1002
+ot n=807 F4:16 FT4:2 GT3:786 MODO:1 TILE:2
+@ 1003
+ot n=807 F4:16 FT4:2 GT3:786 MODO:1 TILE:2
+@ 1004
+ot n=815 F4:16 FT4:2 GT3:794 MODO:1 TILE:2
+@ 1005
+ot n=813 F4:16 FT4:2 GT3:792 MODO:1 TILE:2
+@ 1006
+ot n=813 F4:16 FT4:2 GT3:792 MODO:1 TILE:2
+@ 1007
+ot n=821 F4:16 FT4:2 GT3:800 MODO:1 TILE:2
+@ 1008
+ot n=810 F4:16 FT4:2 GT3:789 MODO:1 TILE:2
+@ 1009
+ot n=813 F4:16 FT4:2 GT3:792 MODO:1 TILE:2
+@ 1010
+ot n=817 F4:16 FT4:2 GT3:796 MODO:1 TILE:2
+@ 1011
+ot n=812 F4:16 FT4:2 GT3:791 MODO:1 TILE:2
+@ 1012
+ot n=814 F4:16 FT4:2 GT3:793 MODO:1 TILE:2
+@ 1013
+ot n=804 F4:16 FT4:2 GT3:783 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1014
+ot n=804 F4:16 FT4:2 GT3:783 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=03CA vol=3456,0
+@ 1015
+ot n=799 F4:16 FT4:2 GT3:778 MODO:1 TILE:2
+@ 1016
+ot n=817 F4:16 FT4:2 GT3:796 MODO:1 TILE:2
+@ 1017
+ot n=809 F4:16 FT4:2 GT3:788 MODO:1 TILE:2
+@ 1018
+ot n=812 F4:16 FT4:2 GT3:791 MODO:1 TILE:2
+@ 1019
+ot n=810 F4:16 FT4:2 GT3:789 MODO:1 TILE:2
+@ 1020
+ot n=801 F4:16 FT4:2 GT3:780 MODO:1 TILE:2
+@ 1021
+ot n=814 F4:16 FT4:2 GT3:793 MODO:1 TILE:2
+@ 1022
+ot n=798 F4:16 FT4:2 GT3:777 MODO:1 TILE:2
+@ 1023
+ot n=802 F4:16 FT4:2 GT3:781 MODO:1 TILE:2
+@ 1024
+ot n=798 F4:16 FT4:2 GT3:777 MODO:1 TILE:2
+@ 1025
+ot n=806 F4:16 FT4:2 GT3:785 MODO:1 TILE:2
+@ 1026
+ot n=807 F4:16 FT4:2 GT3:786 MODO:1 TILE:2
+@ 1027
+ot n=803 F4:16 FT4:2 GT3:782 MODO:1 TILE:2
+@ 1028
+ot n=786 F4:16 FT4:2 GT3:765 MODO:1 TILE:2
+@ 1029
+ot n=798 F4:16 FT4:2 GT3:777 MODO:1 TILE:2
+@ 1030
+ot n=777 F4:16 FT4:2 GT3:756 MODO:1 TILE:2
+@ 1031
+ot n=740 F4:16 FT4:2 GT3:719 MODO:1 TILE:2
+@ 1032
+ot n=730 F4:16 FT4:2 GT3:709 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1033
+ot n=506 F4:16 FT4:2 GT3:485 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 1034
+ot n=315 F4:16 FT4:2 GT3:294 MODO:1 TILE:2
+@ 1035
+ot n=311 F4:16 FT4:2 GT3:290 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1036
+ot n=286 F4:16 FT4:2 GT3:265 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=03C8 vol=3328,320
+@ 1037
+ot n=280 F4:16 FT4:2 GT3:259 MODO:1 TILE:2
+@ 1038
+ot n=275 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+@ 1039
+ot n=286 F4:16 FT4:2 GT3:265 MODO:1 TILE:2
+@ 1040
+ot n=680 F4:16 FT4:2 GT3:659 MODO:1 TILE:2
+@ 1041
+ot n=714 F4:16 FT4:2 GT3:693 MODO:1 TILE:2
+@ 1042
+ot n=726 F4:16 FT4:2 GT3:705 MODO:1 TILE:2
+@ 1043
+ot n=732 F4:16 FT4:2 GT3:711 MODO:1 TILE:2
+@ 1044
+ot n=336 F4:16 FT4:2 GT3:315 MODO:1 TILE:2
+@ 1045
+ot n=338 F4:16 FT4:2 GT3:317 MODO:1 TILE:2
+@ 1046
+ot n=339 F4:16 FT4:2 GT3:318 MODO:1 TILE:2
+@ 1047
+ot n=342 F4:16 FT4:2 GT3:321 MODO:1 TILE:2
+@ 1048
+ot n=338 F4:16 FT4:2 GT3:317 MODO:1 TILE:2
+@ 1049
+ot n=341 F4:16 FT4:2 GT3:320 MODO:1 TILE:2
+@ 1050
+ot n=336 F4:16 FT4:2 GT3:315 MODO:1 TILE:2
+@ 1051
+ot n=339 F4:16 FT4:2 GT3:318 MODO:1 TILE:2
+@ 1052
+ot n=338 F4:16 FT4:2 GT3:317 MODO:1 TILE:2
+@ 1053
+ot n=338 F4:16 FT4:2 GT3:317 MODO:1 TILE:2
+@ 1054
+ot n=745 F4:16 FT4:2 GT3:724 MODO:1 TILE:2
+@ 1055
+ot n=736 F4:16 FT4:2 GT3:715 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1056
+ot n=747 F4:16 FT4:2 GT3:726 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=039C vol=3584,128
+@ 1057
+ot n=765 F4:16 FT4:2 GT3:744 MODO:1 TILE:2
+@ 1058
+ot n=768 F4:16 FT4:2 GT3:747 MODO:1 TILE:2
+@ 1059
+ot n=744 F4:16 FT4:2 GT3:723 MODO:1 TILE:2
+@ 1060
+ot n=712 F4:16 FT4:2 GT3:691 MODO:1 TILE:2
+@ 1061
+ot n=722 F4:16 FT4:2 GT3:701 MODO:1 TILE:2
+@ 1062
+ot n=318 F4:16 FT4:2 GT3:297 MODO:1 TILE:2
+@ 1063
+ot n=319 F4:16 FT4:2 GT3:298 MODO:1 TILE:2
+@ 1064
+ot n=310 F4:16 FT4:2 GT3:289 MODO:1 TILE:2
+@ 1065
+ot n=309 F4:16 FT4:2 GT3:288 MODO:1 TILE:2
+@ 1066
+ot n=307 F4:16 FT4:2 GT3:286 MODO:1 TILE:2
+@ 1067
+ot n=320 F4:16 FT4:2 GT3:299 MODO:1 TILE:2
+@ 1068
+ot n=324 F4:16 FT4:2 GT3:303 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1069
+ot n=316 F4:16 FT4:2 GT3:295 MODO:1 TILE:2
+spu voz=2 dir=39450 tono=0800 vol=10688,10688
+@ 1070
+ot n=316 F4:16 FT4:2 GT3:295 MODO:1 TILE:2
+@ 1071
+ot n=320 F4:16 FT4:2 GT3:299 MODO:1 TILE:2
+@ 1072
+ot n=284 F4:16 FT4:2 GT3:263 MODO:1 TILE:2
+@ 1073
+ot n=292 F4:16 FT4:2 GT3:271 MODO:1 TILE:2
+sonido banco=1 muestra=8 vol=262144 vol_azar=0 tono=65536 tono_azar=16556 bucle=0 alcance=0 banderas=0
+@ 1074
+ot n=290 F4:16 FT4:2 GT3:269 MODO:1 TILE:2
+spu voz=2 dir=53AE0 tono=097E vol=8896,8832
+@ 1075
+ot n=287 F4:16 FT4:2 GT3:266 MODO:1 TILE:2
+@ 1076
+ot n=303 F4:16 FT4:2 GT3:282 MODO:1 TILE:2
+@ 1077
+ot n=325 F4:16 FT4:2 GT3:304 MODO:1 TILE:2
+@ 1078
+ot n=334 F4:16 FT4:2 GT3:313 MODO:1 TILE:2
+sonido banco=1 muestra=7 vol=262144 vol_azar=0 tono=65536 tono_azar=16556 bucle=0 alcance=0 banderas=0
+@ 1079
+ot n=349 F4:16 FT4:2 GT3:328 MODO:1 TILE:2
+spu voz=1 dir=53470 tono=08C8 vol=8832,8832
+@ 1080
+ot n=349 F4:16 FT4:2 GT3:328 MODO:1 TILE:2
+sonido banco=1 muestra=8 vol=262144 vol_azar=0 tono=65536 tono_azar=16556 bucle=0 alcance=0 banderas=0
+@ 1081
+ot n=326 F4:16 FT4:2 GT3:305 MODO:1 TILE:2
+spu voz=2 dir=53AE0 tono=08E0 vol=8640,8576
+sonido banco=1 muestra=7 vol=262144 vol_azar=0 tono=65536 tono_azar=16556 bucle=0 alcance=0 banderas=0
+@ 1082
+ot n=327 F4:16 FT4:2 GT3:306 MODO:1 TILE:2
+spu voz=3 dir=53470 tono=093D vol=8576,8576
+@ 1083
+ot n=325 F4:16 FT4:2 GT3:304 MODO:1 TILE:2
+@ 1084
+ot n=346 F4:16 FT4:2 GT3:325 MODO:1 TILE:2
+@ 1085
+ot n=356 F4:16 FT4:2 GT3:335 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1086
+ot n=556 F4:16 FT4:2 GT3:535 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=03EC vol=5568,1984
+spu voz=4 dir=26970 tono=03A6 vol=3392,3392
+@ 1087
+ot n=751 F4:16 FT4:2 GT3:730 MODO:1 TILE:2
+@ 1088
+ot n=778 F4:16 FT4:2 GT3:757 MODO:1 TILE:2
+@ 1089
+ot n=746 F4:16 FT4:2 GT3:725 MODO:1 TILE:2
+@ 1090
+ot n=739 F4:16 FT4:2 GT3:718 MODO:1 TILE:2
+@ 1091
+ot n=753 F4:16 FT4:2 GT3:732 MODO:1 TILE:2
+@ 1092
+ot n=750 F4:16 FT4:2 GT3:729 MODO:1 TILE:2
+@ 1093
+ot n=753 F4:16 FT4:2 GT3:732 MODO:1 TILE:2
+@ 1094
+ot n=748 F4:16 FT4:2 GT3:727 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1095
+ot n=747 F4:16 FT4:2 GT3:726 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=038F vol=3776,3840
+spu voz=3 dir=26970 tono=0367 vol=3520,3520
+@ 1096
+ot n=734 F4:16 FT4:2 GT3:713 MODO:1 TILE:2
+@ 1097
+ot n=730 F4:16 FT4:2 GT3:709 MODO:1 TILE:2
+@ 1098
+ot n=735 F4:16 FT4:2 GT3:714 MODO:1 TILE:2
+@ 1099
+ot n=755 F4:16 FT4:2 GT3:734 MODO:1 TILE:2
+@ 1100
+ot n=748 F4:16 FT4:2 GT3:727 MODO:1 TILE:2
+@ 1101
+ot n=737 F4:16 FT4:2 GT3:716 MODO:1 TILE:2
+@ 1102
+ot n=735 F4:16 FT4:2 GT3:714 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1103
+ot n=742 F4:16 FT4:2 GT3:721 MODO:1 TILE:2
+spu voz=5 dir=39450 tono=0800 vol=10688,10688
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1104
+ot n=744 F4:16 FT4:2 GT3:723 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=03D6 vol=3520,4352
+spu voz=6 dir=26970 tono=0384 vol=3840,3840
+@ 1105
+ot n=743 F4:16 FT4:2 GT3:722 MODO:1 TILE:2
+@ 1106
+ot n=718 F4:16 FT4:2 GT3:697 MODO:1 TILE:2
+@ 1107
+ot n=729 F4:16 FT4:2 GT3:708 MODO:1 TILE:2
+@ 1108
+ot n=739 F4:16 FT4:2 GT3:718 MODO:1 TILE:2
+@ 1109
+ot n=746 F4:16 FT4:2 GT3:725 MODO:1 TILE:2
+@ 1110
+ot n=963 F4:16 FT4:2 GT3:942 MODO:1 TILE:2
+@ 1111
+ot n=1009 F4:16 FT4:2 GT3:988 MODO:1 TILE:2
+@ 1112
+ot n=1043 F4:16 FT4:2 GT3:1022 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=34 vol=131072 vol_azar=0 tono=65536 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1113
+ot n=1039 F4:16 FT4:2 GT3:1018 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=03A4 vol=3136,4864
+spu voz=5 dir=26970 tono=042D vol=3008,4992
+spu voz=7 dir=399B0 tono=095A vol=8320,12672
+@ 1114
+ot n=1045 F4:16 FT4:2 GT3:1024 MODO:1 TILE:2
+@ 1115
+ot n=1046 F4:16 FT4:2 GT3:1025 MODO:1 TILE:2
+@ 1116
+ot n=1049 F4:16 FT4:2 GT3:1028 MODO:1 TILE:2
+@ 1117
+ot n=1049 F4:16 FT4:2 GT3:1028 MODO:1 TILE:2
+@ 1118
+ot n=1089 F4:16 FT4:2 GT3:1068 MODO:1 TILE:2
+@ 1119
+ot n=848 F4:16 FT4:2 GT3:827 MODO:1 TILE:2
+@ 1120
+ot n=860 F4:16 FT4:2 GT3:839 MODO:1 TILE:2
+@ 1121
+ot n=865 F4:16 FT4:2 GT3:844 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1122
+ot n=868 F4:16 FT4:2 GT3:847 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=039E vol=2944,4800
+@ 1123
+ot n=858 F4:16 FT4:2 GT3:837 MODO:1 TILE:2
+@ 1124
+ot n=846 F4:16 FT4:2 GT3:825 MODO:1 TILE:2
+@ 1125
+ot n=849 F4:16 FT4:2 GT3:828 MODO:1 TILE:2
+@ 1126
+ot n=855 F4:16 FT4:2 GT3:834 MODO:1 TILE:2
+@ 1127
+ot n=854 F4:16 FT4:2 GT3:833 MODO:1 TILE:2
+@ 1128
+ot n=848 F4:16 FT4:2 GT3:827 MODO:1 TILE:2
+@ 1129
+ot n=850 F4:16 FT4:2 GT3:829 MODO:1 TILE:2
+@ 1130
+ot n=843 F4:16 FT4:2 GT3:822 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1131
+ot n=846 F4:16 FT4:2 GT3:825 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=03CD vol=4416,3136
+@ 1132
+ot n=850 F4:16 FT4:2 GT3:829 MODO:1 TILE:2
+@ 1133
+ot n=861 F4:16 FT4:2 GT3:840 MODO:1 TILE:2
+@ 1134
+ot n=865 F4:16 FT4:2 GT3:844 MODO:1 TILE:2
+@ 1135
+ot n=855 F4:16 FT4:2 GT3:834 MODO:1 TILE:2
+@ 1136
+ot n=864 F4:16 FT4:2 GT3:843 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1137
+ot n=866 F4:16 FT4:2 GT3:845 MODO:1 TILE:2
+spu voz=3 dir=39450 tono=0800 vol=10688,10688
+@ 1138
+ot n=859 F4:16 FT4:2 GT3:838 MODO:1 TILE:2
+@ 1139
+ot n=858 F4:16 FT4:2 GT3:837 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1140
+ot n=835 F4:16 FT4:3 GT3:813 MODO:1 TILE:2
+spu voz=4 dir=26970 tono=03B5 vol=6080,1216
+spu voz=5 dir=4DD80 tono=0754 vol=4416,4416
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1141
+ot n=804 F3:1 F4:16 FT4:2 GT3:782 MODO:1 TILE:2
+spu voz=1 dir=259C0 tono=05C2 vol=10688,10688
+@ 1142
+ot n=797 F3:1 F4:16 FT4:2 GT3:775 MODO:1 TILE:2
+@ 1143
+ot n=829 F3:1 F4:16 FT4:2 GT3:807 MODO:1 TILE:2
+@ 1144
+ot n=822 F3:1 F4:16 FT4:2 GT3:800 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1145
+ot n=826 F3:1 F4:16 FT4:3 GT3:803 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0743 vol=4352,4352
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=27 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1146
+ot n=833 F3:1 F4:16 FT4:3 GT3:810 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=075D vol=5120,5248
+spu voz=7 dir=259C0 tono=07B0 vol=10688,10688
+spu voz=8 dir=32EB0 tono=03DF vol=10688,10688
+spu voz=9 dir=259C0 tono=061E vol=10688,10688
+@ 1147
+ot n=829 F3:1 F4:16 FT4:2 GT3:807 MODO:1 TILE:2
+sonido banco=0 muestra=34 vol=131072 vol_azar=0 tono=65536 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1148
+ot n=826 F3:1 F4:16 FT4:2 GT3:804 MODO:1 TILE:2
+spu voz=10 dir=399B0 tono=077A vol=10240,10304
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1149
+ot n=820 F3:1 F4:16 FT4:2 GT3:798 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=03EB vol=6656,640
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1150
+ot n=805 F3:1 F4:16 FT4:3 GT3:781 LG:1 MODO:1 TILE:2
+spu voz=11 dir=4DD80 tono=0816 vol=4352,4352
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1151
+ot n=780 F3:1 F4:16 FT4:2 GT3:758 MODO:1 TILE:2
+spu voz=12 dir=129F0 tono=0695 vol=12160,9152
+@ 1152
+ot n=778 F3:1 F4:16 FT4:2 GT3:756 MODO:1 TILE:2
+@ 1153
+ot n=782 F3:1 F4:16 FT4:2 GT3:760 MODO:1 TILE:2
+@ 1154
+ot n=767 F3:1 F4:16 FT4:2 GT3:745 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1155
+ot n=766 F3:1 F4:16 FT4:3 GT3:743 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=086A vol=4352,4352
+sonido banco=0 muestra=27 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1156
+ot n=764 F3:1 F4:16 FT4:2 GT3:742 MODO:1 TILE:2
+spu voz=10 dir=32EB0 tono=03E9 vol=10688,10688
+spu voz=13 dir=24970 tono=097B vol=10688,10688
+@ 1157
+ot n=778 F3:1 F4:16 FT4:2 GT3:756 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1158
+ot n=777 F3:1 F4:16 FT4:2 GT3:755 MODO:1 TILE:2
+spu voz=7 dir=26970 tono=03EE vol=6784,0
+@ 1159
+ot n=763 F3:1 F4:16 FT4:2 GT3:741 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1160
+ot n=785 F3:1 F4:16 FT4:3 GT3:761 LG:1 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=07CB vol=4288,4288
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1161
+ot n=775 F3:1 F4:16 FT4:2 GT3:753 MODO:1 TILE:2
+spu voz=9 dir=129F0 tono=05FC vol=7360,13696
+sonido banco=0 muestra=10 vol=262144 vol_azar=0 tono=65536 tono_azar=16556 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=9 vol=262144 vol_azar=0 tono=65536 tono_azar=16556 bucle=0 alcance=3 banderas=0
+sonido banco=0 muestra=9 vol=262144 vol_azar=0 tono=65536 tono_azar=16556 bucle=0 alcance=3 banderas=0
+@ 1162
+ot n=789 F3:1 F4:16 FT4:29 GT3:740 MODO:1 TILE:2
+spu voz=14 dir=19E70 tono=06A4 vol=8704,8704
+spu voz=15 dir=14690 tono=08AF vol=8704,8704
+spu voz=16 dir=14690 tono=0918 vol=8704,8704
+@ 1163
+ot n=764 F3:1 F4:16 FT4:29 GT3:706 GT4:9 MODO:1 TILE:2
+@ 1164
+ot n=773 F3:1 F4:16 FT4:29 GT3:715 GT4:9 MODO:1 TILE:2
+@ 1165
+ot n=767 F3:1 F4:16 FT4:29 GT3:709 GT4:9 MODO:1 TILE:2
+@ 1166
+ot n=762 F3:1 F4:16 FT4:29 GT3:713 MODO:1 TILE:2
+@ 1167
+ot n=748 F3:1 F4:16 FT4:29 GT3:699 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1168
+ot n=765 F3:1 F4:16 FT4:29 GT3:716 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0899 vol=8576,0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1169
+ot n=750 F3:2 F4:16 FT4:29 GT3:700 MODO:1 TILE:2
+spu voz=3 dir=24970 tono=0A95 vol=10688,10688
+@ 1170
+ot n=749 F3:2 F4:16 FT4:29 GT3:699 MODO:1 TILE:2
+@ 1171
+ot n=757 F3:2 F4:16 FT4:29 GT3:707 MODO:1 TILE:2
+@ 1172
+ot n=570 F3:2 F4:16 FT4:29 GT3:520 MODO:1 TILE:2
+sonido banco=0 muestra=25 vol=131072 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1173
+ot n=567 F3:2 F4:16 FT4:29 GT3:517 MODO:1 TILE:2
+spu voz=5 dir=2FF10 tono=03A2 vol=8640,8640
+spu voz=6 dir=4DD80 tono=0748 vol=8640,0
+spu voz=8 dir=39450 tono=0800 vol=10688,10688
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1174
+ot n=574 F3:2 F4:16 FT4:29 GT3:524 MODO:1 TILE:2
+@ 1175
+ot n=572 F3:2 F4:16 FT4:29 GT3:522 MODO:1 TILE:2
+@ 1176
+ot n=552 F3:2 F4:16 FT4:29 GT3:502 MODO:1 TILE:2
+@ 1177
+ot n=550 F3:2 F4:16 FT4:29 GT3:500 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1178
+ot n=543 F3:2 F4:16 FT4:29 GT3:493 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=08A2 vol=8512,0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1179
+ot n=550 F3:2 F4:16 FT4:29 GT3:500 MODO:1 TILE:2
+spu voz=3 dir=24970 tono=0B76 vol=10688,10688
+@ 1180
+ot n=561 F3:2 F4:16 FT4:32 GT3:508 MODO:1 TILE:2
+@ 1181
+ot n=579 F3:2 F4:16 FT4:32 GT3:526 MODO:1 TILE:2
+@ 1182
+ot n=586 F3:2 F4:16 FT4:33 GT3:532 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1183
+ot n=594 F3:2 F4:16 FT4:34 GT3:539 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=083C vol=8448,0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1184
+ot n=606 F3:2 F4:16 FT4:35 GT3:550 MODO:1 TILE:2
+spu voz=7 dir=129F0 tono=08E6 vol=6720,14336
+@ 1185
+ot n=601 F3:2 F4:16 FT4:35 GT3:545 MODO:1 TILE:2
+@ 1186
+ot n=588 F3:2 F4:16 FT4:31 GT3:536 MODO:1 TILE:2
+@ 1187
+ot n=588 F3:2 F4:16 FT4:32 GT3:535 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1188
+ot n=565 F3:2 F4:16 FT4:31 GT3:513 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=089A vol=8448,0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1189
+ot n=558 F3:2 F4:16 FT4:30 GT3:507 MODO:1 TILE:2
+spu voz=3 dir=24970 tono=048D vol=10688,10688
+sonido banco=0 muestra=25 vol=32768 vol_azar=0 tono=58982 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1190
+ot n=554 F3:2 F4:16 FT4:28 GT3:505 MODO:1 TILE:2
+spu voz=8 dir=2FF10 tono=05C4 vol=2112,2112
+@ 1191
+ot n=559 F3:2 F4:16 FT4:27 GT3:511 MODO:1 TILE:2
+@ 1192
+ot n=543 F3:2 F4:16 FT4:23 GT3:499 MODO:1 TILE:2
+sonido banco=0 muestra=26 vol=131072 vol_azar=0 tono=26214 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1193
+ot n=529 F3:2 F4:16 FT4:22 GT3:486 MODO:1 TILE:2
+spu voz=9 dir=317B0 tono=0298 vol=7808,7808
+@ 1194
+ot n=527 F3:2 F4:16 FT4:19 GT3:487 MODO:1 TILE:2
+@ 1195
+ot n=520 F3:2 F4:16 FT4:17 GT3:482 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1196
+ot n=510 F3:1 F4:16 FT4:14 GT3:476 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=07A3 vol=8384,0
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1197
+ot n=515 F3:1 F4:16 FT4:12 GT3:483 MODO:1 TILE:2
+spu voz=7 dir=0B010 tono=0831 vol=11840,9536
+@ 1198
+ot n=508 F3:1 F4:16 FT4:12 GT3:476 MODO:1 TILE:2
+@ 1199
+ot n=509 F3:1 F4:16 FT4:12 GT3:477 MODO:1 TILE:2
+@ 1200
+ot n=501 F3:1 F4:16 FT4:12 GT3:469 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1201
+ot n=499 F3:1 F4:16 FT4:12 GT3:467 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=07C2 vol=8384,0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1202
+ot n=496 F3:1 F4:16 FT4:12 GT3:464 MODO:1 TILE:2
+spu voz=10 dir=0E850 tono=0BB0 vol=12288,9024
+@ 1203
+ot n=499 F3:1 F4:16 FT4:12 GT3:467 MODO:1 TILE:2
+@ 1204
+ot n=501 F3:1 F4:16 FT4:12 GT3:469 MODO:1 TILE:2
+@ 1205
+ot n=501 F3:1 F4:16 FT4:12 GT3:469 MODO:1 TILE:2
+@ 1206
+ot n=501 F3:1 F4:16 FT4:12 GT3:469 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1207
+ot n=500 F3:1 F4:16 FT4:12 GT3:468 MODO:1 TILE:2
+spu voz=4 dir=39450 tono=0800 vol=10688,10688
+@ 1208
+ot n=503 F3:1 F4:16 FT4:12 GT3:471 MODO:1 TILE:2
+@ 1209
+ot n=503 F3:1 F4:16 FT4:12 GT3:471 MODO:1 TILE:2
+@ 1210
+ot n=468 F3:1 F4:16 FT4:12 GT3:436 MODO:1 TILE:2
+@ 1211
+ot n=466 F3:1 F4:16 FT4:12 GT3:434 MODO:1 TILE:2
+@ 1212
+ot n=455 F3:1 F4:16 FT4:12 GT3:423 MODO:1 TILE:2
+@ 1213
+ot n=463 F3:1 F4:16 FT4:12 GT3:431 MODO:1 TILE:2
+@ 1214
+ot n=471 F3:1 F4:16 FT4:12 GT3:439 MODO:1 TILE:2
+@ 1215
+ot n=489 F3:1 F4:16 FT4:12 GT3:457 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1216
+ot n=502 F3:1 F4:16 FT4:12 GT3:470 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0853 vol=8384,0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1217
+ot n=507 F3:1 F4:16 FT4:12 GT3:475 MODO:1 TILE:2
+spu voz=3 dir=259C0 tono=06D1 vol=10688,10688
+@ 1218
+ot n=513 F3:1 F4:16 FT4:12 GT3:481 MODO:1 TILE:2
+@ 1219
+ot n=521 F3:1 F4:16 FT4:12 GT3:489 MODO:1 TILE:2
+@ 1220
+ot n=527 F3:1 F4:16 FT4:12 GT3:495 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1221
+ot n=493 F3:1 F4:16 FT4:12 GT3:461 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=08A8 vol=8448,0
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1222
+ot n=501 F3:1 F4:16 FT4:12 GT3:469 MODO:1 TILE:2
+spu voz=5 dir=0B010 tono=06FE vol=11072,10304
+@ 1223
+ot n=304 F3:1 F4:16 FT4:12 GT3:272 MODO:1 TILE:2
+@ 1224
+ot n=300 F3:1 F4:16 FT4:11 GT3:269 MODO:1 TILE:2
+@ 1225
+ot n=299 F3:1 F4:16 FT4:9 GT3:270 MODO:1 TILE:2
+@ 1226
+ot n=291 F3:1 F4:16 FT4:2 GT3:269 MODO:1 TILE:2
+@ 1227
+ot n=292 F3:1 F4:16 FT4:2 GT3:270 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1228
+ot n=287 F3:1 F4:16 FT4:2 GT3:265 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=077C vol=6784,1344
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1229
+ot n=281 F3:2 F4:16 FT4:2 GT3:258 MODO:1 TILE:2
+spu voz=3 dir=33BC0 tono=0406 vol=10688,10688
+spu voz=6 dir=24970 tono=04D9 vol=10688,10688
+@ 1230
+ot n=319 F3:2 F4:16 FT4:2 GT3:296 MODO:1 TILE:2
+@ 1231
+ot n=326 F3:2 F4:16 FT4:2 GT3:303 MODO:1 TILE:2
+@ 1232
+ot n=299 F3:2 F4:16 FT4:2 GT3:276 MODO:1 TILE:2
+sonido banco=4 muestra=26 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1233
+ot n=258 F3:2 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+spu voz=7 dir=73050 tono=074B vol=8128,0
+spu voz=8 dir=4DD80 tono=0783 vol=5632,2432
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1234
+ot n=258 F3:2 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+spu voz=10 dir=24970 tono=0424 vol=10688,10688
+@ 1235
+ot n=253 F3:2 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+@ 1236
+ot n=248 F3:2 F4:16 FT4:2 GT3:225 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1237
+ot n=253 F3:2 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=0764 vol=8192,0
+@ 1238
+ot n=257 F3:2 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1239
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1240
+ot n=255 F3:2 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+spu voz=9 dir=4DD80 tono=0777 vol=4416,3712
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1241
+ot n=261 F3:2 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+spu voz=3 dir=0E850 tono=0868 vol=11200,10176
+@ 1242
+ot n=260 F3:2 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1243
+ot n=254 F3:2 F4:16 FT4:2 GT3:231 MODO:1 TILE:2
+spu voz=4 dir=39450 tono=0800 vol=10688,10688
+@ 1244
+ot n=254 F3:2 F4:16 FT4:2 GT3:231 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1245
+ot n=255 F3:2 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=0890 vol=5312,2752
+sonido banco=0 muestra=3 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1246
+ot n=227 F3:2 F4:16 FT4:2 GT3:204 MODO:1 TILE:2
+spu voz=7 dir=10510 tono=0726 vol=12160,9152
+@ 1247
+ot n=215 F3:2 F4:16 FT4:2 GT3:192 MODO:1 TILE:2
+@ 1248
+ot n=217 F3:2 F4:16 FT4:2 GT3:194 MODO:1 TILE:2
+@ 1249
+ot n=222 F3:2 F4:16 FT4:2 GT3:199 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1250
+ot n=228 F3:2 F4:16 FT4:2 GT3:205 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=087C vol=4544,3584
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1251
+ot n=245 F3:2 F4:16 FT4:2 GT3:222 MODO:1 TILE:2
+spu voz=1 dir=259C0 tono=082D vol=10688,10688
+@ 1252
+ot n=266 F3:2 F4:16 FT4:2 GT3:243 MODO:1 TILE:2
+@ 1253
+ot n=272 F3:2 F4:16 FT4:2 GT3:249 MODO:1 TILE:2
+@ 1254
+ot n=274 F3:2 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1255
+ot n=277 F3:2 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=088A vol=4992,3072
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1256
+ot n=276 F3:2 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+@ 1257
+ot n=274 F3:1 F4:16 FT4:2 GT3:252 MODO:1 TILE:2
+sonido banco=4 muestra=26 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1258
+ot n=275 F3:1 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+spu voz=6 dir=73050 tono=0854 vol=7552,0
+@ 1259
+ot n=276 F3:1 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1260
+ot n=277 F3:1 F4:16 FT4:2 GT3:255 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0774 vol=5504,2624
+spu voz=8 dir=26970 tono=07DB vol=7488,0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1261
+ot n=275 F3:1 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+spu voz=7 dir=129F0 tono=0A48 vol=8768,12480
+@ 1262
+ot n=276 F3:1 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+@ 1263
+ot n=275 F3:1 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+@ 1264
+ot n=276 F3:1 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1265
+ot n=272 F3:1 F4:16 FT4:2 GT3:250 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=07AE vol=5696,2368
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1266
+ot n=273 F3:1 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+spu voz=5 dir=0CDB0 tono=08F9 vol=12224,9088
+@ 1267
+ot n=266 F3:1 F4:16 FT4:2 GT3:244 MODO:1 TILE:2
+@ 1268
+ot n=270 F3:1 F4:16 FT4:2 GT3:248 MODO:1 TILE:2
+@ 1269
+ot n=258 F3:1 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1270
+ot n=254 F3:1 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0837 vol=5632,2496
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1271
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+spu voz=6 dir=0E850 tono=069A vol=8640,12672
+@ 1272
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1273
+ot n=259 F3:1 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+@ 1274
+ot n=251 F3:1 F4:16 FT4:2 GT3:229 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1275
+ot n=252 F3:1 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=0792 vol=5440,2624
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1276
+ot n=250 F3:1 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+spu voz=7 dir=0CDB0 tono=0706 vol=12672,8448
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1277
+ot n=250 F3:1 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+spu voz=8 dir=39450 tono=0800 vol=10688,10688
+@ 1278
+ot n=249 F3:1 F4:16 FT4:2 GT3:227 MODO:1 TILE:2
+@ 1279
+ot n=249 F3:1 F4:16 FT4:2 GT3:227 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1280
+ot n=220 F3:1 F4:16 FT4:2 GT3:198 MODO:1 TILE:2
+spu voz=9 dir=4DD80 tono=07B9 vol=5568,2496
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1281
+ot n=214 F3:1 F4:16 FT4:2 GT3:192 MODO:1 TILE:2
+spu voz=10 dir=0CDB0 tono=053A vol=10688,10688
+@ 1282
+ot n=215 F3:1 F4:16 FT4:2 GT3:193 MODO:1 TILE:2
+@ 1283
+ot n=217 F3:1 F4:16 FT4:2 GT3:195 MODO:1 TILE:2
+@ 1284
+ot n=224 F3:1 F4:16 FT4:2 GT3:202 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=15 vol=32768 vol_azar=0 tono=45875 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1285
+ot n=240 F3:1 F4:16 FT4:2 GT3:218 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0764 vol=5952,2176
+spu voz=5 dir=26970 tono=05FE vol=2944,1088
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1286
+ot n=262 F3:1 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+@ 1287
+ot n=271 F3:1 F4:16 FT4:2 GT3:249 MODO:1 TILE:2
+@ 1288
+ot n=275 F3:1 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+@ 1289
+ot n=279 F3:1 F4:16 FT4:2 GT3:257 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1290
+ot n=279 F3:1 F4:16 FT4:2 GT3:257 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=083E vol=6336,1792
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1291
+ot n=273 F3:1 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+spu voz=2 dir=259C0 tono=041E vol=10688,10688
+@ 1292
+ot n=274 F3:1 F4:16 FT4:2 GT3:252 MODO:1 TILE:2
+@ 1293
+ot n=276 F3:1 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+@ 1294
+ot n=276 F3:1 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1295
+ot n=273 F3:1 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=0882 vol=6592,1536
+spu voz=8 dir=0E850 tono=0A56 vol=14336,3648
+@ 1296
+ot n=275 F3:1 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+@ 1297
+ot n=272 F3:1 F4:16 FT4:2 GT3:250 MODO:1 TILE:2
+@ 1298
+ot n=274 F3:1 F4:16 FT4:2 GT3:252 MODO:1 TILE:2
+@ 1299
+ot n=271 F3:1 F4:16 FT4:2 GT3:249 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1300
+ot n=269 F3:1 F4:16 FT4:2 GT3:247 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=0790 vol=6656,1472
+spu voz=5 dir=129F0 tono=04FE vol=14592,3392
+@ 1301
+ot n=267 F3:1 F4:16 FT4:2 GT3:245 MODO:1 TILE:2
+@ 1302
+ot n=267 F3:1 F4:16 FT4:2 GT3:245 MODO:1 TILE:2
+@ 1303
+ot n=264 F3:1 F4:16 FT4:2 GT3:242 MODO:1 TILE:2
+@ 1304
+ot n=252 F3:1 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1305
+ot n=252 F3:1 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=0896 vol=6656,1472
+spu voz=9 dir=0B010 tono=04C3 vol=14592,3392
+sonido banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1306
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+spu voz=11 dir=26970 tono=033F vol=2624,576
+@ 1307
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1308
+ot n=257 F3:1 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1309
+ot n=251 F3:1 F4:16 FT4:2 GT3:229 MODO:1 TILE:2
+@ 1310
+ot n=253 F3:1 F4:16 FT4:2 GT3:231 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1311
+ot n=250 F3:1 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=0461 vol=4416,1664
+spu voz=2 dir=39450 tono=0800 vol=10688,10688
+@ 1312
+ot n=248 F3:1 F4:16 FT4:2 GT3:226 MODO:1 TILE:2
+@ 1313
+ot n=250 F3:1 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+@ 1314
+ot n=220 F3:1 F4:16 FT4:2 GT3:198 MODO:1 TILE:2
+@ 1315
+ot n=216 F3:1 F4:16 FT4:2 GT3:194 MODO:1 TILE:2
+@ 1316
+ot n=215 F3:1 F4:16 FT4:2 GT3:193 MODO:1 TILE:2
+@ 1317
+ot n=214 F3:1 F4:16 FT4:2 GT3:192 MODO:1 TILE:2
+@ 1318
+ot n=229 F3:1 F4:16 FT4:2 GT3:207 MODO:1 TILE:2
+@ 1319
+ot n=245 F3:1 F4:16 FT4:2 GT3:223 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1320
+ot n=257 F3:1 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+spu voz=2 dir=26970 tono=0346 vol=4544,1984
+@ 1321
+ot n=270 F3:1 F4:16 FT4:2 GT3:248 MODO:1 TILE:2
+@ 1322
+ot n=271 F3:1 F4:16 FT4:2 GT3:249 MODO:1 TILE:2
+@ 1323
+ot n=274 F3:1 F4:16 FT4:2 GT3:252 MODO:1 TILE:2
+@ 1324
+ot n=278 F3:1 F4:16 FT4:2 GT3:256 MODO:1 TILE:2
+@ 1325
+ot n=274 F3:1 F4:16 FT4:2 GT3:252 MODO:1 TILE:2
+@ 1326
+ot n=272 F3:1 F4:16 FT4:2 GT3:250 MODO:1 TILE:2
+@ 1327
+ot n=278 F3:1 F4:16 FT4:2 GT3:256 MODO:1 TILE:2
+@ 1328
+ot n=277 F3:1 F4:16 FT4:2 GT3:255 MODO:1 TILE:2
+sonido banco=0 muestra=15 vol=49152 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1329
+ot n=275 F3:1 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+spu voz=1 dir=26970 tono=04A0 vol=5056,2112
+@ 1330
+ot n=276 F3:1 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+@ 1331
+ot n=272 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+@ 1332
+ot n=271 F4:16 FT4:2 GT3:250 MODO:1 TILE:2
+@ 1333
+ot n=271 F4:16 FT4:2 GT3:250 MODO:1 TILE:2
+@ 1334
+ot n=268 F4:16 FT4:2 GT3:247 MODO:1 TILE:2
+@ 1335
+ot n=266 F4:16 FT4:2 GT3:245 MODO:1 TILE:2
+@ 1336
+ot n=266 F4:16 FT4:2 GT3:245 MODO:1 TILE:2
+@ 1337
+ot n=264 F4:16 FT4:2 GT3:243 MODO:1 TILE:2
+@ 1338
+ot n=248 F4:16 FT4:2 GT3:227 MODO:1 TILE:2
+@ 1339
+ot n=253 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+@ 1340
+ot n=253 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+@ 1341
+ot n=256 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1342
+ot n=251 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+@ 1343
+ot n=251 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+@ 1344
+ot n=247 F4:16 FT4:2 GT3:226 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1345
+ot n=251 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 1346
+ot n=249 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+@ 1347
+ot n=248 F4:16 FT4:2 GT3:227 MODO:1 TILE:2
+@ 1348
+ot n=219 F4:16 FT4:2 GT3:198 MODO:1 TILE:2
+@ 1349
+ot n=212 F4:16 FT4:2 GT3:191 MODO:1 TILE:2
+@ 1350
+ot n=210 F4:16 FT4:2 GT3:189 MODO:1 TILE:2
+@ 1351
+ot n=213 F4:16 FT4:2 GT3:192 MODO:1 TILE:2
+@ 1352
+ot n=224 F4:16 FT4:2 GT3:203 MODO:1 TILE:2
+@ 1353
+ot n=242 F4:16 FT4:2 GT3:221 MODO:1 TILE:2
+@ 1354
+ot n=256 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1355
+ot n=265 F4:16 FT4:2 GT3:244 MODO:1 TILE:2
+@ 1356
+ot n=268 F4:16 FT4:2 GT3:247 MODO:1 TILE:2
+@ 1357
+ot n=270 F4:16 FT4:2 GT3:249 MODO:1 TILE:2
+@ 1358
+ot n=277 F4:16 FT4:2 GT3:256 MODO:1 TILE:2
+@ 1359
+ot n=273 F4:16 FT4:2 GT3:252 MODO:1 TILE:2
+@ 1360
+ot n=275 F4:16 FT4:2 GT3:254 MODO:1 TILE:2
+@ 1361
+ot n=276 F4:16 FT4:2 GT3:255 MODO:1 TILE:2
+@ 1362
+ot n=274 F4:16 FT4:2 GT3:253 MODO:1 TILE:2
+@ 1363
+ot n=273 F4:16 FT4:2 GT3:252 MODO:1 TILE:2
+@ 1364
+ot n=276 F4:16 FT4:2 GT3:255 MODO:1 TILE:2
+@ 1365
+ot n=273 F4:16 FT4:2 GT3:252 MODO:1 TILE:2
+@ 1366
+ot n=272 F4:16 FT4:2 GT3:251 MODO:1 TILE:2
+@ 1367
+ot n=271 F4:16 FT4:2 GT3:250 MODO:1 TILE:2
+@ 1368
+ot n=267 F4:16 FT4:2 GT3:246 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1369
+ot n=269 F3:1 F4:16 FT4:2 GT3:247 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=08A2 vol=6720,3008
+spu voz=2 dir=24970 tono=0478 vol=10688,10688
+@ 1370
+ot n=267 F3:1 F4:16 FT4:2 GT3:245 MODO:1 TILE:2
+@ 1371
+ot n=264 F3:1 F4:16 FT4:2 GT3:242 MODO:1 TILE:2
+@ 1372
+ot n=252 F3:1 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+@ 1373
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1374
+ot n=254 F3:1 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=077E vol=6848,2880
+spu voz=4 dir=129F0 tono=0525 vol=8128,13056
+@ 1375
+ot n=257 F3:1 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1376
+ot n=253 F3:1 F4:16 FT4:2 GT3:231 MODO:1 TILE:2
+@ 1377
+ot n=253 F3:1 F4:16 FT4:2 GT3:231 MODO:1 TILE:2
+@ 1378
+ot n=248 F3:1 F4:16 FT4:2 GT3:226 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1379
+ot n=250 F3:1 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=0776 vol=6912,2752
+spu voz=6 dir=24970 tono=08E3 vol=10688,10688
+@ 1380
+ot n=259 F3:1 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+@ 1381
+ot n=250 F3:1 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+@ 1382
+ot n=249 F3:1 F4:16 FT4:2 GT3:227 MODO:1 TILE:2
+@ 1383
+ot n=250 F3:1 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+@ 1384
+ot n=250 F3:1 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+@ 1385
+ot n=252 F3:1 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+@ 1386
+ot n=252 F3:1 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+@ 1387
+ot n=253 F3:1 F4:16 FT4:2 GT3:231 MODO:1 TILE:2
+@ 1388
+ot n=253 F3:1 F4:16 FT4:2 GT3:231 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1389
+ot n=254 F3:1 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=0833 vol=7168,2560
+spu voz=2 dir=24970 tono=0B5C vol=10688,10688
+@ 1390
+ot n=258 F3:1 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1391
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1392
+ot n=257 F3:1 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1393
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1394
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=07C4 vol=7296,2432
+spu voz=6 dir=33BC0 tono=040A vol=10688,10688
+spu voz=7 dir=24970 tono=0616 vol=10688,10688
+@ 1395
+ot n=257 F3:1 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1396
+ot n=262 F3:1 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+@ 1397
+ot n=262 F3:1 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+@ 1398
+ot n=262 F3:1 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+@ 1399
+ot n=260 F3:1 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+@ 1400
+ot n=260 F3:1 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=1 muestra=1 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1401
+ot n=260 F3:1 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=083B vol=7488,2176
+spu voz=3 dir=4FE10 tono=0800 vol=14976,4352
+spu voz=8 dir=24970 tono=0BFA vol=10688,10688
+@ 1402
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1403
+ot n=251 F3:1 F4:16 FT4:2 GT3:229 MODO:1 TILE:2
+@ 1404
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1405
+ot n=251 F3:1 F4:16 FT4:2 GT3:229 MODO:1 TILE:2
+@ 1406
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1407
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1408
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1409
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1410
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1411
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1412
+ot n=259 F3:1 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+@ 1413
+ot n=263 F3:1 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+@ 1414
+ot n=263 F3:1 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+@ 1415
+ot n=263 F3:1 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+@ 1416
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1417
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1418
+ot n=254 F3:1 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+@ 1419
+ot n=254 F3:1 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+@ 1420
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1421
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1422
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1423
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1424
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1425
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1426
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1427
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1428
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1429
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1430
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1431
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1432
+ot n=255 F3:1 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1433
+ot n=251 F3:1 F4:16 FT4:2 GT3:229 MODO:1 TILE:2
+@ 1434
+ot n=251 F3:1 F4:16 FT4:2 GT3:229 MODO:1 TILE:2
+@ 1435
+ot n=252 F3:1 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+@ 1436
+ot n=252 F3:1 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+@ 1437
+ot n=256 F3:1 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1438
+ot n=257 F3:2 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=07BB vol=7744,1856
+spu voz=2 dir=33BC0 tono=03C8 vol=10688,10688
+spu voz=3 dir=259C0 tono=040E vol=10688,10688
+@ 1439
+ot n=251 F3:2 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+@ 1440
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1441
+ot n=261 F3:1 F4:16 FT4:2 GT3:239 MODO:1 TILE:2
+@ 1442
+ot n=259 F3:1 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1443
+ot n=264 F3:2 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=084C vol=7744,1920
+spu voz=5 dir=33BC0 tono=043A vol=10688,10688
+spu voz=6 dir=24970 tono=09BC vol=10688,10688
+@ 1444
+ot n=261 F3:2 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+@ 1445
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1446
+ot n=259 F3:2 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1447
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1448
+ot n=255 F3:2 F4:16 FT4:2 GT3:232 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=07CF vol=7808,1856
+spu voz=8 dir=33BC0 tono=0406 vol=10688,10688
+spu voz=9 dir=259C0 tono=095F vol=10688,10688
+@ 1449
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1450
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1451
+ot n=258 F3:2 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1452
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1453
+ot n=257 F3:2 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=0749 vol=7744,1920
+spu voz=6 dir=259C0 tono=0479 vol=10688,10688
+@ 1454
+ot n=258 F3:2 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1455
+ot n=263 F3:2 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+@ 1456
+ot n=263 F3:2 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+@ 1457
+ot n=261 F3:2 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1458
+ot n=261 F3:2 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0880 vol=7808,1856
+spu voz=5 dir=24970 tono=0532 vol=10688,10688
+@ 1459
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1460
+ot n=261 F3:2 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+@ 1461
+ot n=257 F3:2 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1462
+ot n=252 F3:2 F4:16 FT4:2 GT3:229 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1463
+ot n=257 F3:2 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=08BC vol=7744,1920
+spu voz=8 dir=259C0 tono=0BEC vol=10688,10688
+@ 1464
+ot n=250 F3:2 F4:16 FT4:2 GT3:227 MODO:1 TILE:2
+@ 1465
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1466
+ot n=260 F3:2 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+@ 1467
+ot n=257 F3:2 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1468
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=0785 vol=7808,1856
+spu voz=9 dir=259C0 tono=0748 vol=10688,10688
+@ 1469
+ot n=251 F3:2 F4:16 FT4:2 GT3:228 MODO:1 TILE:2
+@ 1470
+ot n=260 F3:2 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+@ 1471
+ot n=262 F3:2 F4:16 FT4:2 GT3:239 MODO:1 TILE:2
+@ 1472
+ot n=260 F3:2 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=13 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1473
+ot n=264 F3:2 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=07B6 vol=7744,1920
+spu voz=7 dir=259C0 tono=0A0A vol=10688,10688
+@ 1474
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1475
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1476
+ot n=259 F3:2 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1477
+ot n=256 F3:2 F4:16 FT4:2 GT3:233 MODO:1 TILE:2
+@ 1478
+ot n=259 F3:2 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1479
+ot n=261 F3:2 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+@ 1480
+ot n=264 F3:2 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+@ 1481
+ot n=259 F3:2 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1482
+ot n=263 F3:2 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+@ 1483
+ot n=252 F3:2 F4:16 FT4:2 GT3:229 MODO:1 TILE:2
+@ 1484
+ot n=253 F3:2 F4:16 FT4:2 GT3:230 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=28 vol=131072 vol_azar=0 tono=32768 tono_azar=4096 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=12 vol=131072 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=0 banderas=0
+@ 1485
+ot n=264 F3:2 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=0827 vol=6656,2880
+spu voz=2 dir=33BC0 tono=03E5 vol=10688,10688
+spu voz=3 dir=24970 tono=0537 vol=10688,10688
+@ 1486
+ot n=47 F3:2 F4:16 FT4:2 GT3:24 MODO:1 TILE:2
+@ 1487
+ot n=356 F3:2 F4:16 FT4:2 GT3:333 MODO:1 TILE:2
+@ 1488
+ot n=42 F3:2 F4:16 FT4:2 GT3:19 MODO:1 TILE:2
+@ 1489
+ot n=42 F3:2 F4:16 FT4:2 GT3:19 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=3 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1490
+ot n=43 F3:2 F4:16 FT4:2 GT3:20 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=07EF vol=7424,2240
+spu voz=7 dir=10510 tono=08FB vol=8576,12800
+@ 1491
+ot n=51 F3:2 F4:16 FT4:2 GT3:28 MODO:1 TILE:2
+sonido banco=0 muestra=29 vol=65536 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+@ 1492
+ot n=59 F3:2 F4:16 FT4:2 GT3:36 MODO:1 TILE:2
+spu voz=4 dir=34470 tono=0415 vol=5376,5376
+@ 1493
+ot n=60 F3:2 F4:16 FT4:2 GT3:37 MODO:1 TILE:2
+@ 1494
+ot n=46 F3:2 F4:16 FT4:2 GT3:23 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1495
+ot n=73 F3:2 F4:16 FT4:2 GT3:50 MODO:1 TILE:2
+spu voz=6 dir=4DD80 tono=0811 vol=7936,1984
+@ 1496
+ot n=136 F3:2 F4:16 FT4:2 GT3:113 MODO:1 TILE:2
+@ 1497
+ot n=176 F3:2 F4:16 FT4:2 GT3:153 MODO:1 TILE:2
+@ 1498
+ot n=257 F3:1 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1499
+ot n=302 F3:1 F4:16 FT4:2 GT3:280 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1500
+ot n=310 F3:1 F4:16 FT4:2 GT3:288 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=078E vol=8384,1472
+@ 1501
+ot n=283 F3:1 F4:16 FT4:2 GT3:261 MODO:1 TILE:2
+@ 1502
+ot n=269 F3:1 F4:16 FT4:2 GT3:247 MODO:1 TILE:2
+@ 1503
+ot n=245 F3:1 F4:16 FT4:2 GT3:223 MODO:1 TILE:2
+@ 1504
+ot n=244 F3:1 F4:16 FT4:2 GT3:222 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1505
+ot n=76 F3:1 F4:16 FT4:2 GT3:54 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=079E vol=8448,1408
+spu voz=7 dir=11900 tono=0911 vol=8128,13184
+@ 1506
+ot n=75 F3:1 F4:16 FT4:2 GT3:53 MODO:1 TILE:2
+@ 1507
+ot n=74 F3:1 F4:16 FT4:2 GT3:52 MODO:1 TILE:2
+@ 1508
+ot n=74 F3:1 F4:16 FT4:2 GT3:52 MODO:1 TILE:2
+@ 1509
+ot n=82 F3:1 F4:16 FT4:2 GT3:60 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1510
+ot n=69 F3:1 F4:16 FT4:2 GT3:47 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=07CA vol=8320,1600
+spu voz=8 dir=0B010 tono=0AB9 vol=8768,12544
+@ 1511
+ot n=61 F3:1 F4:16 FT4:2 GT3:39 MODO:1 TILE:2
+@ 1512
+ot n=61 F3:1 F4:16 FT4:2 GT3:39 MODO:1 TILE:2
+@ 1513
+ot n=61 F3:1 F4:16 FT4:2 GT3:39 MODO:1 TILE:2
+@ 1514
+ot n=73 F3:1 F4:16 FT4:2 GT3:51 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1515
+ot n=82 F3:1 F4:16 FT4:2 GT3:60 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=083A vol=8000,2048
+spu voz=9 dir=11900 tono=09F6 vol=9152,12160
+@ 1516
+ot n=82 F3:1 F4:16 FT4:2 GT3:60 MODO:1 TILE:2
+@ 1517
+ot n=82 F3:1 F4:16 FT4:2 GT3:60 MODO:1 TILE:2
+@ 1518
+ot n=78 F3:1 F4:16 FT4:2 GT3:56 MODO:1 TILE:2
+@ 1519
+ot n=82 F3:1 F4:16 FT4:2 GT3:60 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1520
+ot n=102 F3:1 F4:16 FT4:2 GT3:80 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=0878 vol=7808,2304
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1521
+ot n=102 F3:1 F4:16 FT4:2 GT3:80 MODO:1 TILE:2
+spu voz=6 dir=0B010 tono=040D vol=4416,16064
+@ 1522
+ot n=98 F3:1 F4:16 FT4:2 GT3:76 MODO:1 TILE:2
+@ 1523
+ot n=98 F3:1 F4:16 FT4:2 GT3:76 MODO:1 TILE:2
+@ 1524
+ot n=98 F3:1 F4:16 FT4:2 GT3:76 MODO:1 TILE:2
+@ 1525
+ot n=97 F4:16 FT4:2 GT3:76 MODO:1 TILE:2
+@ 1526
+ot n=85 F4:16 FT4:2 GT3:64 MODO:1 TILE:2
+@ 1527
+ot n=77 F4:16 FT4:2 GT3:56 MODO:1 TILE:2
+@ 1528
+ot n=77 F4:16 FT4:2 GT3:56 MODO:1 TILE:2
+@ 1529
+ot n=77 F4:16 FT4:2 GT3:56 MODO:1 TILE:2
+sonido banco=0 muestra=26 vol=131072 vol_azar=0 tono=32768 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1530
+ot n=85 F4:16 FT4:2 GT3:64 MODO:1 TILE:2
+spu voz=2 dir=317B0 tono=0400 vol=10688,10688
+@ 1531
+ot n=85 F4:16 FT4:2 GT3:64 MODO:1 TILE:2
+@ 1532
+ot n=85 F4:16 FT4:2 GT3:64 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+@ 1533
+ot n=85 F4:16 FT4:2 GT3:64 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=0884 vol=7552,2624
+sonido banco=0 muestra=6 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1534
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+spu voz=3 dir=129F0 tono=096B vol=4608,15744
+@ 1535
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+@ 1536
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+@ 1537
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1538
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=07F9 vol=7488,2752
+@ 1539
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+@ 1540
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+@ 1541
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+@ 1542
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1543
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0846 vol=7424,2816
+@ 1544
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+@ 1545
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+@ 1546
+ot n=258 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+@ 1547
+ot n=261 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1548
+ot n=83 F4:16 FT4:2 GT3:62 MODO:1 TILE:2
+spu voz=4 dir=4DD80 tono=0866 vol=7424,2816
+@ 1549
+ot n=270 F4:16 FT4:2 GT3:249 MODO:1 TILE:2
+@ 1550
+ot n=263 F4:16 FT4:2 GT3:242 MODO:1 TILE:2
+@ 1551
+ot n=258 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+@ 1552
+ot n=258 F4:16 FT4:2 GT3:237 MODO:1 TILE:2
+@ 1553
+ot n=259 F4:16 FT4:2 GT3:238 MODO:1 TILE:2
+@ 1554
+ot n=257 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1555
+ot n=257 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1556
+ot n=257 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1557
+ot n=256 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1558
+ot n=256 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1559
+ot n=257 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1560
+ot n=257 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1561
+ot n=256 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1562
+ot n=256 F4:16 FT4:2 GT3:235 MODO:1 TILE:2
+@ 1563
+ot n=257 F4:16 FT4:2 GT3:236 MODO:1 TILE:2
+@ 1564
+ot n=255 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=5 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1565
+ot n=263 F4:16 FT4:2 GT3:242 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=0814 vol=7424,2816
+spu voz=2 dir=11900 tono=0979 vol=9152,12096
+@ 1566
+ot n=262 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+@ 1567
+ot n=261 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+@ 1568
+ot n=255 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1569
+ot n=263 F4:16 FT4:2 GT3:242 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=0 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1570
+ot n=262 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=07F9 vol=7424,2816
+spu voz=4 dir=0B010 tono=08CD vol=8960,12416
+@ 1571
+ot n=261 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+@ 1572
+ot n=255 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1573
+ot n=263 F4:16 FT4:2 GT3:242 MODO:1 TILE:2
+@ 1574
+ot n=262 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=4 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1575
+ot n=261 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+spu voz=2 dir=4DD80 tono=07AF vol=7424,2816
+@ 1576
+ot n=255 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+@ 1577
+ot n=263 F4:16 FT4:2 GT3:242 MODO:1 TILE:2
+@ 1578
+ot n=262 F4:16 FT4:2 GT3:241 MODO:1 TILE:2
+@ 1579
+ot n=261 F4:16 FT4:2 GT3:240 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1580
+ot n=262 F4:16 FT4:3 GT3:240 MODO:1 TILE:2
+spu voz=5 dir=4DD80 tono=0851 vol=7424,2816
+spu voz=6 dir=0E850 tono=065E vol=9024,12352
+@ 1581
+ot n=265 F4:16 FT4:3 GT3:243 MODO:1 TILE:2
+@ 1582
+ot n=259 F4:16 FT4:3 GT3:237 MODO:1 TILE:2
+@ 1583
+ot n=259 F4:16 FT4:3 GT3:237 MODO:1 TILE:2
+@ 1584
+ot n=256 F4:16 FT4:3 GT3:234 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1585
+ot n=264 F4:16 FT4:3 GT3:242 MODO:1 TILE:2
+spu voz=7 dir=4DD80 tono=08A7 vol=7424,2816
+spu voz=8 dir=0CDB0 tono=0646 vol=8256,12992
+@ 1586
+ot n=263 F4:16 FT4:3 GT3:241 MODO:1 TILE:2
+@ 1587
+ot n=262 F4:16 FT4:3 GT3:240 MODO:1 TILE:2
+@ 1588
+ot n=256 F4:16 FT4:3 GT3:234 MODO:1 TILE:2
+@ 1589
+ot n=264 F4:16 FT4:3 GT3:242 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=2 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1590
+ot n=263 F4:16 FT4:3 GT3:241 MODO:1 TILE:2
+spu voz=1 dir=4DD80 tono=0774 vol=7424,2816
+spu voz=4 dir=0E850 tono=0616 vol=8576,12736
+@ 1591
+ot n=262 F4:16 FT4:3 GT3:240 MODO:1 TILE:2
+@ 1592
+ot n=256 F4:16 FT4:3 GT3:234 MODO:1 TILE:2
+@ 1593
+ot n=264 F4:16 FT4:3 GT3:242 MODO:1 TILE:2
+@ 1594
+ot n=263 F4:16 FT4:3 GT3:241 MODO:1 TILE:2
+sonido banco=1 muestra=0 vol=65536 vol_azar=0 tono=65536 tono_azar=6144 bucle=0 alcance=0 banderas=0
+sonido banco=0 muestra=1 vol=196608 vol_azar=0 tono=65536 tono_azar=32767 bucle=0 alcance=3 banderas=0
+@ 1595
+ot n=262 F4:16 FT4:3 GT3:240 MODO:1 TILE:2
+spu voz=3 dir=4DD80 tono=0793 vol=7424,2816
+spu voz=9 dir=0CDB0 tono=0B39 vol=9408,11904
+@ 1596
+ot n=255 F4:16 FT4:2 GT3:234 MODO:1 TILE:2
+sonido banco=0 muestra=24 vol=65536 vol_azar=0 tono=32768 tono_azar=13108 bucle=0 alcance=0 banderas=0
+spu voz=0 dir=01010 tono=0800 vol=12288,12288
+@ 1598
+ot n=317 F4:16 FT4:3 GT3:295 MODO:1 TILE:2
+spu voz=1 dir=2F180 tono=0441 vol=5376,5376
+@ 1599
+ot n=371 F4:16 FT4:3 GT3:349 MODO:1 TILE:2
+@ 1600
+ot n=375 F4:16 FT4:3 GT3:353 MODO:1 TILE:2
+@ 1601
+ot n=401 F4:16 FT4:3 GT3:379 MODO:1 TILE:2
+@ 1602
+ot n=465 F4:16 FT4:3 GT3:443 MODO:1 TILE:2
+@ 1603
+ot n=510 F4:16 FT4:3 GT3:488 MODO:1 TILE:2
+@ 1604
+ot n=534 F4:16 FT4:3 GT3:512 MODO:1 TILE:2
+@ 1605
+ot n=542 F4:16 FT4:3 GT3:520 MODO:1 TILE:2
+@ 1606
+ot n=541 F4:16 FT4:3 GT3:519 MODO:1 TILE:2
+@ 1607
+ot n=542 F4:16 FT4:3 GT3:520 MODO:1 TILE:2
+@ 1608
+ot n=534 F4:16 FT4:3 GT3:512 MODO:1 TILE:2
+@ 1609
+ot n=545 F4:16 FT4:3 GT3:523 MODO:1 TILE:2
+@ 1610
+ot n=596 F4:16 FT4:3 GT3:574 MODO:1 TILE:2
+@ 1611
+ot n=607 F4:16 FT4:3 GT3:585 MODO:1 TILE:2
+@ 1612
+ot n=612 F4:16 FT4:2 GT3:591 MODO:1 TILE:2
+@ 1613
+ot n=619 F4:16 FT4:2 GT3:598 MODO:1 TILE:2
+@ 1614
+ot n=624 F4:16 FT4:2 GT3:603 MODO:1 TILE:2
+@ 1615
+ot n=619 F4:16 FT4:2 GT3:598 MODO:1 TILE:2
+@ 1616
+ot n=640 F4:16 FT4:2 GT3:619 MODO:1 TILE:2
+@ 1617
+ot n=659 F4:16 FT4:2 GT3:638 MODO:1 TILE:2
+@ 1618
+ot n=659 F4:16 FT4:2 GT3:638 MODO:1 TILE:2
+@ 1619
+ot n=662 F4:16 FT4:2 GT3:641 MODO:1 TILE:2
+@ 1620
+ot n=666 F4:16 FT4:2 GT3:645 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1621
+ot n=664 F4:16 FT4:2 GT3:643 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 1622
+ot n=671 F4:16 FT4:2 GT3:650 MODO:1 TILE:2
+@ 1623
+ot n=666 F4:16 FT4:2 GT3:645 MODO:1 TILE:2
+@ 1624
+ot n=635 F4:16 FT4:2 GT3:614 MODO:1 TILE:2
+@ 1625
+ot n=629 F4:16 FT4:2 GT3:608 MODO:1 TILE:2
+@ 1626
+ot n=631 F4:16 FT4:2 GT3:610 MODO:1 TILE:2
+@ 1627
+ot n=632 F4:16 FT4:2 GT3:611 MODO:1 TILE:2
+@ 1628
+ot n=645 F4:16 FT4:2 GT3:624 MODO:1 TILE:2
+@ 1629
+ot n=657 F4:16 FT4:2 GT3:636 MODO:1 TILE:2
+@ 1630
+ot n=670 F4:16 FT4:2 GT3:649 MODO:1 TILE:2
+@ 1631
+ot n=685 F4:16 FT4:2 GT3:664 MODO:1 TILE:2
+@ 1632
+ot n=686 F4:16 FT4:2 GT3:665 MODO:1 TILE:2
+@ 1633
+ot n=690 F4:16 FT4:2 GT3:669 MODO:1 TILE:2
+@ 1634
+ot n=697 F4:16 FT4:2 GT3:676 MODO:1 TILE:2
+@ 1635
+ot n=694 F4:16 FT4:2 GT3:673 MODO:1 TILE:2
+@ 1636
+ot n=681 F4:16 FT4:2 GT3:660 MODO:1 TILE:2
+@ 1637
+ot n=678 F4:16 FT4:2 GT3:657 MODO:1 TILE:2
+@ 1638
+ot n=678 F4:16 FT4:2 GT3:657 MODO:1 TILE:2
+@ 1639
+ot n=677 F4:16 FT4:2 GT3:656 MODO:1 TILE:2
+@ 1640
+ot n=677 F4:16 FT4:2 GT3:656 MODO:1 TILE:2
+@ 1641
+ot n=677 F4:16 FT4:2 GT3:656 MODO:1 TILE:2
+@ 1642
+ot n=676 F4:16 FT4:2 GT3:655 MODO:1 TILE:2
+@ 1643
+ot n=676 F4:16 FT4:2 GT3:655 MODO:1 TILE:2
+@ 1644
+ot n=672 F4:16 FT4:2 GT3:651 MODO:1 TILE:2
+@ 1645
+ot n=676 F4:16 FT4:2 GT3:655 MODO:1 TILE:2
+@ 1646
+ot n=667 F4:16 FT4:2 GT3:646 MODO:1 TILE:2
+@ 1647
+ot n=644 F4:16 FT4:2 GT3:623 MODO:1 TILE:2
+@ 1648
+ot n=640 F4:16 FT4:2 GT3:619 MODO:1 TILE:2
+@ 1649
+ot n=632 F4:16 FT4:2 GT3:611 MODO:1 TILE:2
+@ 1650
+ot n=605 F4:16 FT4:2 GT3:584 MODO:1 TILE:2
+@ 1651
+ot n=608 F4:16 FT4:2 GT3:587 MODO:1 TILE:2
+@ 1652
+ot n=604 F4:16 FT4:2 GT3:583 MODO:1 TILE:2
+@ 1653
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1654
+ot n=608 F4:16 FT4:2 GT3:587 MODO:1 TILE:2
+@ 1655
+ot n=638 F4:16 FT4:2 GT3:617 MODO:1 TILE:2
+@ 1656
+ot n=617 F4:16 FT4:2 GT3:596 MODO:1 TILE:2
+@ 1657
+ot n=603 F4:16 FT4:2 GT3:582 MODO:1 TILE:2
+@ 1658
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1659
+ot n=620 F4:16 FT4:2 GT3:599 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 1660
+ot n=629 F4:16 FT4:2 GT3:608 MODO:1 TILE:2
+@ 1661
+ot n=638 F4:16 FT4:2 GT3:617 MODO:1 TILE:2
+@ 1662
+ot n=606 F4:16 FT4:2 GT3:585 MODO:1 TILE:2
+@ 1663
+ot n=594 F4:16 FT4:2 GT3:573 MODO:1 TILE:2
+@ 1664
+ot n=585 F4:16 FT4:2 GT3:564 MODO:1 TILE:2
+@ 1665
+ot n=595 F4:16 FT4:2 GT3:574 MODO:1 TILE:2
+@ 1666
+ot n=570 F4:16 FT4:2 GT3:549 MODO:1 TILE:2
+@ 1667
+ot n=581 F4:16 FT4:2 GT3:560 MODO:1 TILE:2
+@ 1668
+ot n=602 F4:16 FT4:2 GT3:581 MODO:1 TILE:2
+@ 1669
+ot n=636 F4:16 FT4:2 GT3:615 MODO:1 TILE:2
+@ 1670
+ot n=636 F4:16 FT4:2 GT3:615 MODO:1 TILE:2
+@ 1671
+ot n=621 F4:16 FT4:2 GT3:600 MODO:1 TILE:2
+@ 1672
+ot n=606 F4:16 FT4:2 GT3:585 MODO:1 TILE:2
+@ 1673
+ot n=625 F4:16 FT4:2 GT3:604 MODO:1 TILE:2
+@ 1674
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1675
+ot n=625 F4:16 FT4:2 GT3:604 MODO:1 TILE:2
+@ 1676
+ot n=624 F4:16 FT4:2 GT3:603 MODO:1 TILE:2
+@ 1677
+ot n=626 F4:16 FT4:2 GT3:605 MODO:1 TILE:2
+@ 1678
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1679
+ot n=621 F4:16 FT4:2 GT3:600 MODO:1 TILE:2
+@ 1680
+ot n=626 F4:16 FT4:2 GT3:605 MODO:1 TILE:2
+@ 1681
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1682
+ot n=624 F4:16 FT4:2 GT3:603 MODO:1 TILE:2
+@ 1683
+ot n=621 F4:16 FT4:2 GT3:600 MODO:1 TILE:2
+@ 1684
+ot n=615 F4:16 FT4:2 GT3:594 MODO:1 TILE:2
+@ 1685
+ot n=610 F4:16 FT4:2 GT3:589 MODO:1 TILE:2
+@ 1686
+ot n=602 F4:16 FT4:2 GT3:581 MODO:1 TILE:2
+@ 1687
+ot n=604 F4:16 FT4:2 GT3:583 MODO:1 TILE:2
+@ 1688
+ot n=600 F4:16 FT4:2 GT3:579 MODO:1 TILE:2
+@ 1689
+ot n=605 F4:16 FT4:2 GT3:584 MODO:1 TILE:2
+@ 1690
+ot n=603 F4:16 FT4:2 GT3:582 MODO:1 TILE:2
+@ 1691
+ot n=602 F4:16 FT4:2 GT3:581 MODO:1 TILE:2
+@ 1692
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1693
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 1694
+ot n=610 F4:16 FT4:2 GT3:589 MODO:1 TILE:2
+@ 1695
+ot n=604 F4:16 FT4:2 GT3:583 MODO:1 TILE:2
+@ 1696
+ot n=568 F4:16 FT4:2 GT3:547 MODO:1 TILE:2
+@ 1697
+ot n=566 F4:16 FT4:2 GT3:545 MODO:1 TILE:2
+@ 1698
+ot n=565 F4:16 FT4:2 GT3:544 MODO:1 TILE:2
+@ 1699
+ot n=575 F4:16 FT4:2 GT3:554 MODO:1 TILE:2
+@ 1700
+ot n=580 F4:16 FT4:2 GT3:559 MODO:1 TILE:2
+@ 1701
+ot n=597 F4:16 FT4:2 GT3:576 MODO:1 TILE:2
+@ 1702
+ot n=601 F4:16 FT4:2 GT3:580 MODO:1 TILE:2
+@ 1703
+ot n=617 F4:16 FT4:2 GT3:596 MODO:1 TILE:2
+@ 1704
+ot n=624 F4:16 FT4:2 GT3:603 MODO:1 TILE:2
+@ 1705
+ot n=625 F4:16 FT4:2 GT3:604 MODO:1 TILE:2
+@ 1706
+ot n=625 F4:16 FT4:2 GT3:604 MODO:1 TILE:2
+@ 1707
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1708
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1709
+ot n=624 F4:16 FT4:2 GT3:603 MODO:1 TILE:2
+@ 1710
+ot n=627 F4:16 FT4:2 GT3:606 MODO:1 TILE:2
+@ 1711
+ot n=625 F4:16 FT4:2 GT3:604 MODO:1 TILE:2
+@ 1712
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1713
+ot n=624 F4:16 FT4:2 GT3:603 MODO:1 TILE:2
+@ 1714
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1715
+ot n=625 F4:16 FT4:2 GT3:604 MODO:1 TILE:2
+@ 1716
+ot n=618 F4:16 FT4:2 GT3:597 MODO:1 TILE:2
+@ 1717
+ot n=618 F4:16 FT4:2 GT3:597 MODO:1 TILE:2
+@ 1718
+ot n=619 F4:16 FT4:2 GT3:598 MODO:1 TILE:2
+@ 1719
+ot n=603 F4:16 FT4:2 GT3:582 MODO:1 TILE:2
+@ 1720
+ot n=597 F4:16 FT4:2 GT3:576 MODO:1 TILE:2
+@ 1721
+ot n=592 F4:16 FT4:2 GT3:571 MODO:1 TILE:2
+@ 1722
+ot n=593 F4:16 FT4:2 GT3:572 MODO:1 TILE:2
+@ 1723
+ot n=603 F4:16 FT4:2 GT3:582 MODO:1 TILE:2
+@ 1724
+ot n=598 F4:16 FT4:2 GT3:577 MODO:1 TILE:2
+@ 1725
+ot n=596 F4:16 FT4:2 GT3:575 MODO:1 TILE:2
+@ 1726
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1727
+ot n=595 F4:16 FT4:2 GT3:574 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 1728
+ot n=598 F4:16 FT4:2 GT3:577 MODO:1 TILE:2
+@ 1729
+ot n=596 F4:16 FT4:2 GT3:575 MODO:1 TILE:2
+@ 1730
+ot n=564 F4:16 FT4:2 GT3:543 MODO:1 TILE:2
+@ 1731
+ot n=559 F4:16 FT4:2 GT3:538 MODO:1 TILE:2
+@ 1732
+ot n=562 F4:16 FT4:2 GT3:541 MODO:1 TILE:2
+@ 1733
+ot n=570 F4:16 FT4:2 GT3:549 MODO:1 TILE:2
+@ 1734
+ot n=578 F4:16 FT4:2 GT3:557 MODO:1 TILE:2
+@ 1735
+ot n=593 F4:16 FT4:2 GT3:572 MODO:1 TILE:2
+@ 1736
+ot n=604 F4:16 FT4:2 GT3:583 MODO:1 TILE:2
+@ 1737
+ot n=614 F4:16 FT4:2 GT3:593 MODO:1 TILE:2
+@ 1738
+ot n=615 F4:16 FT4:2 GT3:594 MODO:1 TILE:2
+@ 1739
+ot n=617 F4:16 FT4:2 GT3:596 MODO:1 TILE:2
+@ 1740
+ot n=621 F4:16 FT4:2 GT3:600 MODO:1 TILE:2
+@ 1741
+ot n=621 F4:16 FT4:2 GT3:600 MODO:1 TILE:2
+@ 1742
+ot n=619 F4:16 FT4:2 GT3:598 MODO:1 TILE:2
+@ 1743
+ot n=621 F4:16 FT4:2 GT3:600 MODO:1 TILE:2
+@ 1744
+ot n=621 F4:16 FT4:2 GT3:600 MODO:1 TILE:2
+@ 1745
+ot n=622 F4:16 FT4:2 GT3:601 MODO:1 TILE:2
+@ 1746
+ot n=622 F4:16 FT4:2 GT3:601 MODO:1 TILE:2
+@ 1747
+ot n=620 F4:16 FT4:2 GT3:599 MODO:1 TILE:2
+@ 1748
+ot n=619 F4:16 FT4:2 GT3:598 MODO:1 TILE:2
+@ 1749
+ot n=620 F4:16 FT4:2 GT3:599 MODO:1 TILE:2
+@ 1750
+ot n=617 F4:16 FT4:2 GT3:596 MODO:1 TILE:2
+@ 1751
+ot n=614 F4:16 FT4:2 GT3:593 MODO:1 TILE:2
+@ 1752
+ot n=614 F4:16 FT4:2 GT3:593 MODO:1 TILE:2
+@ 1753
+ot n=605 F4:16 FT4:2 GT3:584 MODO:1 TILE:2
+@ 1754
+ot n=600 F4:16 FT4:2 GT3:579 MODO:1 TILE:2
+@ 1755
+ot n=605 F4:16 FT4:2 GT3:584 MODO:1 TILE:2
+@ 1756
+ot n=596 F4:16 FT4:2 GT3:575 MODO:1 TILE:2
+@ 1757
+ot n=600 F4:16 FT4:2 GT3:579 MODO:1 TILE:2
+@ 1758
+ot n=601 F4:16 FT4:2 GT3:580 MODO:1 TILE:2
+@ 1759
+ot n=598 F4:16 FT4:2 GT3:577 MODO:1 TILE:2
+@ 1760
+ot n=597 F4:16 FT4:2 GT3:576 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1761
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 1762
+ot n=603 F4:16 FT4:2 GT3:582 MODO:1 TILE:2
+@ 1763
+ot n=597 F4:16 FT4:2 GT3:576 MODO:1 TILE:2
+@ 1764
+ot n=568 F4:16 FT4:2 GT3:547 MODO:1 TILE:2
+@ 1765
+ot n=561 F4:16 FT4:2 GT3:540 MODO:1 TILE:2
+@ 1766
+ot n=560 F4:16 FT4:2 GT3:539 MODO:1 TILE:2
+@ 1767
+ot n=566 F4:16 FT4:2 GT3:545 MODO:1 TILE:2
+@ 1768
+ot n=577 F4:16 FT4:2 GT3:556 MODO:1 TILE:2
+@ 1769
+ot n=595 F4:16 FT4:2 GT3:574 MODO:1 TILE:2
+@ 1770
+ot n=599 F4:16 FT4:2 GT3:578 MODO:1 TILE:2
+@ 1771
+ot n=613 F4:16 FT4:2 GT3:592 MODO:1 TILE:2
+@ 1772
+ot n=622 F4:16 FT4:2 GT3:601 MODO:1 TILE:2
+@ 1773
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1774
+ot n=625 F4:16 FT4:2 GT3:604 MODO:1 TILE:2
+@ 1775
+ot n=622 F4:16 FT4:2 GT3:601 MODO:1 TILE:2
+@ 1776
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1777
+ot n=624 F4:16 FT4:2 GT3:603 MODO:1 TILE:2
+@ 1778
+ot n=625 F4:16 FT4:2 GT3:604 MODO:1 TILE:2
+@ 1779
+ot n=624 F4:16 FT4:2 GT3:603 MODO:1 TILE:2
+@ 1780
+ot n=622 F4:16 FT4:2 GT3:601 MODO:1 TILE:2
+@ 1781
+ot n=620 F4:16 FT4:2 GT3:599 MODO:1 TILE:2
+@ 1782
+ot n=622 F4:16 FT4:2 GT3:601 MODO:1 TILE:2
+@ 1783
+ot n=623 F4:16 FT4:2 GT3:602 MODO:1 TILE:2
+@ 1784
+ot n=622 F4:16 FT4:2 GT3:601 MODO:1 TILE:2
+@ 1785
+ot n=619 F4:16 FT4:2 GT3:598 MODO:1 TILE:2
+@ 1786
+ot n=631 F4:16 FT4:2 GT3:610 MODO:1 TILE:2
+@ 1787
+ot n=622 F4:16 FT4:2 GT3:601 MODO:1 TILE:2
+@ 1788
+ot n=615 F4:16 FT4:2 GT3:594 MODO:1 TILE:2
+@ 1789
+ot n=612 F4:16 FT4:2 GT3:591 MODO:1 TILE:2
+@ 1790
+ot n=615 F4:16 FT4:2 GT3:594 MODO:1 TILE:2
+@ 1791
+ot n=616 F4:16 FT4:2 GT3:595 MODO:1 TILE:2
+@ 1792
+ot n=613 F4:16 FT4:2 GT3:592 MODO:1 TILE:2
+@ 1793
+ot n=613 F4:16 FT4:2 GT3:592 MODO:1 TILE:2
+@ 1794
+ot n=620 F4:16 FT4:2 GT3:599 MODO:1 TILE:2
+@ 1795
+ot n=550 F4:16 FT4:2 GT3:529 MODO:1 TILE:2
+@ 1796
+ot n=557 F4:16 FT4:2 GT3:536 MODO:1 TILE:2
+sonido banco=0 muestra=33 vol=131072 vol_azar=0 tono=65536 tono_azar=0 bucle=0 alcance=0 banderas=0
+@ 1797
+ot n=579 F4:16 FT4:2 GT3:558 MODO:1 TILE:2
+spu voz=1 dir=39450 tono=0800 vol=10688,10688
+@ 1798
+ot n=563 F4:16 FT4:2 GT3:542 MODO:1 TILE:2
+@ 1799
+ot n=573 F4:16 FT4:2 GT3:552 MODO:1 TILE:2
+@ 1800
+ot n=531 F4:16 FT4:2 GT3:510 MODO:1 TILE:2

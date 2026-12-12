@@ -1,6 +1,12 @@
 # traza del nativo v1 mision=3 nivel=4 dificultad=1 semilla=1
 @ 1
 rand.semilla=3267959153
+g.g_LevelShots=0
+g.g_LevelHits=0
+g.g_LevelHitsTaken=0
+g.g_LevelMelee=0
+g.g_LevelKills=0
+g.g_LevelPropsBroken=0
 g.g_TickCount=1
 + jugador.obj
 jugador.obj.maxHealth=8388608
@@ -18,6 +24,35 @@ jugador.obj.vel.y=131072
 jugador.obj.vel.z=2097152
 jugador.obj.rot.y=-131072
 jugador.obj.onGround=0
++ obj[00070006]
+obj[00070006].type=101
+obj[00070006].instance=0
+obj[00070006].maxHealth=0
+obj[00070006].health=6553600
+obj[00070006].move.x=0
+obj[00070006].move.y=0
+obj[00070006].move.z=0
+obj[00070006].speed=0
+obj[00070006].maxSpeed=0
+obj[00070006].floorY=0
+obj[00070006].pos.x=-42860544
+obj[00070006].pos.y=11534336
+obj[00070006].pos.z=2818048
+obj[00070006].vel.x=0
+obj[00070006].vel.y=0
+obj[00070006].vel.z=0
+obj[00070006].velScale=65536
+obj[00070006].rot.x=0
+obj[00070006].rot.y=201326592
+obj[00070006].rot.z=0
+obj[00070006].spin.x=0
+obj[00070006].spin.y=0
+obj[00070006].spin.z=0
+obj[00070006].prevPos.x=-42860544
+obj[00070006].prevPos.y=11534336
+obj[00070006].prevPos.z=2818048
+obj[00070006].onGround=1
+obj[00070006].height=10485760
 + obj[00060005]
 obj[00060005].type=5122
 obj[00060005].instance=2
@@ -264,6 +299,7 @@ rand.semilla=3284322888
 g.g_TickCount=31
 @ 32
 rand.semilla=3284322888
+g.g_LevelMelee=1
 g.g_TickCount=32
 @ 33
 rand.semilla=3284322888
@@ -348,6 +384,7 @@ rand.semilla=3596115925
 g.g_TickCount=59
 @ 60
 rand.semilla=3596115925
+g.g_LevelMelee=2
 g.g_TickCount=60
 @ 61
 rand.semilla=3596115925
@@ -432,6 +469,7 @@ rand.semilla=1692489080
 g.g_TickCount=87
 @ 88
 rand.semilla=1692489080
+g.g_LevelMelee=3
 g.g_TickCount=88
 @ 89
 rand.semilla=1692489080
@@ -516,6 +554,7 @@ rand.semilla=816952759
 g.g_TickCount=115
 @ 116
 rand.semilla=816952759
+g.g_LevelMelee=4
 g.g_TickCount=116
 @ 117
 rand.semilla=816952759
@@ -600,6 +639,7 @@ rand.semilla=3895810960
 g.g_TickCount=143
 @ 144
 rand.semilla=3895810960
+g.g_LevelMelee=5
 g.g_TickCount=144
 @ 145
 rand.semilla=3895810960
@@ -684,6 +724,7 @@ rand.semilla=3108742319
 g.g_TickCount=171
 @ 172
 rand.semilla=3108742319
+g.g_LevelMelee=6
 g.g_TickCount=172
 @ 173
 rand.semilla=3108742319
@@ -768,6 +809,7 @@ rand.semilla=409043954
 g.g_TickCount=199
 @ 200
 rand.semilla=409043954
+g.g_LevelMelee=7
 g.g_TickCount=200
 @ 201
 rand.semilla=409043954
@@ -852,6 +894,7 @@ rand.semilla=3993381369
 g.g_TickCount=227
 @ 228
 rand.semilla=3993381369
+g.g_LevelMelee=8
 g.g_TickCount=228
 @ 229
 rand.semilla=3993381369
@@ -936,6 +979,7 @@ rand.semilla=1475669976
 g.g_TickCount=255
 @ 256
 rand.semilla=1475669976
+g.g_LevelMelee=9
 g.g_TickCount=256
 @ 257
 rand.semilla=1475669976
@@ -1020,6 +1064,7 @@ rand.semilla=1640530793
 g.g_TickCount=283
 @ 284
 rand.semilla=1640530793
+g.g_LevelMelee=10
 g.g_TickCount=284
 @ 285
 rand.semilla=1640530793
@@ -1104,6 +1149,7 @@ rand.semilla=1729749842
 g.g_TickCount=311
 @ 312
 rand.semilla=2921178912
+g.g_LevelMelee=11
 g.g_TickCount=312
 @ 313
 rand.semilla=2921178912
@@ -1188,6 +1234,7 @@ rand.semilla=1759489555
 g.g_TickCount=339
 @ 340
 rand.semilla=1759489555
+g.g_LevelMelee=12
 g.g_TickCount=340
 @ 341
 rand.semilla=1759489555
@@ -1272,6 +1319,7 @@ rand.semilla=1533735514
 g.g_TickCount=367
 @ 368
 rand.semilla=1533735514
+g.g_LevelMelee=13
 g.g_TickCount=368
 @ 369
 rand.semilla=1533735514
@@ -1356,6 +1404,7 @@ rand.semilla=697145729
 g.g_TickCount=395
 @ 396
 rand.semilla=697145729
+g.g_LevelMelee=14
 g.g_TickCount=396
 @ 397
 rand.semilla=697145729
@@ -1440,6 +1489,7 @@ rand.semilla=555001354
 g.g_TickCount=423
 @ 424
 rand.semilla=555001354
+g.g_LevelMelee=15
 g.g_TickCount=424
 @ 425
 rand.semilla=2005546136
@@ -1524,6 +1574,7 @@ rand.semilla=713256043
 g.g_TickCount=451
 @ 452
 rand.semilla=713256043
+g.g_LevelMelee=16
 g.g_TickCount=452
 @ 453
 rand.semilla=713256043
@@ -1608,6 +1659,7 @@ rand.semilla=2378466420
 g.g_TickCount=479
 @ 480
 rand.semilla=2378466420
+g.g_LevelMelee=17
 g.g_TickCount=480
 @ 481
 rand.semilla=2378466420
@@ -1692,6 +1744,7 @@ rand.semilla=583003549
 g.g_TickCount=507
 @ 508
 rand.semilla=583003549
+g.g_LevelMelee=18
 g.g_TickCount=508
 @ 509
 rand.semilla=583003549
@@ -1776,6 +1829,7 @@ rand.semilla=2709240374
 g.g_TickCount=535
 @ 536
 rand.semilla=2709240374
+g.g_LevelMelee=19
 g.g_TickCount=536
 @ 537
 rand.semilla=2709240374
@@ -1860,6 +1914,7 @@ rand.semilla=2627500045
 g.g_TickCount=563
 @ 564
 rand.semilla=2627500045
+g.g_LevelMelee=20
 g.g_TickCount=564
 @ 565
 rand.semilla=2627500045
@@ -1944,6 +1999,7 @@ rand.semilla=2760187110
 g.g_TickCount=591
 @ 592
 rand.semilla=2760187110
+g.g_LevelMelee=21
 g.g_TickCount=592
 @ 593
 rand.semilla=4150480084
@@ -2028,6 +2084,7 @@ rand.semilla=1747193403
 g.g_TickCount=619
 @ 620
 rand.semilla=1747193403
+g.g_LevelMelee=22
 g.g_TickCount=620
 @ 621
 rand.semilla=1747193403
@@ -2112,6 +2169,7 @@ rand.semilla=902073238
 g.g_TickCount=647
 @ 648
 rand.semilla=902073238
+g.g_LevelMelee=23
 g.g_TickCount=648
 @ 649
 rand.semilla=902073238
@@ -2196,6 +2254,7 @@ rand.semilla=700121325
 g.g_TickCount=675
 @ 676
 rand.semilla=3167993577
+g.g_LevelMelee=24
 g.g_TickCount=676
 @ 677
 rand.semilla=3167993577
@@ -2280,6 +2339,7 @@ rand.semilla=3108881716
 g.g_TickCount=703
 @ 704
 rand.semilla=3108881716
+g.g_LevelMelee=25
 g.g_TickCount=704
 @ 705
 rand.semilla=3108881716
@@ -2364,6 +2424,7 @@ rand.semilla=1676024063
 g.g_TickCount=731
 @ 732
 rand.semilla=1201913109
+g.g_LevelMelee=26
 g.g_TickCount=732
 @ 733
 rand.semilla=1201913109
@@ -2448,6 +2509,7 @@ rand.semilla=3426845314
 g.g_TickCount=759
 @ 760
 rand.semilla=494981584
+g.g_LevelMelee=27
 g.g_TickCount=760
 @ 761
 rand.semilla=494981584
@@ -2532,6 +2594,7 @@ rand.semilla=4131908619
 g.g_TickCount=787
 @ 788
 rand.semilla=4131908619
+g.g_LevelMelee=28
 g.g_TickCount=788
 @ 789
 rand.semilla=4131908619
@@ -2616,6 +2679,7 @@ rand.semilla=571280104
 g.g_TickCount=815
 @ 816
 rand.semilla=571280104
+g.g_LevelMelee=29
 g.g_TickCount=816
 @ 817
 rand.semilla=571280104
@@ -2700,6 +2764,7 @@ rand.semilla=2847895613
 g.g_TickCount=843
 @ 844
 rand.semilla=2847895613
+g.g_LevelMelee=30
 g.g_TickCount=844
 @ 845
 rand.semilla=2847895613
@@ -2784,6 +2849,7 @@ rand.semilla=3979771262
 g.g_TickCount=871
 @ 872
 rand.semilla=3979771262
+g.g_LevelMelee=31
 g.g_TickCount=872
 @ 873
 rand.semilla=3979771262
@@ -2868,6 +2934,7 @@ rand.semilla=3682954967
 g.g_TickCount=899
 @ 900
 rand.semilla=877781677
+g.g_LevelMelee=32
 g.g_TickCount=900
 @ 901
 rand.semilla=877781677
@@ -2952,6 +3019,7 @@ rand.semilla=2467762066
 g.g_TickCount=927
 @ 928
 rand.semilla=2467762066
+g.g_LevelMelee=33
 g.g_TickCount=928
 @ 929
 rand.semilla=2467762066
@@ -3036,6 +3104,7 @@ rand.semilla=902518099
 g.g_TickCount=955
 @ 956
 rand.semilla=902518099
+g.g_LevelMelee=34
 g.g_TickCount=956
 @ 957
 rand.semilla=902518099
@@ -3120,6 +3189,7 @@ rand.semilla=566616678
 g.g_TickCount=983
 @ 984
 rand.semilla=566616678
+g.g_LevelMelee=35
 g.g_TickCount=984
 @ 985
 rand.semilla=566616678
@@ -3204,6 +3274,7 @@ rand.semilla=4043410875
 g.g_TickCount=1011
 @ 1012
 rand.semilla=4043410875
+g.g_LevelMelee=36
 g.g_TickCount=1012
 @ 1013
 rand.semilla=4043410875
@@ -3288,6 +3359,7 @@ rand.semilla=90163362
 g.g_TickCount=1039
 @ 1040
 rand.semilla=90163362
+g.g_LevelMelee=37
 g.g_TickCount=1040
 @ 1041
 rand.semilla=90163362
@@ -3372,6 +3444,7 @@ rand.semilla=3257793129
 g.g_TickCount=1067
 @ 1068
 rand.semilla=3257793129
+g.g_LevelMelee=38
 g.g_TickCount=1068
 @ 1069
 rand.semilla=3257793129
@@ -3456,6 +3529,7 @@ rand.semilla=1551913480
 g.g_TickCount=1095
 @ 1096
 rand.semilla=1551913480
+g.g_LevelMelee=39
 g.g_TickCount=1096
 @ 1097
 rand.semilla=1551913480
@@ -3540,6 +3614,7 @@ rand.semilla=4120937883
 g.g_TickCount=1123
 @ 1124
 rand.semilla=4120937883
+g.g_LevelMelee=40
 g.g_TickCount=1124
 @ 1125
 rand.semilla=4120937883
@@ -3624,6 +3699,7 @@ rand.semilla=904813134
 g.g_TickCount=1151
 @ 1152
 rand.semilla=904813134
+g.g_LevelMelee=41
 g.g_TickCount=1152
 @ 1153
 rand.semilla=904813134
@@ -3708,6 +3784,7 @@ rand.semilla=1441401739
 g.g_TickCount=1179
 @ 1180
 rand.semilla=1441401739
+g.g_LevelMelee=42
 g.g_TickCount=1180
 @ 1181
 rand.semilla=1441401739
@@ -3792,6 +3869,7 @@ rand.semilla=890859284
 g.g_TickCount=1207
 @ 1208
 rand.semilla=890859284
+g.g_LevelMelee=43
 g.g_TickCount=1208
 @ 1209
 rand.semilla=890859284
@@ -3876,6 +3954,7 @@ rand.semilla=475422979
 g.g_TickCount=1235
 @ 1236
 rand.semilla=475422979
+g.g_LevelMelee=44
 g.g_TickCount=1236
 @ 1237
 rand.semilla=475422979
@@ -3960,6 +4039,7 @@ rand.semilla=4258001662
 g.g_TickCount=1263
 @ 1264
 rand.semilla=3714813100
+g.g_LevelMelee=45
 g.g_TickCount=1264
 @ 1265
 rand.semilla=3714813100
@@ -4044,6 +4124,7 @@ rand.semilla=1812429809
 g.g_TickCount=1291
 @ 1292
 rand.semilla=1812429809
+g.g_LevelMelee=46
 g.g_TickCount=1292
 @ 1293
 rand.semilla=1812429809
@@ -4128,6 +4209,7 @@ rand.semilla=1415144406
 g.g_TickCount=1319
 @ 1320
 rand.semilla=1415144406
+g.g_LevelMelee=47
 g.g_TickCount=1320
 @ 1321
 rand.semilla=1415144406
@@ -4212,6 +4294,7 @@ rand.semilla=4285726105
 g.g_TickCount=1347
 @ 1348
 rand.semilla=141351509
+g.g_LevelMelee=48
 g.g_TickCount=1348
 @ 1349
 rand.semilla=141351509
@@ -4296,6 +4379,7 @@ rand.semilla=910779418
 g.g_TickCount=1375
 @ 1376
 rand.semilla=910779418
+g.g_LevelMelee=49
 g.g_TickCount=1376
 @ 1377
 rand.semilla=910779418
@@ -4380,6 +4464,7 @@ rand.semilla=1940439335
 g.g_TickCount=1403
 @ 1404
 rand.semilla=1940439335
+g.g_LevelMelee=50
 g.g_TickCount=1404
 @ 1405
 rand.semilla=1940439335
@@ -4464,6 +4549,7 @@ rand.semilla=1951598538
 g.g_TickCount=1431
 @ 1432
 rand.semilla=1951598538
+g.g_LevelMelee=51
 g.g_TickCount=1432
 @ 1433
 rand.semilla=2121124952
@@ -4548,6 +4634,7 @@ rand.semilla=1940800023
 g.g_TickCount=1459
 @ 1460
 rand.semilla=1940800023
+g.g_LevelMelee=52
 g.g_TickCount=1460
 @ 1461
 rand.semilla=1940800023
@@ -4632,6 +4719,7 @@ rand.semilla=788317730
 g.g_TickCount=1487
 @ 1488
 rand.semilla=788317730
+g.g_LevelMelee=53
 g.g_TickCount=1488
 @ 1489
 rand.semilla=788317730
@@ -4716,6 +4804,7 @@ rand.semilla=3101968293
 g.g_TickCount=1515
 @ 1516
 rand.semilla=3101968293
+g.g_LevelMelee=54
 g.g_TickCount=1516
 @ 1517
 rand.semilla=3101968293
@@ -4800,6 +4889,7 @@ rand.semilla=356973522
 g.g_TickCount=1543
 @ 1544
 rand.semilla=356973522
+g.g_LevelMelee=55
 g.g_TickCount=1544
 @ 1545
 rand.semilla=356973522
@@ -4884,6 +4974,7 @@ rand.semilla=4113523733
 g.g_TickCount=1571
 @ 1572
 rand.semilla=4113523733
+g.g_LevelMelee=56
 g.g_TickCount=1572
 @ 1573
 rand.semilla=4113523733
@@ -4968,6 +5059,7 @@ rand.semilla=105928694
 g.g_TickCount=1599
 @ 1600
 rand.semilla=105928694
+g.g_LevelMelee=57
 g.g_TickCount=1600
 @ 1601
 rand.semilla=105928694
@@ -5052,6 +5144,7 @@ rand.semilla=2839975927
 g.g_TickCount=1627
 @ 1628
 rand.semilla=2839975927
+g.g_LevelMelee=58
 g.g_TickCount=1628
 @ 1629
 rand.semilla=2839975927
@@ -5136,6 +5229,7 @@ rand.semilla=4107399316
 g.g_TickCount=1655
 @ 1656
 rand.semilla=4107399316
+g.g_LevelMelee=59
 g.g_TickCount=1656
 @ 1657
 rand.semilla=4107399316
@@ -5220,6 +5314,7 @@ rand.semilla=2188055007
 g.g_TickCount=1683
 @ 1684
 rand.semilla=2188055007
+g.g_LevelMelee=60
 g.g_TickCount=1684
 @ 1685
 rand.semilla=2188055007
@@ -5304,6 +5399,7 @@ rand.semilla=968558934
 g.g_TickCount=1711
 @ 1712
 rand.semilla=968558934
+g.g_LevelMelee=61
 g.g_TickCount=1712
 @ 1713
 rand.semilla=429696708
@@ -5388,6 +5484,7 @@ rand.semilla=4061851361
 g.g_TickCount=1739
 @ 1740
 rand.semilla=4061851361
+g.g_LevelMelee=62
 g.g_TickCount=1740
 @ 1741
 rand.semilla=4061851361
@@ -5472,6 +5569,7 @@ rand.semilla=91356638
 g.g_TickCount=1767
 @ 1768
 rand.semilla=91356638
+g.g_LevelMelee=63
 g.g_TickCount=1768
 @ 1769
 rand.semilla=91356638
@@ -5556,6 +5654,7 @@ rand.semilla=745647573
 g.g_TickCount=1795
 @ 1796
 rand.semilla=745647573
+g.g_LevelMelee=64
 g.g_TickCount=1796
 @ 1797
 rand.semilla=745647573

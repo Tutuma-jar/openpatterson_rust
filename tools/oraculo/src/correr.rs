@@ -18,10 +18,10 @@ pub fn port<R: std::io::Read + std::io::Seek>(
     let mut nivel = game::nivel::cargar_con(disco, &g.arranque.nivel, o.armas, o.personajes)?;
     let mut mundo = game::partida::crear(&nivel, &g.arranque);
     let mut esc = game::escenario::escenario(&nivel);
-    let mut v = vec![volcado::estado(&mundo)];
+    let mut v = vec![volcado::estado_con(&mundo, Some(&esc))];
     for c in &g.comandos {
         mundo.paso(&esc, c);
-        v.push(volcado::estado(&mundo));
+        v.push(volcado::estado_con(&mundo, Some(&esc)));
         game::partida::seguir(disco, &g.arranque, &mut nivel, &mut esc, &mut mundo)?;
     }
     Ok(v)
@@ -97,6 +97,9 @@ pub fn nativo(
         .arg(&s.entrada)
         .arg("--traza")
         .arg(&s.traza)
+        // La traza tras el trabajo de fondo de `Frame_Sync` (mensajes de guion y cola de aparición), como el port,
+        // que lo hace dentro del paso (`tools/nativo/FORMATO.md`).
+        .arg("--traza-tras-espera")
         .arg("--llamadas")
         .arg(&s.llamadas)
         .arg("--cobertura")

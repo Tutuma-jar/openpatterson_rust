@@ -10,3 +10,8 @@ primera diferencia: paso 1 rand.semilla: nativo 58176131 port 104486194
   obj(1402).prevPos.z: desde el paso 5 (1787 pasos): paso 5 obj[00040003].prevPos.z: nativo 27590656 port 27656192
   obj(1402).rot.y: desde el paso 1 (1268 pasos): paso 1 obj[00040003].rot.y: nativo 134217728 port 121634816
   rand.semilla: desde el paso 1 (1761 pasos): paso 1 rand.semilla: nativo 58176131 port 104486194
+comparador P
+1799 pasos; sonidos: 1637 iguales; 139 pedidos en el nativo, 138 en el port
+primera diferencia de sonidos: paso 156
+  solo port: banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
+nativo (sin pareja en el port): ot F4:28768 FT4:3610 GT3:1953230 MODO:1798 TILE:3596; 2D 0; encendidos de la SPU 140

@@ -1,6 +1,12 @@
 # traza del nativo v1 mision=6 nivel=3 dificultad=1 semilla=1
 @ 1
 rand.semilla=58176131
+g.g_LevelShots=0
+g.g_LevelHits=0
+g.g_LevelHitsTaken=0
+g.g_LevelMelee=0
+g.g_LevelKills=0
+g.g_LevelPropsBroken=0
 g.g_TickCount=1
 + jugador.obj
 jugador.obj.maxHealth=8388608
@@ -1555,6 +1561,7 @@ obj[00040003].prevPos.x=715522048
 obj[00040003].prevPos.z=68288512
 @ 196
 rand.semilla=3429444377
+g.g_LevelMelee=1
 g.g_TickCount=196
 obj[00040003].pos.x=715390976
 obj[00040003].pos.z=67633152
@@ -1780,6 +1787,7 @@ obj[00040003].prevPos.x=713490432
 obj[00040003].prevPos.z=55050240
 @ 228
 rand.semilla=1692489080
+g.g_LevelMelee=2
 g.g_TickCount=228
 obj[00040003].pos.x=713359360
 obj[00040003].pos.z=54132736
@@ -2003,6 +2011,7 @@ obj[00040003].prevPos.x=711458816
 obj[00040003].prevPos.z=40828928
 @ 260
 rand.semilla=1608365197
+g.g_LevelMelee=3
 g.g_TickCount=260
 obj[00040003].pos.x=711327744
 obj[00040003].pos.z=39845888
@@ -2226,6 +2235,7 @@ obj[00040003].prevPos.x=709427200
 obj[00040003].prevPos.z=26542080
 @ 292
 rand.semilla=3993381369
+g.g_LevelMelee=4
 g.g_TickCount=292
 obj[00040003].pos.x=709296128
 obj[00040003].pos.z=25624576
@@ -2441,6 +2451,7 @@ obj[00040003].pos.z=11796480
 obj[00040003].prevPos.z=12255232
 @ 324
 rand.semilla=2994654626
+g.g_LevelMelee=5
 g.g_TickCount=324
 obj[00040003].pos.z=11337728
 obj[00040003].prevPos.z=11796480
@@ -2602,6 +2613,7 @@ obj[00040003].pos.z=-2490368
 obj[00040003].prevPos.z=-2031616
 @ 356
 rand.semilla=1217996431
+g.g_LevelMelee=6
 g.g_TickCount=356
 obj[00040003].pos.z=-2949120
 obj[00040003].prevPos.z=-2490368
@@ -2765,6 +2777,7 @@ obj[00040003].pos.z=-17235968
 obj[00040003].prevPos.z=-16777216
 @ 388
 rand.semilla=1729749842
+g.g_LevelMelee=7
 g.g_TickCount=388
 obj[00040003].prevPos.z=-17235968
 @ 389
@@ -2926,6 +2939,7 @@ obj[00040003].pos.z=-31522816
 obj[00040003].prevPos.z=-31064064
 @ 420
 rand.semilla=809667242
+g.g_LevelMelee=8
 g.g_TickCount=420
 obj[00040003].pos.z=-31981568
 obj[00040003].prevPos.z=-31522816
@@ -3086,6 +3100,7 @@ obj[00040003].pos.z=-45809664
 obj[00040003].prevPos.z=-45350912
 @ 452
 rand.semilla=1713452621
+g.g_LevelMelee=9
 g.g_TickCount=452
 obj[00040003].pos.z=-46268416
 obj[00040003].prevPos.y=35192832
@@ -3249,6 +3264,7 @@ obj[00040003].pos.z=-60096512
 obj[00040003].prevPos.z=-59637760
 @ 484
 rand.semilla=1533735514
+g.g_LevelMelee=10
 g.g_TickCount=484
 obj[00040003].pos.z=-60555264
 obj[00040003].prevPos.z=-60096512
@@ -3407,6 +3423,7 @@ obj[00040003].pos.z=-74317824
 obj[00040003].prevPos.z=-73859072
 @ 516
 rand.semilla=2027514900
+g.g_LevelMelee=11
 g.g_TickCount=516
 obj[00040003].pos.z=-74776576
 obj[00040003].prevPos.z=-74317824
@@ -3565,6 +3582,7 @@ obj[00040003].pos.z=-89260032
 obj[00040003].prevPos.z=-88735744
 @ 548
 rand.semilla=1416820665
+g.g_LevelMelee=12
 g.g_TickCount=548
 obj[00040003].pos.z=-89784320
 obj[00040003].prevPos.z=-89260032
@@ -3761,6 +3779,7 @@ obj[00040003].prevPos.x=708837376
 obj[00040003].prevPos.z=-104792064
 @ 580
 rand.semilla=3908501168
+g.g_LevelMelee=13
 g.g_TickCount=580
 obj[00040003].pos.x=708968448
 obj[00040003].pos.z=-105840640
@@ -3956,6 +3975,7 @@ rand.semilla=2848809862
 g.g_TickCount=611
 @ 612
 rand.semilla=2378466420
+g.g_LevelMelee=14
 g.g_TickCount=612
 @ 613
 rand.semilla=2378466420
@@ -4061,6 +4081,7 @@ obj[00040003].rot.y=97124352
 obj[00040003].prevPos.x=710279168
 @ 644
 rand.semilla=1652135231
+g.g_LevelMelee=15
 g.g_TickCount=644
 obj[00040003].pos.x=710213632
 obj[00040003].rot.y=91029504
@@ -4254,6 +4275,7 @@ obj[00040003].prevPos.x=708837376
 obj[00040003].prevPos.z=-117440512
 @ 676
 rand.semilla=2709240374
+g.g_LevelMelee=16
 g.g_TickCount=676
 @ 677
 rand.semilla=2709240374
@@ -4394,6 +4416,7 @@ obj[00040003].pos.z=-108658688
 obj[00040003].prevPos.z=-109117440
 @ 708
 rand.semilla=1747424528
+g.g_LevelMelee=17
 g.g_TickCount=708
 obj[00040003].pos.z=-108199936
 obj[00040003].prevPos.z=-108658688
@@ -4552,6 +4575,7 @@ obj[00040003].pos.z=-94371840
 obj[00040003].prevPos.z=-94830592
 @ 740
 rand.semilla=2836888651
+g.g_LevelMelee=18
 g.g_TickCount=740
 obj[00040003].pos.z=-93913088
 obj[00040003].prevPos.z=-94371840
@@ -4713,6 +4737,7 @@ obj[00040003].pos.z=-80084992
 obj[00040003].prevPos.z=-80543744
 @ 772
 rand.semilla=1307976050
+g.g_LevelMelee=19
 g.g_TickCount=772
 obj[00040003].pos.z=-79626240
 obj[00040003].prevPos.z=-80084992
@@ -4876,6 +4901,7 @@ obj[00040003].pos.z=-65339392
 obj[00040003].prevPos.z=-65798144
 @ 804
 rand.semilla=1813144128
+g.g_LevelMelee=20
 g.g_TickCount=804
 obj[00040003].pos.z=-64880640
 obj[00040003].prevPos.z=-65339392
@@ -5035,6 +5061,7 @@ obj[00040003].pos.z=-52035584
 obj[00040003].prevPos.z=-52428800
 @ 836
 rand.semilla=4069223089
+g.g_LevelMelee=21
 g.g_TickCount=836
 obj[00040003].pos.z=-51642368
 obj[00040003].prevPos.z=-52035584
@@ -5193,6 +5220,7 @@ obj[00040003].pos.z=-39780352
 obj[00040003].prevPos.z=-40173568
 @ 868
 rand.semilla=2738211618
+g.g_LevelMelee=22
 g.g_TickCount=868
 obj[00040003].pos.z=-39387136
 obj[00040003].prevPos.z=-39780352
@@ -5354,6 +5382,7 @@ obj[00040003].pos.z=-27525120
 obj[00040003].prevPos.z=-27983872
 @ 900
 rand.semilla=1382743901
+g.g_LevelMelee=23
 g.g_TickCount=900
 obj[00040003].pos.z=-27131904
 obj[00040003].prevPos.z=-27525120
@@ -5512,6 +5541,7 @@ obj[00040003].pos.z=-15335424
 obj[00040003].prevPos.z=-15728640
 @ 932
 rand.semilla=1192052251
+g.g_LevelMelee=24
 g.g_TickCount=932
 obj[00040003].pos.z=-14942208
 obj[00040003].prevPos.z=-15335424
@@ -5673,6 +5703,7 @@ obj[00040003].pos.z=-3080192
 obj[00040003].prevPos.z=-3473408
 @ 964
 rand.semilla=2542199652
+g.g_LevelMelee=25
 g.g_TickCount=964
 obj[00040003].pos.z=-2686976
 obj[00040003].prevPos.z=-3080192
@@ -5834,6 +5865,7 @@ obj[00040003].pos.z=9175040
 obj[00040003].prevPos.z=8781824
 @ 996
 rand.semilla=2709994983
+g.g_LevelMelee=26
 g.g_TickCount=996
 obj[00040003].pos.z=9568256
 obj[00040003].prevPos.z=9175040
@@ -5994,6 +6026,7 @@ obj[00040003].pos.z=21823488
 obj[00040003].prevPos.z=21430272
 @ 1028
 rand.semilla=3979771262
+g.g_LevelMelee=27
 g.g_TickCount=1028
 obj[00040003].prevPos.z=21823488
 @ 1029
@@ -6155,6 +6188,7 @@ obj[00040003].pos.z=34078720
 obj[00040003].prevPos.z=33685504
 @ 1060
 rand.semilla=3003973144
+g.g_LevelMelee=28
 g.g_TickCount=1060
 obj[00040003].pos.z=34471936
 obj[00040003].prevPos.z=34078720
@@ -6316,6 +6350,7 @@ obj[00040003].pos.z=46333952
 obj[00040003].prevPos.z=45940736
 @ 1092
 rand.semilla=3715719631
+g.g_LevelMelee=29
 g.g_TickCount=1092
 obj[00040003].pos.z=46727168
 obj[00040003].prevPos.z=46333952
@@ -6477,6 +6512,7 @@ obj[00040003].pos.z=59768832
 obj[00040003].prevPos.z=59310080
 @ 1124
 rand.semilla=621974238
+g.g_LevelMelee=30
 g.g_TickCount=1124
 obj[00040003].pos.z=60227584
 obj[00040003].prevPos.z=59768832
@@ -6637,6 +6673,7 @@ obj[00040003].pos.z=71761920
 obj[00040003].prevPos.z=71499776
 @ 1156
 rand.semilla=1487994602
+g.g_LevelMelee=31
 g.g_TickCount=1156
 obj[00040003].pos.z=72024064
 obj[00040003].prevPos.z=71761920
@@ -6766,6 +6803,7 @@ obj[00040003].rot.y=219283456
 obj[00040003].prevPos.z=71958528
 @ 1188
 rand.semilla=3483253585
+g.g_LevelMelee=32
 g.g_TickCount=1188
 obj[00040003].pos.z=71761920
 obj[00040003].rot.y=213188608
@@ -6898,6 +6936,7 @@ rand.semilla=3972320912
 g.g_TickCount=1219
 @ 1220
 rand.semilla=3972320912
+g.g_LevelMelee=33
 g.g_TickCount=1220
 @ 1221
 rand.semilla=3972320912
@@ -7051,6 +7090,7 @@ obj[00040003].pos.z=60489728
 obj[00040003].prevPos.z=60948480
 @ 1252
 rand.semilla=3914351548
+g.g_LevelMelee=34
 g.g_TickCount=1252
 obj[00040003].pos.z=60030976
 obj[00040003].prevPos.z=60489728
@@ -7212,6 +7252,7 @@ obj[00040003].pos.z=46202880
 obj[00040003].prevPos.z=46661632
 @ 1284
 rand.semilla=1711153661
+g.g_LevelMelee=35
 g.g_TickCount=1284
 obj[00040003].pos.z=45744128
 obj[00040003].prevPos.z=46202880
@@ -7373,6 +7414,7 @@ obj[00040003].pos.z=31916032
 obj[00040003].prevPos.z=32374784
 @ 1316
 rand.semilla=3310500426
+g.g_LevelMelee=36
 g.g_TickCount=1316
 obj[00040003].pos.z=31457280
 obj[00040003].prevPos.z=31916032
@@ -7534,6 +7576,7 @@ obj[00040003].pos.z=17629184
 obj[00040003].prevPos.z=18087936
 @ 1348
 rand.semilla=4264385451
+g.g_LevelMelee=37
 g.g_TickCount=1348
 obj[00040003].pos.z=17170432
 obj[00040003].prevPos.z=17629184
@@ -7697,6 +7740,7 @@ obj[00040003].pos.z=2883584
 obj[00040003].prevPos.z=3342336
 @ 1380
 rand.semilla=1474561927
+g.g_LevelMelee=38
 g.g_TickCount=1380
 obj[00040003].pos.z=2424832
 obj[00040003].prevPos.z=2883584
@@ -7855,6 +7899,7 @@ obj[00040003].pos.z=-11403264
 obj[00040003].prevPos.z=-10944512
 @ 1412
 rand.semilla=3389348384
+g.g_LevelMelee=39
 g.g_TickCount=1412
 obj[00040003].pos.z=-11862016
 obj[00040003].prevPos.z=-11403264
@@ -8016,6 +8061,7 @@ obj[00040003].pos.z=-25690112
 obj[00040003].prevPos.z=-25231360
 @ 1444
 rand.semilla=4143975699
+g.g_LevelMelee=40
 g.g_TickCount=1444
 obj[00040003].pos.z=-26148864
 obj[00040003].prevPos.z=-25690112
@@ -8177,6 +8223,7 @@ obj[00040003].pos.z=-39976960
 obj[00040003].prevPos.z=-39452672
 @ 1476
 rand.semilla=1758946598
+g.g_LevelMelee=41
 g.g_TickCount=1476
 obj[00040003].pos.z=-40435712
 obj[00040003].prevPos.z=-39976960
@@ -8335,6 +8382,7 @@ obj[00040003].pos.z=-54198272
 obj[00040003].prevPos.z=-53739520
 @ 1508
 rand.semilla=766011520
+g.g_LevelMelee=42
 g.g_TickCount=1508
 obj[00040003].pos.z=-54657024
 obj[00040003].prevPos.z=-54198272
@@ -8496,6 +8544,7 @@ obj[00040003].pos.z=-69009408
 obj[00040003].prevPos.z=-68485120
 @ 1540
 rand.semilla=2226093429
+g.g_LevelMelee=43
 g.g_TickCount=1540
 obj[00040003].pos.z=-69533696
 obj[00040003].prevPos.z=-69009408
@@ -8657,6 +8706,7 @@ obj[00040003].pos.z=-85065728
 obj[00040003].prevPos.z=-84541440
 @ 1572
 rand.semilla=1696792762
+g.g_LevelMelee=44
 g.g_TickCount=1572
 obj[00040003].pos.z=-85590016
 obj[00040003].prevPos.z=-85065728
@@ -8815,6 +8865,7 @@ obj[00040003].pos.z=-100401152
 obj[00040003].prevPos.z=-99942400
 @ 1604
 rand.semilla=3616703699
+g.g_LevelMelee=45
 g.g_TickCount=1604
 obj[00040003].pos.z=-100859904
 obj[00040003].prevPos.z=-100401152
@@ -8976,6 +9027,7 @@ obj[00040003].rot.y=120586240
 obj[00040003].prevPos.z=-114229248
 @ 1636
 rand.semilla=1586079718
+g.g_LevelMelee=46
 g.g_TickCount=1636
 obj[00040003].prevPos.z=-114688000
 @ 1637
@@ -9117,6 +9169,7 @@ rand.semilla=2431829373
 g.g_TickCount=1667
 @ 1668
 rand.semilla=2431829373
+g.g_LevelMelee=47
 g.g_TickCount=1668
 @ 1669
 rand.semilla=2431829373
@@ -9284,6 +9337,7 @@ obj[00040003].prevPos.x=708640768
 obj[00040003].prevPos.z=-118489088
 @ 1700
 rand.semilla=603327803
+g.g_LevelMelee=48
 g.g_TickCount=1700
 obj[00040003].pos.x=708575232
 obj[00040003].pos.z=-118620160
@@ -9434,6 +9488,7 @@ obj[00040003].pos.z=-117506048
 obj[00040003].prevPos.z=-117768192
 @ 1732
 rand.semilla=2903703985
+g.g_LevelMelee=49
 g.g_TickCount=1732
 obj[00040003].pos.z=-117243904
 obj[00040003].prevPos.z=-117506048
@@ -9592,6 +9647,7 @@ obj[00040003].pos.z=-105512960
 obj[00040003].prevPos.z=-105906176
 @ 1764
 rand.semilla=2827575708
+g.g_LevelMelee=50
 g.g_TickCount=1764
 obj[00040003].pos.z=-105119744
 obj[00040003].prevPos.z=-105512960
@@ -9750,6 +9806,7 @@ obj[00040003].pos.z=-93257728
 obj[00040003].prevPos.z=-93650944
 @ 1796
 rand.semilla=3244607069
+g.g_LevelMelee=51
 g.g_TickCount=1796
 obj[00040003].pos.z=-92864512
 obj[00040003].prevPos.z=-93257728

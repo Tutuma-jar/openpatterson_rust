@@ -10,6 +10,8 @@
 //! - [`vectores`] y [`adaptador`]: los vectores por función del nativo y los adaptadores que montan
 //!   con ellos el estado del port para las pruebas V de las tandas.
 //! - [`nivel`]: el nivel del port como misión y nivel del nativo.
+//! - [`presentacion`]: el comparador P, los sonidos pedidos por paso (y el resumen de la tabla de ordenación y de
+//!   la SPU del nativo).
 //! - [`shell`]: la shell del port frente al volcado de `nativo_shell`, estado de los menús por fotograma.
 //!
 //! Solo escritorio: en wasm32 la crate compila vacía.
@@ -22,6 +24,7 @@ pub mod correr;
 pub mod entrada;
 pub mod llamadas;
 pub mod nivel;
+pub mod presentacion;
 pub mod shell;
 pub mod traza;
 pub mod vectores;

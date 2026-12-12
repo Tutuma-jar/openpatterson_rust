@@ -226,7 +226,21 @@ fn oraculo(args: &[String]) -> Result<Resultado, String> {
             let g = leer(path)?;
             let port = oraculo::correr::port(&mut disco, &g)?;
             let inf = oraculo::comparar::comparar(&texto, &port)?;
-            (inf.texto(), inf.primera.map(|d| d.to_string()))
+            let mut t = inf.texto();
+            // El comparador P, si hay presentación del nativo (`X.presentacion`): los sonidos pedidos.
+            let pres = path.with_extension("presentacion");
+            if pres.exists() {
+                let n = std::fs::read_to_string(&pres)
+                    .map_err(|e| format!("{}: {e}", pres.display()))?;
+                let n = oraculo::presentacion::leer(&n)?;
+                let p = oraculo::presentacion::port(&mut disco, &g)?;
+                t.push_str(
+                    "comparador P
+",
+                );
+                t.push_str(&oraculo::presentacion::comparar(&n, &p).texto());
+            }
+            (t, inf.primera.map(|d| d.to_string()))
         };
         if primera.is_none() {
             iguales_al_nativo += 1;

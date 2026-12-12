@@ -1,8 +1,9 @@
 //! Tanda T1 (M13): las funciones de punto fijo y de libgte del port frente a los vectores del nativo del
 //! decomp (`tools/nativo --vectores`), una prueba por función.
 //!
-//! Los vectores no están en el repo: se leen de `ORACULO_VECTORES` (la carpeta `oraculo_moh\vectores`, con una
-//! subcarpeta por corrida, y en cada una los `<función>.txt` directamente o en `vectores/`). Sin la variable, o
+//! Los vectores no están en el repo: se leen de `ORACULO_VECTORES` (la carpeta `oraculo_moh\vectores_t1`, con una
+//! subcarpeta por corrida, y en cada una los `<función>.txt` directamente o en `vectores/`; su `LEEME.md` dice de
+//! dónde salen y por qué no valen los de N2 para las `static inline`). Sin la variable, o
 //! sin la función en ninguna corrida, la prueba se salta con un aviso. Las de libgte que usan la tabla de
 //! `ratan2` del SLUS necesitan además `OPENPATTERSON_DISC`.
 

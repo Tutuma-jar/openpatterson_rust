@@ -7,7 +7,8 @@ nativo del decomp (`tools/nativo`) y se pueda comparar con el port paso a paso.
 | Archivo | Qué es |
 |---|---|
 | `X.opgrab` | La grabación del port (`replay generar ... --mando 1`). |
-| `X.nativo` | La traza del nativo con esa entrada, filtrada (`oraculo filtrar`): solo números, solo los campos que vuelca el port (`g.g_TickCount`, `rand.semilla`, `jugador.obj` y `obj[H]` de soldados y perros). Ningún dato del juego. |
+| `X.nativo` | La traza del nativo con esa entrada, tomada a la salida de `Frame_Sync` (`--traza-tras-espera`, desde N3), filtrada (`oraculo filtrar`): solo números, solo los campos que vuelca el port (`g.g_TickCount`, `rand.semilla`, las estadísticas `g_Level*`, `jugador.obj` y `obj[H]` de soldados, perros, proyectiles, recogibles, explosiones y objetos del escenario). Ningún dato del juego. |
+| `X.presentacion` | La presentación del nativo (`--presentacion`, `oraculo filtrar-presentacion`): por paso, el resumen de la tabla de ordenación, los encendidos de la SPU y cada `Sound_Play`. `replay oraculo` compara los sonidos con los del port (comparador P) y lo añade al `.estado`. |
 | `X.estado` | Lo que da hoy `replay oraculo` para ese escenario (primera diferencia, primera de cada campo, objetos sin pareja). Se compara en cada pasada: si cambia, `replay oraculo` sale con 1. |
 | `shell_X.nativo` | El volcado de `nativo_shell` con la entrada `shell_X.entrada`, filtrado (`oraculo filtrar-shell`): por fotograma de la shell, pantalla y elemento elegido como FNV-1a de su nombre, opción, misión y nivel que se lanzan, `g_ShellDone` y los botones que leyó el juego. Sin `.opgrab`: el port repite esos botones (`oraculo::shell`). |
 | `shell_X.entrada` | La entrada de `nativo_shell` (por fotogramas, `tools/nativo/src/entrada.rs`). |
@@ -28,6 +29,8 @@ con el que se compiló `tools/nativo`, u `ORACULO_NATIVO` la ruta al ejecutable)
 replay generar grabaciones/oraculo/nivel_1_1.opgrab --nivel 1_1 --pasos 1800 --semilla 1 --piloto <imagen.cue> --mando 1
 oraculo nativo <imagen.cue> grabaciones/oraculo/nivel_1_1.opgrab <carpeta fuera del repo>
 oraculo filtrar <carpeta>/nivel_1_1.traza.txt grabaciones/oraculo/nivel_1_1.nativo
+oraculo nativo <imagen.cue> grabaciones/oraculo/nivel_1_1.opgrab <carpeta> --presentacion 1
+oraculo filtrar-presentacion <carpeta>/nivel_1_1.presentacion.txt grabaciones/oraculo/nivel_1_1.presentacion
 replay oraculo <imagen.cue> --actualizar 1
 ```
 

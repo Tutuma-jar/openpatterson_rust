@@ -5,6 +5,7 @@ primera diferencia: paso 1 rand.semilla: nativo 1608365197 port 4252610049
   jugador.obj.pos.x: desde el paso 658 (1143 pasos): paso 658 jugador.obj.pos.x: nativo 16584351 port 16518815
   jugador.obj.pos.z: desde el paso 658 (1143 pasos): paso 658 jugador.obj.pos.z: nativo 83788574 port 83919646
   jugador.obj.rot.y: desde el paso 492 (472 pasos): paso 492 jugador.obj.rot.y: nativo -1507328 port 266928128
+  obj(0065).pos.y: desde el paso 1 (1799 pasos): paso 1 obj[00040003].pos.y: nativo 14548992 port 17891328
   obj(1402).floorY: desde el paso 228 (64 pasos): paso 228 obj[00080006].floorY: nativo 17825792 port 17760256
   obj(1402).pos.x: desde el paso 121 (1449 pasos): paso 121 obj[00080006].pos.x: nativo 77529088 port 77594624
   obj(1402).pos.y: desde el paso 228 (64 pasos): paso 228 obj[00080006].pos.y: nativo 17825792 port 17760256
@@ -14,5 +15,13 @@ primera diferencia: paso 1 rand.semilla: nativo 1608365197 port 4252610049
   obj(1402).prevPos.z: desde el paso 368 (1422 pasos): paso 368 obj[00080006].prevPos.z: nativo 148832256 port 148897792
   obj(1402).rot.y: desde el paso 417 (1253 pasos): paso 417 obj[00080006].rot.y: nativo 136445952 port -134152192
   objetos de tipo 1402: desde el paso 21 (1 pasos): paso 21 objetos de tipo 1402: nativo 0 port 1
+  objetos de tipo 1770: desde el paso 21 (1 pasos): paso 21 objetos de tipo 1770: nativo 0 port 2
   rand.semilla: desde el paso 1 (1799 pasos): paso 1 rand.semilla: nativo 1608365197 port 4252610049
   sin pareja port obj[port:1402:0]: desde el paso 21 (1 pasos)
+  sin pareja port obj[port:1770:0]: desde el paso 21 (1 pasos)
+  sin pareja port obj[port:1770:1]: desde el paso 21 (1 pasos)
+comparador P
+1799 pasos; sonidos: 1644 iguales; 92 pedidos en el nativo, 90 en el port
+primera diferencia de sonidos: paso 135
+  solo nativo: banco=0 muestra=15 vol=26214 vol_azar=0 tono=52428 tono_azar=13107 bucle=0 alcance=0 banderas=0
+nativo (sin pareja en el port): ot F4:28768 FT4:3610 G4:14384 GT3:687690 MODO:1798 TILE1:20476; 2D 0; encendidos de la SPU 93
