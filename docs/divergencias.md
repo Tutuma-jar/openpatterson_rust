@@ -384,7 +384,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   Con los guiones del disco no pasa.
 - **El azar de la shell** (los sonidos de ambiente del título y sus esperas, las frases de las
   evaluaciones y la foto de la zona más acertada, `Eval_ShowGunEval`) sale de un generador propio de la
-  shell con semilla fija, no del `rand()` de la libc; solo cambia qué sonido, espera o frase toca.
+  shell con semilla fija, no del `rand()` común de la libc, que el original siembra con `g_TitleCount`
+  en `Shell_Init` y que sigue corriendo en los niveles; solo cambia qué sonido, espera, frase o foto
+  toca.
 - **La cifra suelta de las estadísticas**: el elemento de las cifras (`m_eval_dummy_numbers`) se deja
   a la vista como en el código del original (nadie lo oculta, es el elegido y con el estilo 8 se ve su
   «0» en (16, 99), sobre el borde de la carpeta). Está comprobado en el código, no con una captura del
@@ -528,6 +530,9 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   azar entonces. Con varios jugadores, cada uno tiene la suya.
 - Salir desde la pausa sin la shell (con `nivel`, `reproducir` o `video`) vuelve a empezar el nivel de
   la sesión; con la shell se vuelve al título, como en el original.
+- Sin la shell (con `nivel`, `reproducir` o en red), al ganar un nivel se pasa directamente al
+  siguiente de la campaña, también al acabar una misión: sin informe, vídeo de la misión ni
+  evaluación. Con la shell, tras la pantalla de fin se vuelve a ella, como en el original.
 - Los efectos de los disparos: hay trazadoras, fogonazos, chispas, el polvo de los impactos en los
   soldados, el fuego y el humo de las explosiones (con un generador aparte del de la simulación), las
   marcas de bala con su imagen, encajadas en el triángulo como en `Decal_SetQuad`, y la luz dinámica
@@ -542,8 +547,12 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   explosiones, de los efectos de los guiones y de los impactos de las balas en el escenario y en los
   objetos que tapan la vista, sin gastar números de la partida.
 - De los programas de animación de los objetos del escenario corren los sonidos, los mensajes, el giro
-  y la velocidad (órdenes 4 y 34–37, que mueven las puertas y su caja); los que tienen esqueleto o
-  poses de vértices se dibujan en su pose inicial. Las órdenes de luces se saltan por su longitud, sin efecto.
+  y la velocidad (órdenes 4 y 34–37, que mueven las puertas y su caja); los que tienen poses de
+  vértices se dibujan en su pose inicial, y los que tienen esqueleto (ninguno en los 24 niveles de la
+  campaña), con la pose de su programa pero girados solo en la guiñada. Las órdenes de luces se saltan
+  por su longitud, sin efecto. En un nivel sin guiones, que solo abre el visor, todo se crea al
+  empezar, y los objetos con esqueleto sin programa (y los enemigos sin programa) repiten una animación
+  (la tecla M y `--animacion` la cambian).
 - Las animaciones de textura de los compartimentos (`TexAnim_Step`, `TexAnim_SetFrame`; los cristales
   rotos) avanzan en todos los compartimentos a la vez: el original solo mueve las de los cuatro
   cargados, y al recargar uno recupera el fotograma guardado de las de id menor que 99 y vuelve al 0
