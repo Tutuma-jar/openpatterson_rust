@@ -182,16 +182,19 @@ fn inl_rand() {
 }
 
 /// La matriz de un objeto (`Obj_UpdateMatrix`: `RotMatrixYXZ` de `rot >> 16`, `TransMatrix` y `ScaleMatrix`):
-/// el giro es `rot_yxz` del port. Se comparan las llamadas con escala 1 (`ScaleMatrix` por 4096 no cambia nada).
+/// el giro es `rot_yxz` del port y la traslación la posición. Solo se comparan las llamadas con escala 1
+/// (`ScaleMatrix` por 4096 no cambia nada): el port no tiene escala de objetos (divergencia «Sin escala de
+/// objetos»), y las demás se cuentan aparte.
 #[test]
 fn obj_update_matrix() {
-    let mut n = 0;
+    let (mut n, mut escaladas) = (0, 0);
     for (corrida, v) in vectores("Obj_UpdateMatrix") {
         for l in &v.llamadas {
             let antes = l.campos_antes("obj");
             let despues = l.campos_despues("obj");
             let esc = ["scale.x", "scale.y", "scale.z"].map(|c| antes.get(c).unwrap_or(0));
             if esc != [0x1_0000; 3] {
+                escaladas += 1;
                 continue;
             }
             let rot = ["rot.x", "rot.y", "rot.z"].map(|c| (antes.get(c).unwrap() as i32) >> 16);
@@ -214,7 +217,40 @@ fn obj_update_matrix() {
             n += 1;
         }
     }
-    eprintln!("Obj_UpdateMatrix: {n} llamadas con escala 1 iguales");
+    eprintln!(
+        "Obj_UpdateMatrix: {n} llamadas con escala 1 iguales, {escaladas} con otra escala sin comparar"
+    );
+}
+
+/// La matriz de solo giro de un objeto (`Obj_RotMatrix`: `RotMatrixYXZ` de `rot >> 16` y `TransMatrix` a
+/// 0), con sus propios vectores: la matriz `m` que deja, frente a `rot_yxz` del port y traslación 0.
+#[test]
+fn obj_rot_matrix() {
+    let mut n = 0;
+    for (corrida, v) in vectores("Obj_RotMatrix") {
+        for l in &v.llamadas {
+            let obj = l.campos_antes("obj");
+            let rot = ["rot.x", "rot.y", "rot.z"].map(|c| (obj.get(c).unwrap() as i32) >> 16);
+            // Sin `despues`, la matriz no cambió (ya tenía el resultado).
+            let m = l
+                .bytes_despues
+                .get("m")
+                .map_or_else(|| bytes(l, "m", false), Vec::as_slice);
+            let nativo: [[i16; 3]; 3] = std::array::from_fn(|r| sv(m, 6 * r));
+            let t: [i32; 3] = std::array::from_fn(|k| {
+                i32::from_le_bytes(m[20 + 4 * k..24 + 4 * k].try_into().unwrap())
+            });
+            let port = sim::gte::rot_yxz(rot).map(|f| f.map(|x| x as i16));
+            assert_eq!(
+                (port, [0; 3]),
+                (nativo, t),
+                "{corrida} Obj_RotMatrix rot {rot:?} llamada {}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    eprintln!("Obj_RotMatrix: {n} llamadas iguales");
 }
 
 /// Compara una función de `inlines.h` con argumentos enteros con nombre y una vuelta.
