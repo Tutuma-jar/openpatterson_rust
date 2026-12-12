@@ -2884,11 +2884,13 @@ fn radio_del_otro_jugador_en_la_mira() {
                     .unwrap();
                 let otro = 1 - k;
                 let ahora = mundo.esferas_jugadores()[k].unwrap();
-                let s = if k < otro { antes[k].unwrap() } else { ahora };
+                // El candidato del jugador `k`, con su posición de antes o de después del paso; se compara
+                // su radio, que es lo que tiene dato del nativo (las posiciones difieren desde el paso 1).
+                let posiciones = [antes[k].unwrap().pos, ahora.pos];
                 let cand = mundo
                     .candidatos_mira(&esc, otro, &antes)
                     .into_iter()
-                    .find(|c| c.caja.is_none() && c.pos == s.pos)
+                    .find(|c| c.caja.is_none() && posiciones.contains(&c.pos))
                     .unwrap_or_else(|| {
                         panic!(
                             "{corrida} paso {}: el jugador {k} no es candidato de la mira",
