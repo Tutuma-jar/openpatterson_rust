@@ -18,6 +18,7 @@ pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.first().map(String::as_str) {
         Some("todas") => todas(&args[1..]),
+        Some("oraculo") => oraculo(&args[1..]),
         Some("generar") => generar(&args[1..]).map(|()| Resultado::Igual),
         Some(_) => una(&args),
         None => Err(USO.into()),
@@ -35,8 +36,9 @@ pub fn main() -> ExitCode {
 const USO: &str = "uso:
   replay <imagen> <grabación.opgrab> [--traza salida.txt] [--comparar esperada.txt]
   replay todas <imagen> <carpeta>
+  replay oraculo <imagen> [carpeta] [--actualizar 1]
   replay generar <salida.opgrab> [--nivel 1_1] [--pasos 900] [--semilla 1] [--jugadores 1] [--municion 1]
-                 [--limite 0-7] [--armas 0-4] [--soltar 1] [--piloto <imagen>]";
+                 [--limite 0-7] [--armas 0-4] [--soltar 1] [--piloto <imagen>] [--mando 1]";
 
 /// Las opciones de la partida entre jugadores: `--limite` (la opción de límites de la shell),
 /// `--armas` (el juego de armas) y `--soltar` (el truco de los potenciadores que suelta un jugador).
@@ -179,6 +181,88 @@ fn todas(args: &[String]) -> Result<Resultado, String> {
     })
 }
 
+/// `replay oraculo`: cada `X.opgrab` de la carpeta (`grabaciones/oraculo`) con su traza del nativo
+/// `X.nativo` se reproduce en el port y se compara con ella paso a paso (`oraculo::comparar`). El
+/// resultado (la primera diferencia de cada campo) se compara con el guardado en `X.estado`: si
+/// cambia, la grabación cuenta como distinta, para que se vea tanto lo que se arregla como lo que se
+/// estropea. Sin `X.estado`, o con `--actualizar 1`, lo escribe.
+fn oraculo(args: &[String]) -> Result<Resultado, String> {
+    let (sueltos, opciones) = partir(args)?;
+    let (imagen, carpeta) = match sueltos.as_slice() {
+        [i] => (*i, "grabaciones/oraculo"),
+        [i, c] => (*i, *c),
+        _ => return Err(USO.into()),
+    };
+    let actualizar = opcion(&opciones, "actualizar").is_some_and(|v| v != "0");
+    let mut disco = abrir(imagen)?;
+    let mut grabaciones: Vec<PathBuf> = std::fs::read_dir(carpeta)
+        .map_err(|e| format!("{carpeta}: {e}"))?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| {
+            p.extension().is_some_and(|x| x == "opgrab") && p.with_extension("nativo").exists()
+        })
+        .collect();
+    grabaciones.sort();
+    if grabaciones.is_empty() {
+        return Err(format!(
+            "{carpeta}: no hay grabaciones .opgrab con su .nativo"
+        ));
+    }
+    let (mut distintas, mut iguales_al_nativo) = (0, 0);
+    for path in &grabaciones {
+        let nombre = path.display().to_string();
+        let g = leer(path)?;
+        let nativo = path.with_extension("nativo");
+        let texto =
+            std::fs::read_to_string(&nativo).map_err(|e| format!("{}: {e}", nativo.display()))?;
+        let port = oraculo::correr::port(&mut disco, &g)?;
+        let inf = oraculo::comparar::comparar(&texto, &port)?;
+        let obtenido = inf.texto();
+        if inf.primera.is_none() {
+            iguales_al_nativo += 1;
+        }
+        let resumen = inf
+            .primera
+            .as_ref()
+            .map_or("igual que el nativo".to_string(), |d| {
+                format!("primera diferencia: {d}")
+            });
+        let estado = path.with_extension("estado");
+        match std::fs::read_to_string(&estado) {
+            Ok(esperado) if !actualizar => {
+                if esperado.replace('\r', "") == obtenido {
+                    println!("{nombre}: como estaba; {resumen}");
+                } else {
+                    distintas += 1;
+                    println!("{nombre}: CAMBIA frente al nativo; {resumen}");
+                    let (a, b): (Vec<&str>, Vec<&str>) =
+                        (esperado.lines().collect(), obtenido.lines().collect());
+                    for l in a.iter().filter(|l| !b.contains(l)) {
+                        println!("  antes: {l}");
+                    }
+                    for l in b.iter().filter(|l| !a.contains(l)) {
+                        println!("  ahora: {l}");
+                    }
+                }
+            }
+            _ => {
+                std::fs::write(&estado, &obtenido)
+                    .map_err(|e| format!("{}: {e}", estado.display()))?;
+                println!("{nombre}: escrito {}; {resumen}", estado.display());
+            }
+        }
+    }
+    println!(
+        "{} grabaciones frente al nativo: {iguales_al_nativo} iguales, {distintas} cambian respecto a su .estado",
+        grabaciones.len()
+    );
+    Ok(if distintas == 0 {
+        Resultado::Igual
+    } else {
+        Resultado::Distinta
+    })
+}
+
 fn generar(args: &[String]) -> Result<(), String> {
     let (sueltos, opciones) = partir(args)?;
     let [salida] = sueltos.as_slice() else {
@@ -202,6 +286,9 @@ fn generar(args: &[String]) -> Result<(), String> {
         municion_llena: opcion(&opciones, "municion").is_some_and(|v| v != "0"),
         partida: opciones_partida(&opciones)?,
     });
+    // Con `--mando 1`, solo lo que da el mando de la consola (`a_mando`): la grabación pasa exacta al
+    // nativo del decomp (`tools/oraculo`).
+    let mando = opcion(&opciones, "mando").is_some_and(|v| v != "0");
     let mut r = Rand::new(semilla);
     let mut actual = vec![(Comando::default(), 0u32); usize::from(jugadores)];
     // Con piloto, la partida en marcha para decidir el comando del jugador 0.
@@ -232,8 +319,15 @@ fn generar(args: &[String]) -> Result<(), String> {
                 *c
             })
             .collect();
-        if let Some((disco, nivel, mundo, esc, piloto)) = &mut partida {
+        if let Some((_, _, mundo, esc, piloto)) = &mut partida {
             paso[0] = piloto.comando(mundo, esc);
+        }
+        if mando {
+            for c in &mut paso {
+                *c = a_mando(c);
+            }
+        }
+        if let Some((disco, nivel, mundo, esc, piloto)) = &mut partida {
             mundo.paso(esc, &paso);
             for en in mundo.enemigos.iter().filter(|e| e.muerto()) {
                 muertos.insert((nivel.id.clone(), en.entidad));
@@ -262,3 +356,19 @@ fn generar(args: &[String]) -> Result<(), String> {
     println!("{salida}: nivel {}, {pasos} pasos", g.arranque.nivel);
     Ok(())
 }
+
+/// Lo que da el mando de la consola más cerca de `c`: el giro del ratón pasa a la cruceta (a ±127,
+/// con la aceleración del control digital, si gira más de [`GIRO_MANDO`]) y lo que el mando no da
+/// (el cabeceo del ratón, las acciones de desarrollo, los ejes en la zona muerta) se pierde
+/// (`sim::mando::pad_aproximado`).
+fn a_mando(c: &Comando) -> Comando {
+    let mut d = *c;
+    let g = c.guinada >> 16;
+    if d.girar == 0 && g.abs() > GIRO_MANDO {
+        d.girar = if g > 0 { 127 } else { -127 };
+    }
+    sim::mando::comando(&sim::mando::pad_aproximado(&d))
+}
+
+/// El giro (unidades de 4096 por vuelta) que pide el ratón por debajo del cual [`a_mando`] no gira.
+const GIRO_MANDO: i32 = 8;
