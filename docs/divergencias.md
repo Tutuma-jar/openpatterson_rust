@@ -63,7 +63,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Se dibuja el nivel entero.** El original carga y dibuja los compartimentos (TSP) según dónde está
   el jugador y recorta con las máscaras de cada nodo (`mask0`/`mask1`). Aquí se cargan todos los
   compartimentos del nivel y se dibujan todos: hoy sobra potencia y así se recorre el nivel con la
-  cámara libre sin huecos. El escenario tampoco se recorta por distancia: la niebla lleva al color del
+  cámara libre sin huecos. Los choques también miran todas las zonas, y no solo las activas
+  (`Floor_ListZones`, `Walls_ListZones`, `Zones_Collect`). El escenario tampoco se recorta por distancia: la niebla lleva al color del
   fondo como en el original, pero lo que queda más allá se sigue dibujando. Los modelos sí se dejan de
   dibujar más allá de `viewDist` (`Obj_BoundsInView`); los bordes de la pantalla y el plano cercano los
   recorta la GPU, y la malla de un personaje no se descarta entera a 0x8000 de profundidad ni con un
@@ -178,6 +179,22 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   última zona. Aquí se compara en unidades, que es lo que buscaba: el suelo más cercano por debajo.
   El suelo del módulo de colisión (`Coll_WorldFloorAt`: lo que sueltan los soldados y el borde que
   vigilan al moverse) sigue su propia regla, como el original: el más bajo de las zonas.
+- **Las paredes de los soldados con dos zonas.** Los que bordean paredes (`AI_WALLS`) recogen los
+  planos cercanos de cada zona activa y luego prueban cada plano `i` con el triángulo
+  `g_WallHits[i]` (`Obj_SlideOnWalls`). `Walls_CollectTris` llena `g_WallHits` con el índice dentro de
+  la zona que recoge, así que con dos zonas cerca el plano `i` se prueba con el triángulo de otra zona,
+  o con uno que quedó de una recogida anterior. Aquí cada plano se prueba con su triángulo.
+- **El rebote de la granada en una pendiente.** El original rebota el rumbo en planta: refleja el eje
+  z del objeto, sin altura, en la normal del choque (`sa − 2(sa·n)n` en x y z, `Projectile_OnCollide`)
+  y sigue con su rapidez. Aquí se refleja la velocidad entera y el rumbo sale de ella. En una pared
+  vertical y en el suelo plano da el mismo rumbo; en una pendiente, la altura de la velocidad también
+  cuenta.
+- **Las balas contra soldados y jugadores.** El original toca primero los objetos cuya esfera de
+  límites corta la recta del tramo de la bala (`Obj_TraceFromPrev`), del más cercano al más lejano
+  por la distancia aproximada al centro de esa esfera (`OBJ2_FIRST_HIT`), y en cada uno busca la
+  pieza (`Obj_RayPartsFromPrev`). Aquí no se mira la esfera: se busca la pieza en todos y gana la
+  pieza más cercana. Solo cambia algo con dos blancos en el mismo tramo o con una pieza que sale de
+  la esfera.
 - **Cámara sin retraso.** En el original la cámara sigue al jugador con un paso de lógica de retraso;
   aquí va en su ojo en el mismo paso y se interpola entre pasos para que vaya suave a más de 30
   fotogramas por segundo.
