@@ -959,8 +959,13 @@ fn coll_world_floor_at() {
 // ---------------------------------------------------------------------------------------------------------
 // Segmentos contra el escenario (`collide.c`: `World_TraceLine` y lo que llama).
 
-/// Recorre las llamadas de `nombre` en cada corrida, sin nivel (las funciones aritméticas).
+/// Recorre las llamadas de `nombre` en cada corrida, sin nivel (las funciones aritméticas). Abre el
+/// disco solo por la tabla de `ratan2` de libgte (sin ella, la arcotangente de las pruebas puede
+/// diferir en una unidad).
 fn sin_nivel(nombre: &str, mut f: impl FnMut(&str, &Llamada)) -> usize {
+    if disco().is_none() {
+        return 0;
+    }
     let mut n = 0;
     for (corrida, v) in vectores(nombre) {
         for l in &v.llamadas {
@@ -1646,4 +1651,343 @@ fn obj_slide_on_walls() {
     eprintln!(
         "Obj_SlideOnWalls: {n} llamadas sin IA iguales ({chocan} con paredes cerca); {con_ia} con IA sin comparar"
     );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Marcas de impacto (`decal.c`).
+
+/// La semilla del `rand` de la libc antes y después de la llamada (la palabra `ram:800CA2A4`, que el
+/// nativo nombra por el símbolo de antes, `g_CrtSavedRa+0x4`), si cambió.
+fn semilla(l: &Llamada) -> Option<(u32, u32)> {
+    l.mem
+        .iter()
+        .find(|m| m.nombre.contains("800CA2A4"))
+        .map(|m| {
+            (
+                m.antes.numero().unwrap_or(0) as u32,
+                m.despues.numero().unwrap_or(0) as u32,
+            )
+        })
+}
+
+/// Un `TraceHit` (punto, normal y vértices) en los 32 bytes del vector: le falta `v2`, que se busca en
+/// las zonas: el triángulo con esos `v0`, `v1` y normal.
+fn impacto(niv: &Nivel, b: &[u8]) -> ([i16; 3], [i16; 3], [[i16; 3]; 3]) {
+    let (p, n, v0, v1) = (sv(b, 0), sv(b, 8), sv(b, 16), sv(b, 24));
+    let mut v2 = None;
+    'zonas: for z in &niv.esc.zonas {
+        for i in 0..z.tris.len() {
+            if let Some(t) = z.tri(i as u16)
+                && t.v[0] == v0
+                && t.v[1] == v1
+                && t.n == n
+            {
+                v2 = Some(t.v[2]);
+                break 'zonas;
+            }
+        }
+    }
+    let v2 = v2.unwrap_or_else(|| panic!("no hay triángulo con {v0:?}, {v1:?} y normal {n:?}"));
+    (p, n, [v0, v1, v2])
+}
+
+/// `Decal_FitOnY`, `Decal_FitOnX`, `Decal_FitOnZ`: el centro corrido para que la marca quepa en la caja
+/// del triángulo ([`sim::proyectil::encajar`] en el plano de los ejes `a`, `b`).
+fn encaje(nombre: &str, a: usize, b: usize) {
+    let mut movidas = 0;
+    let n = con_nivel(nombre, |corrida, niv, l| {
+        let (hx, hy) = (arg(l, "halfX"), arg(l, "halfY"));
+        assert_eq!(
+            hx, hy,
+            "{corrida} {nombre}: el original siempre lo llama con un cuadrado"
+        );
+        let (p, _, v) = impacto(niv, bytes(l, "pt", false));
+        let mut q = p.map(i32::from);
+        sim::proyectil::encajar(hx, &mut q, &v, a, b);
+        let despues = sv(bytes(l, "pt", true), 0);
+        movidas += usize::from(despues != p);
+        assert_eq!(
+            q.map(|c| c as i16),
+            despues,
+            "{corrida} {nombre}({hx}, {p:?}, {v:?}) llamada {}",
+            l.n
+        );
+        true
+    });
+    eprintln!("{nombre}: {n} llamadas iguales ({movidas} mueven el centro)");
+}
+
+#[test]
+fn decal_fit_on_y() {
+    encaje("Decal_FitOnY", 0, 2);
+}
+
+#[test]
+fn decal_fit_on_x() {
+    encaje("Decal_FitOnX", 2, 1);
+}
+
+#[test]
+fn decal_fit_on_z() {
+    encaje("Decal_FitOnZ", 0, 1);
+}
+
+/// Las cuatro esquinas de la marca `n` de `g_Decals` (0x80 bytes cada una, las esquinas desde +4) que
+/// escribió la llamada, de las líneas `mem g.g_Decals+0x…`; `None` si falta alguna palabra.
+fn esquinas_de(l: &Llamada, n: usize) -> Option<[[i16; 3]; 4]> {
+    let mut w = BTreeMap::new();
+    for m in &l.mem {
+        let Some(o) = m.nombre.strip_prefix("g.g_Decals+0x") else {
+            continue;
+        };
+        let o = usize::from_str_radix(o.split_whitespace().next().unwrap_or(o), 16).ok()?;
+        w.insert(o, m.despues.numero()? as u32);
+    }
+    let base = n * 0x80 + 4;
+    let mut out = [[0i16; 3]; 4];
+    for (k, e) in out.iter_mut().enumerate() {
+        let a = *w.get(&(base + 8 * k))?;
+        let b = *w.get(&(base + 8 * k + 4))?;
+        *e = [a as i16, (a >> 16) as i16, b as i16];
+    }
+    Some(out)
+}
+
+/// `Decal_SetQuad`: el punto encajado y las cuatro esquinas ([`sim::proyectil::esquinas_marca`]), con
+/// el medio lado que da el `rand` de la libc desde la semilla del vector (`inl_Rand(4) + 5`, con
+/// [`sim::rand::Rand`]).
+#[test]
+fn decal_set_quad() {
+    let mut sin_esquinas = 0;
+    let n = con_nivel("Decal_SetQuad", |corrida, niv, l| {
+        let (p, nr, v) = impacto(niv, bytes(l, "hit", false));
+        let (antes, despues) = semilla(l).expect("Decal_SetQuad gasta un número");
+        let mut r = sim::rand::Rand::new(antes);
+        let h = r.hasta(4) + 5;
+        assert_eq!(
+            r.estado(),
+            despues,
+            "{corrida} llamada {}: un solo número",
+            l.n
+        );
+        let (esq, q) = sim::proyectil::esquinas_marca(p, nr, &v, h);
+        assert_eq!(
+            q,
+            sv(bytes(l, "hit", true), 0),
+            "{corrida} Decal_SetQuad({p:?}) llamada {}: punto",
+            l.n
+        );
+        // La marca escrita: la de `decal` en `g_Decals` (sus esquinas son las únicas palabras de las
+        // marcas que cambian).
+        let n = l.mem.iter().find_map(|m| {
+            let o = m.nombre.strip_prefix("g.g_Decals+0x")?;
+            Some(usize::from_str_radix(o.split_whitespace().next()?, 16).ok()? / 0x80)
+        });
+        match n.and_then(|n| esquinas_de(l, n)) {
+            Some(e) => assert_eq!(
+                esq, e,
+                "{corrida} Decal_SetQuad({p:?}, h {h}) llamada {}: esquinas",
+                l.n
+            ),
+            None => sin_esquinas += 1,
+        }
+        true
+    });
+    eprintln!(
+        "Decal_SetQuad: {n} llamadas iguales ({sin_esquinas} sin todas las esquinas en el vector)"
+    );
+}
+
+/// `Decal_Add`, en orden en cada corrida con el anillo del port ([`sim::proyectil::Marcas::poner`]): si
+/// la pone, la marca (punto encajado y esquinas) y la última; si no (cerca de la anterior o sin
+/// normal), nada. La última de antes se toma de `g_LastDecalPos` cuando la llamada la cambia, y la
+/// semilla, de la del vector.
+#[test]
+fn decal_add() {
+    let (mut puestas, mut no) = (0, 0);
+    let mut corrida_actual = String::new();
+    let mut marcas = sim::proyectil::Marcas::default();
+    let n = con_nivel("Decal_Add", |corrida, niv, l| {
+        if corrida != corrida_actual {
+            corrida_actual = corrida.to_string();
+            marcas = sim::proyectil::Marcas::default();
+        }
+        let r = vuelve(l);
+        // Las palabras de `g_LastDecalPos` que cambiaron: (x | y << 16) y (z | pad << 16).
+        let palabras = |despues: bool| -> [Option<u32>; 2] {
+            let mut w = [None, None];
+            for m in &l.mem {
+                let v = if despues { &m.despues } else { &m.antes };
+                if m.nombre.starts_with("g_LastDecalPos+0x4") {
+                    w[1] = v.numero().map(|x| x as u32);
+                } else if m.nombre.starts_with("g_LastDecalPos") {
+                    w[0] = v.numero().map(|x| x as u32);
+                }
+            }
+            w
+        };
+        if r != 0 {
+            // La de antes: las palabras que cambian, de la línea `mem`; las que no, las de la última del
+            // port.
+            let w = palabras(false);
+            let u = marcas.ultima.unwrap_or([0; 3]);
+            let xy = w[0].unwrap_or(u32::from(u[0] as u16) | (u32::from(u[1] as u16) << 16));
+            let z = w[1].map_or(u[2], |b| b as i16);
+            let antes = [xy as i16, (xy >> 16) as i16, z];
+            marcas.ultima = (antes != [0; 3]).then_some(antes);
+        }
+        let (p, nr, v) = impacto(niv, bytes(l, "pos", false));
+        let mut rand = sim::rand::Rand::new(semilla(l).map_or(0, |s| s.0));
+        let puesta = marcas.poner(p, nr, &v, &mut rand);
+        assert_eq!(
+            puesta.is_some(),
+            r != 0,
+            "{corrida} Decal_Add({p:?}, {nr:?}) llamada {}",
+            l.n
+        );
+        if let Some(q) = puesta {
+            puestas += 1;
+            let idx = l
+                .mem
+                .iter()
+                .find(|m| m.nombre.starts_with("g.g_DecalIdx"))
+                .and_then(|m| m.despues.numero())
+                .expect("g_DecalIdx") as usize;
+            let m = marcas.lista.last().unwrap();
+            let w = palabras(true);
+            if let Some(xy) = w[0] {
+                assert_eq!(
+                    [q[0], q[1]],
+                    [xy as i16, (xy >> 16) as i16],
+                    "{corrida} llamada {}: la última",
+                    l.n
+                );
+            }
+            if let Some(z) = w[1] {
+                assert_eq!(q[2], z as i16, "{corrida} llamada {}: la última", l.n);
+            }
+            if let Some(e) = esquinas_de(l, idx) {
+                assert_eq!(
+                    m.esquinas, e,
+                    "{corrida} Decal_Add({p:?}) llamada {}: esquinas",
+                    l.n
+                );
+            }
+        } else {
+            no += 1;
+        }
+        true
+    });
+    eprintln!("Decal_Add: {n} llamadas iguales ({puestas} la ponen, {no} no)");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Ángulos y cifras de `projectile.c`.
+
+/// `Vec_DirToAngles`: el rumbo (16.16) de una dirección ([`sim::proyectil::rumbo_de`]). El cabeceo que
+/// también escribe es siempre 0: el único que la llama (`Projectile_OnCollide`) le pasa una dirección en
+/// planta (`vy` 0), y se comprueba.
+#[test]
+fn vec_dir_to_angles() {
+    let n = sin_nivel("Vec_DirToAngles", |corrida, l| {
+        let d = sv(bytes(l, "dir", false), 0);
+        let yaw = s32(bytes(l, "yaw", true), 0);
+        let pitch = s32(bytes(l, "pitch", true), 0);
+        let port = sim::proyectil::rumbo_de(Vec3Fx::new(
+            Fx(i32::from(d[0])),
+            Fx(i32::from(d[1])),
+            Fx(i32::from(d[2])),
+        ));
+        assert_eq!(
+            (d[1], pitch),
+            (0, 0),
+            "{corrida} Vec_DirToAngles({d:?}) llamada {}: en planta",
+            l.n
+        );
+        assert_eq!(
+            port, yaw,
+            "{corrida} Vec_DirToAngles({d:?}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Vec_DirToAngles: {n} llamadas iguales");
+}
+
+/// `Vec_AnglesTo`: cabeceo y rumbo (16.16) de `from` a `to` ([`sim::proyectil::angulos_hacia`]), con
+/// `height` 0 (el único valor con el que se llama).
+#[test]
+fn vec_angles_to() {
+    let n = sin_nivel("Vec_AnglesTo", |corrida, l| {
+        assert_eq!(arg(l, "height"), 0);
+        let (a, b) = (
+            vec3(bytes(l, "from", false), 0),
+            vec3(bytes(l, "to", false), 0),
+        );
+        let (g, c) = sim::proyectil::angulos_hacia(a, b);
+        assert_eq!(
+            (c << 16, g << 16),
+            (
+                campo(l, "out.x", true) as i32,
+                campo(l, "out.y", true) as i32
+            ),
+            "{corrida} Vec_AnglesTo({a:?}, {b:?}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Vec_AnglesTo: {n} llamadas iguales");
+}
+
+/// `Projectile_AimAngles`: hacia el blanco desde `from`, o de `rear` a `tip` sin blanco
+/// ([`sim::arma_fija::angulos`], el de los soldados y la ametralladora fija). `from` es la boca en
+/// unidades (`tip << 16`): se comprueba que no lleva fracción.
+#[test]
+fn projectile_aim_angles() {
+    let mut con_blanco = 0;
+    let n = sin_nivel("Projectile_AimAngles", |corrida, l| {
+        let from = vec3(bytes(l, "from", false), 0);
+        assert!(
+            [from.x, from.y, from.z].iter().all(|c| c.0 & 0xFFFF == 0),
+            "{corrida} llamada {}: from con fracción",
+            l.n
+        );
+        let f = [from.x.0 >> 16, from.y.0 >> 16, from.z.0 >> 16];
+        let (g, c) = if arg_dir(l, "target") != 0 {
+            con_blanco += 1;
+            sim::arma_fija::angulos(f, ancho(sv(bytes(l, "target", false), 0)))
+        } else {
+            sim::arma_fija::angulos(
+                ancho(sv(bytes(l, "rear", false), 0)),
+                ancho(sv(bytes(l, "tip", false), 0)),
+            )
+        };
+        assert_eq!(
+            (c << 16, g << 16),
+            (
+                campo(l, "out.x", true) as i32,
+                campo(l, "out.y", true) as i32
+            ),
+            "{corrida} Projectile_AimAngles llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Projectile_AimAngles: {n} llamadas iguales ({con_blanco} hacia un blanco)");
+}
+
+/// `FormatNumber`: las dos o tres cifras del texto de munición ([`app::cifras`]), siempre desde
+/// `pos` 0 (con el modo 3, el carácter de antes de las dos últimas es el que escribe).
+#[test]
+fn format_number() {
+    let n = sin_nivel("FormatNumber", |corrida, l| {
+        let (v, pos, modo) = (arg(l, "value"), arg(l, "pos"), arg(l, "mode"));
+        assert_eq!(pos, 0);
+        let largo = if modo == 3 { 3 } else { 2 };
+        let nativo = String::from_utf8_lossy(&bytes(l, "buf", true)[..largo]).into_owned();
+        assert_eq!(
+            app::cifras(v, modo as u8),
+            nativo,
+            "{corrida} FormatNumber({v}, {modo}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("FormatNumber: {n} llamadas iguales");
 }

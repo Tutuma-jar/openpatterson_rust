@@ -37,6 +37,9 @@ mod sonido;
 mod vibracion;
 mod video;
 
+/// `FormatNumber`, para las pruebas del oráculo.
+pub use hud::cifras;
+
 use std::f32::consts::{PI, TAU};
 
 use disc::Disc;

@@ -25,7 +25,7 @@ use crate::proyectil::{self, Clase, Proyectil, Tirador};
 use crate::rand::Rand;
 use crate::rayo;
 use crate::suelo::suelo;
-use crate::trig::{raiz0, ratan2, rcos, rsin};
+use crate::trig::{ratan2, rcos, rsin};
 
 /// Tipos de objeto (`TYPE_*`).
 pub mod tipo {
@@ -2394,15 +2394,8 @@ impl Ctx<'_> {
         rapidez: i32,
         dano: i32,
     ) -> Tiro {
-        let angulos_a = |desde: [i32; 3], hasta: [i32; 3]| {
-            let d = resta(hasta, desde);
-            // `Projectile_AimAngles`: `SquareRoot0` de la suma en 32 bits.
-            let h = raiz0(
-                d[0].wrapping_mul(d[0])
-                    .wrapping_add(d[2].wrapping_mul(d[2])),
-            );
-            (ratan2(d[0], d[2]), -ratan2(d[1], h))
-        };
+        // `Projectile_AimAngles` (`Vec_AnglesTo` con `SquareRoot0` de la suma en 32 bits).
+        let angulos_a = crate::arma_fija::angulos;
         let (boca, (g, c)) = match self.cana(f.as_ref(), w) {
             Some([atras, boca]) => (
                 boca,

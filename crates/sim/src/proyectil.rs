@@ -417,7 +417,7 @@ pub struct Marca {
 /// `Decal_FitOn*`: corre el centro `p` de una marca de medio lado `medio` para que no se salga de la
 /// caja del triángulo `v` en el plano de los ejes `a` (el «x») y `b` (el «y»); si no cabe, la apoya en
 /// el borde menor.
-fn encajar(medio: i32, p: &mut [i32; 3], v: &[[i16; 3]; 3], a: usize, b: usize) {
+pub fn encajar(medio: i32, p: &mut [i32; 3], v: &[[i16; 3]; 3], a: usize, b: usize) {
     let lim = |k: usize| {
         let c = v.map(|q| i32::from(q[k]));
         (
@@ -463,17 +463,17 @@ fn encajar(medio: i32, p: &mut [i32; 3], v: &[[i16; 3]; 3], a: usize, b: usize) 
     }
 }
 
-/// `Decal_SetQuad`: medio lado de 5 a 8, encajada en el triángulo según el eje mayor de la normal, y
-/// el cuadrado girado para que su normal sea la del impacto (`RotMatrixYXZ` con el rumbo y el cabeceo
-/// de la normal) en el punto encajado. Devuelve también el punto encajado (los `FitOn` lo mueven en
-/// su sitio). `gte_stsv` satura las esquinas a 16 bits.
-fn esquinas_marca(
+/// `Decal_SetQuad` con el medio lado `h` (de 5 a 8, al azar: `inl_Rand(4) + 5`): encajada en el
+/// triángulo según el eje mayor de la normal, y el cuadrado girado para que su normal sea la del
+/// impacto (`RotMatrixYXZ` con el rumbo y el cabeceo de la normal) en el punto encajado. Devuelve
+/// también el punto encajado (los `FitOn` lo mueven en su sitio). `gte_stsv` satura las esquinas a 16
+/// bits.
+pub fn esquinas_marca(
     punto: [i16; 3],
     n: [i16; 3],
     v: &[[i16; 3]; 3],
-    rand: &mut crate::rand::Rand,
+    h: i32,
 ) -> ([[i16; 3]; 4], [i16; 3]) {
-    let h = rand.hasta(4) + 5;
     let [ax, ay, az] = n.map(|c| i32::from(c).abs());
     let mut p = punto.map(i32::from);
     if ax.max(az) < ay {
@@ -508,7 +508,7 @@ pub struct Marcas {
 impl Marcas {
     /// Pone una marca en `punto` (`Decal_Add`) y devuelve el punto encajado en el triángulo, si la ha
     /// puesto: allí quedan la bala y sus esquirlas, y se compara la siguiente.
-    fn poner(
+    pub fn poner(
         &mut self,
         punto: [i16; 3],
         normal: [i16; 3],
@@ -524,7 +524,7 @@ impl Marcas {
         if normal == [0; 3] {
             return None;
         }
-        let (esquinas, punto) = esquinas_marca(punto, normal, tri, rand);
+        let (esquinas, punto) = esquinas_marca(punto, normal, tri, rand.hasta(4) + 5);
         self.ultima = Some(punto);
         let m = Marca {
             punto,
@@ -657,7 +657,7 @@ pub(crate) fn unitario(v: [i32; 3]) -> [i16; 3] {
 }
 
 /// La guiñada y el cabeceo (en unidades) de `desde` hacia `hasta` (`Vec_AnglesTo`).
-fn angulos_hacia(desde: Vec3Fx, hasta: Vec3Fx) -> (i32, i32) {
+pub fn angulos_hacia(desde: Vec3Fx, hasta: Vec3Fx) -> (i32, i32) {
     let d = |a: Fx, b: Fx| b.0.wrapping_sub(a.0) >> 16;
     crate::arma_fija::angulos(
         [0; 3],
@@ -2911,7 +2911,7 @@ fn reflejar(v: Vec3Fx, n: [i16; 3]) -> Vec3Fx {
 
 /// La guiñada (16.16) del rumbo en planta de la velocidad `v` (`Vec_DirToAngles`); 0 si no se mueve
 /// en planta.
-fn rumbo_de(v: Vec3Fx) -> i32 {
+pub fn rumbo_de(v: Vec3Fx) -> i32 {
     ratan2(v.x.0, v.z.0) << 16
 }
 
@@ -3135,7 +3135,7 @@ mod tests {
         let mut rand = crate::rand::Rand::new(1);
         // Una pared que mira a −z, de x −100 a 100 e y −200 a 0.
         let tri = [[-100, 0, 50], [100, 0, 50], [-100, -200, 50]];
-        let (e, _) = esquinas_marca([0, -100, 50], [0, 0, -0x8000], &tri, &mut rand);
+        let (e, _) = esquinas_marca([0, -100, 50], [0, 0, -0x8000], &tri, rand.hasta(4) + 5);
         assert!(e.iter().all(|c| c[2] == 50), "{e:?}");
         let lado = e[1][0] - e[0][0];
         assert!(
@@ -3143,13 +3143,13 @@ mod tests {
             "{e:?}"
         );
         // Junto al borde de la derecha, se corre hacia dentro.
-        let (e, encajado) = esquinas_marca([98, -100, 50], [0, 0, -0x8000], &tri, &mut rand);
+        let (e, encajado) = esquinas_marca([98, -100, 50], [0, 0, -0x8000], &tri, rand.hasta(4) + 5);
         assert!(e.iter().all(|c| c[0] <= 100), "{e:?}");
         // El punto también queda encajado (`Decal_FitOn*` lo mueven en su sitio).
         assert!(encajado[0] < 98 && encajado[0] + 5 <= 100, "{encajado:?}");
         // En el suelo, el cuadrado queda tumbado.
         let suelo = [[-100, 0, -100], [100, 0, -100], [-100, 0, 100]];
-        let (e, _) = esquinas_marca([0, 0, 0], [0, -0x8000, 0], &suelo, &mut rand);
+        let (e, _) = esquinas_marca([0, 0, 0], [0, -0x8000, 0], &suelo, rand.hasta(4) + 5);
         assert!(e.iter().all(|c| c[1] == 0), "{e:?}");
     }
 
