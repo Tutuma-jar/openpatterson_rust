@@ -428,12 +428,7 @@ fn obj_def_find() {
         let nivel = game::nivel::cargar(&mut disc, &corrida).expect("cargar el nivel");
         for l in &v.llamadas {
             let id = arg(l, "id") as u32;
-            let port = nivel
-                .bsd
-                .obj_defs
-                .iter()
-                .position(|d| d.id == id)
-                .map_or(-1, |i| i as i32);
+            let port = nivel.bsd.obj_def_find(id).map_or(-1, |i| i as i32);
             assert_eq!(
                 port,
                 vuelve(l),
@@ -444,4 +439,42 @@ fn obj_def_find() {
         }
     }
     eprintln!("ObjDef_Find: {n} llamadas iguales");
+}
+
+/// La rama del id −1 de `ObjDef_Find` (`objects.c:322`: `if (id != -1)`, si no, −1 sin buscar).
+/// Ninguna llamada de los vectores la toma, así que se compara por lectura: en los 24 niveles de la
+/// campaña hay definiciones de relleno con id 0xFFFFFFFF, y el port no debe encontrarlas.
+#[test]
+fn obj_def_find_menos_uno() {
+    let Some(p) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&p)).expect("abrir la imagen");
+    let (mut niveles, mut con_relleno) = (0, 0);
+    for corrida in (1..=10).flat_map(|m| (1..=4).map(move |n| format!("{m}_{n}"))) {
+        let Ok(nivel) = game::nivel::cargar(&mut disc, &corrida) else {
+            continue;
+        };
+        niveles += 1;
+        if nivel.bsd.obj_defs.iter().any(|d| d.id == u32::MAX) {
+            con_relleno += 1;
+        }
+        assert_eq!(
+            nivel.bsd.obj_def_find(u32::MAX),
+            None,
+            "{corrida} ObjDef_Find(-1)"
+        );
+        assert!(
+            nivel.bsd.obj_def(u32::MAX).is_none(),
+            "{corrida} obj_def(-1)"
+        );
+    }
+    assert!(
+        niveles >= 20 && con_relleno > 0,
+        "{niveles} niveles, {con_relleno} con relleno"
+    );
+    eprintln!(
+        "ObjDef_Find(-1): «no está» en {niveles} niveles, {con_relleno} con relleno de id −1"
+    );
 }

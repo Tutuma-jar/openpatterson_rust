@@ -103,15 +103,24 @@ impl Bsd {
         parse_body(&data[SECTOR..], parts).map_err(|e| shift(e, SECTOR))
     }
 
-    /// Busca una `ObjDef` por su id (como `ObjDef_Find`).
     /// Resuelve la herencia entre las definiciones de objeto, como al cargar la escena (ver
     /// `objdef::inherit`).
     pub fn inherit(&mut self) {
         objdef::inherit(&mut self.obj_defs);
     }
 
+    /// Índice de la `ObjDef` con ese id, como `ObjDef_Find`. Con el id −1 (0xFFFFFFFF) no busca y
+    /// da «no está», aunque haya definiciones de relleno con ese id (`objects.c`).
+    pub fn obj_def_find(&self, id: u32) -> Option<usize> {
+        if id == u32::MAX {
+            return None;
+        }
+        self.obj_defs.iter().position(|d| d.id == id)
+    }
+
+    /// Busca una `ObjDef` por su id, como `ObjDef_Find` (ver [`Bsd::obj_def_find`]).
     pub fn obj_def(&self, id: u32) -> Option<&ObjDef> {
-        self.obj_defs.iter().find(|d| d.id == id)
+        self.obj_def_find(id).map(|i| &self.obj_defs[i])
     }
 
     /// Añade las `ObjDef` de un `.BSD` de personajes o de armas de `DATA\TWOPLAYR` detrás de las del
