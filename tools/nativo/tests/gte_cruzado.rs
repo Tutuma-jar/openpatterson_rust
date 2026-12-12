@@ -7,9 +7,9 @@
 //!    sf = 0 y sf = 1, lm = 0 y lm = 1). Aquí no se admite ninguna diferencia.
 //! 2. Las funciones de libgte que el port reescribe (`rsin`, `rcos`, `ratan2`, `raiz0`, `raiz12`, `rot_xyz`,
 //!    `rot_yxz`), contra las del SLUS del disco corridas por el intérprete del nativo (`nativo_level --sdk-prueba`).
-//!    Las diferencias son hallazgos del port para la tanda T1 (M13): se cuentan y se escriben con ejemplos en
-//!    `CARGO_TARGET_TMPDIR/gte_cruzado.txt`; la prueba solo falla si el número cambia respecto al apuntado en
-//!    tools/nativo/README.md («Comprobación cruzada del GTE»), para que un cambio en cualquiera de los dos lados se vea.
+//!    Antes se instala en el libgte del port la tabla de `ratan2` del SLUS (lo que hace el port al cargar un
+//!    nivel). Desde la tanda T1 tienen que dar **0 diferencias**; si no, se escriben con ejemplos en
+//!    `CARGO_TARGET_TMPDIR/gte_cruzado.txt` y la prueba falla.
 
 #[allow(dead_code)]
 #[path = "../src/gte.rs"]
@@ -24,6 +24,10 @@ mod trig {
     pub use super::libgte::{rcos, rsin};
 }
 
+/// El lector del disco del nativo (no el del port), para sacar la tabla de `ratan2` del SLUS.
+#[allow(dead_code)]
+#[path = "../src/disco.rs"]
+mod disco;
 #[allow(dead_code)]
 #[path = "../../../crates/sim/src/gte.rs"]
 mod gte_port;
@@ -108,24 +112,43 @@ fn apunta(d: &mut Diferencias, f: &'static str, igual: bool, ejemplo: impl FnOnc
     }
 }
 
-/// Lo que se apunta en el README: (función, diferencias) con 100 000 rondas de `--sdk-prueba` y semilla 7, la
-/// mitad con entradas del rango del juego y la otra mitad («extremo») con todo el rango.
+/// Las comprobaciones de `--sdk-prueba 100000` con semilla 7: la mitad con entradas del rango del juego y la otra
+/// mitad («extremo») con todo el rango. Ninguna puede diferir.
 const ESPERADO: &[(&str, u64)] = &[
-    ("RotMatrix", 47788),
-    ("RotMatrix extremo", 47847),
-    ("RotMatrixYXZ", 46755),
-    ("RotMatrixYXZ extremo", 46728),
+    ("RotMatrix", 0),
+    ("RotMatrix extremo", 0),
+    ("RotMatrixYXZ", 0),
+    ("RotMatrixYXZ extremo", 0),
     ("SquareRoot0", 0),
-    ("SquareRoot0 extremo", 24971),
-    ("SquareRoot12", 49902),
-    ("SquareRoot12 extremo", 50000),
-    ("ratan2", 22131),
-    ("ratan2 extremo", 21865),
+    ("SquareRoot0 extremo", 0),
+    ("SquareRoot12", 0),
+    ("SquareRoot12 extremo", 0),
+    ("ratan2", 0),
+    ("ratan2 extremo", 0),
     ("rcos", 0),
     ("rcos extremo", 0),
     ("rsin", 0),
     ("rsin extremo", 0),
 ];
+
+/// Instala en el libgte del port la tabla de `ratan2` del SLUS, leída con el lector del nativo.
+fn instala_tabla_atan(disco: &std::path::Path) {
+    let d = disco::Disco::abrir(disco).expect("abrir el disco");
+    let cnf = String::from_utf8_lossy(&d.leer("SYSTEM.CNF").expect("SYSTEM.CNF")).to_string();
+    let boot = cnf
+        .lines()
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("BOOT")
+                .map(|r| r.trim_start_matches([' ', '=']).trim().to_string())
+        })
+        .expect("BOOT en SYSTEM.CNF");
+    let exe = d.leer(boot.trim_start_matches("cdrom:")).expect("el SLUS");
+    let t_addr = u32::from_le_bytes(exe[0x18..0x1C].try_into().unwrap());
+    let o = 0x800 + (libgte::TABLA_ATAN_SLUS - t_addr) as usize;
+    let t = std::array::from_fn(|i| i16::from_le_bytes([exe[o + 2 * i], exe[o + 2 * i + 1]]));
+    libgte::instalar_tabla_atan(t).unwrap();
+}
 
 #[test]
 fn libgte_del_port_frente_al_slus_del_disco() {
@@ -139,6 +162,7 @@ fn libgte_del_port_frente_al_slus_del_disco() {
         eprintln!("aviso: sin OPENPATTERSON_DISC no hay disco; prueba saltada");
         return;
     };
+    instala_tabla_atan(std::path::Path::new(&disco));
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let archivo = dir.join("sdk_prueba.txt");
     let r = std::process::Command::new(env!("CARGO_BIN_EXE_nativo_level"))
@@ -241,7 +265,7 @@ fn libgte_del_port_frente_al_slus_del_disco() {
     assert_eq!(
         visto,
         ESPERADO,
-        "cambió el número de diferencias (ver {})",
+        "el libgte del port difiere del SLUS (ver {})",
         dir.join("gte_cruzado.txt").display()
     );
 }

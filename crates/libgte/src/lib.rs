@@ -60,31 +60,86 @@ pub fn rcos(a: i32) -> i32 {
     rsin(a.wrapping_add(0x400))
 }
 
-/// `ratan2(y, x)` de libgte: el ángulo de (x, y) en 4096 por vuelta, de −2048 a 2048. Aquí se busca en
-/// la tabla del seno el mayor ángulo del primer octante cuya tangente no pasa de la razón (el original
-/// usa una tabla de arcotangentes; ver `docs/divergencias.md`).
-pub fn ratan2(y: i32, x: i32) -> i32 {
-    if x == 0 && y == 0 {
-        return 0;
+/// La tabla de arcotangentes de `ratan2` (SLUS 0x8002D4F8): 1025 `s16`, el ángulo (de 4096 por vuelta)
+/// cuya tangente es `i / 1024`, de 0 a 512. No sale de ninguna fórmula sencilla (tiene redondeos que no
+/// son los del valor exacto), así que se lee del SLUS del disco al cargar ([`instalar_tabla_atan`]).
+pub const TABLA_ATAN_SLUS: u32 = 0x8002_D4F8;
+
+/// Entradas de la tabla de `ratan2`.
+pub const TABLA_ATAN_LARGO: usize = 1025;
+
+static TABLA_ATAN: std::sync::OnceLock<[i16; TABLA_ATAN_LARGO]> = std::sync::OnceLock::new();
+
+/// Instala la tabla de `ratan2` leída del SLUS. La primera vez cuenta; las siguientes se ignoran si es la
+/// misma, y dan error si es otra.
+pub fn instalar_tabla_atan(t: [i16; TABLA_ATAN_LARGO]) -> Result<(), String> {
+    let puesta = TABLA_ATAN.get_or_init(|| t);
+    if *puesta == t {
+        Ok(())
+    } else {
+        Err("otra tabla de ratan2 ya instalada".into())
     }
-    let (ax, ay) = (i64::from(x).abs(), i64::from(y).abs());
-    // Primer octante: 0 ≤ menor ≤ mayor.
-    let (mayor, menor) = if ay > ax { (ay, ax) } else { (ax, ay) };
+}
+
+/// Si la tabla de `ratan2` del SLUS está instalada.
+pub fn tabla_atan_instalada() -> bool {
+    TABLA_ATAN.get().is_some()
+}
+
+/// `ratan_tbl[i]`: la del SLUS si está instalada; si no, el mayor ángulo del primer octante cuya
+/// tangente (por la tabla del seno) no pasa de `i / 1024`, que difiere en ±1 en unas 190 entradas.
+fn atan_tabla(i: usize) -> i32 {
+    if let Some(t) = TABLA_ATAN.get() {
+        return i32::from(t[i]);
+    }
+    let i = i as i64;
     let (mut lo, mut hi) = (0i32, 0x200i32);
     while lo < hi {
         let m = (lo + hi + 1) / 2;
-        // tan(m) ≤ menor / mayor  ⇔  sin(m) · mayor ≤ cos(m) · menor.
-        if i64::from(rsin(m)) * mayor <= i64::from(rcos(m)) * menor {
+        // tan(m) ≤ i / 1024  ⇔  sin(m) · 1024 ≤ cos(m) · i.
+        if i64::from(rsin(m)) * 1024 <= i64::from(rcos(m)) * i {
             lo = m;
         } else {
             hi = m - 1;
         }
     }
-    let mut a = if ay > ax { 0x400 - lo } else { lo };
-    if x < 0 {
-        a = 0x800 - a;
+    lo
+}
+
+/// `ratan2(y, x)` de libgte (SLUS 0x8001536C): el ángulo de (x, y) en 4096 por vuelta, de −2048 a 2048,
+/// como el asm: con |y| < |x| busca `ratan_tbl[(|y| << 10) / |x|]` (o `|y| / (|x| >> 10)` si |y| pasa de
+/// 21 bits, para no desbordar), si no `0x400 − ratan_tbl[(|x| << 10) / |y|]`; luego refleja por los
+/// signos. Las divisiones truncan como `div` del R3000; `abs` es `negu` (−2³¹ se queda igual).
+pub fn ratan2(y: i32, x: i32) -> i32 {
+    let (neg_x, neg_y) = (x < 0, y < 0);
+    let x = if neg_x { x.wrapping_neg() } else { x };
+    let y = if neg_y { y.wrapping_neg() } else { y };
+    if x == 0 && y == 0 {
+        return 0;
     }
-    if y < 0 { -a } else { a }
+    // `div` del R3000: con divisor 0 o −2³¹ / −1 el asm se para en `break`; aquí no se llega con
+    // valores del juego y se da 0.
+    let div = |a: i32, b: i32| a.checked_div(b).unwrap_or(0);
+    let indice = |a: i32| usize::try_from(a).unwrap_or(0).min(TABLA_ATAN_LARGO - 1);
+    let mut v = if y < x {
+        let t = if y & 0x7FE0_0000 != 0 {
+            div(y, x >> 10)
+        } else {
+            div(y.wrapping_shl(10), x)
+        };
+        atan_tabla(indice(t))
+    } else {
+        let t = if x & 0x7FE0_0000 != 0 {
+            div(x, y >> 10)
+        } else {
+            div(x.wrapping_shl(10), y)
+        };
+        0x400 - atan_tabla(indice(t))
+    };
+    if neg_x {
+        v = 0x800 - v;
+    }
+    if neg_y { -v } else { v }
 }
 
 /// Raíz cuadrada entera por defecto (⌊√x⌋).
@@ -103,37 +158,72 @@ pub fn isqrt(x: u64) -> u64 {
     }
 }
 
-/// `SquareRoot12` de libgte: la raíz de un 4.12 en 4.12. La original sale de una tabla; aquí es la
-/// raíz entera por defecto de `x · 4096` (0 con `x` ≤ 0).
-pub fn raiz12(x: i32) -> i32 {
-    if x <= 0 {
-        return 0;
-    }
-    isqrt((x as u64) << 12) as i32
-}
-
-/// `SquareRoot0` de libgte: la raíz de un entero con su tabla de 192 entradas, que vale
-/// ⌊√k · 512⌋ para k de 64 a 255. Normaliza `a` a 8 bits con un número par de ceros de cabeza
-/// (`LZCS`), toma la entrada y la desplaza la mitad: pierde algo de precisión frente a ⌊√a⌋. Con
-/// 0 o −1 (32 bits iguales de cabeza) da 0.
-pub fn raiz0(a: i32) -> i32 {
-    let ceros = if a < 0 {
+/// `LZCS`/`LZCR` de la GTE: cuántos bits de cabeza son iguales al del signo (32 con 0 y con −1).
+fn lzcr(a: i32) -> u32 {
+    if a < 0 {
         (!a).leading_zeros()
     } else {
         a.leading_zeros()
-    };
+    }
+}
+
+/// `lh sqrt_tbl[k]` (SLUS 0x8003440C): para k de 0 a 191, ⌊√(k + 64) · 512⌋. Con entradas negativas el
+/// asm lee por delante de la tabla (k de −320 a −129), y lo que hay ahí es el final de la tabla de senos y
+/// cosenos de `RotMatrix` (0x8003040C, una palabra `sin | cos << 16` por cada ángulo de 0 a 4095, que
+/// termina justo donde empieza esta): la media palabra k es el seno (k par) o el coseno (k impar) del
+/// ángulo 4096 + ⌊k / 2⌋.
+fn raiz_tabla(k: i32) -> i32 {
+    match k {
+        0..=191 => isqrt(((k + 64) as u64) << 18) as i32,
+        -2048..=-1 => {
+            let ang = 0x1000 + (k >> 1);
+            if k & 1 == 0 { rsin(ang) } else { rcos(ang) }
+        }
+        _ => 0,
+    }
+}
+
+/// La parte común de `SquareRoot0` y `SquareRoot12`: normaliza `a` a 8 bits con un número par de bits de
+/// cabeza (`LZCS`) y da la entrada de la tabla y el número par `n` de bits quitados. `None` con 0 y −1.
+fn raiz_normaliza(a: i32) -> Option<(i32, i32)> {
+    let ceros = lzcr(a);
     if ceros == 32 {
-        return 0;
+        return None;
     }
     let n = (ceros & !1) as i32;
-    let medio = (31 - n) >> 1;
-    let v = if n < 24 { a >> (24 - n) } else { a << (n - 24) };
-    // `lh` de la tabla: fuera de 64..255 (solo con negativos) lee otra cosa; aquí, 0.
-    let t = match v {
-        64..=255 => isqrt((v as u64) << 18) as i32,
-        _ => 0,
+    // `srav`/`sllv`: aritmético a la derecha, y a la izquierda con desbordamiento.
+    let v = if n < 24 {
+        a >> (24 - n)
+    } else {
+        a.wrapping_shl((n - 24) as u32)
     };
-    ((t << medio) as u32 >> 12) as i32
+    Some((raiz_tabla(v - 64), n))
+}
+
+/// `SquareRoot12` de libgte (SLUS 0x8001BC68): la raíz de un 4.12 en 4.12 por la tabla de `SquareRoot0`,
+/// desplazada `(19 − n) / 2` (a la izquierda, o a la derecha lógico si es negativo). Pierde precisión
+/// frente a la raíz exacta. 0 con 0 y −1; con negativos da lo que sale de leer por delante de la tabla.
+pub fn raiz12(x: i32) -> i32 {
+    let Some((t, n)) = raiz_normaliza(x) else {
+        return 0;
+    };
+    let medio = (19 - n) >> 1;
+    if medio >= 0 {
+        t.wrapping_shl(medio as u32)
+    } else {
+        ((t as u32) >> (-medio) as u32) as i32
+    }
+}
+
+/// `SquareRoot0` de libgte (SLUS 0x80016188): la raíz de un entero con su tabla de 192 entradas,
+/// desplazada `(31 − n) / 2` y luego 12 a la derecha (lógico). Pierde algo de precisión frente a ⌊√a⌋.
+/// Con 0 o −1 da 0; con negativos, lo que sale de leer por delante de la tabla (`Stars_Init` lo hace).
+pub fn raiz0(a: i32) -> i32 {
+    let Some((t, n)) = raiz_normaliza(a) else {
+        return 0;
+    };
+    let medio = (31 - n) >> 1;
+    ((t.wrapping_shl(medio as u32) as u32) >> 12) as i32
 }
 
 #[cfg(test)]
@@ -199,7 +289,7 @@ mod tests {
     #[test]
     fn raiz_en_4_12() {
         assert_eq!(raiz12(0), 0);
-        assert_eq!(raiz12(-5), 0);
+        assert_eq!(raiz12(-1), 0);
         assert_eq!(raiz12(0x1000), 0x1000);
         assert_eq!(raiz12(0x4000), 0x2000);
         // √0,5 = 0,7071 → 2896,3.
@@ -221,5 +311,16 @@ mod tests {
         // Trunca: √99 = 9,95.
         assert_eq!(raiz0(99), 9);
         assert_eq!(raiz0(99 << 16), 2547);
+    }
+
+    #[test]
+    fn raiz_de_negativos_lee_la_tabla_de_senos() {
+        // Por delante de la tabla de raíces están los últimos senos y cosenos de la de `RotMatrix`: la
+        // media palabra −320 es el seno de 4096 − 160 y la −129, el coseno de 4096 − 65.
+        assert_eq!(raiz_tabla(-320), rsin(0x1000 - 160));
+        assert_eq!(raiz_tabla(-129), rcos(0x1000 - 65));
+        assert_eq!(raiz0(-1), 0);
+        // −2³¹: 1 bit de cabeza, n = 0, v = −128, k = −192: el seno de 4000.
+        assert_eq!(raiz0(i32::MIN), ((rsin(4000) << 15) as u32 >> 12) as i32);
     }
 }

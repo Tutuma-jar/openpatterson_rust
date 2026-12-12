@@ -90,12 +90,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 
 ## Poses
 
-- **`rsin`, `ratan2` y `SquareRoot12`** (libgte) salen en el original de tablas; aquí son las de la
-  simulación (el crate `libgte`), solo con enteros: el seno es el de la tabla del SLUS, la
-  arcotangente se busca en él (ver «Combate») y la raíz es la exacta por defecto. La interpolación de
-  las poses, y lo que la simulación saca de ellas al cargar (la mano de la granada, las juntas de los
-  acoples, los centros de las piezas de golpe), puede diferir en una unidad (4.12) de la original, pero
-  sale igual en escritorio y en el navegador.
 - **Articulaciones fuera de la pose.** `Skin_TransformBones` deja pasar la articulación igual al
   número de articulaciones (lee un cuaternión de más) y el grupo de vértices igual al número de
   grupos. Aquí las dos cortan ese hueso como las mayores. Los grupos de vértices de los huesos que no
@@ -266,8 +260,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La última marca de bala** (`g_LastDecalPos`, a menos de 16 de la cual no se pone otra) se
   conserva entre vidas como en el original; al empezar una partida no hay ninguna (en el original,
   lo que tenga esa memoria, sin comprobar).
-- **`ratan2`** (libgte) sale en el original de una tabla de arcotangentes; aquí se busca en la del
-  seno. Puede diferir en una unidad.
+- **`ratan2` sin disco.** La tabla de arcotangentes de libgte se lee del SLUS al cargar el nivel
+  (`game::nivel::instalar_libgte`); `rsin`, `rcos`, `SquareRoot0`, `SquareRoot12`, `RotMatrix` y
+  `RotMatrixYXZ` dan lo mismo que las del SLUS en todo el rango, también con negativos. Solo las
+  pruebas que no abren el disco usan una arcotangente buscada en la tabla del seno, que puede diferir
+  en una unidad.
 - **Lo que sueltan los enemigos** no se borra al quedar fuera de la vista (`OBJ_DELETE_OFFSCREEN`,
   150 pasos).
 - **La ayuda al apuntar va siempre puesta.** El original la trae de serie (`p1AutoAim`) y entonces

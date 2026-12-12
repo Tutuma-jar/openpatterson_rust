@@ -41,6 +41,32 @@ pub struct Nivel {
     pub bancos: Vec<Vab>,
 }
 
+/// Instala en libgte la tabla de arcotangentes de `ratan2` leída del SLUS del disco (no sale de ninguna
+/// fórmula: ver [`sim::trig::instalar_tabla_atan`]). La hace [`cargar_con`] antes de nada; se puede llamar
+/// más veces.
+pub fn instalar_libgte<R: Read + Seek>(disc: &mut Disc<R>) -> Result<(), String> {
+    if sim::trig::tabla_atan_instalada() {
+        return Ok(());
+    }
+    let path = disc
+        .files()
+        .into_iter()
+        .map(|(p, _)| p)
+        .find(|p| p.to_ascii_uppercase().starts_with("SLUS_"))
+        .ok_or("no está el SLUS en el disco")?;
+    let data = leer(disc, &path)?;
+    let exe = assets::exe::PsxExe::parse(&data).map_err(|e| format!("{path}: {e}"))?;
+    let img = exe.image();
+    let off = img
+        .offset(sim::trig::TABLA_ATAN_SLUS)
+        .filter(|o| o + 2 * sim::trig::TABLA_ATAN_LARGO <= img.bytes.len())
+        .ok_or_else(|| format!("{path}: sin la tabla de ratan2"))?;
+    let t = std::array::from_fn(|i| {
+        i16::from_le_bytes([img.bytes[off + 2 * i], img.bytes[off + 2 * i + 1]])
+    });
+    sim::trig::instalar_tabla_atan(t)
+}
+
 /// Los niveles del disco (`1_1`, `1_2`…), en orden de misión y nivel.
 pub fn ids<R: Read + Seek>(disc: &Disc<R>) -> Vec<String> {
     let mut out: Vec<(u32, u32)> = disc
@@ -140,6 +166,7 @@ pub fn cargar_con<R: Read + Seek>(
     armas: u8,
     personajes: [u8; 2],
 ) -> Result<Nivel, String> {
+    instalar_libgte(disc)?;
     let (m, l) = id
         .split_once('_')
         .ok_or_else(|| format!("nivel no válido: {id} (se espera misión_nivel, como 1_1)"))?;
