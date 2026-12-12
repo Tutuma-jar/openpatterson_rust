@@ -151,6 +151,7 @@ pub extern "C" fn SpuSetCommonMasterVolume(_l: u32, _r: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn SpuSetKey(encender: u32, voces: u32) {
     let mut n = Vec::new();
+    let mut p = Vec::new();
     con(|s| {
         for i in 0..24 {
             if voces & (1 << i) == 0 {
@@ -167,6 +168,7 @@ pub extern "C" fn SpuSetKey(encender: u32, voces: u32) {
                     "voz {i} on 0x{:05X} tono 0x{:04X}",
                     v.inicio, v.tono
                 ));
+                p.push((i, v.inicio, v.tono, v.vol));
             } else {
                 v.llave = false;
                 v.envolvente = false;
@@ -175,6 +177,9 @@ pub extern "C" fn SpuSetKey(encender: u32, voces: u32) {
     });
     for l in n {
         crate::registro::apunta(&format!("spu: {l}"));
+    }
+    for (i, d, t, v) in p {
+        crate::presentacion::spu(i, d, t, v);
     }
 }
 

@@ -1,0 +1,18 @@
+Segundo punto de la traza, a la salida de Frame_Sync (fase N3, opción --traza-tras-espera).
+
+Frame_Sync espera al VSync haciendo trabajo de fondo (Frame_IdleStep: MsgSys_ProcessNextMessage, SpawnQueue_Step,
+Handle_DeleteMarked; Frame_IdleWork: MsgSys_ProcessPendingMessages, SpawnQueue_Flush). Lo que hacen los guiones y lo
+que aparece de la cola sale así en la traza del paso siguiente si se vuelca al entrar (parches/n2_fotograma.txt). El
+port lo hace dentro del paso (paso_guiones): con --traza-tras-espera la traza se vuelca aquí, tras ese trabajo, y los
+dos lados ven lo mismo en el mismo paso. nat_tras_espera solo lee.
+@@ archivo: src/level/idle.c
+@@ buscar
+    g_LastVSync = now;
+    return now;
+}
+@@ poner
+    g_LastVSync = now;
+    nat_tras_espera(); /* nativo: traza del paso tras el trabajo de fondo (--traza-tras-espera) */
+    return now;
+}
+@@ fin

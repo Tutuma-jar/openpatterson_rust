@@ -138,6 +138,8 @@ pub extern "C" fn DrawOTag(p: u32) {
         )
     });
     let mut lista = Vec::new();
+    let mut prims = Vec::new();
+    let presentar = crate::presentacion::activa();
     let mut a = p;
     let mut vueltas = 0u32;
     loop {
@@ -146,6 +148,9 @@ pub extern "C" fn DrawOTag(p: u32) {
         if len > 0 {
             let codigo = (mem::r32(a + 4) >> 24) as u8;
             lista.push((codigo, len));
+            if presentar {
+                prims.push((a, codigo, len));
+            }
         }
         let sig = tag & 0x00FF_FFFF;
         if sig == 0x00FF_FFFF {
@@ -157,6 +162,9 @@ pub extern "C" fn DrawOTag(p: u32) {
             crate::registro::apunta("DrawOTag: lista sin final (más de un millón de etiquetas)");
             break;
         }
+    }
+    if presentar {
+        crate::presentacion::ot(&prims);
     }
     con(|g| {
         g.draw_otags += 1;

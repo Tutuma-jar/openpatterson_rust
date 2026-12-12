@@ -42,6 +42,8 @@ nativo_level --mision 1 --nivel 1 --pasos 10000 --volcado volcado.txt --registro
 | `NATIVO_RAND=ARCHIVO` (variable de entorno) | con `--llamadas` o `--cobertura`: una línea «paso función» por cada `rand` del SDK, con la última función del juego en la que se entró (quién gasta la semilla) | — |
 | `--vectores`, `--vectores-dir`, `--vectores-max` | vectores de las funciones de una lista: argumentos, vuelta y efectos en memoria de hasta N llamadas distintas | —, —, 20 |
 | `--bajas` | accesos a la memoria baja por función e instrucción | — |
+| `--presentacion` | por paso: la tabla de ordenación dibujada, los encendidos de voces de la SPU y cada `Sound_Play` (`FORMATO.md`; el comparador P de `tools/oraculo`) | — |
+| `--traza-tras-espera` | la traza se vuelca a la salida de `Frame_Sync`, tras los mensajes de guion y la cola de aparición que se atienden mientras se espera al VSync (`parches/n3_tras_espera.txt`) | a la entrada |
 | `--ubsan` | avisos de UBSan (solo en el modo `ubsan`, `UBSAN.md`) | — |
 | `--png PASO:DIR` | la pantalla y la VRAM de ese paso en PNG (`src/visor.rs`) | — |
 | `--sdk-prueba N:ARCHIVO` | N entradas al azar de `rsin`, `rcos`, `ratan2`, `SquareRoot0/12`, `RotMatrix` y `RotMatrixYXZ` del SLUS, con sus salidas (para `tests/gte_cruzado.rs`); no arranca el juego | — |
@@ -174,6 +176,9 @@ de evaluación de `Menu_ParseRsc` y `LOAD_STILL` (abajo, en «Diferencias del x8
    - `slus_main.txt`, `slus_dibujo.txt`: los `.set`, `mfc0`/`mtc0`, `.align` y tablas de saltos del SLUS.
    - `cd_espera.txt`: cada uso de `g_CdReadBusy` pasa por `nat_cd_sondea` (ver CD abajo).
    - `n2_fotograma.txt`: `nat_fin_fotograma()` al entrar en `Frame_Sync`, el punto de la traza por paso.
+   - `n3_tras_espera.txt`: `nat_tras_espera()` al salir de `Frame_Sync`, el segundo punto de la traza.
+   - `n3_sonido.txt`: `Sound_Play` apunta sus argumentos para `--presentacion`.
+   - `n3_marcos.txt`, `shell.txt`: ver «Diferencias del x86».
 3. Pasa a C el asm transliterado del dibujo del SLUS (`build/traductor.rs`), sobre el C ya preprocesado: registros
    como variables, saltos con su hueco de retardo, la tabla de saltos de `Tri_Subdivide` como `switch`, HI/LO, GTE.
 4. Compila cada unidad con clang (`-O1 -fwrapv -fno-strict-aliasing -ftrivial-auto-var-init=zero -msse2 -mfpmath=sse

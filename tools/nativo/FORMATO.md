@@ -17,6 +17,13 @@ Si el decomp cambia una estructura, el formato la sigue solo.
 
 ## Cuándo se escribe: el paso lógico
 
+Con `--traza-tras-espera` (fase N3) el punto es la salida de `Frame_Sync` (`parches/n3_tras_espera.txt`): tras el
+trabajo de fondo de la espera al VSync, donde se atienden los mensajes de los guiones (`Frame_IdleStep`:
+`MsgSys_ProcessNextMessage`) y la cola de aparición (`SpawnQueue_Step`). Así lo que hacen los guiones sale en el mismo
+paso que en el port, que los corre dentro del paso. `g_TickCount` no cambia en `Frame_Sync`: el bloque lleva el mismo
+número. En el nativo `Frame_IdleWork` (`MsgSys_ProcessPendingMessages`, `SpawnQueue_Flush`) no corre nunca: cada
+`VSync(-1)` hace pasar un VSync y el fotograma siempre llega tarde a la espera (README, «Riesgos» del informe N3).
+
 El punto de volcado es la entrada de `Frame_Sync` (parche `parches/n2_fotograma.txt`); en la shell, cada vuelta de
 `shell_entry` tras contar `g_ShellFrame` (`parches/shell.txt`). Frame_Sync es lo primero que
 hace cada vuelta de `MainLoop` al acabar un fotograma: ya han corrido los pasos de objetos, `DrawFrame` y
@@ -176,6 +183,31 @@ llamada 1 paso=0
   con su nombre: objeto y campo, global, símbolo del decomp (`nombre+off`) o la dirección. Como mucho 300 líneas.
 
 Las funciones del SDK interpretadas llevan como argumentos `a0`-`a3` y como vuelta `v0`.
+
+## Presentación (`--presentacion`, fase N3)
+
+Por paso (el bloque `@ paso` se escribe en el mismo punto que la traza; reúne lo de los fotogramas desde el anterior):
+
+```text
+# presentación del nativo v1 programa=nativo_level
+@ 50
+ot n=457 F4:16 FT4:2 G4:8 GT3:414 MODO:1 TILE:3 TILE1:13
+  TILE 0,0 320x240 rgb=000000
+  SPRT16 12,200 uv=1020 rgb=808080
+spu voz=0 dir=01010 tono=0800 vol=12288,12288
+sonido banco=0 muestra=24 vol=65536 vol_azar=0 tono=32768 tono_azar=13108 bucle=0 alcance=0 banderas=0
+```
+
+- `ot`: cada `DrawOTag`, con el número de primitivas y cuántas de cada clase (por el código de la GPU: `F3`, `FT3`,
+  `F4`, `FT4`, `G3`, `GT3`, `G4`, `GT4`, `LF`/`LFP`/`LG`/`LGP` líneas, `TILE`, `TILE1` (punto), `SPRT8`, `SPRT16`
+  (rectángulos y sprites de tamaño libre van como `TILE` y `SPRT16` según su código), `MODO` (E0-E4), `OTRA`).
+  Debajo, sangradas, las primitivas de pantalla (rectángulos y sprites): posición, tamaño, coordenadas de textura y
+  color.
+- `spu`: cada voz que se enciende (`SpuSetKey`): voz, dirección en la RAM de sonido, tono (4.12) y volumen.
+- `sonido`: cada llamada a `Sound_Play` (`parches/n3_sonido.txt`) con sus argumentos menos el objeto.
+
+`tools/oraculo` (`oraculo presentacion`, módulo `presentacion`) compara los `sonido` con los que pide el port en cada
+paso (`Mundo::sonidos`). El port no tiene tabla de ordenación ni SPU: de esas dos solo se da el resumen del nativo.
 
 ## Accesos bajos (`--bajas`)
 

@@ -1,0 +1,17 @@
+Sound_Play apunta sus argumentos para la presentación por paso (--presentacion, src/presentacion.rs; fase N3). Solo
+lee: con ellos el comparador P de tools/oraculo compara los sonidos que pide el juego con los del port
+(Mundo::sonidos), que guarda lo mismo (los argumentos de Sound_Play). Vale para LEVEL y LEVEL2P (los dos compilan
+src/level/sound.c).
+@@ archivo: src/level/sound.c
+@@ buscar
+        s32 flags) {
+    if ((u16) bank >= 8) {
+        return -1;
+    }
+@@ poner
+        s32 flags) {
+    nat_sonido(bank, snd, vol, volRand, pitch, pitchRand, loop, range, flags);
+    if ((u16) bank >= 8) {
+        return -1;
+    }
+@@ fin

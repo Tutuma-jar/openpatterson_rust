@@ -293,6 +293,7 @@ unsafe fn informa_fallo(reg: &Registro, c: *mut u8) {
         crate::registro::vaciar();
         // Lo que se pueda guardar de las salidas antes de que el proceso caiga.
         crate::traza::cerrar();
+        crate::presentacion::cerrar();
         cerrar_bajas();
     }
 }

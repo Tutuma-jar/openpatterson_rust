@@ -77,6 +77,7 @@ pub fn terminar(motivo: &str, codigo: i32) -> ! {
     drop(g);
     crate::traza::cerrar();
     crate::llamadas::cerrar();
+    crate::presentacion::cerrar();
     crate::ubsan::cerrar();
     crate::mem::cerrar_bajas();
     crate::visor::cerrar();
@@ -214,12 +215,28 @@ fn escribe_pad(buf: u32, paso: Option<crate::entrada::Mando>) {
     }
 }
 
+/// Con `--traza-tras-espera`, la traza se vuelca a la salida de `Frame_Sync` ([`nat_tras_espera`]) en vez de a la
+/// entrada.
+pub static TRAZA_TRAS_ESPERA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Salida de `Frame_Sync` (parches/n3_tras_espera.txt): tras los mensajes de guion y la cola de aparición que se
+/// atienden mientras se espera al VSync.
+#[unsafe(no_mangle)]
+pub extern "C" fn nat_tras_espera() {
+    if TRAZA_TRAS_ESPERA.load(Ordering::Relaxed) {
+        crate::traza::fin_fotograma();
+    }
+}
+
 /// Fin de un fotograma de LEVEL (al entrar en Frame_Sync, parches/n2_fotograma.txt): traza y registro de llamadas.
 #[unsafe(no_mangle)]
 pub extern "C" fn nat_fin_fotograma() {
     let t = unsafe { nat_tick() };
-    crate::traza::fin_fotograma();
+    if !TRAZA_TRAS_ESPERA.load(Ordering::Relaxed) {
+        crate::traza::fin_fotograma();
+    }
     crate::llamadas::fin_fotograma(t);
+    crate::presentacion::fin_fotograma(t);
 }
 
 #[unsafe(no_mangle)]

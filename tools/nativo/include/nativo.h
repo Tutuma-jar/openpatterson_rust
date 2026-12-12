@@ -46,6 +46,11 @@ extern unsigned int nat_mips_sp;
 
 /* Fin de un fotograma de LEVEL (parches/n2_fotograma.txt): traza por paso y registro de llamadas. */
 void nat_fin_fotograma(void);
+/* Salida de Frame_Sync (parches/n3_tras_espera.txt): la traza, con --traza-tras-espera. */
+void nat_tras_espera(void);
+/* Sound_Play, para --presentacion (parches/n3_sonido.txt, src/presentacion.rs). */
+void nat_sonido(int banco, int muestra, int vol, int vol_azar, int tono, int tono_azar, int bucle, int alcance,
+                int banderas);
 
 /* Entrega los callbacks de CD pendientes (la interrupción del CD) y devuelve `p` (parches/cd_espera.txt). */
 void *nat_cd_sondea(void *p);

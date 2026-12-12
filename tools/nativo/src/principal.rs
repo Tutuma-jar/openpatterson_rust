@@ -39,6 +39,7 @@ mod gpu;
 mod gte;
 #[cfg(not(sin_decomp))]
 mod llamadas;
+mod presentacion;
 #[cfg(not(sin_decomp))]
 mod mem;
 #[cfg(not(sin_decomp))]
@@ -84,6 +85,7 @@ struct Opciones {
     vectores_dir: Option<PathBuf>,
     ubsan: Option<PathBuf>,
     bajas: Option<PathBuf>,
+    presentacion: Option<PathBuf>,
     png: Option<(i32, PathBuf)>,
     sdk_prueba: Option<(PathBuf, u32)>,
     fotogramas: bool,
@@ -116,6 +118,7 @@ fn opciones() -> Result<Opciones, String> {
         vectores_dir: None,
         ubsan: None,
         bajas: None,
+        presentacion: None,
         png: None,
         sdk_prueba: None,
         fotogramas: false,
@@ -154,6 +157,8 @@ fn opciones() -> Result<Opciones, String> {
             "--vectores-dir" => o.vectores_dir = Some(v()?.into()),
             "--ubsan" => o.ubsan = Some(v()?.into()),
             "--bajas" => o.bajas = Some(v()?.into()),
+            "--presentacion" => o.presentacion = Some(v()?.into()),
+            "--traza-tras-espera" => sistema::TRAZA_TRAS_ESPERA.store(true, std::sync::atomic::Ordering::Relaxed),
             "--retardo-carga" => {}
             "--fotogramas" => o.fotogramas = true,
             "--escenario" if PROGRAMA == Programa::Level2p => o.escenario = num(v()?)?,
@@ -259,6 +264,9 @@ fn main() {
         (nombres, o.vectores_max, dir)
     });
     llamadas::iniciar(o.llamadas.clone(), o.cobertura.clone(), vectores);
+    if let Some(p) = &o.presentacion {
+        presentacion::abrir(p, &format!("programa={}", PROGRAMA.nombre()));
+    }
     if let Some(b) = &o.bajas {
         *mem::BAJAS_ARCHIVO.lock().unwrap() = Some(b.clone());
     }
