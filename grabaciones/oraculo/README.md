@@ -11,7 +11,6 @@ nativo del decomp (`tools/nativo`) y se pueda comparar con el port paso a paso.
 | `X.estado` | Lo que da hoy `replay oraculo` para ese escenario (primera diferencia, primera de cada campo, objetos sin pareja). Se compara en cada pasada: si cambia, `replay oraculo` sale con 1. |
 | `shell_X.nativo` | El volcado de `nativo_shell` con la entrada `shell_X.entrada`, filtrado (`oraculo filtrar-shell`): por fotograma de la shell, pantalla y elemento elegido como FNV-1a de su nombre, opción, misión y nivel que se lanzan, `g_ShellDone` y los botones que leyó el juego. Sin `.opgrab`: el port repite esos botones (`oraculo::shell`). |
 | `shell_X.entrada` | La entrada de `nativo_shell` (por fotogramas, `tools/nativo/src/entrada.rs`). |
-| `n3/` | Escenarios preparados para N3 (ver abajo). |
 
 ## Comandos
 
@@ -45,11 +44,14 @@ Hasta N3, en `4_1`, `4_2`, `4_3`, `5_3` y `9_2` el nativo caía con la entrada (
 registro guardado (`tools/nativo/parches/n3_marcos.txt`). Desde N3 sus `X.nativo` llegan a los 1800
 pasos; los otros 17 escenarios regenerados con el nativo arreglado salen idénticos.
 
-## n3
+## La partida a dos (N3)
 
-- `level2p_12_1.opgrab`: dos jugadores en el mapa de LEVEL2P (`12_1`), 1800 pasos de mando, con la
-  entrada de cada pad (`.j0.entrada`, `.j1.entrada`). El nativo de N2 solo construye el juego de un
-  jugador: le falta el segundo pad y las opciones de la partida a dos.
+`level2p_12_1`: dos jugadores en el primer mapa de LEVEL2P (`12_1`, el escenario 5 de la shell), 1800
+pasos de mando. `oraculo nativo` la corre en `nativo_level2p` (junto a `nativo_level` en el
+`ORACULO_TARGET`) con los dos mandos en el mismo archivo de entrada (el 2 tras `|`) y las opciones de
+la partida de la grabación (`--escenario`, `--personaje1`, `--personaje2`, `--limite`, `--armas`;
+sin límite en el port, la opción 0 en el nativo). El port solo vuelca el jugador 0: el 2 no se
+compara todavía.
 
 ## La shell (N3)
 

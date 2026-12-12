@@ -79,6 +79,46 @@ impl Entrada {
         s
     }
 
+    /// El texto de la entrada de dos mandos: en cada línea, el de `self` y, tras `|`, el de `otro` (el
+    /// mando 2 de `nativo_level2p`). Si una es más corta, se sigue sin pulsar nada.
+    pub fn texto_dos(&self, otro: &Entrada, cabecera: &str) -> String {
+        let mut s = String::new();
+        for l in cabecera.lines() {
+            s += &format!("# {l}\n");
+        }
+        let linea = |p: Pad| {
+            format!(
+                "{:04X} {:02X} {:02X} {:02X} {:02X}",
+                p.botones, p.ejes[0], p.ejes[1], p.ejes[2], p.ejes[3]
+            )
+        };
+        let reposo = Pad {
+            botones: 0,
+            ejes: [0x80; 4],
+        };
+        let n = self.pasos.len().max(otro.pasos.len());
+        let par = |i: usize| {
+            (
+                self.pasos.get(i).copied().unwrap_or(reposo),
+                otro.pasos.get(i).copied().unwrap_or(reposo),
+            )
+        };
+        let mut i = 0;
+        while i < n {
+            let p = par(i);
+            let k = (i..n).take_while(|&j| par(j) == p).count();
+            let l = format!("{} | {}", linea(p.0), linea(p.1));
+            if k > 1 {
+                s += &format!("{k}*{l}\n");
+            } else {
+                s += &l;
+                s.push('\n');
+            }
+            i += k;
+        }
+        s
+    }
+
     /// Lee el texto de un archivo de entrada (el formato del nativo: botones y, si acaso, los cuatro
     /// ejes; sin ejes, sueltos).
     pub fn leer(texto: &str) -> Result<Vec<Pad>, String> {
@@ -128,6 +168,30 @@ impl Entrada {
 /// pide algo que el nativo no hace (vista libre, animación inicial, munición llena).
 pub fn opciones_nativo(g: &Grabacion) -> Result<Vec<String>, String> {
     let a = &g.arranque;
+    if let Some(e) = crate::nivel::escenario_2p(&a.nivel) {
+        let o = &a.partida;
+        if a.jugadores != 2 {
+            return Err(format!(
+                "nivel {}: nativo_level2p es de dos jugadores y la grabación de {}",
+                a.nivel, a.jugadores
+            ));
+        }
+        // Sin límite en el port (`docs/divergencias.md`), la opción 0 en el nativo, que siempre tiene una.
+        return Ok(vec![
+            "--escenario".into(),
+            e.to_string(),
+            "--personaje1".into(),
+            o.personajes[0].to_string(),
+            "--personaje2".into(),
+            o.personajes[1].to_string(),
+            "--limite".into(),
+            o.limite.unwrap_or(0).to_string(),
+            "--armas".into(),
+            o.armas.to_string(),
+            "--semilla".into(),
+            a.semilla.to_string(),
+        ]);
+    }
     let (m, l) = crate::nivel::nativo(&a.nivel)
         .ok_or_else(|| format!("nivel {}: no es de la campaña de un jugador", a.nivel))?;
     if a.vista.is_some() || a.animacion.is_some() || a.municion_llena {

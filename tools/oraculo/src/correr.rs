@@ -51,7 +51,20 @@ pub fn nativo(
     extra: &[String],
 ) -> Result<Salidas, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // La partida a dos va a `nativo_level2p`, junto a `exe`, con los dos mandos.
+    let dos = crate::nivel::escenario_2p(&g.arranque.nivel).is_some();
+    let exe2 = exe.with_file_name(format!(
+        "nativo_level2p{}",
+        exe.extension()
+            .map_or(String::new(), |x| format!(".{}", x.to_string_lossy()))
+    ));
+    let exe = if dos { exe2.as_path() } else { exe };
     let e = Entrada::de_grabacion(g, 0)?;
+    let e2 = if dos {
+        Some(Entrada::de_grabacion(g, 1)?)
+    } else {
+        None
+    };
     let ruta = |sufijo: &str| dir.join(format!("{nombre}.{sufijo}.txt"));
     let s = Salidas {
         entrada: ruta("entrada"),
@@ -59,7 +72,7 @@ pub fn nativo(
         llamadas: ruta("llamadas"),
         cobertura: ruta("cobertura"),
         resumen: String::new(),
-        aproximados: e.aproximados.len(),
+        aproximados: e.aproximados.len() + e2.as_ref().map_or(0, |e| e.aproximados.len()),
     };
     let cabecera = format!(
         "{nombre}: nivel {}, semilla {}, {} pasos; {} con mando aproximado",
@@ -68,7 +81,11 @@ pub fn nativo(
         e.pasos.len(),
         e.aproximados.len()
     );
-    std::fs::write(&s.entrada, e.texto(&cabecera))
+    let texto_entrada = match &e2 {
+        Some(e2) => e.texto_dos(e2, &cabecera),
+        None => e.texto(&cabecera),
+    };
+    std::fs::write(&s.entrada, texto_entrada)
         .map_err(|x| format!("{}: {x}", s.entrada.display()))?;
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("--disco")
