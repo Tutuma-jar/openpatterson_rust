@@ -3143,7 +3143,8 @@ mod tests {
             "{e:?}"
         );
         // Junto al borde de la derecha, se corre hacia dentro.
-        let (e, encajado) = esquinas_marca([98, -100, 50], [0, 0, -0x8000], &tri, rand.hasta(4) + 5);
+        let (e, encajado) =
+            esquinas_marca([98, -100, 50], [0, 0, -0x8000], &tri, rand.hasta(4) + 5);
         assert!(e.iter().all(|c| c[0] <= 100), "{e:?}");
         // El punto también queda encajado (`Decal_FitOn*` lo mueven en su sitio).
         assert!(encajado[0] < 98 && encajado[0] + 5 <= 100, "{encajado:?}");
