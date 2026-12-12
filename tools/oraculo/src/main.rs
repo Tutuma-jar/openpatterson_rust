@@ -50,6 +50,7 @@ mod cli {
   oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA]
   oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
   oraculo filtrar <traza del nativo> <salida>
+  oraculo port <imagen> <grabación.opgrab> <salida>
   oraculo cobertura <lista de funciones> <cobertura.txt>...";
 
     type Partidos<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
@@ -169,6 +170,24 @@ mod cli {
                     }
                 }
                 Ok(inf.primera.is_none())
+            }
+            ("port", [imagen, g, salida]) => {
+                let gr = grabacion(g)?;
+                let mut disco =
+                    disc::open_path(Path::new(imagen)).map_err(|e| format!("{imagen}: {e}"))?;
+                let port = correr::port(&mut disco, &gr)?;
+                let mut w = traza::Escritor::new(&format!("traza del port de {g}"));
+                for e in &port {
+                    let paso = e
+                        .globales
+                        .get("g.g_TickCount")
+                        .and_then(|p| p.parse().ok())
+                        .unwrap_or(0);
+                    w.bloque(paso, &e.a_estado());
+                }
+                std::fs::write(salida, w.texto()).map_err(|e| format!("{salida}: {e}"))?;
+                println!("{salida}: {} pasos", port.len());
+                Ok(true)
             }
             ("filtrar", [t, salida]) => {
                 let f = traza::filtrar(&leer(t)?, volcado::comparable, &volcado::TIPOS);
