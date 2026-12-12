@@ -86,6 +86,61 @@ interpretadas! {
     // libsn: operator new/delete (llaman al malloc/free del juego, que es C compilado).
     psx_builtin_new = 0x8001_6718;
     psx_builtin_delete = 0x8001_DFB0;
+    // Lo que pide además la shell, también del SLUS: libgte (registros de control y matrices), libgpu (CLUT y ventana
+    // de textura; LoadClut llama al LoadImage del arnés) y libc2.
+    MulMatrix = 0x8002_0AA8;
+    MulMatrix0 = 0x8002_0BD8;
+    RotTransPers = 0x8001_E61C;
+    SetColorMatrix = 0x8002_0A78;
+    SetLightMatrix = 0x8002_0A28;
+    SetRotMatrix = 0x8001_E5EC;
+    SetTransMatrix = 0x8002_0BB8;
+    SetTexWindow = 0x8001_E57C;
+    LoadClut = 0x8001_E1CC;
+    LoadClut2 = 0x8001_E23C;
+    psx_bzero = 0x8001_E3FC;
+    psx_tolower = 0x8001_E2AC;
+    psx_toupper = 0x8001_E64C;
+    psx_atol = 0x8002_0CE8;
+}
+
+/// Una función del SDK interpretada desde C (c/shell/arranque.c), para las que tienen nombre de una función de LEVEL
+/// (`SetBackColor`): el C de la shell la declara y solo se enlaza en `nativo_shell`.
+#[unsafe(no_mangle)]
+pub extern "C" fn nat_interpreta(dir: u32, a0: u32, a1: u32, a2: u32, a3: u32) -> u32 {
+    mips::llamar(dir, &[a0, a1, a2, a3])
+}
+
+/// Funciones del SDK que van dentro de SHELL.BIN (libgs y DecDCTvlcSize de libpress; DecDCTvlc no decodifica,
+/// shell_sdk.rs): se interpretan desde el overlay cargado, y solo en `nativo_shell` (en las mismas direcciones LEVEL
+/// tiene otras funciones).
+const INTERPRETADAS_SHELL: &[(u32, &str)] = &[
+    (0x8007_67E0, "GsGetTimInfo"),
+    (0x8007_8378, "DecDCTvlcSize"),
+    // La de C de c/shell/arranque.c, que llama al intérprete: la tabla la tiene en esta dirección (symbols.txt), y
+    // sin esto el intérprete volvería a llamarla en vez de entrar.
+    (0x8002_0A58, "SetBackColor"),
+];
+
+macro_rules! interpretadas_shell {
+    ($($nombre:ident = $dir:expr;)*) => {
+        $(
+            #[unsafe(no_mangle)]
+            pub extern "C" fn $nombre(a0: u32, a1: u32, a2: u32, a3: u32, a4: u32, a5: u32, a6: u32, a7: u32) -> u32 {
+                let v = crate::llamadas::sdk_entra($nombre as *const () as usize as u32, &[a0, a1, a2, a3]);
+                let r = mips::llamar($dir, &[a0, a1, a2, a3, a4, a5, a6, a7]);
+                if v {
+                    crate::llamadas::sdk_sale(r);
+                }
+                r
+            }
+        )*
+    };
+}
+
+interpretadas_shell! {
+    GsGetTimInfo = 0x8007_67E0;
+    DecDCTvlcSize = 0x8007_8378;
 }
 
 /// InitGeom sin `_patch_gte` (que parchea el núcleo con llamadas a la BIOS) ni el bit CU2 de cop0: desde la
@@ -97,7 +152,10 @@ pub extern "C" fn InitGeom() -> u32 {
 
 /// ¿Se interpreta la función de esta dirección? (Entonces el intérprete entra en ella en vez de llamar a la nativa.)
 pub fn se_interpreta(dir: u32) -> bool {
-    dir == 0x8001_BAA0 || INTERPRETADAS.iter().any(|(d, _)| *d == dir)
+    dir == 0x8001_BAA0
+        || INTERPRETADAS.iter().any(|(d, _)| *d == dir)
+        || (crate::PROGRAMA == crate::Programa::Shell
+            && INTERPRETADAS_SHELL.iter().any(|(d, _)| *d == dir))
 }
 
 /// Semilla de `rand` de PSY-Q (la palabra del .bss del SLUS que leen `rand` y `srand`, 0x800CA2A4).

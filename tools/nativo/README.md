@@ -1,8 +1,9 @@
 # Nativo del decomp (`tools/nativo`)
 
 El C del decomp de Medal of Honor (`moh99_decomp`, solo lectura) compilado con clang para Windows de 32 bits
-(`i686-pc-windows-msvc`), con un arnés propio en Rust que hace de hardware y de SDK. El programa `nativo_level` arranca
-directamente una misión de LEVEL y corre pasos de lógica sin pantalla, de forma determinista. Sirve de oráculo para
+(`i686-pc-windows-msvc`), con un arnés propio en Rust que hace de hardware y de SDK. Son tres programas, uno por
+overlay: `nativo_level` arranca directamente una misión de LEVEL, `nativo_level2p` una partida a dos de LEVEL2P y
+`nativo_shell` la shell (los menús) como al encender la consola; los tres corren sin pantalla y de forma determinista. Sirve de oráculo para
 comparar el port con el juego: corre el código del juego (el C del decomp), no el del port.
 
 Va fuera del workspace del port (`exclude` en el `Cargo.toml` raíz), con su propio `Cargo.lock` y su objetivo i686
@@ -31,7 +32,8 @@ nativo_level --mision 1 --nivel 1 --pasos 10000 --volcado volcado.txt --registro
 | `--dificultad` | `GameOpts.difficulty` (0-2) | 1 |
 | `--semilla` | semilla de `rand` de PSY-Q al empezar | 0 |
 | `--pasos` | se para al llegar `g_TickCount` a este paso | 10000 |
-| `--entrada` | archivo con los botones (y, si acaso, los ejes) del mando 1 por paso (`src/entrada.rs`) | sin pulsar nada |
+| `--entrada` | archivo con los botones (y, si acaso, los ejes) de los mandos por paso o por fotograma (`src/entrada.rs`) | sin pulsar nada |
+| `--fotogramas` | la entrada va por fotograma (VSync/2 desde el arranque), no por `g_TickCount` (igual que la línea `@fotogramas`) | por paso |
 | `--volcado` | volcado mínimo: una línea por paso (`g_TickCount`, semilla de `rand`, posición y salud del jugador) | — |
 | `--registro` | `printf` del juego y lo que apunta el arnés | — |
 | `--traza` | traza por paso: el estado del juego campo a campo, solo lo que cambia (`FORMATO.md`) | — |
@@ -45,7 +47,8 @@ nativo_level --mision 1 --nivel 1 --pasos 10000 --volcado volcado.txt --registro
 | `--sdk-prueba N:ARCHIVO` | N entradas al azar de `rsin`, `rcos`, `ratan2`, `SquareRoot0/12`, `RotMatrix` y `RotMatrixYXZ` del SLUS, con sus salidas (para `tests/gte_cruzado.rs`); no arranca el juego | — |
 | `--retardo-carga` | comprueba que el código del SLUS que interpreta no dependa del retardo de carga del R3000 (abajo); no arranca el juego | — |
 
-Sale con 0 al hacer los pasos, 2 si la lógica no llega (tope de VSync) o `level_entry` vuelve, y 3 si el juego para
+Sale con 0 al hacer los pasos (en la shell, también si `shell_entry` vuelve al lanzar una partida), 2 si la lógica no
+llega (tope de VSync) o `level_entry` vuelve, y 3 si el juego para
 (`break`: `ASSERT_FAIL`, `FATAL_STOP`). Con `NATIVO_REGISTRO_INMEDIATO=1` el registro se vacía en cada línea, y las
 excepciones no atendidas se apuntan con su EIP y la pila; el enlazador deja `nativo_level.map` en el `OUT_DIR` para
 traducirlas a funciones.
@@ -61,6 +64,9 @@ Pruebas:
     `Player_Init`, `Player_PlaceAtStart`);
   - dos corridas de 2 000 pasos dan la misma traza, y con `--llamadas`, `--cobertura` y `--vectores` también.
 - `tests/gte_cruzado.rs`: la comprobación cruzada del GTE (abajo).
+- `tests/niveles.rs`: los 24 niveles de un jugador que hay en el disco corren 2 000 pasos sin entrada.
+- `tests/programas.rs`: `nativo_level2p` y `nativo_shell` corren 10 000 pasos sin entrada con dos corridas iguales; la
+  shell pasa los vídeos del arranque y llega al título; la partida a dos avanza sin entrada (con un mando se pausaba).
 
 ### Modos (`NATIVO_MODO`, al compilar)
 
@@ -96,6 +102,55 @@ El intérprete no modela el hueco de una carga (en el R3000 la instrucción que 
 todo lo que alcanzan por `jal` y por las tablas de saltos de los `switch` (sin las que tienen versión nativa), y
 busca una carga (`lb`…`lwr`, `mfc0`/`mfc2`/`cfc2`) cuya instrucción siguiente lea el registro cargado; se exceptúan
 los pares `lwl`/`lwr`. Resultado: 63 funciones, 2 341 instrucciones, 1 tabla de saltos y **0 casos**.
+
+## Los tres programas (fase N3)
+
+`src/main.rs`, `src/main_level2p.rs` y `src/main_shell.rs` fijan `PROGRAMA` e incluyen `src/principal.rs`, que es común.
+`build/main.rs` compila el C de cada uno por separado (`PROGRAMAS`: las carpetas del overlay, el C propio del arnés en
+`c/level` o `c/shell` y las unidades del SDK que van dentro del overlay y se excluyen) y lo enlaza solo con su binario
+(`rustc-link-arg-bin`). Los parches se aplican a las copias de cada programa; un bloque cuyo archivo no está en la
+copia se salta.
+
+| Programa | Overlay (`g_Overlays`) | Paso del arnés (`nat_tick`) | Arranque |
+|---|---|---|---|
+| `nativo_level` | 1, LEVEL.BIN, datos 0x80090DE4-0x800CA2A0 | `g_TickCount` | `g_GameOpts` de una partida nueva en `--mision`/`--nivel` (`c/level/arranque.c`) |
+| `nativo_level2p` | 2, LEVEL2P.BIN, datos 0x8008D0B4-0x800B63B0 | `g_TickCount` | lo mismo con la misión 11 y el nivel del escenario (`--escenario`, la tabla de `main`: 0→3, 1→1, 2→2, 3→5, 4→4, 5→0, 6→6), y `g_MultStage`, `g_MultChar1/2`, `g_MultLimit` y `g_MultWeapons` del SLUS (`--escenario`, `--personaje1` 1, `--personaje2` 0, `--limite` 0, `--armas` 0, los de la shell por defecto). Los dos mandos van siempre conectados: con uno solo, `Pause_Update` pausa la partida (mando desconectado) |
+| `nativo_shell` | 0, SHELL.BIN, datos 0x8007A210-0x8008FC38 | `g_ShellFrame` (un fotograma de la shell) | el SLUS tal cual, `g_GameOpts` a cero; corre `shell_entry` hasta que vuelve (`g_ShellDone`, al lanzar una partida) |
+
+El volcado de LEVEL2P añade la posición y la salud del jugador 2; el de la shell es el estado de los menús
+(`FORMATO.md`). La traza, el registro de llamadas, la cobertura, los vectores y UBSan valen para los tres; en la shell,
+que no tiene objetos, la traza y los vectores nombran solo globales.
+
+Lo que la shell pide además al arnés (`src/shell_sdk.rs`, modelo declarado):
+
+- **libsnd** (`Ss*`): no suena; las órdenes que tocan voces van al modelo de `spu.rs` (`SpuSetKeyOnWithAttr` enciende
+  la voz con su dirección, tono y volumen; `SpuGetVoiceAttr` los devuelve), `SsVabOpenHead` da los VAB del 0 al 15 y
+  la subida del cuerpo acaba al momento. El resto se apunta en la bitácora de la SPU.
+- **Vídeo** (`St*`, `DsControl`, `DsRead2`, `DecDCT*`): no se decodifica STR. La lectura arranca y el anillo da un
+  fotograma con la cabecera a cero, así que cada vídeo acaba en su primer fotograma por el camino normal
+  (`g_Movie.done`, `Movie_Play` = 1). El modelo de «la lectura no arranca» (`Movie_Play` = 3), que en la consola no se
+  da con el disco bueno, dejaba la shell con imágenes rotas tras el vídeo de demo del título: se descartó.
+- **Tarjeta de memoria** (`MemCard*`): no hay tarjeta; toda orden acaba con `McErrCardNotExist`.
+- Se interpretan del SLUS, además: `MulMatrix`, `MulMatrix0`, `RotTransPers`, `SetColorMatrix`, `SetLightMatrix`,
+  `SetRotMatrix`, `SetTransMatrix`, `SetTexWindow`, `LoadClut`, `LoadClut2`, `bzero`, `tolower`, `toupper`, `atol` y,
+  solo en la shell (en LEVEL esos nombres o direcciones son de otras funciones), `SetBackColor` (de libgte, desde
+  `c/shell/arranque.c`), y del propio SHELL.BIN `GsGetTimInfo` y `DecDCTvlcSize`. `PutDrawEnv` lee el DRAWENV por su
+  ABI de PSY-Q (la shell lo declara sin nombre de estructura).
+
+Parches de la shell (`parches/shell.txt`): `ASSERT_FAIL` (`break 0, 8`), el fin de fotograma en `shell_entry` y el orden
+de evaluación de `Menu_ParseRsc` y `LOAD_STILL` (abajo, en «Diferencias del x86»).
+
+### Diferencias del x86 que se corrigen con parches
+
+- **Locales más pequeñas que lo que se escribe en ellas** (`parches/n3_marcos.txt`): `Attachment_Fall` pasa un `s32`
+  como `SVECTOR *` a `Coll_WorldFloorAt`, que escribe 8 bytes. En la consola los 4 de más caen en el relleno del marco
+  (0x30 bytes, `t` en sp+0x18); en el x86 pisaban el `esi` guardado de `Enemy_UpdateAttachments`, que caía en 5_2, 8_1
+  y con entrada en 4_1, 4_2, 4_3, 5_3 y 9_2. `tests/niveles.rs` corre los 24 niveles 2 000 pasos.
+- **Orden de evaluación de los argumentos** (`parches/shell.txt`, 3): en `f(Rsc_Find(r, n, &idx), r->entries[idx].size)`
+  gcc de la consola llama antes a `Rsc_Find`; clang (convención de i686 de MSVC) evalúa de derecha a izquierda y lee
+  `idx` sin valor. Cada guion de menú se leía con un tamaño ajeno, el montón lineal de la shell (0x57800) se agotaba en
+  la primera pantalla y la shell se quedaba en `m_movie_dwi`. Se buscó la forma en todo el C (shell, LEVEL, LEVEL2P y
+  SLUS): solo estos dos sitios.
 
 ## Qué se compila
 
@@ -142,13 +197,13 @@ La libc de PSY-Q choca de nombre con la CRT de MSVC: el C del juego la ve con el
 | Pieza | Archivo | Qué hace |
 |---|---|---|
 | Memoria | `src/mem.rs` | RAM (2 MB) en `0x80000000` y scratchpad en `0x1F800000`, las direcciones de la consola. Un VEH emula los accesos por debajo de `0x10000` contra la RAM del núcleo (KUSEG, que empieza a cero porque no hay BIOS) y los apunta (`mov`, `movzx`/`movsx`, `test`, `cmp`, las ALU, `push` y las copias de 4 u 8 bytes por XMM), y manda los saltos a un puntero a función de MIPS a su versión nativa o al intérprete. |
-| Arranque | `src/main.rs`, `c/arranque.c` | Carga el SLUS del disco (por `SYSTEM.CNF`), hace lo del crt0 (borra el .bss, base y tamaño del heap de `_ramsize`/`_stacksize`, pila), pone `g_GameOpts` como una partida nueva de la shell en la misión y nivel pedidos (`Opts_SetDefaults`, `Opts_NewGame`, `Game_SetLaunch`) y hace la vuelta de `main` que carga LEVEL (`InitHeap`, `LoadOverlayFile`, `ResetHeap`) y llama a `level_entry`. Corrige en los datos del disco los punteros a función de MIPS. |
+| Arranque | `src/principal.rs`, `c/level/arranque.c`, `c/shell/arranque.c` | Carga el SLUS del disco (por `SYSTEM.CNF`), hace lo del crt0 (borra el .bss, base y tamaño del heap de `_ramsize`/`_stacksize`, pila), pone `g_GameOpts` como una partida nueva de la shell en la misión y nivel pedidos (`Opts_SetDefaults`, `Opts_NewGame`, `Game_SetLaunch`) y hace la vuelta de `main` que carga LEVEL (`InitHeap`, `LoadOverlayFile`, `ResetHeap`) y llama a `level_entry`. Corrige en los datos del disco los punteros a función de MIPS. |
 | GTE | `src/gte.rs` | Escrito desde la especificación (psx-spx): registros, sus lecturas y escrituras especiales, las 22 órdenes, banderas y división UNR. |
 | SDK del disco | `src/mips.rs`, `src/sdk.rs` | Las funciones hoja del SDK que pide el juego (libgte: matrices, `rsin`/`rcos`/`ratan2`/`SquareRoot*` con las tablas del SLUS; `Set*`/`Get*` de libgpu; libc: memoria, cadenas, `rand`, `sprintf`, `new`/`delete`) se ejecutan tal cual están en el SLUS con un intérprete de MIPS y el GTE propio. `printf` va al registro. |
 | GPU | `src/gpu.rs`, `src/visor.rs` | VRAM de 1024×512 (`LoadImage`, `MoveImage`, `ClearImage`) y la tabla de ordenación de cada `DrawOTag` recorrida y guardada. Solo en el paso de `--png` se rasterizan (sin precisión de la consola: sin semitransparencia ni tramado) polígonos, líneas, rectángulos y rellenos sobre una copia de la VRAM. |
 | CD | `src/cd.rs`, `src/disco.rs` | Lector propio de cue/bin e ISO 9660. `DsRead` copia al momento y su callback llega en el primer punto en que el programa mira si acabó (`g_CdReadBusy`), en `DsReadSync` o en el VSync siguiente. |
 | SPU | `src/spu.rs` | RAM de sonido, 24 voces que avanzan por sus bloques ADPCM según el tono (fin, bucle, IRQ) y transferencias con su callback en el VSync siguiente. Las órdenes se cuentan y los encendidos se apuntan. |
-| Sistema y mandos | `src/sistema.rs`, `src/entrada.rs` | VSync determinista (abajo), callbacks, contadores, `SetSp` (la pila de MIPS del asm transliterado, no la del x86), mando 1 desde el archivo de entrada (digital, o analógico en los pasos que dan ejes), mando 2 desconectado. |
+| Sistema y mandos | `src/sistema.rs`, `src/entrada.rs` | VSync determinista (abajo), callbacks, contadores, `SetSp` (la pila de MIPS del asm transliterado, no la del x86), mandos 1 y 2 desde el archivo de entrada (digital, o analógico en los pasos que dan ejes); sin `|` en la entrada, el mando 2 está desconectado (salvo en LEVEL2P). |
 
 **VSync.** No hay reloj: cada `VSync(-1)` o `VSync(0)` hace pasar un VSync (y `VSync(n)`, n). En cada uno llegan las
 lecturas de CD pendientes, los mandos toman la entrada del paso, avanza la SPU y se llama al callback de VSync del
@@ -164,7 +219,7 @@ que sigue a `_patch_gte` (que parchea el núcleo con la BIOS). La tarjeta de mem
 
 ## Lo que no hace
 
-LEVEL2P, la shell y el vídeo no se compilan ni se arrancan. No suena; solo dibuja el paso de `--png`. El ADSR no se modela (apagar una voz la
+El vídeo no se decodifica (cada STR acaba en su primer fotograma) y no hay tarjeta de memoria. No suena; solo dibuja el paso de `--png`. El ADSR no se modela (apagar una voz la
 calla al momento). La lectura del CD no tarda: la carga de un nivel cuesta los VSync que el juego espera, no los del
 lector.
 

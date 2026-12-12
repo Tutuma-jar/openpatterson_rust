@@ -305,6 +305,11 @@ impl Catalogo {
             .off
     }
 
+    /// Si el programa tiene objetos (`Obj` y `g_pObjectList`, en LEVEL y LEVEL2P; la shell no los tiene).
+    pub fn tiene_obj(&self) -> bool {
+        self.por_nombre.contains_key("Obj") && self.global("g_pObjectList").is_some()
+    }
+
     pub fn global(&self, nombre: &str) -> Option<&Global> {
         self.globales.iter().find(|g| g.nombre == nombre)
     }

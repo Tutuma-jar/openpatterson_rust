@@ -1,0 +1,67 @@
+SHELL.BIN para el nativo (nativo_shell).
+
+1. shell.h: ASSERT_FAIL (`break 0, 8`): el arnés apunta el código y para, como en LEVEL (parches/level_asm.txt).
+@@ archivo: src/shell/shell.h
+@@ buscar
+#define ASSERT_FAIL() __asm__ volatile("break 0, 8")
+@@ poner
+#define ASSERT_FAIL() nat_break(8) /* nativo: break 0, 8 */
+@@ fin
+
+2. shell_main.c, shell_entry: el fin de cada fotograma de la shell (después de contar g_ShellFrame, el paso del
+nativo_shell): volcado, traza y registro de llamadas, como Frame_Sync en LEVEL (parches/n2_fotograma.txt). Solo lee.
+@@ archivo: src/shell/shell_main.c
+@@ buscar
+        g_ShellFrame++;
+        if (g_ShellDone != 0) {
+@@ poner
+        g_ShellFrame++;
+        nat_fin_fotograma(); /* nativo: traza y registro de llamadas del fotograma */
+        if (g_ShellDone != 0) {
+@@ fin
+
+3. Orden de evaluación de los argumentos. `f(Rsc_Find(rsc, nombre, &idx), rsc->entries[idx].size)` lee `idx` en un
+argumento y lo escribe Rsc_Find en otro: el orden no está definido en C. gcc de la consola llama antes a Rsc_Find (el
+juego funciona); clang para i686-pc-windows-msvc evalúa de derecha a izquierda y lee `idx` sin valor (a cero por
+-ftrivial-auto-var-init=zero), así que cada guion .sst se leía con el tamaño de la entrada 0 del .rsc (477 792 bytes)
+y el montón lineal de la shell (0x57800) se acababa en la primera pantalla. Se hace la llamada a Rsc_Find antes, como
+en la consola. Los dos sitios con la forma son estos (búsqueda en src/shell, src/level, src/level2p y src/main: el
+resto de lecturas y escrituras de una variable en la misma expresión van separadas por && o ||, que ordenan).
+@@ archivo: src/shell/inlines.h
+@@ buscar
+static inline void Menu_ParseRsc(char *name) {
+    s32 idx;
+
+    Menu_Parse((s32) Rsc_Find(g_pGlobalRsc, name, &idx), g_pGlobalRsc->entries[idx].size);
+}
+@@ poner
+static inline void Menu_ParseRsc(char *name) {
+    s32 idx;
+    void *p;
+
+    p = Rsc_Find(g_pGlobalRsc, name, &idx); /* nativo: antes de leer idx, como gcc */
+    Menu_Parse((s32) p, g_pGlobalRsc->entries[idx].size);
+}
+@@ fin
+
+@@ archivo: src/shell/shell_main.c
+@@ buscar
+#define LOAD_STILL(name, a, b) \
+    f = Rsc_Load(name, 0, 1); \
+    g_Still.texLeft = TexList_Load(Rsc_Find(f, a, &idx), \
+        f->entries[idx].size, 8); \
+    g_Still.texRight = TexList_Load(Rsc_Find(f, b, &idx), \
+        f->entries[idx].size, 8)
+@@ poner
+/* nativo: Rsc_Find antes de leer idx, como gcc (parches/shell.txt, 3). */
+static TexList *nat_carga_tex(Rsc *f, char *n) {
+    s32 idx;
+    void *p = Rsc_Find(f, n, &idx);
+
+    return TexList_Load(p, f->entries[idx].size, 8);
+}
+#define LOAD_STILL(name, a, b) \
+    f = Rsc_Load(name, 0, 1); \
+    g_Still.texLeft = nat_carga_tex(f, a); \
+    g_Still.texRight = nat_carga_tex(f, b)
+@@ fin

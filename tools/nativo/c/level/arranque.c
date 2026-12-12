@@ -69,7 +69,8 @@ void nat_arranque_opciones(s32 mision, s32 nivel, s32 dificultad) {
     o->difficulty = dificultad;
 }
 
-/* Escribe en `out` la línea del volcado: paso, semilla de rand, y posición y salud del jugador. Devuelve su longitud. */
+/* Escribe en `out` la línea del volcado: paso, semilla de rand, y posición y salud del jugador (en LEVEL2P, de los dos).
+ * Devuelve su longitud. */
 extern u32 nat_semilla_rand(void);
 
 static char *hex(char *p, u32 v) {
@@ -110,6 +111,22 @@ s32 nat_volcado(char *out) {
     } else {
         p = texto(p, " sin_jugador");
     }
+#ifdef LEVEL2P
+    /* La partida a dos: también el segundo jugador. */
+    pl = g_pPlayerObj2;
+    if (pl != NULL) {
+        p = texto(p, " pos2=");
+        p = hex(p, (u32) pl->pos.x);
+        *p++ = ',';
+        p = hex(p, (u32) pl->pos.y);
+        *p++ = ',';
+        p = hex(p, (u32) pl->pos.z);
+        p = texto(p, " salud2=");
+        p = hex(p, (u32) pl->health);
+    } else {
+        p = texto(p, " sin_jugador2");
+    }
+#endif
     *p = 0;
     return p - out;
 }

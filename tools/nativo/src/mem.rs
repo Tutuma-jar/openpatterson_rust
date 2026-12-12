@@ -285,6 +285,11 @@ unsafe fn informa_fallo(reg: &Registro, c: *mut u8) {
             ctx32(c, C_REG[6]),
             ctx32(c, C_REG[7]),
         ));
+        if let Some((e, pc)) = crate::mips::donde() {
+            crate::registro::apunta(&format!(
+                "en el intérprete: función 0x{e:08X}, instrucción 0x{pc:08X}"
+            ));
+        }
         crate::registro::vaciar();
         // Lo que se pueda guardar de las salidas antes de que el proceso caiga.
         crate::traza::cerrar();

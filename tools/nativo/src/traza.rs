@@ -132,6 +132,9 @@ pub struct Objetos {
 impl Objetos {
     pub fn de_ahora(cat: &Catalogo) -> Objetos {
         let mut rangos = Vec::new();
+        if !cat.tiene_obj() {
+            return Objetos { rangos };
+        }
         let tam = cat.tipos[cat.tipo("Obj")].tam;
         let h = cat.campo("Obj", "handle");
         for p in lista(cat) {
@@ -172,7 +175,11 @@ impl Objetos {
 /// Recorre `g_pObjectList` por `next` (con tope, por si la lista se rompe).
 pub fn lista(cat: &Catalogo) -> impl Iterator<Item = u32> {
     let g = cat.global("g_pObjectList").map_or(0, |g| g.dir);
-    let next = cat.campo("Obj", "next");
+    let next = if cat.tiene_obj() {
+        cat.campo("Obj", "next")
+    } else {
+        0
+    };
     let mut p = if g != 0 { mem::r32(g) } else { 0 };
     let mut n = 0;
     std::iter::from_fn(move || {
@@ -225,6 +232,9 @@ impl Traza {
                 tam,
                 hojas,
             });
+        }
+        if !cat.tiene_obj() {
+            return r;
         }
         let t_obj = cat.tipo("Obj");
         let tam_obj = cat.tipos[t_obj].tam;

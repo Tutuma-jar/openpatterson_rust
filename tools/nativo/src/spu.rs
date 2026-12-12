@@ -38,6 +38,8 @@ struct Spu {
     cb_irq: u32,
     pub ordenes: u64,
     pub encendidos: u64,
+    /// Órdenes del fotograma en curso, en texto (el volcado P, `ot.rs`, las saca al final del fotograma).
+    pub bitacora: Vec<String>,
 }
 
 static SPU: Mutex<Option<Spu>> = Mutex::new(None);
@@ -55,6 +57,7 @@ pub fn iniciar() {
         cb_irq: 0,
         ordenes: 0,
         encendidos: 0,
+        bitacora: Vec::new(),
     });
 }
 
@@ -302,4 +305,37 @@ pub extern "C" fn SpuIsTransferCompleted(_esperar: u32) -> u32 {
 pub fn cuentas() -> (u64, u64) {
     let g = SPU.lock().unwrap();
     g.as_ref().map_or((0, 0), |s| (s.ordenes, s.encendidos))
+}
+
+/// Una orden de sonido de fuera de libspu (libsnd, libds), para la bitácora.
+pub fn orden_externa(nombre: &str, args: &[u32]) {
+    con(|s| {
+        let a: Vec<String> = args.iter().map(|x| format!("{x:X}")).collect();
+        s.bitacora.push(format!("{nombre} {}", a.join(" ")).trim_end().to_string());
+    });
+}
+
+/// Saca las órdenes apuntadas desde la última vez.
+#[allow(dead_code)]
+pub fn tomar_bitacora() -> Vec<String> {
+    let mut g = SPU.lock().unwrap();
+    g.as_mut().map_or(Vec::new(), |s| std::mem::take(&mut s.bitacora))
+}
+
+/// Escribe en la RAM de sonido desde la dirección de transferencia (SpuWrite0 de la shell).
+pub fn escribe_ram(datos: &[u8]) {
+    con(|s| {
+        let d = s.dir_transferencia as usize;
+        let n = datos.len().min(s.ram.len().saturating_sub(d));
+        s.ram[d..d + n].copy_from_slice(&datos[..n]);
+        s.bitacora.push(format!("SpuWrite0 {d:X} {:X}", datos.len()));
+    });
+}
+
+/// Tono, dirección de inicio y volumen de una voz.
+pub fn voz(v: u32) -> (u32, u32, (i16, i16)) {
+    con(|s| {
+        let x = &s.voces[(v % 24) as usize];
+        (x.tono, x.inicio, x.vol)
+    })
 }

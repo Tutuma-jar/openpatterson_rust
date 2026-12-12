@@ -210,11 +210,11 @@ pub extern "C" fn PutDispEnv(env: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn PutDrawEnv(env: u32) -> u32 {
     let r = rect(env);
-    let cat = crate::tablas::cat();
-    let ofs = cat.campo("DRAWENV", "ofs");
-    let ox = mem::r16(env + ofs) as i16 as i32;
-    let oy = mem::r16(env + ofs + 2) as i16 as i32;
-    let tp = mem::r16(env + cat.campo("DRAWENV", "tpage")) as u32;
+    // DRAWENV de libgpu: RECT clip (+0), short ofs[2] (+8), RECT tw (+0xC), u16 tpage (+0x14). Es el ABI del SDK, el
+    // mismo en los tres programas (la shell no lo tiene en sus tablas generadas).
+    let ox = mem::r16(env + 8) as i16 as i32;
+    let oy = mem::r16(env + 10) as i16 as i32;
+    let tp = mem::r16(env + 0x14) as u32;
     con(|g| {
         g.draw = [r.0 as i16, r.1 as i16, r.2 as i16, r.3 as i16];
         g.ofs = (ox, oy);

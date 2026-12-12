@@ -37,6 +37,56 @@ const SLUS_JUEGO: &[&str] = &[
 /// Unidades del SLUS escritas en asm transliterado, que pasan por el traductor.
 const SLUS_ASM: &[&str] = &["src/main/game_80010000.c", "src/main/game_800169FC.c"];
 
+/// Un programa del nativo: el C del SLUS con un overlay (plan, fase N1: cada overlay es un programa aparte para que no
+/// choquen sus símbolos).
+struct Programa {
+    /// Nombre del ejecutable de cargo (`[[bin]]` en Cargo.toml).
+    bin: &'static str,
+    /// El overlay en `units.json` y en `config/symbols.<exe>.txt`.
+    exe: &'static str,
+    /// Carpetas del decomp que se copian (la primera es la del overlay, que va delante en la ruta de búsqueda).
+    dirs: &'static [&'static str],
+    /// Carpeta del C propio del arnés para este programa (además de `c/`).
+    c_propio: &'static str,
+    /// Unidades `game` del overlay que son bibliotecas de PSY-Q (las sustituye el arnés).
+    sdk: &'static [&'static str],
+    /// La tabla de clases de control sale de los comentarios de `level.h` (no la hay en la shell).
+    clases_ctl: bool,
+}
+
+const PROGRAMAS: &[Programa] = &[
+    Programa {
+        bin: "nativo_level",
+        exe: "level",
+        dirs: &["src/level"],
+        c_propio: "c/level",
+        sdk: &[],
+        clases_ctl: true,
+    },
+    Programa {
+        bin: "nativo_level2p",
+        exe: "level2p",
+        dirs: &["src/level2p", "src/level"],
+        c_propio: "c/level",
+        sdk: &[],
+        clases_ctl: true,
+    },
+    Programa {
+        bin: "nativo_shell",
+        exe: "shell",
+        dirs: &["src/shell"],
+        c_propio: "c/shell",
+        // libmcrd (tarjeta), libpress (MDEC) y libcard: escritas contra el hardware y la BIOS.
+        sdk: &[
+            "src/shell/game_800768D0.c",
+            "src/shell/game_800786F8.c",
+            "src/shell/game_80078CD0.c",
+            "src/shell/game_8007A1A0.c",
+        ],
+        clases_ctl: false,
+    },
+];
+
 /// Opciones de clang para el C del juego (plan, fase N1).
 const CFLAGS: &[&str] = &[
     "--target=i686-pc-windows-msvc",
@@ -99,22 +149,54 @@ fn principal() {
         return;
     };
     let raiz = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let out_base = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let modo = env::var("NATIVO_MODO").unwrap_or_default();
+    println!(
+        "cargo::rustc-cfg=modo_{}",
+        if modo.is_empty() { "normal" } else { &modo }
+    );
+    println!("cargo::rerun-if-env-changed=NATIVO_CFLAGS");
+    // Los tres programas a la vez: cada uno ya reparte sus unidades entre los núcleos, pero el generador y el
+    // enlazado de cada uno van en serie.
+    std::thread::scope(|s| {
+        for p in PROGRAMAS {
+            let (decomp, raiz, out_base, modo) = (&decomp, &raiz, &out_base, &modo);
+            std::thread::Builder::new()
+                .stack_size(PILA)
+                .spawn_scoped(s, move || {
+                    programa(p, decomp, raiz, &out_base.join(p.exe), modo)
+                })
+                .unwrap();
+        }
+    });
+    println!("cargo::rustc-env=NATIVO_OUT_DIR={}", out_base.display());
+}
+
+/// Compila y junta un programa en `out` y le pasa al enlazador su biblioteca.
+fn programa(p: &Programa, decomp: &Path, raiz: &Path, out: &Path, modo: &str) {
+    let out = out.to_path_buf();
+    let decomp = decomp.to_path_buf();
+    let raiz = raiz.to_path_buf();
     let clang = buscar_clang();
     let bin = clang.parent().unwrap().to_path_buf();
 
     // 1. Copias.
     let c = out.join("c");
     let _ = fs::remove_dir_all(&c);
-    let unidades_level = unidades(&decomp, "level");
-    let mut fuentes: Vec<String> = unidades_level.clone();
+    let mut fuentes: Vec<String> = unidades(&decomp, p.exe)
+        .into_iter()
+        .filter(|u| !p.sdk.contains(&u.as_str()))
+        .collect();
     fuentes.extend(SLUS_JUEGO.iter().map(|s| s.to_string()));
-    copiar_dir(&decomp.join("src/level"), &c.join("src/level"));
+    for d in p.dirs {
+        copiar_dir(&decomp.join(d), &c.join(d));
+    }
     copiar_dir(&decomp.join("src/main"), &c.join("src/main"));
     let _ = fs::remove_dir_all(c.join("src/main/sdk"));
+    let _ = fs::remove_dir_all(c.join("src/shell/sdk"));
 
     // 2. Parches.
-    let aplicados = parches::aplicar(&raiz.join("parches"), &c);
+    let aplicados = parches::aplicar(&raiz.join("parches"), &c, p.exe);
     fs::write(out.join("parches_aplicados.txt"), aplicados.join("\n")).unwrap();
 
     // Opciones comunes.
@@ -126,9 +208,8 @@ fn principal() {
 
     // Opciones del C del juego según el modo (README, «Modos»): el registro de llamadas y los vectores necesitan
     // -finstrument-functions; -fno-inline deja cada función con su propio marco (para leer sus argumentos).
-    let modo = env::var("NATIVO_MODO").unwrap_or_default();
     let mut flags_juego: Vec<String> = Vec::new();
-    match modo.as_str() {
+    match modo {
         "" => flags_juego
             .extend(["-finstrument-functions-after-inlining", "-fno-inline"].map(String::from)),
         "limpio" => {}
@@ -148,12 +229,7 @@ fn principal() {
         ),
         m => panic!("NATIVO_MODO desconocido: {m} (vacío, limpio o ubsan)"),
     }
-    println!(
-        "cargo::rustc-cfg=modo_{}",
-        if modo.is_empty() { "normal" } else { &modo }
-    );
     // Opciones de más para el C del juego, para depurar (no se usan en ninguna prueba).
-    println!("cargo::rerun-if-env-changed=NATIVO_CFLAGS");
     if let Ok(x) = env::var("NATIVO_CFLAGS") {
         flags_juego.extend(x.split_whitespace().map(String::from));
     }
@@ -162,7 +238,7 @@ fn principal() {
     let obj = out.join("obj");
     let _ = fs::remove_dir_all(&obj);
     fs::create_dir_all(&obj).unwrap();
-    let simbolos = simbolos::Simbolos::leer(&decomp);
+    let simbolos = simbolos::Simbolos::leer(&decomp, p.exe);
 
     // Generadores desde clang (build/generador.rs): disposiciones, typedef y globales de game.h.
     let gdir = out.join("gen");
@@ -170,7 +246,8 @@ fn principal() {
     fs::create_dir_all(&gdir).unwrap();
     let cab = gdir.join("cabecera.c");
     fs::write(&cab, "#include \"game.h\"\n").unwrap();
-    let inc_level = format!("-I{}", c.join("src/level").display());
+    // La carpeta del overlay delante: en LEVEL2P su game.h define LEVEL2P antes de incluir el de LEVEL.
+    let inc_level = format!("-I{}", c.join(p.dirs[0]).display());
     let con = |extra: &[&str], f: &Path| -> Vec<String> {
         let mut a = flags.clone();
         a.push(inc_level.clone());
@@ -204,7 +281,7 @@ fn principal() {
                 "-nostdinc".into(),
                 "-w".into(),
                 format!("-I{}", decomp.join("include").display()),
-                format!("-I{}", decomp.join("src/level").display()),
+                format!("-I{}", decomp.join(p.dirs[0]).display()),
                 "-Xclang".into(),
                 "-fdump-record-layouts-complete".into(),
                 "-fsyntax-only".into(),
@@ -246,9 +323,11 @@ fn principal() {
         globales.push((g.nombre.clone(), t, cuenta));
     }
     let mut tipos_c = generador::escribir_tipos(&tipos, &globales, true);
-    tipos_c.push_str(&generador::escribir_clases_ctl(
-        &fs::read_to_string(c.join("src/level/level.h")).unwrap(),
-    ));
+    tipos_c.push_str(&generador::escribir_clases_ctl(&if p.clases_ctl {
+        fs::read_to_string(c.join("src/level/level.h")).unwrap()
+    } else {
+        String::new()
+    }));
     // Los datos con nombre del decomp (config/symbols*.txt), para nombrar lo que no está declarado en game.h.
     tipos_c.push_str(
         "
@@ -275,8 +354,8 @@ const int nat_num_simbolos = {};
     for f in &fuentes {
         let src = c.join(f);
         let mut extra: Vec<String> = Vec::new();
-        if f.starts_with("src/level/") {
-            extra.push(format!("-I{}", c.join("src/level").display()));
+        if !f.starts_with("src/main/") {
+            extra.push(inc_level.clone());
         }
         let src = if SLUS_ASM.contains(&f.as_str()) {
             let pre = obj.join(format!("{}.pre.c", nombre_obj(f)));
@@ -342,22 +421,21 @@ const int nat_num_simbolos = {};
             vec![inc_level.clone()],
         ));
     }
-    // El C propio del arnés.
-    for e in fs::read_dir(raiz.join("c")).unwrap() {
-        let p = e.unwrap().path();
-        if p.extension().is_some_and(|x| x == "c") {
-            let o = obj.join(format!(
-                "arnes_{}.obj",
-                p.file_stem().unwrap().to_string_lossy()
-            ));
-            trabajos.push((
-                p,
-                o,
-                vec![
-                    format!("-I{}", raiz.join("c").display()),
-                    format!("-I{}", c.join("src/level").display()),
-                ],
-            ));
+    // El C propio del arnés: el común (c/) y el del programa.
+    for d in ["c", p.c_propio] {
+        for e in fs::read_dir(raiz.join(d)).unwrap() {
+            let f = e.unwrap().path();
+            if f.extension().is_some_and(|x| x == "c") {
+                let o = obj.join(format!(
+                    "arnes_{}.obj",
+                    f.file_stem().unwrap().to_string_lossy()
+                ));
+                trabajos.push((
+                    f,
+                    o,
+                    vec![format!("-I{}", raiz.join("c").display()), inc_level.clone()],
+                ));
+            }
         }
     }
     compilar_todo(&clang, &flags, &trabajos);
@@ -490,23 +568,26 @@ const int nat_num_simbolos = {};
     ejecutar(&mut ar);
     // Solo para el programa y sus pruebas unitarias: las de integración no llevan el arnés (lanzan el programa).
     // El enlazador tiene que ver todo el C aunque Rust no lo nombre (las funciones solo se citan por la tabla).
-    println!("cargo::rustc-link-arg-bins={}", lib.display());
-    println!("cargo::rustc-link-arg-bins=/WHOLEARCHIVE:{}", lib.display());
-    println!("cargo::rustc-link-arg-bins=/LARGEADDRESSAWARE");
-    println!("cargo::rustc-link-arg-bins=/DYNAMICBASE:NO");
-    println!("cargo::rustc-link-arg-bins=/FIXED");
-    println!("cargo::rustc-link-arg-bins=/STACK:16777216");
+    let b = p.bin;
+    println!("cargo::rustc-link-arg-bin={b}={}", lib.display());
+    println!(
+        "cargo::rustc-link-arg-bin={b}=/WHOLEARCHIVE:{}",
+        lib.display()
+    );
+    println!("cargo::rustc-link-arg-bin={b}=/LARGEADDRESSAWARE");
+    println!("cargo::rustc-link-arg-bin={b}=/DYNAMICBASE:NO");
+    println!("cargo::rustc-link-arg-bin={b}=/FIXED");
+    println!("cargo::rustc-link-arg-bin={b}=/STACK:16777216");
     // clang pide su runtime de UBSan, que no existe para i686-pc-windows-msvc: los manejadores están en c/ubsan.c.
     if modo == "ubsan" {
-        println!("cargo::rustc-link-arg-bins=/NODEFAULTLIB:clang_rt.ubsan_standalone.lib");
-        println!("cargo::rustc-link-arg-bins=/NODEFAULTLIB:clang_rt.ubsan_standalone_cxx.lib");
+        println!("cargo::rustc-link-arg-bin={b}=/NODEFAULTLIB:clang_rt.ubsan_standalone.lib");
+        println!("cargo::rustc-link-arg-bin={b}=/NODEFAULTLIB:clang_rt.ubsan_standalone_cxx.lib");
     }
     // Mapa de símbolos, para traducir a función una dirección del registro de excepciones.
     println!(
-        "cargo::rustc-link-arg-bins=/MAP:{}",
-        out.join("nativo_level.map").display()
+        "cargo::rustc-link-arg-bin={b}=/MAP:{}",
+        out.join(format!("{b}.map")).display()
     );
-    println!("cargo::rustc-env=NATIVO_OUT_DIR={}", out.display());
 }
 
 /// El nombre del decomp de una función que el nativo ve con el prefijo `psx_` (include/nativo.h).

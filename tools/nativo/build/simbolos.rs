@@ -18,15 +18,12 @@ pub struct Simbolos {
 }
 
 impl Simbolos {
-    /// Los símbolos que ve LEVEL: los del SLUS (`symbols.txt`), las entradas de los overlays que cita el SLUS
-    /// (`symbols.slus_009.74.txt`) y los del overlay (`symbols.level.txt`, que mandan en su espacio).
-    pub fn leer(decomp: &Path) -> Simbolos {
+    /// Los símbolos que ve un overlay: los del SLUS (`symbols.txt`), las entradas de los overlays que cita el SLUS
+    /// (`symbols.slus_009.74.txt`) y los del overlay (`symbols.<exe>.txt`, que mandan en su espacio).
+    pub fn leer(decomp: &Path, exe: &str) -> Simbolos {
         let mut tabla = BTreeMap::new();
-        for f in [
-            "symbols.txt",
-            "symbols.slus_009.74.txt",
-            "symbols.level.txt",
-        ] {
+        let propio = format!("symbols.{exe}.txt");
+        for f in ["symbols.txt", "symbols.slus_009.74.txt", propio.as_str()] {
             let texto = fs::read_to_string(decomp.join("config").join(f))
                 .unwrap_or_else(|e| panic!("{f}: {e}"));
             for linea in texto.lines() {

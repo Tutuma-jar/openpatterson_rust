@@ -550,6 +550,16 @@ type Region = (u32, u32, String, Option<usize>, Option<usize>);
 
 fn regiones(cat: &Catalogo) -> Vec<Region> {
     let mut r = Vec::new();
+    if cat.tiene_obj() {
+        objetos(cat, &mut r);
+    }
+    globales(cat, &mut r);
+    r.sort_by_key(|x| (x.0, std::cmp::Reverse(x.1)));
+    r
+}
+
+/// Los objetos de la lista, su `ctl` y su `render` (no en la shell, que no tiene objetos).
+fn objetos(cat: &Catalogo, r: &mut Vec<Region>) {
     let t_obj = cat.tipo("Obj");
     let tam = cat.tipos[t_obj].tam;
     let (h, ctl, render) = (
@@ -596,14 +606,15 @@ fn regiones(cat: &Catalogo) -> Vec<Region> {
             ));
         }
     }
+}
+
+fn globales(cat: &Catalogo, r: &mut Vec<Region>) {
     for (i, g) in cat.globales.iter().enumerate() {
         let t = g.campo.tam * g.campo.cuenta();
         if t > 0 {
             r.push((g.dir, g.dir + t, format!("g.{}", g.nombre), None, Some(i)));
         }
     }
-    r.sort_by_key(|x| (x.0, std::cmp::Reverse(x.1)));
-    r
 }
 
 fn diferencias(cat: &Catalogo, objs: &Objetos, p: &Pendiente, t: &mut String) {

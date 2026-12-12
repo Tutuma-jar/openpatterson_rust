@@ -31,8 +31,8 @@ pub struct Control {
     pub pasos: u32,
     /// Tope de VSync por si la lógica no avanza (carga atascada).
     pub max_vsync: u32,
-    /// Botones del mando 1 por paso (formato de g_PadButtons; `entrada.rs`).
-    pub entrada: Vec<crate::entrada::Paso>,
+    /// Los mandos por paso o por fotograma (formato de g_PadButtons; `entrada.rs`).
+    pub entrada: crate::entrada::Entrada,
     pub volcado: Option<BufWriter<File>>,
     pub ultimo_tick: i32,
     pub inicio_visto: bool,
@@ -114,12 +114,28 @@ fn tick() {
         let g = CONTROL.lock().unwrap();
         let c = g.as_ref();
         let t = unsafe { nat_tick() }.max(0) as usize;
+        // La línea de la entrada: la del paso de lógica o, con `@fotogramas`, la del fotograma (VSync/2 desde el
+        // arranque del programa, contando el que empieza ahora).
+        let linea = match c {
+            Some(c) if c.entrada.fotogramas => (n / 2) as usize,
+            _ => t,
+        };
         let paso = c
-            .and_then(|c| c.entrada.get(t).copied())
+            .and_then(|c| c.entrada.pasos.get(linea).copied())
             .unwrap_or_default();
         if PAD_ACTIVO.load(Ordering::SeqCst) {
-            escribe_pad(PAD1.load(Ordering::SeqCst), Some(paso));
-            escribe_pad(PAD2.load(Ordering::SeqCst), None);
+            escribe_pad(
+                PAD1.load(Ordering::SeqCst),
+                Some(crate::entrada::Mando {
+                    botones: paso.botones,
+                    ejes: paso.ejes,
+                }),
+            );
+            let dos = c.is_some_and(|c| c.entrada.dos_mandos);
+            escribe_pad(
+                PAD2.load(Ordering::SeqCst),
+                dos.then(|| paso.mando2.unwrap_or_default()),
+            );
         }
         (
             t as u32,
@@ -171,7 +187,7 @@ fn volcar() {
     }
 }
 
-fn escribe_pad(buf: u32, paso: Option<crate::entrada::Paso>) {
+fn escribe_pad(buf: u32, paso: Option<crate::entrada::Mando>) {
     if buf == 0 {
         return;
     }
@@ -305,10 +321,21 @@ pub extern "C" fn PadStopCom() {
     PAD_ACTIVO.store(false, Ordering::SeqCst);
 }
 
-/// Estado de libpad: el mando 1 está estable (6); el 2, desconectado (0).
+/// Estado de libpad: el mando 1 está estable (6); el 2, también si la entrada lo trae y si no, desconectado (0).
 #[unsafe(no_mangle)]
 pub extern "C" fn PadGetState(puerto: u32) -> u32 {
-    if puerto == 0 { 6 } else { 0 }
+    let dos = CONTROL
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|c| c.entrada.dos_mandos);
+    // El puerto va como en libpad: 0x00 y 0x10 son los dos conectores; los 4 bits bajos, la ranura del multitap
+    // (no hay: solo la 0 responde).
+    if puerto == 0 || (puerto == 0x10 && dos) {
+        6
+    } else {
+        0
+    }
 }
 
 /// Sin actuadores ni cambio de modo (el tipo lo decide la entrada de cada paso).

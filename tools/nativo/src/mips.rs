@@ -19,6 +19,19 @@ static mut PILA: [u32; 16384] = [0; 16384];
 
 thread_local! {
     static SP: Cell<u32> = const { Cell::new(0) };
+    /// Las entradas de las llamadas al intérprete anidadas (para el informe si se agota la pila).
+    static CADENA: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// La entrada y la instrucción que se interpretan ahora (0 fuera del intérprete), para el informe de una excepción.
+static ENTRADA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static PC: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// (entrada, pc) de lo que se interpreta ahora, o `None` fuera del intérprete.
+pub fn donde() -> Option<(u32, u32)> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let e = ENTRADA.load(Relaxed);
+    (e != 0).then(|| (e, PC.load(Relaxed)))
 }
 
 type Nativa = unsafe extern "C" fn(u32, u32, u32, u32, u32, u32, u32, u32) -> u32;
@@ -101,6 +114,23 @@ pub fn llamar(dir: u32, args: &[u32]) -> u32 {
         sp0
     };
     let sp = (sp0 - 0x100) & !7;
+    #[allow(static_mut_refs)]
+    let base = unsafe { PILA.as_ptr() as u32 };
+    if sp < base + 0x400 {
+        CADENA.with(|c| {
+            let c = c.borrow();
+            let v: Vec<String> = c.iter().rev().take(12).map(|x| format!("{x:08X}")).collect();
+            crate::sistema::terminar(
+                &format!(
+                    "pila del intérprete agotada llamando a 0x{dir:08X} ({} llamadas anidadas; las últimas: {})",
+                    c.len(),
+                    v.join(" ")
+                ),
+                3,
+            )
+        });
+    }
+    CADENA.with(|c| c.borrow_mut().push(dir));
     for (i, a) in args.iter().enumerate() {
         if i < 4 {
             r[4 + i] = *a;
@@ -110,7 +140,10 @@ pub fn llamar(dir: u32, args: &[u32]) -> u32 {
     r[29] = sp;
     r[31] = FIN;
     let anterior = SP.with(|s| s.replace(sp));
+    let entrada = ENTRADA.swap(dir, std::sync::atomic::Ordering::Relaxed);
     let v = ejecutar(&mut r, dir);
+    ENTRADA.store(entrada, std::sync::atomic::Ordering::Relaxed);
+    CADENA.with(|c| c.borrow_mut().pop());
     SP.with(|s| s.set(anterior));
     v
 }
@@ -154,6 +187,7 @@ fn ejecutar(r: &mut [u32; 32], inicio: u32) -> u32 {
             pc = r[31];
             continue;
         }
+        PC.store(pc, std::sync::atomic::Ordering::Relaxed);
         match paso(r, pc, &mut hi, &mut lo) {
             None => pc = pc.wrapping_add(4),
             Some(d) => {

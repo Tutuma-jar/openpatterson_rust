@@ -13,6 +13,14 @@ build = "build/main.rs"
 name = "nativo_level"
 path = "src/main.rs"
 
+[[bin]]
+name = "nativo_level2p"
+path = "src/main_level2p.rs"
+
+[[bin]]
+name = "nativo_shell"
+path = "src/main_shell.rs"
+
 [profile.release]
 debug = 1
 

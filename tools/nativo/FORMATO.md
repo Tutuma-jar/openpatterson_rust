@@ -17,13 +17,34 @@ Si el decomp cambia una estructura, el formato la sigue solo.
 
 ## Cuándo se escribe: el paso lógico
 
-El punto de volcado es la entrada de `Frame_Sync` (parche `parches/n2_fotograma.txt`). Frame_Sync es lo primero que
+El punto de volcado es la entrada de `Frame_Sync` (parche `parches/n2_fotograma.txt`); en la shell, cada vuelta de
+`shell_entry` tras contar `g_ShellFrame` (`parches/shell.txt`). Frame_Sync es lo primero que
 hace cada vuelta de `MainLoop` al acabar un fotograma: ya han corrido los pasos de objetos, `DrawFrame` y
 `Sound_Update`, y aún no se ha esperado al VSync. `nat_fin_fotograma()` solo lee.
 
 Se escribe un bloque si cambió `g_TickCount` desde el anterior, o si apareció o desapareció el jugador. Un fotograma
 puede avanzar más de un paso (Frame_Sync reparte los VSync de espera): en 1_1 el primer bloque es el paso 1 y el
 siguiente el 3, y eso es del juego (README, «Pendiente de N1»).
+
+## Volcado (`--volcado`)
+
+Una línea por cada paso nuevo (`nat_tick`), una de inicio al aparecer el jugador (`inicio vsync=… salida=…`) y una de
+fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
+
+- LEVEL: `paso=… semilla=… pos=X,Y,Z salud=…` (o `sin_jugador`); `semilla` es la de `rand` de PSY-Q.
+- LEVEL2P: lo mismo y `pos2=X,Y,Z salud2=…` (o `sin_jugador2`) del jugador 2 (`g_pPlayerObj2`).
+- Shell (`c/shell/arranque.c`), un estado de los menús por fotograma (`g_ShellFrame`):
+
+  ```text
+  paso=0000012C semilla=2781E494 menu=m_title cursor=00000001:m_title_i_n_game opcion=00000000 mision=00000000
+    nivel=00000000 dificultad=00000000 hecho=00000000 opciones=AF35FC3B
+  ```
+
+  (en una sola línea) `menu`: el nombre de `g_pCurMenu` (`-` si aún no hay); `cursor`: `id:nombre` del elemento
+  elegido (`menu->cur`); `opcion`: el índice (`MenuImage.index`) de la opción actual del elemento, o `FFFFFFFF`;
+  `mision`, `nivel`, `dificultad`: los de `g_GameOpts` (lo que lanzaría); `hecho`: `g_ShellDone` (1 al lanzar); `opciones`:
+  FNV-1a de 32 bits de los 0x780 bytes de `g_GameOpts` (opciones y progreso guardado). En los nombres, los espacios y
+  lo no imprimible van como `_`.
 
 ## Traza (`--traza`)
 

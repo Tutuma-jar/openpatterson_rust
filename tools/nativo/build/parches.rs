@@ -25,12 +25,13 @@
 //! @@ fin
 //! ```
 //!
-//! Si el texto no sale exactamente una vez, la compilación para: el parche ya no vale para ese decomp.
+//! Si el texto no sale exactamente una vez, la compilación para: el parche ya no vale para ese decomp. Un cambio sobre
+//! un archivo que el programa no copia (los de `src/level` en la shell) no se aplica en ese programa.
 
 use std::fs;
 use std::path::Path;
 
-pub fn aplicar(dir: &Path, c: &Path) -> Vec<String> {
+pub fn aplicar(dir: &Path, c: &Path, _exe: &str) -> Vec<String> {
     let mut aplicados = Vec::new();
     let mut archivos: Vec<_> = fs::read_dir(dir)
         .unwrap()
@@ -80,6 +81,9 @@ pub fn aplicar(dir: &Path, c: &Path) -> Vec<String> {
             let buscar = buscar.join("\n");
             let poner = poner.join("\n");
             let ruta = c.join(archivo);
+            if !ruta.exists() {
+                continue;
+            }
             let original = fs::read_to_string(&ruta)
                 .unwrap_or_else(|e| panic!("{nombre}: {archivo}: {e}"))
                 .replace("\r\n", "\n");
