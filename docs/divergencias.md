@@ -214,6 +214,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   del jugador contra un soldado o un perro puede diferir en una unidad.
 - **Modo vuelo.** Un modo de desarrollo que no está en el original (V): sin gravedad ni choques, a 24
   unidades por paso (×4 con Mayús).
+- **Herramientas de desarrollo.** Además del vuelo, Retroceso devuelve al jugador a su punto de inicio,
+  M pasa los objetos con esqueleto de un nivel sin guiones a su siguiente animación, F quita la niebla
+  y N y B cambian al nivel siguiente o al anterior de todos los del disco. El original no tiene nada de
+  esto (el mando solo da las acciones de `CtlLoadScheme`). Valen sin la shell (con `nivel`,
+  `reproducir`, `video` o en red); en la partida que lanza la shell solo con `--desarrollo`, y N y B
+  nunca, porque la campaña la lleva la shell.
 
 ## Combate
 
@@ -238,11 +244,14 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   al tocar a nadie, como en el original (`Projectile_OnCollide`, `Grenade_HandleRequests`). El aviso
   llega con el choque con el que empieza a rodar o con el primero contra una pared ya rodando: aquí la
   granada que rueda sigue el suelo sin chocar con él. Al despedirla o devolverla sale con el giro del
-  personaje y su rapidez en línea recta, sin el reparto de `Obj_Move`, y se gasta el azar de su giro
-  en el aire, que no se usa. Las búsquedas por tipo de los programas (`Obj_FindNearestOfType`, órdenes
+  personaje y su rapidez en línea recta, sin el reparto de `Obj_Move`. Las búsquedas por tipo de los programas (`Obj_FindNearestOfType`, órdenes
   46 y 50) ven a los jugadores, los soldados, los perros y las granadas, no a los demás objetos.
-- **El giro de la granada en vuelo** es cosmético y a ritmo fijo: el original lo sortea al lanzarla
-  (`spinVel`) con el `rand` de la partida.
+- **El giro con que se dibuja la granada** (`spin`, `spinVel`) va en la simulación y se sortea con el
+  `rand` de la partida al lanzarla, despedirla o devolverla, como en el original. Al rebotar, el rumbo
+  nuevo con el que se compara (`rot`) es el de la velocidad reflejada en planta, no el eje de su
+  matriz reflejado a medias (`Projectile_OnCollide`), y la granada que rueda solo rebota contra las
+  paredes (ver **Los soldados y las granadas**); se para cuando su rapidez no pasa del freno de ese
+  paso, no cuando la deja por debajo de 0.
 - **La explosión** hace daño 25 pasos (su fuego) y se ve 90; en el original los dos dependen de sus
   partículas.
 - **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido y a la primera pieza que
@@ -444,6 +453,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   sacar la nueva.
 - **Los sonidos en bucle** se cortan cuando desaparece quien los emite; en el original siguen hasta que
   alguien para su voz.
+- **La interpolación de las muestras** es lineal entre dos muestras; la SPU usa un filtro gaussiano de
+  cuatro (del hardware, no está en el decomp). Cambia algo los agudos de las muestras que suenan a
+  tono bajo.
 - **El volumen de cada lado** se recorta a 0x3FFF. En el original `Sound_CalcVolume` lo deja pasar
   (hasta 0x5380 con una fuente cercana a un lado y el volumen al máximo) y lo que hace la SPU con eso
   depende de `SpuSetVoiceVolume`, de libspu, sin decompilar.
