@@ -251,9 +251,12 @@ pub struct Visor {
     sonidos: sonido::Sonidos,
     /// Lo que ocupa la pantalla: el nivel o una pantalla sin mundo.
     pantalla: Pantalla,
-    /// El menú de pausa abierto (Esc o P). Con un jugador fuera de red la partida se para; en red el
-    /// panel solo se superpone.
+    /// El menú de pausa abierto (Esc, P o, fuera de red, al perder el foco). Con un jugador fuera de
+    /// red la partida se para; en red el panel solo se superpone.
     pausa: Option<pausa::Pausa>,
+    /// La ventana perdió el foco y no lo ha recuperado: fuera de red, la pausa se abre en cuanto se
+    /// pueda (no la hay en la consola, que no pierde el foco; ver `docs/divergencias.md`).
+    ausente: bool,
     /// La shell, si se arrancó en ella (sin nivel, reproducción, servidor ni vídeo pedidos): tras cada
     /// nivel se vuelve a ella.
     shell: Option<shell::ShellApp>,
@@ -1829,6 +1832,7 @@ impl App for Visor {
             sonidos: sonido::Sonidos::new(),
             pantalla: Pantalla::Nivel,
             pausa: None,
+            ausente: false,
             shell: None,
             desarrollo: platform::arg("desarrollo").is_some(),
             ganado: None,
@@ -1915,6 +1919,7 @@ impl App for Visor {
 
     fn tick(&mut self, input: &Input) {
         self.prev = self.camera;
+        self.ausente = (self.ausente || input.desenfocada()) && !input.focused();
         // Lo vuelve a `false` [`Self::avanzar`] si el mundo da un paso.
         self.quieto = true;
         // `PadRead`: la cuenta de la vibración, cada paso.
@@ -2073,13 +2078,17 @@ impl App for Visor {
             }
             return;
         }
+        // Sin red, al cambiar de ventana o minimizarla la partida se para con la pausa abierta.
+        let ausente = self.ausente && self.red.is_none();
         if (input.pressed(Key::Escape)
             || input.pressed(Key::KeyP)
-            || input.pulsado_mando(boton::START))
+            || input.pulsado_mando(boton::START)
+            || ausente)
             && !self.fundiendo()
         {
             self.window.set_grab(false);
             if self.escena.is_some() && !matches!(self.sesion.modo, Modo::Reproduciendo { .. }) {
+                self.ausente = false;
                 self.pausa = Some(pausa::Pausa::new());
                 if self.red.is_none() {
                     self.sonidos.pausar(true);

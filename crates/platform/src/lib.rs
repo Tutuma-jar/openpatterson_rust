@@ -140,6 +140,7 @@ const STATS_EVERY: Duration = Duration::from_secs(5);
 
 /// Si pasa este tiempo sin peticiones de dibujo (ventana tapada; en web, página oculta, que no llama a
 /// `requestAnimationFrame`), la lógica sigue sola sin dibujar: en red, el resto de la partida no espera.
+/// Sin red, la aplicación abre la pausa al perder el foco ([`Input::desenfocada`]).
 const SIN_DIBUJO: Duration = Duration::from_millis(250);
 
 struct Runner<A: App> {

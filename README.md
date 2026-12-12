@@ -272,7 +272,7 @@ escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/sha
 | tecla | qué hace |
 |---|---|
 | clic | captura el ratón |
-| Esc, P | pausa (con el ratón suelto): flechas para elegir, Intro o espacio para aceptar, Esc o P para seguir |
+| Esc, P | pausa (con el ratón suelto): flechas para elegir, Intro o espacio para aceptar, Esc o P para seguir; sin red, también se abre al cambiar de ventana o minimizarla |
 | ratón, flechas | girar y mirar arriba y abajo |
 | W, S, A, D | andar adelante y atrás, y de lado |
 | Espacio | saltar |

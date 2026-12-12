@@ -20,6 +20,8 @@ pub struct Input {
     clicked: HashSet<MouseButton>,
     mouse: (f64, f64),
     focused: bool,
+    /// La ventana perdió el foco desde el paso anterior.
+    desenfocada: bool,
     mando: Option<Mando>,
     /// Los botones del mando que se pulsaron desde el paso anterior.
     mando_pulsados: u16,
@@ -73,6 +75,12 @@ impl Input {
         self.focused
     }
 
+    /// La ventana perdió el foco desde el paso anterior (cambio de ventana, minimizada, pestaña
+    /// oculta).
+    pub fn desenfocada(&self) -> bool {
+        self.desenfocada
+    }
+
     pub(crate) fn key(&mut self, key: Key, down: bool, repeat: bool) {
         if down {
             if !repeat {
@@ -108,6 +116,7 @@ impl Input {
     }
 
     pub(crate) fn focus(&mut self, focused: bool) {
+        self.desenfocada |= self.focused && !focused;
         self.focused = focused;
         if !focused {
             // Sin foco no llegan las sueltas: se dan todas por soltadas.
@@ -124,6 +133,7 @@ impl Input {
         self.clicked.clear();
         self.mouse = (0.0, 0.0);
         self.mando_pulsados = 0;
+        self.desenfocada = false;
     }
 }
 
@@ -193,7 +203,12 @@ mod tests {
         let mut i = Input::default();
         i.key(Key::ShiftLeft, true, false);
         i.mouse_button(MouseButton::Left, true);
+        assert!(!i.desenfocada(), "sin haber tenido el foco no lo pierde");
+        i.focus(true);
         i.focus(false);
         assert!(!i.held(Key::ShiftLeft) && !i.button(MouseButton::Left));
+        assert!(i.desenfocada());
+        i.consumed();
+        assert!(!i.desenfocada());
     }
 }

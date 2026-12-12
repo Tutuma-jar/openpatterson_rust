@@ -277,6 +277,8 @@ pub fn decodificar(bytes: &[u8], pc: usize) -> Result<(Op, usize), Malo> {
         20 => Op::Fin,
         21 => Op::PrimeraVez,
         22 => Op::MarcaPrimeraVez,
+        // La traza: el original solo hace un `DebugPrintf` y, del literal de 4 bytes, lee un byte
+        // (`x = code[pc]`, `script.c:1368`); aquí se lista entero. Avanza lo mismo.
         23 => {
             let t = c.u8()?;
             match t {
