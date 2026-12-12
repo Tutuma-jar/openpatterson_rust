@@ -1,0 +1,17 @@
+[package]
+name = "nativo"
+description = "El C del decomp compilado con clang para Windows de 32 bits, con un arnés que hace de hardware y de SDK"
+version = "0.1.0"
+edition = "2024"
+publish = false
+build = "build/main.rs"
+
+# Fuera del workspace del port (exclude en el Cargo.toml raíz): objetivo i686 y Cargo.lock propios.
+[workspace]
+
+[[bin]]
+name = "nativo_level"
+path = "src/main.rs"
+
+[profile.release]
+debug = 1

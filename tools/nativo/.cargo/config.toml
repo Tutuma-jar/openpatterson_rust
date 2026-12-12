@@ -1,0 +1,3 @@
+# El nativo es un programa de 32 bits: punteros de 4 bytes como en la PS1 (tools/nativo/README.md).
+[build]
+target = "i686-pc-windows-msvc"
