@@ -77,6 +77,8 @@ pub struct Mundo {
     /// fuera del estado guardado.
     #[serde(skip)]
     pub estallidos: Vec<crate::proyectil::Estallido>,
+    /// El sitio de las estrellas respecto al ojo (`g_StarPos`, `Stars_Init` al cargar; [`crate::cielo`]).
+    pub estrellas: Vec<[i16; 3]>,
 }
 
 /// La voz de alerta (`g_AlertQueue`): quién la da, los compañeros que aún pueden oírla (el último
@@ -121,6 +123,7 @@ impl Mundo {
             impactos: Vec::new(),
             restos: Vec::new(),
             estallidos: Vec::new(),
+            estrellas: Vec::new(),
         }
     }
 

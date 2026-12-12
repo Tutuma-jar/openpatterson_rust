@@ -9,6 +9,7 @@ pub mod arma_fija;
 pub mod armas;
 pub mod bot;
 pub mod camara;
+pub mod cielo;
 pub mod colores;
 pub mod comando;
 pub mod enemigo;

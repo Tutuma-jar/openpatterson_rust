@@ -152,6 +152,9 @@ fn crear_seguido(nivel: &Nivel, esc: &Escenario, a: &Arranque, rand: Rand) -> Mu
         m.arrancar_guiones(esc);
     }
     m.sonar_entrada(esc);
+    // `InitMoon` → `Stars_Init`, después de los guiones y del sonido de entrada, en todos los niveles:
+    // gasta 511 números del `rand` de la partida.
+    m.estrellas = sim::cielo::estrellas(nivel.bsd.scene.stars, &mut m.rand);
     m
 }
 

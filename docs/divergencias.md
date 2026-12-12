@@ -122,8 +122,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Dos generadores aleatorios.** El original tiene uno solo, el `rand` de PSY-Q, y lo usan a la vez
   la lógica, el dibujo (`Sky_DrawStars`, `Stars_Init`) y el sonido, así que lo que se dibuja cambia la
   partida. Aquí la simulación lleva el suyo en el estado y lo cosmético usa otro, con la misma
-  fórmula. También son cosméticos el sitio de las chispas (`Sparks_Create`) y el giro de las nubes de
-  polvo de los impactos (`DustPuff_Add`), que en el original salen del `rand` común. El humo, el
+  fórmula. `Stars_Init` sí gasta el de la partida al cargar (sus 511 números, `sim::cielo`), pero las
+  estrellas que se ven salen del cosmético. Siguen sin gastar el de la partida el tono y el volumen al
+  azar de los sonidos (`Sound_StartVoice`, `Sound_Play`) y el parpadeo de `Sky_DrawStars`, que en el
+  original toma un número por estrella visible en cada fotograma. También son cosméticos el sitio de
+  las chispas (`Sparks_Create`) y el giro de las nubes de polvo de los impactos (`DustPuff_Add`), que en el original salen del `rand` común. El humo, el
   estallido y la luz del V2, en cambio, corren en la simulación con el de la partida, como en el
   original.
 - **El jugador se mueve antes que los soldados.** En `Obj_UpdateAll` hay una sola lista: la cámara,
