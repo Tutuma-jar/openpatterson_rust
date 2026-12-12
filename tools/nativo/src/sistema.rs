@@ -1,0 +1,311 @@
+//! Sistema: VSync determinista, callbacks, contadores, secciones críticas, la pila de MIPS (SetSp), los mandos
+//! (libpad, leídos de un archivo de entrada) y el control de la ejecución (pasos, volcado y salida).
+//!
+//! Modelo del VSync (declarado): no hay reloj. Cada llamada a `VSync(-1)` (leer el contador) o `VSync(0)` (esperar)
+//! hace pasar un VSync; `VSync(n)` con n > 1, n. En cada VSync, por este orden: llegan las lecturas de CD pendientes,
+//! los mandos se ponen con la entrada del paso, avanza la SPU (y sus callbacks) y se llama al callback de VSync del
+//! juego. Con eso Frame_Sync ve pasar exactamente dos VSync por fotograma (el juego va a 30 Hz): un paso de lógica
+//! (un `g_TickCount`) cada dos VSync, sin fotogramas saltados.
+
+#![allow(clippy::too_many_arguments)]
+
+use crate::mem;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+static VSYNCS: AtomicU32 = AtomicU32::new(0);
+static CB_VSYNC: AtomicU32 = AtomicU32::new(0);
+static PAD1: AtomicU32 = AtomicU32::new(0);
+static PAD2: AtomicU32 = AtomicU32::new(0);
+static PAD_ACTIVO: AtomicBool = AtomicBool::new(false);
+static EN_VSYNC: AtomicBool = AtomicBool::new(false);
+
+/// La pila de MIPS del asm transliterado (registro $sp). SetSp la mueve; la del x86 no se toca.
+#[unsafe(no_mangle)]
+pub static mut nat_mips_sp: u32 = 0x801F_FFF0;
+
+pub struct Control {
+    /// Se para al llegar `g_TickCount` a este paso.
+    pub pasos: u32,
+    /// Tope de VSync por si la lógica no avanza (carga atascada).
+    pub max_vsync: u32,
+    /// Botones del mando 1 por paso (formato de g_PadButtons; `entrada.rs`).
+    pub entrada: Vec<u16>,
+    pub volcado: Option<BufWriter<File>>,
+    pub ultimo_tick: i32,
+    pub inicio_visto: bool,
+    pub lineas: Vec<String>,
+}
+
+pub static CONTROL: Mutex<Option<Control>> = Mutex::new(None);
+
+unsafe extern "C" {
+    fn nat_tick() -> i32;
+    fn nat_volcado(out: *mut u8) -> i32;
+    fn nat_salida_jugador(xyz: *mut i32) -> i32;
+}
+
+pub fn vsyncs() -> u32 {
+    VSYNCS.load(Ordering::SeqCst)
+}
+
+fn linea_volcado() -> String {
+    let mut b = [0u8; 256];
+    let n = unsafe { nat_volcado(b.as_mut_ptr()) } as usize;
+    String::from_utf8_lossy(&b[..n]).into_owned()
+}
+
+fn escribe(c: &mut Control, l: String) {
+    if let Some(w) = c.volcado.as_mut() {
+        let _ = writeln!(w, "{l}");
+    }
+    c.lineas.push(l);
+}
+
+/// Acaba el programa: última línea del volcado, resumen y código de salida.
+pub fn terminar(motivo: &str, codigo: i32) -> ! {
+    let final_ = linea_volcado();
+    let mut g = CONTROL.lock().unwrap();
+    if let Some(c) = g.as_mut() {
+        escribe(c, format!("fin {motivo} vsync={} {final_}", vsyncs()));
+        if let Some(w) = c.volcado.as_mut() {
+            let _ = w.flush();
+        }
+    }
+    drop(g);
+    let (ordenes, voces) = crate::spu::cuentas();
+    let gpu = crate::gpu::GPU.lock().unwrap();
+    let (ot, prim) = gpu
+        .as_ref()
+        .map_or((0, 0), |g| (g.draw_otags, g.primitivas));
+    drop(gpu);
+    let resumen = format!(
+        "nativo: {motivo}; vsync={} {final_}; DrawOTag={ot} primitivas={prim}; spu órdenes={ordenes} voces={voces}; \
+         CD lecturas={} sectores={}; lecturas bajas={}",
+        vsyncs(),
+        crate::cd::LECTURAS.load(Ordering::SeqCst),
+        crate::cd::SECTORES.load(Ordering::SeqCst),
+        mem::LECTURAS_BAJAS.load(Ordering::SeqCst),
+    );
+    crate::registro::apunta(&resumen);
+    crate::registro::vaciar();
+    println!("{resumen}");
+    let _ = std::io::stdout().flush();
+    std::process::exit(codigo);
+}
+
+/// Pasa un VSync.
+fn tick() {
+    let n = VSYNCS.fetch_add(1, Ordering::SeqCst) + 1;
+    if EN_VSYNC.swap(true, Ordering::SeqCst) {
+        // VSync dentro del callback de VSync: solo cuenta.
+        return;
+    }
+    crate::cd::entregar();
+    // Mandos: la entrada del paso que va a correr (dos VSync por paso).
+    let (paso, pasos, max) = {
+        let g = CONTROL.lock().unwrap();
+        let c = g.as_ref();
+        let t = unsafe { nat_tick() }.max(0) as usize;
+        let botones = c.and_then(|c| c.entrada.get(t).copied()).unwrap_or(0);
+        if PAD_ACTIVO.load(Ordering::SeqCst) {
+            escribe_pad(PAD1.load(Ordering::SeqCst), Some(botones));
+            escribe_pad(PAD2.load(Ordering::SeqCst), None);
+        }
+        (
+            t as u32,
+            c.map_or(u32::MAX, |c| c.pasos),
+            c.map_or(u32::MAX, |c| c.max_vsync),
+        )
+    };
+    crate::spu::vsync();
+    let cb = CB_VSYNC.load(Ordering::SeqCst);
+    if cb != 0 {
+        let f: unsafe extern "C" fn() =
+            unsafe { std::mem::transmute(crate::tabla::a_nativo(cb) as usize) };
+        unsafe { f() };
+    }
+    EN_VSYNC.store(false, Ordering::SeqCst);
+    volcar();
+    if paso >= pasos {
+        terminar("pasos hechos", 0);
+    }
+    if n >= max {
+        terminar("tope de VSync sin llegar a los pasos", 2);
+    }
+}
+
+/// Una línea de volcado cada vez que cambia `g_TickCount`, y la de inicio al aparecer el jugador.
+fn volcar() {
+    let t = unsafe { nat_tick() };
+    let mut g = CONTROL.lock().unwrap();
+    let Some(c) = g.as_mut() else { return };
+    if !c.inicio_visto {
+        let mut xyz = [0i32; 3];
+        if unsafe { nat_salida_jugador(xyz.as_mut_ptr()) } != 0 {
+            c.inicio_visto = true;
+            let l = format!(
+                "inicio vsync={} salida={:08X},{:08X},{:08X} {}",
+                vsyncs(),
+                xyz[0] as u32,
+                xyz[1] as u32,
+                xyz[2] as u32,
+                linea_volcado()
+            );
+            escribe(c, l);
+        }
+    }
+    if t != c.ultimo_tick {
+        c.ultimo_tick = t;
+        let l = linea_volcado();
+        escribe(c, l);
+    }
+}
+
+fn escribe_pad(buf: u32, botones: Option<u16>) {
+    if buf == 0 {
+        return;
+    }
+    let b = buf as usize as *mut u8;
+    unsafe {
+        match botones {
+            // Mando digital (0x41): botones en lógica negativa, el byte 2 con los bits altos de g_PadButtons.
+            Some(m) => {
+                *b = 0;
+                *b.add(1) = 0x41;
+                *b.add(2) = !(m >> 8) as u8;
+                *b.add(3) = !(m & 0xFF) as u8;
+            }
+            None => {
+                *b = 0xFF;
+                *b.add(1) = 0;
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn VSync(modo: i32) -> i32 {
+    match modo {
+        m if m < 0 => {
+            tick();
+            vsyncs() as i32
+        }
+        0 => {
+            tick();
+            0
+        }
+        1 => 0,
+        n => {
+            for _ in 0..n {
+                tick();
+            }
+            0
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn VSyncCallback(f: u32) -> u32 {
+    CB_VSYNC.swap(f, Ordering::SeqCst)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ResetCallback() -> u32 {
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn StopCallback() -> u32 {
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn InterruptCallback(_i: u32, _f: u32) -> u32 {
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn StartRCnt(_c: u32) -> u32 {
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn StopRCnt(_c: u32) -> u32 {
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn EnterCriticalSection() -> u32 {
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ExitCriticalSection() {}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn DisableEvent(_e: u32) -> u32 {
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn FlushCache() {}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn _96_remove() {}
+
+/// SetSp: cambia la pila de MIPS del asm transliterado y devuelve la anterior.
+#[unsafe(no_mangle)]
+pub extern "C" fn SetSp(sp: u32) -> u32 {
+    unsafe {
+        let p = &raw mut nat_mips_sp;
+        let v = *p;
+        *p = sp;
+        v
+    }
+}
+
+// --- libpad ---------------------------------------------------------------------------------------------------------
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PadInitDirect(a: u32, b: u32) {
+    PAD1.store(a, Ordering::SeqCst);
+    PAD2.store(b, Ordering::SeqCst);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PadStartCom() {
+    PAD_ACTIVO.store(true, Ordering::SeqCst);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PadStopCom() {
+    PAD_ACTIVO.store(false, Ordering::SeqCst);
+}
+
+/// Estado de libpad: el mando 1 está estable (6); el 2, desconectado (0).
+#[unsafe(no_mangle)]
+pub extern "C" fn PadGetState(puerto: u32) -> u32 {
+    if puerto == 0 { 6 } else { 0 }
+}
+
+/// Mando digital: no tiene modos ni actuadores.
+#[unsafe(no_mangle)]
+pub extern "C" fn PadInfoMode(_p: u32, _t: u32, _o: u32) -> u32 {
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PadSetMainMode(_p: u32, _o: u32, _l: u32) -> u32 {
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PadSetAct(_p: u32, _d: u32, _l: u32) {}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PadSetActAlign(_p: u32, _d: u32) -> u32 {
+    0
+}
