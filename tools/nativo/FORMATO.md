@@ -209,6 +209,26 @@ sonido banco=0 muestra=24 vol=65536 vol_azar=0 tono=32768 tono_azar=13108 bucle=
 `tools/oraculo` (`oraculo presentacion`, módulo `presentacion`) compara los `sonido` con los que pide el port en cada
 paso (`Mundo::sonidos`). El port no tiene tabla de ordenación ni SPU: de esas dos solo se da el resumen del nativo.
 
+## Pausa (`--pausa`, fase T1)
+
+Con `parches/t1_pausa.txt`, `Level_Run` llama a `Pause_Update` a través de `nat_Pause_Update`, que antes lee lo
+mismo que ella de los mandos y después apunta una línea por llamada:
+
+```text
+fotograma vuelve | start lados cruz cruz_abajo analógico lateral giro | pausa confirmar continuar no sostenida armada espera lateral_previo giro_previo
+```
+
+`fotograma` es el de 30 Hz; `vuelve`, lo que devolvió (1: salir del nivel). `start`, `lados` y `cruz` son pulsaciones
+(`PAD_PRESSED` de START, izquierda o derecha y X); `cruz_abajo`, X sostenida; `lateral` y `giro`, `CtlAxisValue` de
+`AXIS_STRAFE` y `AXIS_YAW`. A la derecha, `g_Paused`, `g_PauseConfirm`, `g_PauseResumeSel`, `g_PauseNoSel`,
+`g_PauseKeyHeld`, `g_PauseStartArmed`, `g_PauseStartDelay`, `g_PauseStrafePrev` y `g_PauseYawPrev` al volver.
+
+## Handles caducados (`parches/t1_handles.txt`, fase T1)
+
+`ObjFromHandle` e `inl_ObjFromHandle` no miran la generación del handle. El parche apunta en el registro
+(`--registro`) cada vez que un handle caducado da el objeto nuevo de su hueco: `handle caducado: paso N <función>
+<pedido> da el objeto <actual>`. No cambia lo que devuelven.
+
 ## Accesos bajos (`--bajas`)
 
 ```

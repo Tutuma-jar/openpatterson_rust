@@ -1,0 +1,36 @@
+ObjFromHandle e inl_ObjFromHandle no miran la generación del handle: si el hueco se ha vuelto a usar, un handle
+caducado da el objeto nuevo (el port, Tabla::get, no da ninguno). Este parche solo apunta en el registro cada vez que
+pasa (el handle pedido y el que tiene el objeto que sale), para ver si el juego llega a hacerlo (fase T1). No cambia
+lo que devuelven.
+@@ archivo: src/level/level.h
+@@ buscar
+static __inline__ Obj *ObjFromHandle(s32 h) {
+    if (h == 0) {
+        return NULL;
+    }
+    return g_ObjectTable[h & 0xFFFF];
+}
+@@ poner
+static __inline__ Obj *ObjFromHandle(s32 h) {
+    if (h == 0) {
+        return NULL;
+    }
+    if (g_ObjectTable[h & 0xFFFF] != NULL && g_ObjectTable[h & 0xFFFF]->handle != h) {
+        nat_handle_caducado(h, g_ObjectTable[h & 0xFFFF]->handle, 0);
+    }
+    return g_ObjectTable[h & 0xFFFF];
+}
+@@ fin
+@@ archivo: src/level/inlines.h
+@@ buscar
+        r = g_ObjectTable[id & 0xFFFF];
+    }
+    return r;
+@@ poner
+        r = g_ObjectTable[id & 0xFFFF];
+        if (r != NULL && r->handle != id) {
+            nat_handle_caducado(id, r->handle, 1);
+        }
+    }
+    return r;
+@@ fin

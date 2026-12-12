@@ -158,6 +158,16 @@ fn opciones() -> Result<Opciones, String> {
             "--ubsan" => o.ubsan = Some(v()?.into()),
             "--bajas" => o.bajas = Some(v()?.into()),
             "--presentacion" => o.presentacion = Some(v()?.into()),
+            "--pausa" => {
+                let ruta: PathBuf = v()?.into();
+                let mut f = std::fs::File::create(&ruta).map_err(|e| format!("{}: {e}", ruta.display()))?;
+                use std::io::Write as _;
+                let _ = writeln!(
+                    f,
+                    "# pausa del nativo v1: fotograma vuelve | start lados cruz cruz_abajo analógico lateral giro | pausa confirmar continuar no sostenida armada espera lateral_previo giro_previo"
+                );
+                *sistema::PAUSA.lock().unwrap() = Some(f);
+            }
             "--traza-tras-espera" => sistema::TRAZA_TRAS_ESPERA.store(true, std::sync::atomic::Ordering::Relaxed),
             "--retardo-carga" => {}
             "--fotogramas" => o.fotogramas = true,

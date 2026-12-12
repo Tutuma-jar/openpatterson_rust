@@ -52,6 +52,15 @@ void nat_tras_espera(void);
 void nat_sonido(int banco, int muestra, int vol, int vol_azar, int tono, int tono_azar, int bucle, int alcance,
                 int banderas);
 
+/* Pause_Update: lo que lee de los mandos y el estado de la pausa al volver, para --pausa (parches/t1_pausa.txt). */
+void nat_pausa(int vuelve, int start, int lados, int cruz, int cruz_abajo, int analogico, int lateral, int giro,
+               int pausa, int confirmar, int continuar, int no, int sostenida, int armada, int espera,
+               int lateral_previo, int giro_previo);
+
+/* ObjFromHandle (inline = 0) o inl_ObjFromHandle (1) con un handle caducado que da el objeto nuevo de su hueco
+   (parches/t1_handles.txt): se apunta en el registro. */
+void nat_handle_caducado(int pedido, int actual, int inl);
+
 /* Entrega los callbacks de CD pendientes (la interrupción del CD) y devuelve `p` (parches/cd_espera.txt). */
 void *nat_cd_sondea(void *p);
 

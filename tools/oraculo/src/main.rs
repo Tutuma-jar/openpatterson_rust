@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
-//! oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--presentacion 1]
+//! oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--presentacion 1] [--registro 1]
 //! oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
 //! oraculo filtrar <traza del nativo> <salida>
 //! oraculo cobertura <lista de funciones> <cobertura.txt>...
@@ -15,7 +15,8 @@
 //! - `entrada` pasa una grabación al archivo de entrada del nativo (el mando por paso).
 //! - `nativo` la corre en el nativo (`ORACULO_NATIVO`, o el de `ORACULO_TARGET`) y deja en la carpeta
 //!   la entrada, la traza, el registro de llamadas y la cobertura; con `--vectores`, también los
-//!   vectores de las funciones de la lista (en `<carpeta>/vectores`).
+//!   vectores de las funciones de la lista (en `<carpeta>/vectores`); con `--registro 1`, el registro del
+//!   nativo (`printf` del juego y lo que apunta el arnés).
 //! - `comparar` reproduce la grabación en el port y la compara paso a paso con la traza del nativo:
 //!   primera diferencia, primera de cada campo, objetos sin pareja y, con `--llamadas`, qué corrió en
 //!   el nativo en el paso de la primera diferencia.
@@ -57,7 +58,7 @@ mod cli {
 
     const USO: &str = "uso:
   oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
-  oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--presentacion 1]
+  oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--presentacion 1] [--registro 1]
   oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
   oraculo filtrar <traza del nativo> <salida>
   oraculo port <imagen> <grabación.opgrab> <salida>
@@ -146,6 +147,15 @@ mod cli {
                     extra.push(
                         Path::new(dir)
                             .join(format!("{nombre}.presentacion.txt"))
+                            .display()
+                            .to_string(),
+                    );
+                }
+                if opcion(&opciones, "registro").is_some_and(|v| v != "0") {
+                    extra.push("--registro".into());
+                    extra.push(
+                        Path::new(dir)
+                            .join(format!("{nombre}.registro.txt"))
                             .display()
                             .to_string(),
                     );

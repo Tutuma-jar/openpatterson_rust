@@ -1,0 +1,36 @@
+Pause_Update apunta lo que lee y cómo deja la pausa (--pausa, src/presentacion.rs; fase T1). Solo lee: lo que mira
+Pause_Update de los mandos (las pulsaciones de PAD_PRESSED, la X mantenida, el tipo de mando y los dos ejes de
+PAUSE_MOVED, que son lecturas sin efecto: PadHistoryPressed y CtlAxisValue) antes de la llamada, y las variables de la
+pausa después. Con eso la prueba de crates/app (pausa.rs) repite la pausa del port con las mismas entradas y compara
+el estado llamada a llamada. Solo LEVEL (LEVEL2P tiene su propio main_loop.c).
+@@ archivo: src/level/main_loop.c
+@@ buscar
+void Level_Run(void) {
+    RECT r;
+@@ poner
+/* nativo: Pause_Update con sus entradas y su estado para --pausa (parches/t1_pausa.txt). */
+static s32 nat_Pause_Update(void) {
+    s32 start = PAD_PRESSED(0, PAD_START) != 0;
+    s32 lados = PAD_PRESSED(g_PausePad, PAD_LEFT) != 0 || PAD_PRESSED(g_PausePad, PAD_RIGHT) != 0;
+    s32 cruz = PAD_PRESSED(g_PausePad, PAD_CROSS) != 0;
+    s32 cruz_abajo = (g_PadButtons[g_PausePad] & PAD_CROSS) != 0;
+    s32 analogico = g_PadAnalog[g_PausePad] != 0;
+    s32 lateral = CtlAxisValue(g_PausePad, AXIS_STRAFE, 1);
+    s32 giro = CtlAxisValue(g_PausePad, AXIS_YAW, 1);
+    s32 r = Pause_Update();
+
+    nat_pausa(r, start, lados, cruz, cruz_abajo, analogico, lateral, giro, g_Paused, g_PauseConfirm,
+              g_PauseResumeSel, g_PauseNoSel, g_PauseKeyHeld, g_PauseStartArmed, g_PauseStartDelay, g_PauseStrafePrev,
+              g_PauseYawPrev);
+    return r;
+}
+
+void Level_Run(void) {
+    RECT r;
+@@ fin
+@@ archivo: src/level/main_loop.c
+@@ buscar
+                        if (Pause_Update() == 0) {
+@@ poner
+                        if (nat_Pause_Update() == 0) {
+@@ fin

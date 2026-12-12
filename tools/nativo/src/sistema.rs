@@ -228,6 +228,56 @@ pub extern "C" fn nat_tras_espera() {
     }
 }
 
+/// Archivo de `--pausa`: una línea por llamada a `Pause_Update` (parches/t1_pausa.txt, formato en `FORMATO.md`).
+pub static PAUSA: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+
+/// `Pause_Update` (parches/t1_pausa.txt): el fotograma, lo que la función lee de los mandos antes de la llamada y
+/// cómo deja la pausa. Sin `--pausa` no hace nada.
+#[unsafe(no_mangle)]
+pub extern "C" fn nat_pausa(
+    vuelve: i32,
+    start: i32,
+    lados: i32,
+    cruz: i32,
+    cruz_abajo: i32,
+    analogico: i32,
+    lateral: i32,
+    giro: i32,
+    pausa: i32,
+    confirmar: i32,
+    continuar: i32,
+    no: i32,
+    sostenida: i32,
+    armada: i32,
+    espera: i32,
+    lateral_previo: i32,
+    giro_previo: i32,
+) {
+    use std::io::Write as _;
+    if let Some(f) = PAUSA.lock().unwrap().as_mut() {
+        let _ = writeln!(
+            f,
+            "{} {vuelve} | {start} {lados} {cruz} {cruz_abajo} {analogico} {lateral} {giro} | {pausa} {confirmar} {continuar} {no} {sostenida} {armada} {espera} {lateral_previo} {giro_previo}",
+            vsyncs() / 2
+        );
+    }
+}
+
+/// `ObjFromHandle` (`inl` = 0) o `inl_ObjFromHandle` (1) con un handle caducado cuyo hueco tiene ya otro objeto
+/// (parches/t1_handles.txt): el original devuelve el objeto nuevo. Se apunta en el registro con el paso.
+#[unsafe(no_mangle)]
+pub extern "C" fn nat_handle_caducado(pedido: i32, actual: i32, inl: i32) {
+    let t = unsafe { nat_tick() };
+    crate::registro::apunta(&format!(
+        "handle caducado: paso {t} {} {pedido:08X} da el objeto {actual:08X}",
+        if inl != 0 {
+            "inl_ObjFromHandle"
+        } else {
+            "ObjFromHandle"
+        }
+    ));
+}
+
 /// Fin de un fotograma de LEVEL (al entrar en Frame_Sync, parches/n2_fotograma.txt): traza y registro de llamadas.
 #[unsafe(no_mangle)]
 pub extern "C" fn nat_fin_fotograma() {
