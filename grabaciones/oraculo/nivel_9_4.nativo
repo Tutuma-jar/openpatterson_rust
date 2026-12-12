@@ -517,17 +517,11 @@ jugador.obj.pos.x=-171282432
 jugador.obj.pos.z=-572870656
 jugador.obj.rot.y=20578304
 @ 7
-rand.semilla=1220759124
+rand.semilla=1711153661
 g.g_TickCount=7
 jugador.obj.pos.x=-170401792
 jugador.obj.pos.z=-570757120
 jugador.obj.rot.y=16908288
-@ 8
-rand.semilla=3603226953
-g.g_TickCount=8
-jugador.obj.pos.x=-169652224
-jugador.obj.pos.z=-568594432
-jugador.obj.rot.y=14286848
 + obj[00150014]
 obj[00150014].type=6002
 obj[00150014].instance=0
@@ -557,6 +551,12 @@ obj[00150014].prevPos.y=-110821376
 obj[00150014].prevPos.z=-580583424
 obj[00150014].onGround=1
 obj[00150014].height=10485760
+@ 8
+rand.semilla=3603226953
+g.g_TickCount=8
+jugador.obj.pos.x=-169652224
+jugador.obj.pos.z=-568594432
+jugador.obj.rot.y=14286848
 @ 9
 rand.semilla=1470285147
 g.g_TickCount=9
@@ -6034,6 +6034,3 @@ g.g_TickCount=1798
 @ 1799
 rand.semilla=2726942111
 g.g_TickCount=1799
-@ 1800
-rand.semilla=3269480453
-g.g_TickCount=1800

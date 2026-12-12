@@ -1,8 +1,8 @@
-1799 pasos comparados (nativo hasta el 1800, port hasta el 1800)
+1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
 primera diferencia: paso 1 jugador.obj.rot.y: nativo -131072 port 268304384
-  jugador.obj.rot.y: desde el paso 1 (1799 pasos): paso 1 jugador.obj.rot.y: nativo -131072 port 268304384
-  obj(0065).pos.y: desde el paso 1 (1799 pasos): paso 1 obj[00070006].pos.y: nativo 11534336 port 11993088
-  rand.semilla: desde el paso 1 (1799 pasos): paso 1 rand.semilla: nativo 3267959153 port 1694718090
+  jugador.obj.rot.y: desde el paso 1 (1798 pasos): paso 1 jugador.obj.rot.y: nativo -131072 port 268304384
+  obj(0065).pos.y: desde el paso 1 (1798 pasos): paso 1 obj[00070006].pos.y: nativo 11534336 port 11993088
+  rand.semilla: desde el paso 1 (1798 pasos): paso 1 rand.semilla: nativo 3267959153 port 1694718090
 comparador P
 1799 pasos; sonidos: 1799 iguales; 65 pedidos en el nativo, 65 en el port
 primera diferencia de sonidos: ninguna

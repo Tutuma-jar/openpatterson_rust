@@ -39,19 +39,11 @@ jugador.obj.floorY=-9895936
 jugador.obj.pos.x=-193462272
 jugador.obj.pos.y=-9895936
 @ 5
-rand.semilla=3692236519
+rand.semilla=181545277
 g.g_TickCount=5
 jugador.obj.floorY=-8650752
 jugador.obj.pos.x=-191168512
 jugador.obj.pos.y=-8650752
-@ 6
-rand.semilla=58176131
-g.g_TickCount=6
-jugador.obj.floorY=-7340032
-jugador.obj.pos.x=-188874752
-jugador.obj.pos.y=-7340032
-jugador.obj.pos.z=-4513792
-jugador.obj.rot.y=66912256
 + obj[00080007]
 obj[00080007].type=6006
 obj[00080007].instance=1
@@ -120,9 +112,9 @@ obj[00060005].move.y=0
 obj[00060005].move.z=0
 obj[00060005].speed=0
 obj[00060005].maxSpeed=0
-obj[00060005].floorY=-11403264
+obj[00060005].floorY=0
 obj[00060005].pos.x=7667712
-obj[00060005].pos.y=-11403264
+obj[00060005].pos.y=-11796480
 obj[00060005].pos.z=-33292288
 obj[00060005].vel.x=0
 obj[00060005].vel.y=0
@@ -139,6 +131,16 @@ obj[00060005].prevPos.y=-11796480
 obj[00060005].prevPos.z=-33292288
 obj[00060005].onGround=1
 obj[00060005].height=15073280
+@ 6
+rand.semilla=58176131
+g.g_TickCount=6
+jugador.obj.floorY=-7340032
+jugador.obj.pos.x=-188874752
+jugador.obj.pos.y=-7340032
+jugador.obj.pos.z=-4513792
+jugador.obj.rot.y=66912256
+obj[00060005].floorY=-11403264
+obj[00060005].pos.y=-11403264
 @ 7
 rand.semilla=58176131
 g.g_TickCount=7
@@ -149,21 +151,13 @@ jugador.obj.pos.z=-4485120
 jugador.obj.rot.y=66519040
 obj[00060005].prevPos.y=-11403264
 @ 8
-rand.semilla=58176131
+rand.semilla=2880737918
 g.g_TickCount=8
 jugador.obj.floorY=-4784128
 jugador.obj.pos.x=-184291328
 jugador.obj.pos.y=-4784128
 jugador.obj.pos.z=-4411392
 jugador.obj.rot.y=65732608
-@ 9
-rand.semilla=2880737918
-g.g_TickCount=9
-jugador.obj.floorY=-3473408
-jugador.obj.pos.x=-182005760
-jugador.obj.pos.y=-3473408
-jugador.obj.pos.z=-4268032
-jugador.obj.rot.y=64421888
 + obj[000B000A]
 obj[000B000A].type=6006
 obj[000B000A].instance=4
@@ -251,6 +245,14 @@ obj[00090008].prevPos.y=39583744
 obj[00090008].prevPos.z=83034112
 obj[00090008].onGround=1
 obj[00090008].height=10485760
+@ 9
+rand.semilla=2880737918
+g.g_TickCount=9
+jugador.obj.floorY=-3473408
+jugador.obj.pos.x=-182005760
+jugador.obj.pos.y=-3473408
+jugador.obj.pos.z=-4268032
+jugador.obj.rot.y=64421888
 @ 10
 rand.semilla=2880737918
 g.g_TickCount=10
@@ -5762,6 +5764,3 @@ g.g_TickCount=1798
 @ 1799
 rand.semilla=2880737918
 g.g_TickCount=1799
-@ 1800
-rand.semilla=2880737918
-g.g_TickCount=1800

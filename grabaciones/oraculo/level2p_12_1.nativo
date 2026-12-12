@@ -17448,11 +17448,3 @@ jugador.obj.pos.z=21471454
 jugador.obj.vel.x=0
 jugador.obj.vel.z=0
 jugador.obj.rot.y=1413742592
-@ 1800
-rand.semilla=4220855434
-g.g_TickCount=1800
-jugador.obj.floorY=10551296
-jugador.obj.pos.x=55554214
-jugador.obj.pos.y=10551296
-jugador.obj.pos.z=20295430
-jugador.obj.rot.y=1417936896

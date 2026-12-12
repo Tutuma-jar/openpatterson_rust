@@ -9825,8 +9825,3 @@ rand.semilla=3244607069
 g.g_TickCount=1799
 obj[00040003].pos.z=-91684864
 obj[00040003].prevPos.z=-92078080
-@ 1800
-rand.semilla=3244607069
-g.g_TickCount=1800
-obj[00040003].pos.z=-91291648
-obj[00040003].prevPos.z=-91684864

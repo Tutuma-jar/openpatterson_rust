@@ -1,14 +1,7 @@
-1799 pasos comparados (nativo hasta el 1800, port hasta el 1800)
+1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
 primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
-  objetos de tipo 1402: desde el paso 5 (1 pasos): paso 5 objetos de tipo 1402: nativo 0 port 1
-  objetos de tipo 1776: desde el paso 5 (2 pasos): paso 5 objetos de tipo 1776: nativo 0 port 2
-  rand.semilla: desde el paso 1 (1799 pasos): paso 1 rand.semilla: nativo 3583612070 port 4252610049
-  sin pareja port obj[port:1402:0]: desde el paso 5 (1 pasos)
-  sin pareja port obj[port:1776:0]: desde el paso 5 (1 pasos)
-  sin pareja port obj[port:1776:1]: desde el paso 5 (1 pasos)
-  sin pareja port obj[port:1776:2]: desde el paso 8 (1 pasos)
-  sin pareja port obj[port:1776:3]: desde el paso 8 (1 pasos)
-  sin pareja port obj[port:1776:4]: desde el paso 8 (1 pasos)
+  obj(1402).floorY: desde el paso 5 (1 pasos): paso 5 obj[00060005].floorY: nativo 0 port -11796480
+  rand.semilla: desde el paso 1 (1798 pasos): paso 1 rand.semilla: nativo 3583612070 port 4252610049
 comparador P
 1799 pasos; sonidos: 1799 iguales; 2 pedidos en el nativo, 2 en el port
 primera diferencia de sonidos: ninguna
