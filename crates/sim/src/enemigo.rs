@@ -1824,19 +1824,51 @@ impl Enemigo {
 
     /// `Obj_Hurt`: resta salud; a cero, muerto.
     fn herir(&mut self, dano: i32) {
-        if self.anim.invulnerable > 0 {
-            return;
-        }
-        self.c.vida = self.c.vida.wrapping_sub(dano);
-        if self.c.vida <= 0 {
-            if self.anim.flags & obj::MUERTO == 0 {
-                self.anim.estado |= st::MURIO;
-                self.anim.flags |= obj::MUERTO;
-            }
-            self.c.vida = 0;
+        if crate::objetos::herir(&mut self.c.vida, self.anim.invulnerable, dano) == Some(true)
+            && self.anim.flags & obj::MUERTO == 0
+        {
+            self.anim.estado |= st::MURIO;
+            self.anim.flags |= obj::MUERTO;
         }
     }
 }
+
+/// `Obj_SetPartKinds` en las piezas `piezas` (clase, radio y daño) de un soldado o un perro con las
+/// partes `partes` de su modelo: en las de las zonas `zonas`, la clase, el radio y el daño (16.16) dados;
+/// 0, sin cambiar; negativos, los de partida (el radio, el del modelo por [`PIEZAS_ANCHAS`], que es el
+/// `baseRadius` del original con `RENDER_WIDE_PARTS`).
+pub fn poner_piezas(
+    piezas: &mut [[i32; 3]],
+    partes: &[crate::escenario::Parte],
+    zonas: i32,
+    kind: i32,
+    radio: i32,
+    dano: i32,
+) {
+    for (p, base) in piezas.iter_mut().zip(partes) {
+        if base.zonas & zonas == 0 {
+            continue;
+        }
+        if kind > 0 {
+            p[0] = kind;
+        } else if kind < 0 {
+            p[0] = base.clase;
+        }
+        if radio > 0 {
+            p[1] = radio;
+        } else if radio < 0 {
+            p[1] = base.radio * PIEZAS_ANCHAS;
+        }
+        if dano > 0 {
+            p[2] = dano;
+        } else if dano < 0 {
+            p[2] = base.dano_base;
+        }
+    }
+}
+
+/// Las veces que el radio de las piezas de los soldados y los perros es el de su modelo.
+pub const ANCHO_PIEZAS: i32 = PIEZAS_ANCHAS;
 
 /// El entorno del programa de un personaje en su paso.
 struct Ctx<'a> {
@@ -2083,26 +2115,7 @@ impl Ctx<'_> {
         let Some(g) = self.esc.golpe(self.modelo) else {
             return;
         };
-        for (p, base) in self.c.piezas.iter_mut().zip(&g.partes) {
-            if base.zonas & zonas == 0 {
-                continue;
-            }
-            if kind > 0 {
-                p[0] = kind;
-            } else if kind < 0 {
-                p[0] = base.clase;
-            }
-            if radio > 0 {
-                p[1] = radio;
-            } else if radio < 0 {
-                p[1] = base.radio * PIEZAS_ANCHAS;
-            }
-            if dano > 0 {
-                p[2] = dano;
-            } else if dano < 0 {
-                p[2] = base.dano_base;
-            }
-        }
+        poner_piezas(&mut self.c.piezas, &g.partes, zonas, kind, radio, dano);
     }
 
     /// `Ai_ReleaseScenePoint`: si el punto que tiene (`heldPoint`, que no se olvida) lo ocupa él, lo
