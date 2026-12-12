@@ -348,8 +348,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   guiones, como en el original, salvo en un nivel sin guiones, donde se crean todos al cargar. De sus
   programas de animación solo corren los sonidos, los mensajes (`SendMsgSelf`) y la clase de sus
   piezas (orden 12). El objeto que gira (tipo 0x1771) corre su programa en el modo del `var5` de su
-  entidad, gira con sus variables 3 a 5 y se borra cuando la 6 baja de la 2, como en el original. Las balas que dan en un objeto se paran en su caja (el original mira el segmento contra la
-  caja del objeto en `Obj_Move`), salvo en las cajas invisibles (`TYPE_BOX`), que dañan y atraviesan;
+  entidad, gira con sus variables 3 a 5 y se borra cuando la 6 baja de la 2, como en el original. Las balas que dan en un objeto se paran en la caja más cercana del tramo del paso, cortada por
+  losas (`Caja::corte_cara`); el original, en `Projectile_OnTouch`, corta ese tramo con los planos de
+  la caja (`Obj_TraceMove`, `Obj_TraceLine`) del primer objeto de la lista cuya esfera toca la de la
+  bala, y deja la bala en el punto de corte con la normal del plano, salvo en las cajas invisibles (`TYPE_BOX`), que dañan y atraviesan;
   las explosiones lo dañan si su esfera toca la caja.
 - **La ametralladora fija** (`FIXED_GUN`) se monta, gira, cabecea y dispara como en el original
   (`Player_OnDamage`, `Player_UpdateMounted`, `FixedGun_Update`), con estas diferencias:
