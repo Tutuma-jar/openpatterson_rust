@@ -82,6 +82,7 @@ struct Opciones {
     cobertura: Option<PathBuf>,
     vectores: Option<PathBuf>,
     vectores_max: u32,
+    vectores_repetidas: bool,
     vectores_dir: Option<PathBuf>,
     ubsan: Option<PathBuf>,
     bajas: Option<PathBuf>,
@@ -115,6 +116,7 @@ fn opciones() -> Result<Opciones, String> {
         cobertura: None,
         vectores: None,
         vectores_max: 20,
+        vectores_repetidas: false,
         vectores_dir: None,
         ubsan: None,
         bajas: None,
@@ -154,6 +156,7 @@ fn opciones() -> Result<Opciones, String> {
             "--cobertura" => o.cobertura = Some(v()?.into()),
             "--vectores" => o.vectores = Some(v()?.into()),
             "--vectores-max" => o.vectores_max = num(v()?)?,
+            "--vectores-repetidas" => o.vectores_repetidas = true,
             "--vectores-dir" => o.vectores_dir = Some(v()?.into()),
             "--ubsan" => o.ubsan = Some(v()?.into()),
             "--bajas" => o.bajas = Some(v()?.into()),
@@ -271,7 +274,7 @@ fn main() {
             .vectores_dir
             .clone()
             .unwrap_or_else(|| p.with_extension(""));
-        (nombres, o.vectores_max, dir)
+        (nombres, o.vectores_max, dir, o.vectores_repetidas)
     });
     llamadas::iniciar(o.llamadas.clone(), o.cobertura.clone(), vectores);
     if let Some(p) = &o.presentacion {

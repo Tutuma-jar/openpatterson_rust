@@ -41,6 +41,7 @@ nativo_level --mision 1 --nivel 1 --pasos 10000 --volcado volcado.txt --registro
 | `--cobertura` | cada función con sus llamadas y el primer paso en que corrió | — |
 | `NATIVO_RAND=ARCHIVO` (variable de entorno) | con `--llamadas` o `--cobertura`: una línea «paso función» por cada `rand` del SDK, con la última función del juego en la que se entró (quién gasta la semilla) | — |
 | `--vectores`, `--vectores-dir`, `--vectores-max` | vectores de las funciones de una lista: argumentos, vuelta y efectos en memoria de hasta N llamadas distintas | —, —, 20 |
+| `--vectores-repetidas` | los vectores son de las N primeras llamadas, aunque repitan los argumentos (para `inl_Rand`, que depende de la semilla) | distintas |
 | `--bajas` | accesos a la memoria baja por función e instrucción | — |
 | `--presentacion` | por paso: la tabla de ordenación dibujada, los encendidos de voces de la SPU y cada `Sound_Play` (`FORMATO.md`; el comparador P de `tools/oraculo`) | — |
 | `--traza-tras-espera` | la traza se vuelca a la salida de `Frame_Sync`, tras los mensajes de guion y la cola de aparición que se atienden mientras se espera al VSync (`parches/n3_tras_espera.txt`) | a la entrada |

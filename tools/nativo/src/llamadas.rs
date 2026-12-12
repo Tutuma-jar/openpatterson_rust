@@ -44,6 +44,9 @@ struct Pendiente {
 struct Vectores {
     objetivo: HashSet<usize>,
     max: u32,
+    /// `--vectores-repetidas`: las N primeras llamadas, aunque se repitan los argumentos (para las que dependen
+    /// de algo que no se ve en ellos, como `inl_Rand` de la semilla).
+    repetidas: bool,
     hechos: HashMap<usize, u32>,
     vistos: HashMap<usize, HashSet<u64>>,
     dir: PathBuf,
@@ -95,7 +98,7 @@ unsafe extern "C" {
 pub fn iniciar(
     llamadas: Option<PathBuf>,
     cobertura: Option<PathBuf>,
-    vectores: Option<(Vec<String>, u32, PathBuf)>,
+    vectores: Option<(Vec<String>, u32, PathBuf, bool)>,
 ) {
     if llamadas.is_none() && cobertura.is_none() && vectores.is_none() {
         return;
@@ -118,7 +121,7 @@ pub fn iniciar(
             tocadas: Vec::new(),
         }
     });
-    let vectores = vectores.map(|(nombres, max, dir)| {
+    let vectores = vectores.map(|(nombres, max, dir, repetidas)| {
         let _ = std::fs::create_dir_all(&dir);
         let mut objetivo = HashSet::new();
         let mut canon = HashMap::new();
@@ -139,6 +142,7 @@ pub fn iniciar(
         Vectores {
             objetivo,
             max,
+            repetidas,
             hechos: HashMap::new(),
             vistos: HashMap::new(),
             dir,
@@ -460,7 +464,8 @@ fn empieza(id: usize, args: Vec<(String, String, u32)>, sdk: bool) -> bool {
             }
         }
     }
-    if !v
+    if !v.repetidas
+        && !v
         .vistos
         .entry(v.clave(id))
         .or_default()
