@@ -1,0 +1,40 @@
+1799 pasos comparados (nativo hasta el 1800, port hasta el 1800)
+primera diferencia: paso 1 jugador.obj.pos.y: nativo -9043968 port -9175040
+  jugador.obj.floorY: desde el paso 10 (1787 pasos): paso 10 jugador.obj.floorY: nativo 13369344 port 13303808
+  jugador.obj.health: desde el paso 305 (1496 pasos): paso 305 jugador.obj.health: nativo 8257536 port 8388608
+  jugador.obj.move.x: desde el paso 310 (215 pasos): paso 310 jugador.obj.move.x: nativo -262144 port 0
+  jugador.obj.move.z: desde el paso 311 (212 pasos): paso 311 jugador.obj.move.z: nativo 196608 port 0
+  jugador.obj.onGround: desde el paso 17 (17 pasos): paso 17 jugador.obj.onGround: nativo 1 port 0
+  jugador.obj.pos.x: desde el paso 16 (1785 pasos): paso 16 jugador.obj.pos.x: nativo -183745536 port -183777024
+  jugador.obj.pos.y: desde el paso 1 (1799 pasos): paso 1 jugador.obj.pos.y: nativo -9043968 port -9175040
+  jugador.obj.pos.z: desde el paso 5 (1796 pasos): paso 5 jugador.obj.pos.z: nativo 185374357 port 185376652
+  jugador.obj.rot.y: desde el paso 24 (1777 pasos): paso 24 jugador.obj.rot.y: nativo 58589184 port 56360960
+  jugador.obj.speed: desde el paso 310 (215 pasos): paso 310 jugador.obj.speed: nativo 0 port 2293760
+  jugador.obj.vel.x: desde el paso 196 (90 pasos): paso 196 jugador.obj.vel.x: nativo 0 port -2293760
+  jugador.obj.vel.y: desde el paso 1 (32 pasos): paso 1 jugador.obj.vel.y: nativo 131072 port 0
+  jugador.obj.vel.z: desde el paso 17 (248 pasos): paso 17 jugador.obj.vel.z: nativo 0 port 2293760
+  obj(1402).floorY: desde el paso 568 (2023 pasos): paso 568 obj[00070006].floorY: nativo 133431296 port 140836864
+  obj(1402).pos.x: desde el paso 568 (2026 pasos): paso 568 obj[00070006].pos.x: nativo 250449306 port 267124736
+  obj(1402).pos.y: desde el paso 568 (2023 pasos): paso 568 obj[00070006].pos.y: nativo 133431296 port 140836864
+  obj(1402).pos.z: desde el paso 568 (2026 pasos): paso 568 obj[00070006].pos.z: nativo 352100993 port 335151104
+  obj(1402).prevPos.x: desde el paso 568 (2026 pasos): paso 568 obj[00070006].prevPos.x: nativo 250449306 port 267124736
+  obj(1402).prevPos.y: desde el paso 568 (2023 pasos): paso 568 obj[00070006].prevPos.y: nativo 133431296 port 140836864
+  obj(1402).prevPos.z: desde el paso 568 (2026 pasos): paso 568 obj[00070006].prevPos.z: nativo 352100993 port 335151104
+  obj(1402).rot.y: desde el paso 568 (1988 pasos): paso 568 obj[00070006].rot.y: nativo 212795392 port 63373312
+  obj(1405).floorY: desde el paso 568 (507 pasos): paso 568 obj[00080007].floorY: nativo 84148224 port 81199104
+  obj(1405).health: desde el paso 932 (143 pasos): paso 932 obj[00080007].health: nativo 262144 port 0
+  obj(1405).pos.x: desde el paso 568 (507 pasos): paso 568 obj[00080007].pos.x: nativo 60090225 port 47579136
+  obj(1405).pos.y: desde el paso 568 (507 pasos): paso 568 obj[00080007].pos.y: nativo 84148224 port 81199104
+  obj(1405).pos.z: desde el paso 568 (507 pasos): paso 568 obj[00080007].pos.z: nativo 397167678 port 397017088
+  obj(1405).prevPos.x: desde el paso 568 (507 pasos): paso 568 obj[00080007].prevPos.x: nativo 59828081 port 47579136
+  obj(1405).prevPos.y: desde el paso 568 (507 pasos): paso 568 obj[00080007].prevPos.y: nativo 84082688 port 81199104
+  obj(1405).prevPos.z: desde el paso 568 (507 pasos): paso 568 obj[00080007].prevPos.z: nativo 397167678 port 397017088
+  obj(1405).rot.y: desde el paso 568 (507 pasos): paso 568 obj[00080007].rot.y: nativo 67239936 port 40960000
+  objetos de tipo 1402: desde el paso 225 (563 pasos): paso 225 objetos de tipo 1402: nativo 2 port 0
+  objetos de tipo 1405: desde el paso 225 (849 pasos): paso 225 objetos de tipo 1405: nativo 1 port 0
+  rand.semilla: desde el paso 1 (1799 pasos): paso 1 rand.semilla: nativo 3583612070 port 1103527590
+  sin pareja nativo obj[00070006]: desde el paso 225 (343 pasos)
+  sin pareja nativo obj[00080007]: desde el paso 225 (849 pasos)
+  sin pareja nativo obj[00090008]: desde el paso 225 (343 pasos)
+  sin pareja port obj[port:1402:0]: desde el paso 1581 (220 pasos)
+  sin pareja port obj[port:1402:1]: desde el paso 1581 (220 pasos)

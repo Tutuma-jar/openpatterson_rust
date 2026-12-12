@@ -1,0 +1,52 @@
+# Escenarios del oráculo
+
+Cada escenario `nivel_F_L` es una partida de 1800 pasos en el nivel `F_L` jugada solo con el mando
+(el piloto de `replay generar` pasado por el esquema 1, `--mando 1`), para que entre entera en el
+nativo del decomp (`tools/nativo`) y se pueda comparar con el port paso a paso.
+
+| Archivo | Qué es |
+|---|---|
+| `X.opgrab` | La grabación del port (`replay generar ... --mando 1`). |
+| `X.nativo` | La traza del nativo con esa entrada, filtrada (`oraculo filtrar`): solo números, solo los campos que vuelca el port (`g.g_TickCount`, `rand.semilla`, `jugador.obj` y `obj[H]` de soldados y perros). Ningún dato del juego. |
+| `X.estado` | Lo que da hoy `replay oraculo` para ese escenario (primera diferencia, primera de cada campo, objetos sin pareja). Se compara en cada pasada: si cambia, `replay oraculo` sale con 1. |
+| `n3/` | Escenarios preparados para N3, que el nativo aún no corre (ver abajo). |
+
+## Comandos
+
+Comparar el port con las trazas guardadas (no hace falta el nativo):
+
+```text
+cargo run --release -p replay -- oraculo <imagen.cue>                  # compara con X.estado
+cargo run --release -p replay -- oraculo <imagen.cue> --actualizar 1   # reescribe X.estado
+```
+
+Regenerar un escenario (hace falta el nativo compilado; `ORACULO_TARGET` es el `CARGO_TARGET_DIR`
+con el que se compiló `tools/nativo`, u `ORACULO_NATIVO` la ruta al ejecutable):
+
+```text
+replay generar grabaciones/oraculo/nivel_1_1.opgrab --nivel 1_1 --pasos 1800 --semilla 1 --piloto <imagen.cue> --mando 1
+oraculo nativo <imagen.cue> grabaciones/oraculo/nivel_1_1.opgrab <carpeta fuera del repo>
+oraculo filtrar <carpeta>/nivel_1_1.traza.txt grabaciones/oraculo/nivel_1_1.nativo
+replay oraculo <imagen.cue> --actualizar 1
+```
+
+`oraculo nativo` deja en la carpeta la entrada del nativo, la traza completa, el registro de
+llamadas por paso y la cobertura; con `--vectores <lista>`, los vectores de las funciones de la
+lista. `oraculo comparar <imagen> X.opgrab <traza> --llamadas <registro>` da además qué funciones
+corrieron en el nativo en el paso de la primera diferencia.
+
+## Niveles en que cae el nativo
+
+En `4_1`, `4_2`, `4_3`, `5_3` y `9_2` el nativo cae con la entrada (acceso indebido en
+`Enemy_UpdateAttachments`, el mismo fallo que N2 vio en `5_2` y `8_1`). Su `X.nativo` es la traza
+hasta la caída; `replay oraculo` compara hasta el último paso que hay. Cuando N3 lo arregle, hay que
+regenerarlos.
+
+## n3
+
+- `level2p_12_1.opgrab`: dos jugadores en el mapa de LEVEL2P (`12_1`), 1800 pasos de mando, con la
+  entrada de cada pad (`.j0.entrada`, `.j1.entrada`). El nativo de N2 solo construye el juego de un
+  jugador: le falta el segundo pad y las opciones de la partida a dos.
+- El shell (menús) no tiene escenario: el port no tiene shell que grabar. Para N3 queda la
+  especificación: entrada por fotogramas (el `g_TickCount` no avanza en los menús), recorrer el menú
+  principal hasta empezar `1_1` y comparar desde el primer paso del nivel.

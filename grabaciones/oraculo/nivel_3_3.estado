@@ -1,0 +1,10 @@
+1799 pasos comparados (nativo hasta el 1800, port hasta el 1800)
+primera diferencia: paso 1 jugador.obj.pos.y: nativo -67764224 port -67895296
+  jugador.obj.onGround: desde el paso 27 (1 pasos): paso 27 jugador.obj.onGround: nativo 1 port 0
+  jugador.obj.pos.x: desde el paso 314 (1485 pasos): paso 314 jugador.obj.pos.x: nativo -810023460 port -810023588
+  jugador.obj.pos.y: desde el paso 1 (26 pasos): paso 1 jugador.obj.pos.y: nativo -67764224 port -67895296
+  jugador.obj.pos.z: desde el paso 12 (1789 pasos): paso 12 jugador.obj.pos.z: nativo -14188052 port -14194172
+  jugador.obj.rot.y: desde el paso 14 (1787 pasos): paso 14 jugador.obj.rot.y: nativo 96796672 port 105578496
+  jugador.obj.vel.y: desde el paso 1 (26 pasos): paso 1 jugador.obj.vel.y: nativo 131072 port 0
+  jugador.obj.vel.z: desde el paso 27 (2 pasos): paso 27 jugador.obj.vel.z: nativo 0 port 2293760
+  rand.semilla: desde el paso 1 (1799 pasos): paso 1 rand.semilla: nativo 3583612070 port 1103527590
