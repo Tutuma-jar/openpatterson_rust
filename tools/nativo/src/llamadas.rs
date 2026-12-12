@@ -63,6 +63,11 @@ struct Estado {
     vectores: Option<Vectores>,
     cobertura: Option<PathBuf>,
     dentro: bool,
+    /// La última función del juego en la que se entró (para `NATIVO_RAND`).
+    ultima: usize,
+    /// `NATIVO_RAND=archivo`: una línea por cada `rand` (paso y última función del juego en la que se entró, que es
+    /// quien lo llama salvo que una llamada intermedia ya haya vuelto). Diagnóstico de quién gasta el azar.
+    rand: Option<BufWriter<File>>,
 }
 
 static mut ESTADO: Option<Estado> = None;
@@ -142,6 +147,10 @@ pub fn iniciar(
                 vectores,
                 cobertura,
                 dentro: false,
+                ultima: usize::MAX,
+                rand: std::env::var_os("NATIVO_RAND").map(|p| {
+                    BufWriter::new(File::create(&p).unwrap_or_else(|e| panic!("NATIVO_RAND: {e}")))
+                }),
             }),
         ));
     }
@@ -174,6 +183,7 @@ pub extern "C" fn nat_entra(f: u32, sitio: u32, marco: *mut u32) {
     let Some(e) = estado() else { return };
     let Some(id) = id_de(e, f) else { return };
     contar(e, id);
+    e.ultima = id;
     if e.dentro {
         return;
     }
@@ -704,6 +714,13 @@ pub fn sdk_entra(f: u32, args: &[u32]) -> bool {
     let Some(e) = estado() else { return false };
     let Some(id) = id_de(e, f) else { return false };
     contar(e, id);
+    if let Some(w) = e.rand.as_mut() {
+        let cat = tablas::cat();
+        if cat.funciones[id].nombre == "psx_rand" {
+            let quien = cat.funciones.get(e.ultima).map_or("?", |f| f.nombre.as_str());
+            let _ = writeln!(w, "{} {quien}", unsafe { nat_tick() });
+        }
+    }
     if e.dentro {
         return false;
     }
@@ -759,6 +776,9 @@ pub fn cerrar() {
     let cat = tablas::cat();
     if let Some(r) = e.registro.as_mut() {
         let _ = r.salida.flush();
+    }
+    if let Some(w) = e.rand.as_mut() {
+        let _ = w.flush();
     }
     // Las llamadas capturadas que no han vuelto (MainLoop, level_entry...): con lo que se sabe de la entrada.
     let pendientes: Vec<Pendiente> = e

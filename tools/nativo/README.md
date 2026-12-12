@@ -37,6 +37,7 @@ nativo_level --mision 1 --nivel 1 --pasos 10000 --volcado volcado.txt --registro
 | `--traza` | traza por paso: el estado del juego campo a campo, solo lo que cambia (`FORMATO.md`) | — |
 | `--llamadas` | registro de llamadas: cuántas veces corrió cada función en cada paso | — |
 | `--cobertura` | cada función con sus llamadas y el primer paso en que corrió | — |
+| `NATIVO_RAND=ARCHIVO` (variable de entorno) | con `--llamadas` o `--cobertura`: una línea «paso función» por cada `rand` del SDK, con la última función del juego en la que se entró (quién gasta la semilla) | — |
 | `--vectores`, `--vectores-dir`, `--vectores-max` | vectores de las funciones de una lista: argumentos, vuelta y efectos en memoria de hasta N llamadas distintas | —, —, 20 |
 | `--bajas` | accesos a la memoria baja por función e instrucción | — |
 | `--ubsan` | avisos de UBSan (solo en el modo `ubsan`, `UBSAN.md`) | — |
@@ -83,19 +84,10 @@ incluidos con `#[path]` solo en la prueba). Hace dos cosas:
    del port, con 2 millones de entradas al azar. No hay ninguna diferencia.
 2. Las funciones de libgte que el port reescribe, contra las del SLUS corridas por el intérprete
    (`--sdk-prueba 100000`, semilla 7). La mitad de las entradas son del rango del juego y la otra mitad
-   («extremo») de todo el rango. Diferencias:
-
-   | Función | Rango del juego | Extremo |
-   |---|---|---|
-   | `rsin`, `rcos` | 0 de 50 000 | 0 |
-   | `ratan2` | 22 131 (±1) | 21 865 |
-   | `SquareRoot0` (`raiz0`) | 0 | 24 971 (las de entrada negativa: el port da 0) |
-   | `SquareRoot12` (`raiz12`) | 49 902 (el port da la raíz exacta) | 50 000 |
-   | `RotMatrix` (`rot_xyz`) | 47 788 (±1 a ±3 en `m[1][0]`, `m[1][1]`, `m[2][0]`, `m[2][1]`) | 47 847 |
-   | `RotMatrixYXZ` (`rot_yxz`) | 46 755 (±1) | 46 728 |
-
-   Son hallazgos del port para T1: no se arreglan aquí. La prueba falla si cambia algún número, para que un cambio en
-   cualquiera de los dos lados se vea. Los ejemplos se escriben en `CARGO_TARGET_TMPDIR/gte_cruzado.txt`.
+   («extremo») de todo el rango. Desde T1 no hay ninguna diferencia en las 14 comprobaciones (antes: `ratan2`
+   22 131, `SquareRoot12` 49 902, `SquareRoot0` extremo 24 971, `RotMatrix` 47 788, `RotMatrixYXZ` 46 755). La
+   prueba lee la tabla de `ratan2` del SLUS del disco, como el port, y falla si sale alguna diferencia. Los ejemplos
+   se escriben en `CARGO_TARGET_TMPDIR/gte_cruzado.txt`.
 
 ### Retardo de carga del R3000
 
