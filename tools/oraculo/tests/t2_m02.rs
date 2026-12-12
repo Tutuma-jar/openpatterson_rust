@@ -2533,6 +2533,179 @@ fn obj_trace_sphere() {
     );
 }
 
+/// Los vectores de la mira (`<corrida>/mira/<nombre>.txt`, todas las llamadas, también las repetidas:
+/// `oraculo_moh\t2b`, `LEEME.md`), por corrida.
+fn vectores_mira(nombre: &str) -> BTreeMap<String, Vectores> {
+    let Some(raiz) = std::env::var_os("ORACULO_VECTORES") else {
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
+    for e in std::fs::read_dir(&raiz).into_iter().flatten().flatten() {
+        let d = e.path().join("mira");
+        if d.join(format!("{nombre}.txt")).is_file() {
+            let v = Vectores::de_carpeta(&d, nombre).unwrap();
+            out.insert(e.file_name().to_string_lossy().into_owned(), v);
+        }
+    }
+    out
+}
+
+/// Las llamadas de `vs` hechas desde `Player_UpdateAim`, por paso y en su orden.
+fn desde_la_mira(vs: Option<&Vectores>) -> BTreeMap<u32, Vec<&Llamada>> {
+    let mut m: BTreeMap<u32, Vec<&Llamada>> = BTreeMap::new();
+    for l in vs.map_or(&[][..], |v| &v.llamadas[..]) {
+        if l.desde.as_deref() == Some("Player_UpdateAim") {
+            m.entry(l.paso).or_default().push(l);
+        }
+    }
+    m
+}
+
+/// La mira del jugador (`Player_UpdateAim`, player.c:2048-2125 y level2p/player.c) con
+/// [`sim::proyectil::mira_cerca`], la que usa el juego, en cada llamada que llega a mirar los objetos.
+///
+/// Los datos de entrada salen de las llamadas que hace esa misma llamada:
+///
+/// - el ojo es el `start` del primer `World_TraceLine`;
+/// - el blanco del escenario es el `outHit` del primero que choca o, si ninguno de los tres tramos
+///   choca, el final del tercero en unidades (`inl_ToSV`);
+/// - los candidatos son los objetos a los que pregunta `Obj_TraceSphere`, en el orden de
+///   `g_pObjectList`, con su esfera, su posición, sus banderas y, los del escenario, su caja.
+///
+/// Se compara la salida, `ctl->aim` y las marcas `PL_ON_ENEMY` y `PL_ENEMY_FAR`. Además, todo objeto del
+/// escenario que la mira del nativo mira es de un tipo que la del port también mira
+/// ([`sim::proyectil::se_apunta`]).
+#[test]
+fn mira_del_jugador() {
+    const OBJ_PLAYER: i64 = 0x1;
+    const OBJ_ENEMY: i64 = 0x10;
+    const OBJ_DOG: i64 = 0x40;
+    const OBJ_PROP: i64 = 0x400;
+    const OBJ_FIXED_GUN: i64 = 0x1_0000;
+    const PL_ON_ENEMY: u32 = 0x10_0000;
+    const PL_SMOOTH_ZOOM: u32 = 0x20_0000;
+    const PL_ANIM_NO_AIM: u32 = 0x80_0000;
+    const PL_ENEMY_FAR: u32 = 0x8000_0000;
+    let miras = vectores_mira("Player_UpdateAim");
+    if miras.is_empty() {
+        eprintln!("prueba saltada: no hay vectores de la mira");
+        return;
+    }
+    let (trazas, esferas) = (
+        vectores_mira("World_TraceLine"),
+        vectores_mira("Obj_TraceSphere"),
+    );
+    let (mut n, mut acercan, mut marcan, mut cajas, mut jugadores, mut objetos) =
+        (0, 0, 0, 0, 0, 0);
+    for (corrida, v) in &miras {
+        let dos = corrida.starts_with("2p");
+        let wt = desde_la_mira(trazas.get(corrida));
+        let esf = desde_la_mira(esferas.get(corrida));
+        let mut hechas: BTreeMap<u32, usize> = BTreeMap::new();
+        for l in &v.llamadas {
+            let flags = campo(l, "ctl.flags", false) as u32;
+            if campo(l, "ctl.zoom", false) >= 0x191 && flags & PL_SMOOTH_ZOOM == 0
+                || flags & PL_ANIM_NO_AIM != 0
+            {
+                continue;
+            }
+            // Los tramos de esta llamada: el k-ésimo grupo del paso, que empieza en el ojo y sigue
+            // mientras cada tramo empiece donde acabó el anterior.
+            let k = hechas.entry(l.paso).or_default();
+            let tramos = &wt[&l.paso];
+            let mut grupos: Vec<Vec<&Llamada>> = Vec::new();
+            for t in tramos {
+                let sigue = grupos.last().and_then(|g| g.last()).is_some_and(|p| {
+                    bytes(p, "end", false)[..12] == bytes(t, "start", false)[..12]
+                });
+                if sigue {
+                    grupos.last_mut().unwrap().push(t);
+                } else {
+                    grupos.push(vec![t]);
+                }
+            }
+            let ctx = format!("{corrida} Player_UpdateAim llamada {} paso {}", l.n, l.paso);
+            let g = grupos
+                .get(*k)
+                .unwrap_or_else(|| panic!("{ctx}: sin sus tramos"));
+            *k += 1;
+            let ojo_b = &bytes(g[0], "start", false)[..12];
+            let ojo = vec3(ojo_b, 0);
+            let blanco: [i32; 3] = match g.iter().find(|t| vuelve(t) >= 0) {
+                Some(t) => ancho(sv(bytes(t, "outHit", true), 0)),
+                None => {
+                    assert_eq!(g.len(), 3, "{ctx}: tramos");
+                    let f = vec3(bytes(g[2], "end", false), 0);
+                    [f.x.0 >> 16, f.y.0 >> 16, f.z.0 >> 16].map(|c| i32::from(c as i16))
+                }
+            };
+            let mut cands = Vec::new();
+            for c in esf.get(&l.paso).map_or(&[][..], |v| &v[..]) {
+                if bytes(c, "pos", false)[..12] != *ojo_b {
+                    continue;
+                }
+                let f = campo(c, "obj.flags", false);
+                let caja = (f & (OBJ_PROP | OBJ_FIXED_GUN) != 0).then(|| {
+                    assert_ne!(campo(c, "obj.numPlanes", false), 0, "{ctx}: sin planos");
+                    let tipo = campo(c, "obj.type", false) as i32;
+                    assert!(
+                        sim::proyectil::se_apunta(tipo),
+                        "{ctx}: la mira del nativo mira el tipo {tipo:#x}"
+                    );
+                    std::borrow::Cow::Owned(caja_de(c, "obj"))
+                });
+                cajas += usize::from(caja.is_some());
+                jugadores += usize::from(f & OBJ_PLAYER != 0);
+                objetos += 1;
+                cands.push(sim::proyectil::Candidato {
+                    centro: campo_sv(c, "obj.bound", false),
+                    radio: campo(c, "obj.boundRadius", false) as i32,
+                    pos: campo_fx(c, "obj.pos", false),
+                    caja,
+                    marca: f & if dos { OBJ_PLAYER } else { OBJ_ENEMY | OBJ_DOG } != 0,
+                });
+            }
+            let (aim, marca) = sim::proyectil::mira_cerca(ojo, blanco, &cands);
+            let nat = campo_fx(l, "ctl.aim", true);
+            assert_eq!(
+                aim.map(|c| c << 16),
+                [nat.x.0, nat.y.0, nat.z.0],
+                "{ctx}: ctl->aim (ojo {ojo:?}, blanco {blanco:?}, {} candidatos)",
+                cands.len()
+            );
+            let fl = campo(l, "ctl.flags", true) as u32;
+            let mut esperada = 0;
+            if fl & PL_ON_ENEMY != 0 {
+                esperada |= sim::jugador::bajo_mira::ENEMIGO;
+            }
+            if fl & PL_ENEMY_FAR != 0 {
+                esperada |= sim::jugador::bajo_mira::LEJOS;
+            }
+            assert_eq!(marca, esperada, "{ctx}: marcas");
+            n += 1;
+            acercan += usize::from(aim != blanco);
+            marcan += usize::from(marca != 0);
+        }
+        // Cada grupo de tramos del paso es de una llamada.
+        for (paso, tramos) in &wt {
+            let grupos = tramos
+                .windows(2)
+                .filter(|w| bytes(w[0], "end", false)[..12] != bytes(w[1], "start", false)[..12])
+                .count()
+                + 1;
+            assert_eq!(
+                hechas.get(paso).copied().unwrap_or(0),
+                grupos,
+                "{corrida} paso {paso}"
+            );
+        }
+    }
+    eprintln!(
+        "Player_UpdateAim: {n} llamadas iguales ({acercan} acercan el blanco, {marcan} marcan; {objetos} objetos mirados: {cajas} con caja, {jugadores} jugadores)"
+    );
+    assert!(acercan > 0);
+}
+
 #[test]
 fn obj_trace_from_prev() {
     rayo_esfera(
