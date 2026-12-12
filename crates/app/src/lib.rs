@@ -63,6 +63,8 @@ const MOUSE_ANGULO: f64 = MOUSE * Angulo::VUELTA as f64 / std::f64::consts::TAU;
 
 /// La malla de un modelo rígido y su escala, si tiene.
 type Rigido = Option<(MeshId, [i32; 3])>;
+/// Un objeto del escenario: su entidad, la malla, la escala y la esfera de límites (centro y radio).
+type ObjetoEscena = (Option<usize>, Draw, [i32; 3], (Vec3, f32));
 
 /// Lo que se dibuja de un nivel, y su simulación.
 struct Escena {
@@ -76,7 +78,7 @@ struct Escena {
     /// Con la entidad de los objetos del escenario, que solo se dibujan mientras existen, en el sitio
     /// y con el giro de su entidad (las puertas giran), la escala de su modelo y su esfera de límites
     /// (centro en el modelo y radio).
-    objetos: Vec<(Option<usize>, Draw, [i32; 3], (Vec3, f32))>,
+    objetos: Vec<ObjetoEscena>,
     personajes: personajes::Personajes,
     /// Los demás jugadores.
     cuerpos: personajes::Cuerpos,
