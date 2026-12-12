@@ -29,6 +29,11 @@ pub struct Teclas {
     /// La X (Intro o espacio) pulsada en este paso, y si sigue abajo.
     pub aceptar: bool,
     pub aceptar_abajo: bool,
+    /// Con mando analógico (`g_PadAnalog`), los ejes lateral y de giro (`CtlAxisValue` de `AXIS_STRAFE` y
+    /// `AXIS_YAW`): en la pausa cambian la opción al pasar de suelto, o del otro lado, a un lado.
+    pub analogico: bool,
+    pub lateral: i32,
+    pub giro: i32,
 }
 
 impl Teclas {
@@ -46,8 +51,29 @@ impl Teclas {
                 || input.pulsado_mando(boton::IZQUIERDA | boton::DERECHA),
             aceptar: aceptar.iter().any(|&k| input.pressed(k)) || input.pulsado_mando(boton::CRUZ),
             aceptar_abajo: aceptar.iter().any(|&k| input.held(k)) || input.boton_mando(boton::CRUZ),
+            analogico: input.mando().is_some(),
+            lateral: input.mando().map_or(0, |m| eje(m.ejes[sim::mando::EJE_DX])),
+            giro: input.mando().map_or(0, |m| eje(m.ejes[sim::mando::EJE_IX])),
         }
     }
+}
+
+/// Un eje del mando de escritorio (−1…1) como lo lee la partida (`sim::mando`).
+fn eje(v: f32) -> i32 {
+    i32::from(sim::mando::stick(sim::mando::byte_de_eje(v)))
+}
+
+/// `Pause_StrafeEdge` y `Pause_YawEdge`: el eje `v` pasa de suelto, o del otro lado, a un lado (y se apunta
+/// ese lado); suelto, se olvida el lado.
+fn borde(previo: &mut i32, v: i32) -> bool {
+    if (v > 0 && *previo <= 0) || (v < 0 && *previo >= 0) {
+        *previo = v;
+        return true;
+    }
+    if v == 0 {
+        *previo = 0;
+    }
+    false
 }
 
 /// Lo que tarda START en valer para cerrar la pausa abierta con START (`g_PauseStartDelay`).
@@ -67,6 +93,9 @@ pub struct Pausa {
     /// (`g_PauseStartDelay`).
     armada: bool,
     espera: u8,
+    /// El último lado de los ejes lateral y de giro que cambió la opción (`g_PauseStrafePrev`, `g_PauseYawPrev`).
+    lateral_previo: i32,
+    giro_previo: i32,
 }
 
 impl Default for Pausa {
@@ -86,6 +115,8 @@ impl Pausa {
             sostenida: false,
             armada: false,
             espera: 1,
+            lateral_previo: 0,
+            giro_previo: 0,
         }
     }
 
@@ -94,7 +125,7 @@ impl Pausa {
         self.paso(Teclas::leer(input))
     }
 
-    /// Un paso de `Pause_Update`: izquierda y derecha cambian la opción; la X actúa al soltarla
+    /// Un paso de `Pause_Update`: izquierda y derecha (o los ejes, [`Teclas::analogico`]) cambian la opción; la X actúa al soltarla
     /// (continuar, pedir la confirmación, o «sí» y «no» en ella); START vuelve a la partida, pero
     /// solo pasados [`ESPERA_START`] pasos desde que se abrió (la misma pulsación no la cierra).
     pub fn paso(&mut self, t: Teclas) -> Salida {
@@ -110,14 +141,14 @@ impl Pausa {
                 }
                 return Salida::Salir;
             }
-            if t.mover {
+            if self.movido(t) {
                 self.no = !self.no;
             } else if self.start_cierra(t.start) {
                 return Salida::Continuar;
             }
             return Salida::Nada;
         }
-        if t.mover {
+        if self.movido(t) {
             self.continuar = !self.continuar;
         } else if t.aceptar || self.sostenida {
             self.sostenida = true;
@@ -128,11 +159,22 @@ impl Pausa {
                 }
                 self.confirmar = true;
                 self.no = true;
+                self.lateral_previo = 0;
+                self.giro_previo = 0;
             }
         } else if self.start_cierra(t.start) {
             return Salida::Continuar;
         }
         Salida::Nada
+    }
+
+    /// `PAUSE_MOVED`: izquierda o derecha pulsadas o, con mando analógico, un eje que pasa a un lado
+    /// (`Pause_StrafeEdge` y, si no, `Pause_YawEdge`; cada una solo se mira si hace falta).
+    fn movido(&mut self, t: Teclas) -> bool {
+        t.mover
+            || (t.analogico
+                && (borde(&mut self.lateral_previo, t.lateral)
+                    || borde(&mut self.giro_previo, t.giro)))
     }
 
     /// La rama de START de `Pause_Update`: armada, cierra con START; si no, cuenta la espera.
@@ -229,7 +271,110 @@ mod tests {
         mover: false,
         aceptar: false,
         aceptar_abajo: false,
+        analogico: false,
+        lateral: 0,
+        giro: 0,
     };
+
+    /// La pausa del nativo del decomp (`grabaciones/oraculo/pausa_salir_1_1.pausa`: `nativo_level --pausa` con
+    /// `tools/nativo/entradas/pausa_salir_1_1.txt`, que pausa, continúa, vuelve a pausar, mueve la opción con la
+    /// cruceta y las dos palancas y sale confirmando): llamada a llamada, con lo que `Pause_Update` leyó de los
+    /// mandos, la de aquí tiene que dejar la pausa igual.
+    #[test]
+    fn igual_que_la_del_nativo() {
+        let texto = include_str!("../../../grabaciones/oraculo/pausa_salir_1_1.pausa");
+        let mut p: Option<Pausa> = None;
+        let mut n = 0;
+        for l in texto.lines().filter(|l| !l.starts_with('#')) {
+            let c: Vec<i32> = l
+                .split_whitespace()
+                .filter(|x| *x != "|")
+                .map(|x| x.parse().unwrap())
+                .collect();
+            let [
+                fot,
+                vuelve,
+                start,
+                lados,
+                cruz,
+                abajo,
+                analogico,
+                lateral,
+                giro,
+            ] = c[..9]
+            else {
+                panic!("{l}")
+            };
+            let [
+                pausa,
+                confirmar,
+                continuar,
+                no,
+                sostenida,
+                armada,
+                espera,
+                lprev,
+                gprev,
+            ] = c[9..18]
+            else {
+                panic!("{l}")
+            };
+            let t = Teclas {
+                start: start != 0,
+                mover: lados != 0,
+                aceptar: cruz != 0,
+                aceptar_abajo: abajo != 0,
+                analogico: analogico != 0,
+                lateral,
+                giro,
+            };
+            let Some(q) = p.as_mut() else {
+                // Cerrada: se abre con START (lo hace `tick`, no `paso`).
+                if pausa != 0 {
+                    p = Some(Pausa::new());
+                }
+                continue;
+            };
+            let s = q.paso(t);
+            n += 1;
+            let esperada = if vuelve != 0 {
+                Salida::Salir
+            } else if pausa == 0 {
+                Salida::Continuar
+            } else {
+                Salida::Nada
+            };
+            assert_eq!(s, esperada, "fotograma {fot}: {l}");
+            if s != Salida::Nada {
+                p = None;
+                continue;
+            }
+            assert_eq!(
+                (
+                    q.confirmar,
+                    q.continuar,
+                    q.no,
+                    q.sostenida,
+                    q.armada,
+                    i32::from(q.espera),
+                    q.lateral_previo.signum(),
+                    q.giro_previo.signum()
+                ),
+                (
+                    confirmar != 0,
+                    continuar != 0,
+                    no != 0,
+                    sostenida != 0,
+                    armada != 0,
+                    espera,
+                    lprev.signum(),
+                    gprev.signum()
+                ),
+                "fotograma {fot}: {l}"
+            );
+        }
+        assert_eq!(n, 202, "llamadas con la pausa abierta");
+    }
 
     #[test]
     fn la_x_actua_al_soltarla() {

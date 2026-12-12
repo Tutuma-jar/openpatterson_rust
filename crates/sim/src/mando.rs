@@ -99,7 +99,7 @@ pub fn byte_de_eje(v: f32) -> u8 {
 }
 
 /// Lo que da un eje: −127…127, 0 dentro de la zona muerta.
-fn stick(byte: u8) -> i8 {
+pub fn stick(byte: u8) -> i8 {
     let s = (i32::from(byte) - i32::from(CENTRO)).clamp(-127, 127);
     if s.abs() < ZONA_MUERTA { 0 } else { s as i8 }
 }
