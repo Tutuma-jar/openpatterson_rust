@@ -163,6 +163,12 @@ llamada 1 paso=0
 - `desde`: la función que llama (por la dirección de vuelta).
 - `arg`: cada argumento con su tipo; si es un puntero a una estructura conocida, detrás van sus campos antes de la
   llamada (`*arg.campo=`).
+- `*arg[0..32]=XX XX …`: de un puntero sin tipo de estructura (`p`, o `p.` de un tipo simple), sus primeros 32 bytes
+  en hexadecimal, si se pueden leer (fase N3).
+- `gte rot=… tras=… luz=… color=… fondo=… ofs=X,Y h=…`: los registros de control del GTE al entrar (fase N3): las
+  matrices de rotación, luz y color (3×3 en 1.3.12, por filas: `R11,R12,R13,R21,…`), la traslación y el color de
+  fondo, el desplazamiento de pantalla (`OFX`, `OFY`, 16.16) y la distancia `H`. `despues gte …` da lo mismo al
+  volver, si cambió.
 - `vuelve=`: el valor devuelto (`eax`, o `edx:eax` en 64 bits). `(no vuelve antes de acabar el programa)` si la
   función no volvió.
 - `despues`: los campos de las estructuras de los argumentos que cambiaron.

@@ -288,12 +288,59 @@ pub fn legible(dir: u32, tam: u32) -> bool {
         && dir.wrapping_add(tam) <= i.base.wrapping_add(i.tam)
 }
 
-/// Las estructuras a las que apunta un argumento, campo a campo.
+/// Bytes que se vuelcan de lo que apunta un puntero sin tipo de estructura (`p`, o `p.` de un tipo simple).
+const BYTES_SIN_TIPO: u32 = 32;
+
+/// Las matrices del GTE que usan las funciones de geometría: rotación (RT, 3×3 en 1.3.12), traslación (TR), luz
+/// (LLM), color (LCM), fondo (BK), desplazamiento de pantalla (OFX, OFY en 16.16) y distancia (H).
+pub fn gte_texto() -> String {
+    crate::gte::con(|g| {
+        let c = |r: u32| g.cfc2(r);
+        let m = |base: u32| {
+            let v = [c(base), c(base + 1), c(base + 2), c(base + 3), c(base + 4)];
+            let h = |w: u32, alto: bool| if alto { (w >> 16) as i16 } else { w as i16 };
+            [
+                h(v[0], false),
+                h(v[0], true),
+                h(v[1], false),
+                h(v[1], true),
+                h(v[2], false),
+                h(v[2], true),
+                h(v[3], false),
+                h(v[3], true),
+                h(v[4], false),
+            ]
+            .map(|x| x.to_string())
+            .join(",")
+        };
+        let t = |b: u32| format!("{},{},{}", c(b) as i32, c(b + 1) as i32, c(b + 2) as i32);
+        format!(
+            "rot={} tras={} luz={} color={} fondo={} ofs={},{} h={}",
+            m(0),
+            t(5),
+            m(8),
+            m(16),
+            t(13),
+            c(24) as i32,
+            c(25) as i32,
+            c(26) as u16
+        )
+    })
+}
+
+/// Las estructuras a las que apunta un argumento, campo a campo; de un puntero sin tipo de estructura, sus primeros
+/// [`BYTES_SIN_TIPO`] bytes.
 fn apuntada(cat: &Catalogo, objs: &Objetos, nombre: &str, tipo: &str, v: u32, out: &mut String) {
-    let Some(t) = tipo.strip_prefix("p.") else {
-        return;
-    };
-    let Some(&ti) = cat.por_nombre.get(t) else {
+    let estructura = tipo
+        .strip_prefix("p.")
+        .and_then(|t| cat.por_nombre.get(t).copied());
+    let Some(ti) = estructura else {
+        if (tipo == "p" || tipo.starts_with("p.")) && v != 0 && legible(v, BYTES_SIN_TIPO) {
+            let b: Vec<String> = (0..BYTES_SIN_TIPO)
+                .map(|k| format!("{:02X}", mem::r8(v + k)))
+                .collect();
+            let _ = writeln!(out, "  *{nombre}[0..{BYTES_SIN_TIPO}]={}", b.join(" "));
+        }
         return;
     };
     let tam = cat.tipos[ti].tam;
@@ -407,6 +454,10 @@ fn empieza(id: usize, args: Vec<(String, String, u32)>, sdk: bool) -> bool {
                     clave.push(mem::r32(*x + k));
                 }
             }
+        } else if t.starts_with('p') && t != "fp" && *x != 0 && legible(*x, BYTES_SIN_TIPO) {
+            for k in (0..BYTES_SIN_TIPO).step_by(4) {
+                clave.push(mem::r32(*x + k));
+            }
         }
     }
     if !v
@@ -442,6 +493,7 @@ fn empieza(id: usize, args: Vec<(String, String, u32)>, sdk: bool) -> bool {
     for (n, t, x) in &args {
         apuntada(cat, &objs, n, t, *x, &mut ap);
     }
+    let _ = writeln!(ap, "  gte {}", gte_texto());
     texto.push_str(&ap);
     let (ram, scratch) = foto();
     v.pila.push(Pendiente {
@@ -507,6 +559,7 @@ fn termina(p: Pendiente, eax: u32, edx: u32) {
     for (n, ty, x) in &p.args {
         apuntada(cat, &objs, n, ty, *x, &mut despues);
     }
+    let _ = writeln!(despues, "  gte {}", gte_texto());
     // Solo lo que cambió (lo de la RAM sale también abajo, en «mem»; esto cubre lo que vive en la pila del x86).
     let antes: HashSet<&str> = p.apuntado.iter().map(|s| s.as_str()).collect();
     for l in despues.lines() {

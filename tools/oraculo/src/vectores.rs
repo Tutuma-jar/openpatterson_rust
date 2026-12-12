@@ -83,6 +83,57 @@ pub struct Llamada {
     /// Los campos que cambiaron (`arg.campo`).
     pub despues: BTreeMap<String, Valor>,
     pub mem: Vec<Mem>,
+    /// Las matrices del GTE al entrar y al volver (`gte`, `despues gte`).
+    pub gte: Option<Gte>,
+    pub gte_despues: Option<Gte>,
+    /// Los primeros bytes de lo que apuntan los punteros sin tipo de estructura, antes y después (`*a[0..32]`),
+    /// por nombre del argumento.
+    pub bytes: BTreeMap<String, Vec<u8>>,
+    pub bytes_despues: BTreeMap<String, Vec<u8>>,
+}
+
+/// Las matrices del GTE en una llamada (`tools/nativo/FORMATO.md`, «Vectores»): rotación, luz y color (3×3, 1.3.12,
+/// por filas), traslación y fondo, desplazamiento de pantalla (16.16) y distancia `h`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gte {
+    pub rot: [i32; 9],
+    pub tras: [i32; 3],
+    pub luz: [i32; 9],
+    pub color: [i32; 9],
+    pub fondo: [i32; 3],
+    pub ofs: [i32; 2],
+    pub h: i32,
+}
+
+impl Gte {
+    /// Lee `rot=… tras=… luz=… color=… fondo=… ofs=… h=…`.
+    pub fn leer(t: &str) -> Option<Self> {
+        fn n<const N: usize>(t: &str, k: &str) -> Option<[i32; N]> {
+            let v = t
+                .split_whitespace()
+                .find_map(|c| c.strip_prefix(k)?.strip_prefix('='))?;
+            let xs: Vec<i32> = v
+                .split(',')
+                .map(|x| x.parse().ok())
+                .collect::<Option<_>>()?;
+            xs.try_into().ok()
+        }
+        Some(Self {
+            rot: n(t, "rot")?,
+            tras: n(t, "tras")?,
+            luz: n(t, "luz")?,
+            color: n(t, "color")?,
+            fondo: n(t, "fondo")?,
+            ofs: n(t, "ofs")?,
+            h: n::<1>(t, "h")?[0],
+        })
+    }
+}
+
+fn bytes(t: &str) -> Option<Vec<u8>> {
+    t.split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).ok())
+        .collect()
 }
 
 impl Llamada {
@@ -185,6 +236,26 @@ impl Vectores {
                     });
                 } else if let Some(x) = r.strip_prefix("vuelve=") {
                     ll.vuelve = Some(Valor::leer(x));
+                } else if let Some(x) = r.strip_prefix("gte ") {
+                    ll.gte = Some(Gte::leer(x).ok_or_else(|| error("gte"))?);
+                } else if let Some(x) = r.strip_prefix("despues gte ") {
+                    ll.gte_despues = Some(Gte::leer(x).ok_or_else(|| error("gte"))?);
+                } else if let Some((k, val)) = r
+                    .strip_prefix("despues *")
+                    .and_then(|x| x.split_once('='))
+                    .filter(|(k, _)| k.contains("[0.."))
+                {
+                    let nombre = k.split('[').next().unwrap_or(k);
+                    ll.bytes_despues
+                        .insert(nombre.into(), bytes(val).ok_or_else(|| error("bytes"))?);
+                } else if let Some((k, val)) = r
+                    .strip_prefix('*')
+                    .and_then(|x| x.split_once('='))
+                    .filter(|(k, _)| k.contains("[0.."))
+                {
+                    let nombre = k.split('[').next().unwrap_or(k);
+                    ll.bytes
+                        .insert(nombre.into(), bytes(val).ok_or_else(|| error("bytes"))?);
                 } else if let Some(x) = r.strip_prefix("despues *") {
                     let (k, val) = x.split_once('=').ok_or_else(|| error("despues"))?;
                     ll.despues.insert(k.into(), Valor::leer(val));
@@ -217,6 +288,27 @@ impl Vectores {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lee_el_gte_y_los_bytes_sin_tipo() {
+        let t = "# inl_DotSV src/level/inlines.h:119 static firma: s32 a:p b:p
+llamada 1 paso=39
+  arg a:p=ram:8013C69C
+  *a[0..32]=2B DF 00 01
+  gte rot=1,2,3,4,5,6,7,8,9 tras=-1,0,1 luz=0,0,0,0,0,0,0,0,0 color=0,0,0,0,0,0,0,0,0 fondo=0,0,0 ofs=16777216,7864320 h=400
+  vuelve=385
+  despues *a[0..32]=2B DF 00 02
+  despues gte rot=0,2,3,4,5,6,7,8,9 tras=-1,0,1 luz=0,0,0,0,0,0,0,0,0 color=0,0,0,0,0,0,0,0,0 fondo=0,0,0 ofs=16777216,7864320 h=400
+";
+        let v = Vectores::leer(t).unwrap();
+        let l = &v.llamadas[0];
+        assert_eq!(l.bytes["a"], vec![0x2B, 0xDF, 0, 1]);
+        assert_eq!(l.bytes_despues["a"], vec![0x2B, 0xDF, 0, 2]);
+        let g = l.gte.as_ref().unwrap();
+        assert_eq!((g.rot[8], g.tras[0], g.ofs[0], g.h), (9, -1, 16777216, 400));
+        assert_eq!(l.gte_despues.as_ref().unwrap().rot[0], 0);
+        assert!(l.antes.is_empty());
+    }
 
     const V: &str = "# Obj_UpdateMatrix src/level/objects.c:258 firma: v obj:p.Obj
 llamada 3 paso=7
