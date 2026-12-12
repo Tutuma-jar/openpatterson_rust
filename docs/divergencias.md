@@ -145,7 +145,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   una generación global. Aquí se borra en el acto, cada alta va al primer hueco libre y la generación
   es de cada hueco. Con huecos reutilizados, lo que recorre la tabla en orden (el avance de las
   animaciones sueltas, lo que sueltan los muertos) va en otro orden que el de creación; el original
-  se quedaba sin handles válidos a partir del objeto 65 536 creado en un nivel, y aquí no.
+  se quedaba sin handles válidos a partir del objeto 65 536 creado en un nivel, y aquí no. Además
+  `ObjFromHandle` e `inl_ObjFromHandle` no miran la generación: un handle caducado cuyo hueco ya tiene
+  otro objeto da ese objeto, y aquí ninguno (`Tabla::get`). En los 22 escenarios del oráculo no pasa
+  nunca (`tools/nativo/parches/t1_handles.txt`).
+- **Sin el montón de la consola.** La memoria es la de Rust: no hay `InitHeap`, `HeapAlloc` ni `free`, ni
+  la memoria libre (`g_HeapFree`) que el original lee con el truco de fuego rápido para la espera entre
+  disparos (`player.c:1787`); ese truco no está.
 - **Semilla de la grabación.** El original siembra una vez con `srand(g_TitleCount)` en `Shell_Init`,
   un número que depende de lo pulsado en los menús, y el estado sigue corriendo entre niveles. Aquí
   cada partida empieza con la semilla de su arranque (`--semilla`, 1 por defecto) y la grabación la
