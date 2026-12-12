@@ -198,7 +198,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   mira los mira en ese orden (soldados y perros, objetos, jugadores), que da lo mismo que el original
   cuando el soldado se creó después que la caja, lo normal con los que salen por guion. El blanco al que
   van las balas no depende del orden: es el del objeto más cercano. En dos jugadores la marca la pone
-  el otro jugador, que va al final en el original y aquí, así que ahí el orden es el mismo.
+  el otro jugador, que va al final en el original y aquí, así que ahí el orden es el mismo. Entre los
+  jugadores se sigue también el momento: en el original cada jugador entra delante de los anteriores
+  (el 1 delante del 0) y mira antes de moverse y de correr el programa de su arma, así que ve a los de
+  número menor como al empezar el paso y a los de número mayor ya actualizados; aquí igual
+  (`Mundo::candidatos_mira`).
 - **Las balas contra soldados y jugadores.** El original toca primero los objetos cuya esfera de
   límites corta la recta del tramo de la bala (`Obj_TraceFromPrev`), del más cercano al más lejano
   por la distancia aproximada al centro de esa esfera (`OBJ2_FIRST_HIT`), y en cada uno busca la
