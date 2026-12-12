@@ -35,12 +35,13 @@ llamadas por paso y la cobertura; con `--vectores <lista>`, los vectores de las 
 lista. `oraculo comparar <imagen> X.opgrab <traza> --llamadas <registro>` da además qué funciones
 corrieron en el nativo en el paso de la primera diferencia.
 
-## Niveles en que cae el nativo
+## Niveles en que caía el nativo
 
-En `4_1`, `4_2`, `4_3`, `5_3` y `9_2` el nativo cae con la entrada (acceso indebido en
-`Enemy_UpdateAttachments`, el mismo fallo que N2 vio en `5_2` y `8_1`). Su `X.nativo` es la traza
-hasta la caída; `replay oraculo` compara hasta el último paso que hay. Cuando N3 lo arregle, hay que
-regenerarlos.
+Hasta N3, en `4_1`, `4_2`, `4_3`, `5_3` y `9_2` el nativo caía con la entrada (acceso indebido en
+`Enemy_UpdateAttachments`, el mismo fallo que N2 vio en `5_2` y `8_1`): `Attachment_Fall` le pasa a
+`Coll_WorldFloorAt` un `s32` donde escribe un `SVECTOR`, y en el x86 los 4 bytes de más pisaban un
+registro guardado (`tools/nativo/parches/n3_marcos.txt`). Desde N3 sus `X.nativo` llegan a los 1800
+pasos; los otros 17 escenarios regenerados con el nativo arreglado salen idénticos.
 
 ## n3
 
