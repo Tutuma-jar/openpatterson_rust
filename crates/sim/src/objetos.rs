@@ -375,7 +375,7 @@ pub fn se_tocan(a: [i16; 3], ra: i32, b: [i16; 3], rb: i32) -> bool {
 }
 
 /// Longitud aproximada (`inl_Dist`): el eje mayor más un cuarto de los otros dos.
-fn distancia(v: [i16; 3]) -> i32 {
+pub fn distancia(v: [i16; 3]) -> i32 {
     let mut a = v.map(|c| i32::from(c).abs());
     a.sort_unstable();
     a[2] + ((a[0] + a[1]) >> 2)

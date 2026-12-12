@@ -42,6 +42,11 @@ fn ir(v: i64) -> i16 {
     v.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
 }
 
+/// `inl_Scale`: `d · t >> 12` con `gpf12` (IR0 de 16 bits y el resultado saturado a 16).
+pub fn escala(t: i32, d: [i16; 3]) -> [i16; 3] {
+    d.map(|c| ir((i64::from(t as i16) * i64::from(c)) >> 12))
+}
+
 /// `a − b` en 16 bits, como `inl_SubSV`.
 fn resta(a: [i16; 3], b: [i16; 3]) -> [i16; 3] {
     std::array::from_fn(|k| a[k].wrapping_sub(b[k]))
@@ -100,9 +105,8 @@ fn en_hoja(
         if f >= *limite {
             continue;
         }
-        let corte: [i16; 3] = std::array::from_fn(|k| {
-            ir((i64::from(f) * i64::from(dir[k])) >> 12).wrapping_add(p0[k])
-        });
+        let paso = escala(f, dir);
+        let corte: [i16; 3] = std::array::from_fn(|k| paso[k].wrapping_add(p0[k]));
         let fuera = [(0, 1), (1, 2), (2, 0)].iter().any(|&(a, b)| {
             let c = cruz(resta(corte, t.v[a]), resta(t.v[b], t.v[a]));
             punto(n, c) < 0

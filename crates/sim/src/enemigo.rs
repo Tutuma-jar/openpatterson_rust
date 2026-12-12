@@ -356,14 +356,15 @@ fn cruz_y(a: [i32; 3], b: [i32; 3]) -> i32 {
         >> 12) as i32
 }
 
-fn punto(a: [i32; 3], b: [i32; 3]) -> i32 {
+/// El producto escalar sin desplazar (`inl_DotRow`: MAC1 de `rtir` con `sf` 0, en 32 bits).
+pub fn punto(a: [i32; 3], b: [i32; 3]) -> i32 {
     (0..3)
         .map(|k| i64::from(a[k] as i16) * i64::from(b[k] as i16))
         .sum::<i64>() as i32
 }
 
 /// El producto escalar con una dirección unitaria en 4.12 (`inl_DotSV`): [`punto`] `>> 12`.
-fn punto_sv(a: [i32; 3], b: [i32; 3]) -> i32 {
+pub fn punto_sv(a: [i32; 3], b: [i32; 3]) -> i32 {
     punto(a, b) >> 12
 }
 

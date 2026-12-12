@@ -151,6 +151,7 @@ fn rand() {
 #[test]
 fn inl_rand() {
     let mut n = 0;
+    let mut desbordes = 0;
     for (corrida, v) in vectores("inl_Rand") {
         for l in &v.llamadas {
             let r = arg(l, "n");
@@ -163,10 +164,21 @@ fn inl_rand() {
                 l.n
             );
             assert_eq!(g.estado(), despues);
+            // `rand() · n` en 32 bits: si se desborda, con 64 bits saldría otra cosa (8_1: n = 262 144).
+            let mut h = Rand::new(antes);
+            let ancho = i64::from(h.rand() as i32) * i64::from(r);
+            if i32::try_from(ancho).is_err() {
+                assert_ne!((ancho >> 15) as i32, vuelve(l));
+                desbordes += 1;
+            }
             n += 1;
         }
     }
-    eprintln!("inl_Rand: {n} llamadas iguales");
+    assert!(
+        n == 0 || desbordes > 0,
+        "ninguna llamada de inl_Rand desborda los 32 bits (falta la corrida 8_1)"
+    );
+    eprintln!("inl_Rand: {n} llamadas iguales, {desbordes} con el producto desbordado");
 }
 
 /// La matriz de un objeto (`Obj_UpdateMatrix`: `RotMatrixYXZ` de `rot >> 16`, `TransMatrix` y `ScaleMatrix`):
@@ -281,4 +293,155 @@ fn vec_approx_dist_xz() {
         }
     }
     eprintln!("Vec_ApproxDistXZ: {n} llamadas iguales");
+}
+
+/// Un `SVECTOR` de los bytes de un puntero sin tipo (`*a[0..32]`), a partir del byte `o`.
+fn sv(b: &[u8], o: usize) -> [i16; 3] {
+    std::array::from_fn(|k| i16::from_le_bytes([b[o + 2 * k], b[o + 2 * k + 1]]))
+}
+
+fn bytes<'a>(l: &'a Llamada, arg: &str, despues: bool) -> &'a [u8] {
+    let m = if despues { &l.bytes_despues } else { &l.bytes };
+    m.get(arg)
+        .unwrap_or_else(|| panic!("llamada {}: sin los bytes de {arg}", l.n))
+}
+
+/// `inl_DotSV` y `inl_DotRow` (fila 0 del GTE por un vector, MAC1 con `sf` 0) frente a `enemigo::punto_sv`,
+/// `enemigo::punto` y `gte::punto`, con los dos vectores de la llamada.
+#[test]
+fn inl_dot_sv_y_row() {
+    for (nombre, desp) in [("inl_DotSV", 12), ("inl_DotRow", 0)] {
+        let mut n = 0;
+        for (corrida, v) in vectores(nombre) {
+            for l in &v.llamadas {
+                let a = sv(bytes(l, "a", false), 0);
+                let b = sv(bytes(l, "b", false), 0);
+                let (a32, b32) = (a.map(i32::from), b.map(i32::from));
+                let port = if desp == 12 {
+                    sim::enemigo::punto_sv(a32, b32)
+                } else {
+                    sim::enemigo::punto(a32, b32)
+                };
+                assert_eq!(
+                    port,
+                    vuelve(l),
+                    "{corrida} {nombre}({a:?}, {b:?}) llamada {}",
+                    l.n
+                );
+                assert_eq!(sim::gte::punto(a32, b) >> desp, vuelve(l));
+                n += 1;
+            }
+        }
+        eprintln!("{nombre}: {n} llamadas iguales");
+    }
+}
+
+/// `inl_Dist` frente a sus dos copias del port (`enemigo::aprox` y `objetos::distancia`).
+#[test]
+fn inl_dist() {
+    let mut n = 0;
+    for (corrida, v) in vectores("inl_Dist") {
+        for l in &v.llamadas {
+            let d = sv(bytes(l, "d", false), 0);
+            assert_eq!(
+                sim::enemigo::aprox(d.map(i32::from)),
+                vuelve(l),
+                "{corrida} inl_Dist({d:?}) llamada {}",
+                l.n
+            );
+            assert_eq!(
+                sim::objetos::distancia(d),
+                vuelve(l),
+                "{corrida} inl_Dist({d:?}) llamada {}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    eprintln!("inl_Dist: {n} llamadas iguales");
+}
+
+/// `inl_QuatToMatrix` frente a `assets::bsd::pose::quat_matrix`: la matriz que deja (`*m` después, 3×3 de 16 bits).
+#[test]
+fn inl_quat_to_matrix() {
+    let mut n = 0;
+    for (corrida, v) in vectores("inl_QuatToMatrix") {
+        for l in &v.llamadas {
+            let c = l.campos_antes("q");
+            let g = |k: &str| c.get(k).unwrap() as i16;
+            let q = assets::bsd::Quat {
+                x: g("x"),
+                y: g("y"),
+                z: g("z"),
+                w: g("w"),
+            };
+            // Sin `despues`, la matriz no cambió (ya tenía el resultado).
+            let m = l
+                .bytes_despues
+                .get("m")
+                .map_or_else(|| bytes(l, "m", false), Vec::as_slice);
+            let nativo: [[i16; 3]; 3] = std::array::from_fn(|r| sv(m, 6 * r));
+            let port = assets::bsd::pose::quat_matrix(q).map(|f| f.map(|x| x as i16));
+            assert_eq!(
+                port, nativo,
+                "{corrida} inl_QuatToMatrix({q:?}) llamada {}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    eprintln!("inl_QuatToMatrix: {n} llamadas iguales");
+}
+
+/// `inl_Scale(t, d, out)` (`gpf12`) frente a `rayo::escala`.
+#[test]
+fn inl_scale() {
+    let mut n = 0;
+    for (corrida, v) in vectores("inl_Scale") {
+        for l in &v.llamadas {
+            let t = arg(l, "t");
+            let d = sv(bytes(l, "d", false), 0);
+            let out = sv(bytes(l, "out", true), 0);
+            assert_eq!(
+                sim::rayo::escala(t, d),
+                out,
+                "{corrida} inl_Scale({t}, {d:?}) llamada {}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    eprintln!("inl_Scale: {n} llamadas iguales");
+}
+
+/// `ObjDef_Find(id)`: el índice de la `ObjDef` en el nivel (o −1) frente a la posición de `Bsd::obj_def` en el
+/// nivel que carga el port. Necesita el disco.
+#[test]
+fn obj_def_find() {
+    let Some(p) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&p)).expect("abrir la imagen");
+    let mut n = 0;
+    for (corrida, v) in vectores("ObjDef_Find") {
+        let nivel = game::nivel::cargar(&mut disc, &corrida).expect("cargar el nivel");
+        for l in &v.llamadas {
+            let id = arg(l, "id") as u32;
+            let port = nivel
+                .bsd
+                .obj_defs
+                .iter()
+                .position(|d| d.id == id)
+                .map_or(-1, |i| i as i32);
+            assert_eq!(
+                port,
+                vuelve(l),
+                "{corrida} ObjDef_Find({id:#X}) llamada {}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    eprintln!("ObjDef_Find: {n} llamadas iguales");
 }

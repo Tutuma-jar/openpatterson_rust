@@ -12,5 +12,8 @@ disc.workspace = true
 game.workspace = true
 sim.workspace = true
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+assets.workspace = true
+
 [lints]
 workspace = true
