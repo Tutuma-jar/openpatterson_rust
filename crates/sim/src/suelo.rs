@@ -30,7 +30,7 @@ pub struct Suelo {
 }
 
 /// `Zone_FloorAt`: un suelo que mira hacia arriba con `(−n.y << 4) / max(|n.x|, |n.z|) < 0x1C`.
-fn empinado(n: [i16; 3]) -> bool {
+pub fn empinado(n: [i16; 3]) -> bool {
     let y = i32::from(n[1]);
     let m = i32::from(n[0]).abs().max(i32::from(n[2]).abs());
     // `(s16) m`: con una normal de 16 bits, |n.x| y |n.z| caben salvo −32768, que da la vuelta.
@@ -46,7 +46,7 @@ fn unidades(p: Vec3Fx) -> [i32; 3] {
 /// Si el punto cae dentro del triángulo visto desde arriba (`Floor_PointInTri`, 0x8005FC00). Descarta
 /// los que miran hacia abajo y, por su caja en X-Z, los que quedan lejos (en el mínimo de X solo mira
 /// v0: los datos lo ponen el primero).
-fn dentro(p: [i32; 3], t: &TriZona) -> bool {
+pub fn dentro(p: [i32; 3], t: &TriZona) -> bool {
     let [v0, v1, v2] = t.v.map(|v| v.map(i32::from));
     let (x, z) = (p[0], p[2]);
     if t.n[1] > 0
@@ -63,7 +63,7 @@ fn dentro(p: [i32; 3], t: &TriZona) -> bool {
 
 /// La altura del plano del triángulo en el punto (`Floor_HeightAt`, 0x8005FDCC); casi vertical, la del
 /// primer vértice.
-fn altura(p: [i32; 3], t: &TriZona) -> i32 {
+pub fn altura(p: [i32; 3], t: &TriZona) -> i32 {
     let [nx, ny, nz] = t.n.map(i32::from);
     if ny.abs() > 0x100 {
         let s = nx
@@ -80,7 +80,7 @@ fn altura(p: [i32; 3], t: &TriZona) -> i32 {
 /// debajo del punto y aquellos en los que se ha hundido hasta [`HUNDIDO`]. Tras uno por debajo, entra
 /// otro por debajo más alto o cualquier hundido; tras uno hundido, el más cercano en altura de los dos
 /// tipos (el resultado depende del orden de la lista). Devuelve la altura y el triángulo.
-fn en_hoja(z: &Zona, p: [i32; 3], lista: &[u16]) -> (i32, Option<u16>) {
+pub fn en_hoja(z: &Zona, p: [i32; 3], lista: &[u16]) -> (i32, Option<u16>) {
     let (mut mejor, mut tri) = (NINGUNO, None);
     let (mut debajo_previo, mut cerca_previo) = (false, false);
     let mut mejor_d = 0x7FFF;
@@ -114,7 +114,7 @@ fn en_hoja(z: &Zona, p: [i32; 3], lista: &[u16]) -> (i32, Option<u16>) {
 /// El suelo entre los triángulos de una hoja para el módulo de colisión (`Coll_FindPoly`): el de altura
 /// más cercana a 16 por encima del punto, por arriba o por abajo; con `debajo`, solo los que quedan a su
 /// altura o por debajo. En empate, el primero.
-fn en_hoja_coll(z: &Zona, p: [i32; 3], lista: &[u16], debajo: bool) -> (i32, Option<u16>) {
+pub fn en_hoja_coll(z: &Zona, p: [i32; 3], lista: &[u16], debajo: bool) -> (i32, Option<u16>) {
     let (mut mejor, mut tri) = (NINGUNO, None);
     let mut mejor_d = 0x7FFF;
     for &i in lista {
@@ -135,12 +135,12 @@ fn en_hoja_coll(z: &Zona, p: [i32; 3], lista: &[u16], debajo: bool) -> (i32, Opt
 
 /// Baja por la rejilla de la zona hasta la hoja del punto (`Zone_FindFloor`, 0x80060034) y busca en ella.
 /// Devuelve la altura, la celda y el triángulo.
-fn en_zona(z: &Zona, p: [i32; 3]) -> (i32, u16, Option<u16>) {
+pub fn en_zona(z: &Zona, p: [i32; 3]) -> (i32, u16, Option<u16>) {
     en_rejilla(z, p, en_hoja)
 }
 
 /// Baja por la rejilla de la zona hasta la hoja del punto y elige en ella con `hoja`.
-fn en_rejilla(
+pub fn en_rejilla(
     z: &Zona,
     p: [i32; 3],
     hoja: impl Fn(&Zona, [i32; 3], &[u16]) -> (i32, Option<u16>),
@@ -194,7 +194,7 @@ pub fn celda(esc: &Escenario, pos: Vec3Fx) -> u16 {
     buscar(esc, pos).1
 }
 
-fn buscar(esc: &Escenario, pos: Vec3Fx) -> (Option<Suelo>, u16) {
+pub fn buscar(esc: &Escenario, pos: Vec3Fx) -> (Option<Suelo>, u16) {
     let p = unidades(pos);
     let (px, pz) = (pos.x.0 >> 16, pos.z.0 >> 16);
     let y = p[1];

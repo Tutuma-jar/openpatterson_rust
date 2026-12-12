@@ -61,7 +61,7 @@ pub struct Zona {
 
 /// Un triángulo de una zona con sus vértices y su normal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct TriZona {
+pub struct TriZona {
     pub v: [[i16; 3]; 3],
     pub n: [i16; 3],
     pub d: i16,
@@ -70,7 +70,7 @@ pub(crate) struct TriZona {
 impl Zona {
     /// El triángulo `i` con sus vértices y su normal; `None` si algún índice se sale (el original leería
     /// lo que hubiera en memoria).
-    pub(crate) fn tri(&self, i: u16) -> Option<TriZona> {
+    pub fn tri(&self, i: u16) -> Option<TriZona> {
         let t = self.tris.get(usize::from(i))?;
         let v = |k: usize| self.vertices.get(usize::from(t.v[k])).copied();
         Some(TriZona {
@@ -81,14 +81,14 @@ impl Zona {
     }
 
     /// Los índices de triángulo de una hoja.
-    pub(crate) fn lista(&self, desde: u32, cuenta: u32) -> &[u16] {
+    pub fn lista(&self, desde: u32, cuenta: u32) -> &[u16] {
         let a = (desde as usize).min(self.indices.len());
         let b = (a + cuenta as usize).min(self.indices.len());
         &self.indices[a..b]
     }
 
     /// Si (x, z) cae dentro del rectángulo (`Floor_ZoneAt`, `Walls_ZoneAt`).
-    pub(crate) fn contiene(&self, x: i32, z: i32) -> bool {
+    pub fn contiene(&self, x: i32, z: i32) -> bool {
         (i32::from(self.x0)..=i32::from(self.x1)).contains(&x)
             && (i32::from(self.z0)..=i32::from(self.z1)).contains(&z)
     }

@@ -48,12 +48,12 @@ pub fn escala(t: i32, d: [i16; 3]) -> [i16; 3] {
 }
 
 /// `a − b` en 16 bits, como `inl_SubSV`.
-fn resta(a: [i16; 3], b: [i16; 3]) -> [i16; 3] {
+pub fn resta(a: [i16; 3], b: [i16; 3]) -> [i16; 3] {
     std::array::from_fn(|k| a[k].wrapping_sub(b[k]))
 }
 
 /// `OP` con desplazamiento de 12 (`gte_op12`): `a × b >> 12`, saturado a 16 bits.
-fn cruz(a: [i16; 3], b: [i16; 3]) -> [i16; 3] {
+pub fn cruz(a: [i16; 3], b: [i16; 3]) -> [i16; 3] {
     let [ax, ay, az] = a.map(i64::from);
     let [bx, by, bz] = b.map(i64::from);
     [
@@ -77,7 +77,7 @@ fn unidades(p: Vec3Fx) -> [i16; 3] {
 
 /// Un rayo contra los triángulos de una hoja (`Coll_RayTris`, 0x8003E4C8): el corte más cercano que el
 /// mejor de hasta ahora (`limite`), entrando por delante y dentro de las tres aristas.
-fn en_hoja(
+pub fn en_hoja(
     z: &Zona,
     p0: [i16; 3],
     p1: [i16; 3],
@@ -138,13 +138,13 @@ struct Tramo {
 }
 
 /// `a + (b − a) · k >> 16` (`inl_Lerp`).
-fn lerp(a: i32, b: i32, k: i32) -> i32 {
+pub fn lerp(a: i32, b: i32, k: i32) -> i32 {
     a.wrapping_add((b.wrapping_sub(a)).wrapping_mul(k) >> 16)
 }
 
 /// Recorre la rejilla de una zona con el segmento (`Coll_TraceTree`, 0x8003E6E8): baja por el lado en el
 /// que empieza el tramo y apila el resto si cruza el corte; en la primera hoja con choque, acaba.
-fn en_zona(z: &Zona, p0: [i16; 3], p1: [i16; 3]) -> Option<ChoqueMundo> {
+pub fn en_zona(z: &Zona, p0: [i16; 3], p1: [i16; 3]) -> Option<ChoqueMundo> {
     let mut pila: Vec<Tramo> = Vec::with_capacity(PILA);
     let mut limite = SIN_CHOQUE;
     let mut t = Tramo {
@@ -223,7 +223,7 @@ fn en_zona(z: &Zona, p0: [i16; 3], p1: [i16; 3]) -> Option<ChoqueMundo> {
 
 /// Si el segmento de `a` a `b` cruza los bordes de la zona (`Zone_TouchesSegment`). Como en el original,
 /// cada borde se mira en un solo sentido: un segmento que va al revés no cuenta.
-fn cruza(z: &Zona, a: [i32; 2], b: [i32; 2]) -> bool {
+pub fn cruza(z: &Zona, a: [i32; 2], b: [i32; 2]) -> bool {
     let ([ax, az], [bx, bz]) = (a, b);
     let (dx, dz) = (bx - ax, bz - az);
     let lado = |x: i32, zz: i32| {
