@@ -644,6 +644,85 @@ fn distancia_aprox(v: [i32; 3]) -> i32 {
     a[2] + ((a[0] + a[1]) >> 2)
 }
 
+/// Un objeto que la mira del jugador ve (`Player_UpdateAim`): el centro y el radio de su esfera de
+/// límites (`bound`, `boundRadius`), su posición (`pos`, 16.16), su caja si es un objeto del escenario
+/// (`OBJ_PROP` con planos) y si marca la mira cuando es el más cercano: los soldados y los perros
+/// (`OBJ_ENEMY | OBJ_DOG`) en LEVEL y el otro jugador (`OBJ_PLAYER`) en LEVEL2P.
+#[derive(Debug, Clone)]
+pub struct Candidato<'a> {
+    pub centro: [i16; 3],
+    pub radio: i32,
+    pub pos: Vec3Fx,
+    pub caja: Option<std::borrow::Cow<'a, crate::objetos::Caja>>,
+    pub marca: bool,
+}
+
+/// Si la mira ve los objetos del escenario de tipo `tipo`: los que no llevan `OBJ2_NO_AIM`, que son
+/// `TYPE_PROP` (0x1770), `TYPE_SOLID_PROP` (0x1776) y `TYPE_BOX` (0x1777). Lo llevan, entre otros, el
+/// V2 (0x1774, v2.c:570), los rompibles (0x1778, prop.c:189), las cajas fantasma (0x1779, prop.c:685)
+/// y las ametralladoras fijas (prop.c:450).
+pub fn se_apunta(tipo: i32) -> bool {
+    matches!(tipo, 0x1770 | 0x1776 | 0x1777)
+}
+
+/// El bucle de los objetos de `Player_UpdateAim` (player.c:2066-2125) con el ojo `ojo` (16.16) y el
+/// blanco `blanco` del escenario (`tgt`, en unidades), recorriendo los candidatos `cands` en su orden:
+///
+/// - `d = tgt − (eye >> 16)` en 32 bits; su largo `dlen` es `inl_DistVec(d)` y la dirección, `d` en
+///   16 bits hecho unitario (`VectorNormalSS`);
+/// - un candidato cuenta si su esfera corta la recta (`Obj_TraceSphere`, también detrás del ojo) y, con
+///   caja, si el tramo de `eye >> 16` a `tgt` corta sus planos (`Obj_TraceLine`);
+/// - su distancia es `inl_DistVec((eye − pos) >> 16)`; el más cercano por debajo de `dlen` gana, y si
+///   marca la mira ([`Candidato::marca`]) y gana a 0x4B0 o más, pone [`bajo_mira::ENEMIGO`] (a 0xABE o
+///   más, también [`bajo_mira::LEJOS`]);
+/// - si alguno gana, el blanco pasa a `ojo + d2 · best / (inl_DistVec(d2) + 1)` con `d2 = tgt − ojo` en
+///   32 bits, y queda en 16 bits (`tgt` es un `SVECTOR`).
+///
+/// Devuelve el blanco y las marcas.
+pub fn mira_cerca(ojo: Vec3Fx, blanco: [i32; 3], cands: &[Candidato<'_>]) -> ([i32; 3], u8) {
+    let o = unidades(ojo);
+    let d: [i32; 3] = std::array::from_fn(|k| blanco[k].wrapping_sub(o[k]));
+    let largo = distancia_aprox(d);
+    let dir = crate::trig::vector_normal(d.map(|c| c as i16 as i32))
+        .0
+        .map(|c| c as i16);
+    let desde = o.map(|c| c as i16);
+    let hasta = blanco.map(|c| c as i16);
+    let (mut mejor, mut marca) = (largo, 0);
+    for c in cands {
+        if rayo::esfera(ojo, c.centro, c.radio, dir).is_none() {
+            continue;
+        }
+        if let Some(caja) = &c.caja
+            && caja.segmento(desde, hasta).is_none()
+        {
+            continue;
+        }
+        let e = [
+            ojo.x.0.wrapping_sub(c.pos.x.0) >> 16,
+            ojo.y.0.wrapping_sub(c.pos.y.0) >> 16,
+            ojo.z.0.wrapping_sub(c.pos.z.0) >> 16,
+        ];
+        let dist = distancia_aprox(e);
+        if dist < mejor {
+            mejor = dist;
+            if dist >= crate::jugador::CERCA_MIRA && c.marca {
+                marca |= bajo_mira::ENEMIGO;
+                if dist >= crate::jugador::LEJOS_MIRA {
+                    marca |= bajo_mira::LEJOS;
+                }
+            }
+        }
+    }
+    if mejor == largo {
+        return (blanco, marca);
+    }
+    let t = largo.wrapping_add(1);
+    let cerca =
+        std::array::from_fn(|k| o[k].wrapping_add(d[k].wrapping_mul(mejor) / t) as i16 as i32);
+    (cerca, marca)
+}
+
 fn largo(v: [i32; 3]) -> i32 {
     isqrt(
         v.iter()
@@ -899,80 +978,76 @@ impl Mundo {
             let lejos = mas(ojo, dir.map(|c| (c * j.armas.zoom * 8) << 4));
             let blanco =
                 rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
-            let (_, marca) = self.mira_objetos(esc, ojo, blanco);
+            let (_, marca) = self.mira_objetos(esc, i, ojo, blanco);
             self.jugadores[i].sobre_enemigo = marca;
         }
     }
 
-    /// Lo que la mira encuentra entre el ojo y el punto `blanco` del escenario (`Player_UpdateAim`):
-    /// cada objeto que la mira ve (vivo, sin `OBJ2_NO_TOUCH`, `OBJ2_BULLET` ni `OBJ2_NO_AIM`) cuya esfera
-    /// de límites corta la recta del ojo al blanco (`Obj_TraceSphere`, también detrás del ojo) y, si es
-    /// un objeto del escenario con caja, cuyo tramo del ojo al blanco corta la caja (`Obj_TraceLine`),
-    /// cuenta con lo que dista el ojo de su posición (`inl_DistVec`). El más cercano, si está antes que el
-    /// blanco, lo acerca a esa distancia por la misma recta. Un soldado o un perro que es el más cercano
-    /// hasta entonces a 0x4B0 o más marca [`bajo_mira::ENEMIGO`], y a 0xABE o más, también
-    /// [`bajo_mira::LEJOS`]. Devuelve el blanco y las marcas.
+    /// Lo que la mira del jugador `yo` encuentra entre el ojo y el punto `blanco` del escenario
+    /// (`Player_UpdateAim`, player.c:2074-2125): los candidatos de [`mira_cerca`], que son los objetos
+    /// que la mira ve. Van en este orden: los soldados y los perros vivos, los objetos del escenario
+    /// que no llevan `OBJ2_NO_AIM` (solo `TYPE_PROP`, `TYPE_SOLID_PROP` y `TYPE_BOX`, con su caja) y
+    /// los otros jugadores vivos, que solo hay en dos jugadores (LEVEL2P, donde el otro jugador marca la
+    /// mira: level2p/player.c, `Player_UpdateAim`). El original los recorre en el orden de `g_pObjectList` (divergencia
+    /// «La mira y el orden de los objetos»).
     pub(crate) fn mira_objetos(
         &self,
         esc: &Escenario,
+        yo: usize,
         ojo: Vec3Fx,
         blanco: [i32; 3],
     ) -> ([i32; 3], u8) {
-        let o = unidades(ojo);
-        let d: [i32; 3] = std::array::from_fn(|k| blanco[k].wrapping_sub(o[k]) as i16 as i32);
-        let largo = distancia_aprox(d);
-        let dir = crate::trig::vector_normal(d).0.map(|c| c as i16);
-        // Los que la mira ve, con su distancia y si son soldados o perros.
-        let mut vistos: Vec<(i32, bool)> = Vec::new();
+        let mut cands: Vec<Candidato<'_>> = Vec::new();
         for en in &self.enemigos {
-            if en.muerto() || rayo::esfera(ojo, en.centro(), en.c.radio_limites, dir).is_none() {
+            if en.muerto() {
                 continue;
             }
-            let p = unidades(en.c.pos);
-            vistos.push((distancia_aprox(std::array::from_fn(|k| o[k] - p[k])), true));
+            cands.push(Candidato {
+                centro: en.centro(),
+                radio: en.c.radio_limites,
+                pos: en.c.pos,
+                caja: None,
+                marca: true,
+            });
         }
-        // Los del escenario: los rompibles (`TYPE_BREAKABLE`), las cajas fantasma (`TYPE_BOX_GHOST`) y
-        // las ametralladoras fijas llevan `OBJ2_NO_AIM` (prop.c, `Prop_Create`, `Box_Create`,
-        // `FixedGun_Create`); el resto lleva `OBJ_PROP` y su caja de seis planos.
-        let desde = o.map(|c| c as i16);
-        let hasta = blanco.map(|c| c as i16);
         for ob in &self.objetos {
             let Some(def) = esc.objetos.get(usize::from(ob.def)) else {
                 continue;
             };
-            if ob.muerto || def.arma_fija.is_some() || matches!(def.tipo, 0x1778 | 0x1779) {
+            if ob.muerto || def.arma_fija.is_some() || !se_apunta(def.tipo) {
                 continue;
             }
-            let Some(c) = def.caja.and_then(|c| esc.cajas.get(usize::from(c))) else {
+            let (Some(c), Some(e)) = (
+                def.caja.and_then(|c| esc.cajas.get(usize::from(c))),
+                self.entidades.get(ob.entidad),
+            ) else {
                 continue;
             };
             let caja = self.caja_de(esc, c, ob.entidad);
-            if rayo::esfera(ojo, caja.centro, caja.radio, dir).is_none()
-                || caja.segmento(desde, hasta).is_none()
-            {
+            cands.push(Candidato {
+                centro: caja.centro,
+                radio: caja.radio,
+                pos: e.pos,
+                caja: Some(caja),
+                marca: false,
+            });
+        }
+        for (k, j) in self.jugadores.iter().enumerate() {
+            if k == yo || j.muerte > 0 {
                 continue;
             }
-            let p = caja.pos.map(i32::from);
-            vistos.push((distancia_aprox(std::array::from_fn(|k| o[k] - p[k])), false));
+            let Some(e) = self.entidades.get(j.entidad) else {
+                continue;
+            };
+            cands.push(Candidato {
+                centro: crate::objetos::limites(j, e),
+                radio: crate::objetos::RADIO_LIMITES,
+                pos: e.pos,
+                caja: None,
+                marca: true,
+            });
         }
-        let (mut mejor, mut marca) = (largo, 0);
-        for (dist, enemigo) in vistos {
-            if dist < mejor {
-                mejor = dist;
-                if dist >= crate::jugador::CERCA_MIRA && enemigo {
-                    marca |= bajo_mira::ENEMIGO;
-                    if dist >= crate::jugador::LEJOS_MIRA {
-                        marca |= bajo_mira::LEJOS;
-                    }
-                }
-            }
-        }
-        if mejor == largo {
-            return (blanco, marca);
-        }
-        let t = largo + 1;
-        let cerca = std::array::from_fn(|k| (o[k] + d[k].wrapping_mul(mejor) / t) as i16 as i32);
-        (cerca, marca)
+        mira_cerca(ojo, blanco, &cands)
     }
 
     /// Los disparos de los jugadores del paso. `Obj_UpdateAll` lee el siguiente de la lista antes de
@@ -1020,7 +1095,7 @@ impl Mundo {
         );
         let mira = rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
         // Y el objeto que la mira encuentra antes, que la acerca (`ctl->aim`).
-        let (mira, _) = self.mira_objetos(esc, ojo, mira);
+        let (mira, _) = self.mira_objetos(esc, i, ojo, mira);
         // La boca (la mano en las granadas) y la trasera del arma con la pose de ahora
         // (`Weapon_GetBarrelPoints`: `RenderObj_JointToWorld` con la matriz del jugador y a la altura
         // del ojo).
@@ -3530,17 +3605,16 @@ mod tests {
         assert_eq!(m.estadisticas.aciertos as usize, chispas);
     }
 
-    #[test]
-    fn la_mira_se_acerca_al_objeto_que_tapa_el_blanco() {
-        // Un `TYPE_PROP` alto en z = 1500 tapa la recta del ojo por la mira. `Player_UpdateAim` acerca el
-        // blanco (`ctl->aim`) a lo que dista el ojo de la posición del objeto por la misma recta, y la
-        // bala, que sale de la boca (a 60 a la derecha), va hacia ese punto y no hacia el de detrás.
+    /// Dispara con el arma 0 (la boca 60 a la derecha del ojo) con un objeto del tipo `tipo` en z = 1500
+    /// tapando la recta de la mira (o, sin tipo, con otro jugador allí), y devuelve por qué x cruza la
+    /// bala z = 1500.
+    fn cruce_de_la_bala(tipo: Option<i32>) -> i64 {
         let mut esc = escenario();
         let mut c = crate::objetos::Caja::new([0, 0, 1500], [0; 3], [-50, -2000, -50], [50, 0, 50]);
         c.objeto = Some(0);
         esc.cajas = vec![c];
         esc.objetos = vec![crate::escenario::DefObjeto {
-            tipo: 0x1770,
+            tipo: tipo.unwrap_or(0x1770),
             pos: [0, 0, 1500],
             caja: Some(0),
             vida: 100,
@@ -3549,18 +3623,22 @@ mod tests {
         }];
         esc.armas[0].boca = vec![vec![[60, 0, 100]; 64]; 16];
         esc.armas[0].cola = vec![vec![[60, 0, 0]; 64]; 16];
-        let mut m = Mundo::new(1);
+        let n = if tipo.is_some() { 1 } else { 2 };
+        let mut m = Mundo::new(n);
         m.add_jugador(inicio(0, 0));
-        m.add_objeto(&esc, 0);
-        m.paso(&esc, &[Comando::default()]);
+        if tipo.is_some() {
+            m.add_objeto(&esc, 0);
+        } else {
+            m.add_jugador(inicio(1500, 0));
+        }
+        let quietos = vec![Comando::default(); n as usize];
+        m.paso(&esc, &quietos);
         m.jugadores[0].armas.municion[0] = 30;
         let mut bala = None;
         for _ in 0..30 {
-            let c = Comando {
-                acciones: accion::DISPARAR,
-                ..Comando::default()
-            };
-            m.paso(&esc, &[c]);
+            let mut c = quietos.clone();
+            c[0].acciones = accion::DISPARAR;
+            m.paso(&esc, &c);
             if let Some(p) = m.proyectiles.first() {
                 bala = Some(p.clone());
                 break;
@@ -3568,10 +3646,36 @@ mod tests {
         }
         let p = bala.expect("no ha salido la bala");
         assert_eq!(p.pos.x.0 >> 16, 60, "no sale de la boca");
-        // Donde cruza z = 1500: cerca de x = 0 (la recta de la mira), no a medio camino de la boca.
         let (x0, z0) = (i64::from(p.pos.x.0), i64::from(p.pos.z.0));
         let (vx, vz) = (i64::from(p.vel.x.0), i64::from(p.vel.z.0));
-        let x = (x0 + vx * ((1500 << 16) - z0) / vz) >> 16;
+        (x0 + vx * ((1500 << 16) - z0) / vz) >> 16
+    }
+
+    #[test]
+    fn la_mira_se_acerca_al_objeto_que_tapa_el_blanco() {
+        // Un `TYPE_PROP` alto en z = 1500 tapa la recta del ojo por la mira. `Player_UpdateAim` acerca el
+        // blanco (`ctl->aim`) a lo que dista el ojo de la posición del objeto por la misma recta, y la
+        // bala, que sale de la boca (a 60 a la derecha), va hacia ese punto y no hacia el de detrás.
+        let x = cruce_de_la_bala(Some(0x1770));
+        assert!(x.abs() < 10, "en z = 1500 la bala va por x = {x}");
+    }
+
+    #[test]
+    fn la_mira_no_ve_el_v2() {
+        // El V2 lleva `OBJ2_NO_AIM` (`V2_Create`, v2.c:570): la mira no se acerca a él y la bala va hacia
+        // el blanco de detrás, así que en z = 1500 todavía va lejos de la recta de la mira.
+        let x = cruce_de_la_bala(Some(0x1774));
+        assert!(
+            x.abs() >= 30,
+            "la mira se ha acercado al V2: en z = 1500 la bala va por x = {x}"
+        );
+    }
+
+    #[test]
+    fn la_mira_ve_al_otro_jugador() {
+        // En dos jugadores la mira ve al otro (`target != obj`, sin `OBJ2_NO_AIM`): con él en z = 1500,
+        // la bala va hacia él.
+        let x = cruce_de_la_bala(None);
         assert!(x.abs() < 10, "en z = 1500 la bala va por x = {x}");
     }
 
