@@ -1297,8 +1297,9 @@ fn la_granada_sale_de_la_mano() {
         let e = m.entidades.get(j.entidad).expect("su entidad");
         let ojo = [e.pos.x.0 >> 16, (e.pos.y.0 >> 16) + j.ojo, e.pos.z.0 >> 16];
         m.paso(&esc, &[c]);
+        // En el paso en que nace no se mueve (es el último de la lista): `pos` es la mano.
         if let Some(p) = m.proyectiles.iter().find(|p| p.clase == Clase::Granada) {
-            salida = Some((ojo, p.previo));
+            salida = Some((ojo, p.pos));
             break;
         }
     }
