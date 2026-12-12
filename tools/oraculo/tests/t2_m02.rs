@@ -239,6 +239,12 @@ impl Nivel {
             .unwrap_or_else(|| panic!("{a:#X} no está en los índices de ninguna zona"))
     }
 
+    /// La zona y el número de una normal (`SVECTOR *` en `Zone.normals`).
+    fn normal(&self, a: u32) -> (usize, usize) {
+        self.en_tabla(a, |d| d.normals, 8)
+            .unwrap_or_else(|| panic!("{a:#X} no es una normal de ninguna zona"))
+    }
+
     /// La zona de un `Zone *` (`&g_Zones[i]`); `None` con el puntero nulo.
     fn zona(&self, a: u32) -> Option<usize> {
         if a == 0 {
@@ -1232,4 +1238,412 @@ fn world_trace_line() {
         true
     });
     eprintln!("World_TraceLine: {n} llamadas iguales ({choques} con choque)");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Paredes (`walls.c`).
+
+use sim::escenario::TriZona;
+use sim::paredes::Plano;
+
+/// El triángulo de los argumentos `v0`, `v1`, `v2` y la normal `normal` (con su `d` en `pad`).
+fn tri_pared(l: &Llamada, normal: &str) -> TriZona {
+    let n = bytes(l, normal, false);
+    TriZona {
+        v: ["v0", "v1", "v2"].map(|a| sv(bytes(l, a, false), 0)),
+        n: sv(n, 0),
+        d: s16(n, 6),
+    }
+}
+
+/// Un plano (`SVECTOR` con la distancia en `pad`) desde el byte `o`.
+fn plano(b: &[u8], o: usize) -> Plano {
+    Plano {
+        n: sv(b, o),
+        d: s16(b, o + 6),
+    }
+}
+
+/// Un `Vec3` de campos (`pos.x`…) en 16.16.
+fn campo_vec3(l: &Llamada, nombre: &str, despues: bool) -> Vec3Fx {
+    let c = |k: &str| Fx(campo(l, &format!("{nombre}.{k}"), despues) as i32);
+    Vec3Fx::new(c("x"), c("y"), c("z"))
+}
+
+/// `Wall_TriNear`: el triángulo de pared contra el rectángulo del objeto en el plano vertical que más se
+/// ve de frente ([`sim::paredes::tri_cerca`]).
+#[test]
+fn wall_tri_near() {
+    let n = sin_nivel("Wall_TriNear", |corrida, l| {
+        let pos = ancho(sv(bytes(l, "pos", false), 0));
+        let (r, h) = (arg(l, "radius"), arg(l, "height"));
+        let t = tri_pared(l, "normal");
+        assert_eq!(
+            sim::paredes::tri_cerca(pos, r, h, &t),
+            vuelve(l) != 0,
+            "{corrida} Wall_TriNear({pos:?}, {r}, {h}, {t:?}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Wall_TriNear: {n} llamadas iguales");
+}
+
+/// `Wall_TestTri`: el triángulo contra el cilindro ([`sim::paredes::toca_tri`]). Las que llegan a la
+/// prueba de suelo o techo con NCLIP son las que leen `inl_Mac0`.
+#[test]
+fn wall_test_tri() {
+    let mut nclip = 0;
+    let n = sin_nivel("Wall_TestTri", |corrida, l| {
+        let p = ancho(sv(bytes(l, "p", false), 0));
+        let (r, h) = (arg(l, "r"), arg(l, "h"));
+        let saltar = arg(l, "skipFloors") != 0;
+        let t = tri_pared(l, "n");
+        let port = sim::paredes::toca_tri(p, r, h, saltar, &t);
+        // Sin vértice dentro del radio, ni pared, ni suelo saltado: la planta con NCLIP (`inl_Mac0`).
+        let v = t.v.map(ancho);
+        let ys = v.map(|w| w[1]);
+        let n3 = ancho(t.n);
+        let alcanza = !sim::paredes::fuera_xz(p[0], p[2], r, &v)
+            && ys.iter().max().unwrap() >= &p[1]
+            && p[1] + h >= *ys.iter().min().unwrap();
+        let pared = n3[1].abs() < n3[0].abs().max(n3[2].abs());
+        if alcanza && !pared && !(saltar && n3[1] < 0) {
+            nclip += 1;
+        }
+        assert_eq!(
+            port,
+            vuelve(l) != 0,
+            "{corrida} Wall_TestTri({p:?}, {r}, {h}, {saltar}, {t:?}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Wall_TestTri: {n} llamadas iguales ({nclip} pueden llegar a NCLIP en planta)");
+}
+
+/// `inl_OutsideXZ`: el cuadrado fuera de la caja X-Z del triángulo ([`sim::paredes::fuera_xz`]).
+#[test]
+fn inl_outside_xz() {
+    let n = sin_nivel("inl_OutsideXZ", |corrida, l| {
+        let (px, pz, r) = (arg(l, "px"), arg(l, "pz"), arg(l, "r"));
+        let v = ["v0", "v1", "v2"].map(|a| ancho(sv(bytes(l, a, false), 0)));
+        assert_eq!(
+            sim::paredes::fuera_xz(px, pz, r, &v),
+            vuelve(l) != 0,
+            "{corrida} inl_OutsideXZ({px}, {pz}, {r}, {v:?}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("inl_OutsideXZ: {n} llamadas iguales");
+}
+
+/// `inl_DotRow0`: el producto escalar de la fila 0 (`m`) por `v` ([`sim::gte::punto`], el de
+/// [`sim::paredes::caja_toca`]).
+#[test]
+fn inl_dot_row0() {
+    let n = sin_nivel("inl_DotRow0", |corrida, l| {
+        let m = ancho(sv(bytes(l, "m", false), 0));
+        let v = sv(bytes(l, "v", false), 0);
+        assert_eq!(
+            sim::gte::punto(m, v),
+            vuelve(l),
+            "{corrida} inl_DotRow0({m:?}, {v:?}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("inl_DotRow0: {n} llamadas iguales");
+}
+
+/// `Wall_BoxTouchesPlane`: la columna del objeto contra el plano ([`sim::paredes::caja_toca`]).
+#[test]
+fn wall_box_touches_plane() {
+    let n = sin_nivel("Wall_BoxTouchesPlane", |corrida, l| {
+        let pos = ancho(sv(bytes(l, "pos", false), 0));
+        let (r, h) = (arg(l, "radius"), arg(l, "height"));
+        let pl = plano(bytes(l, "plane", false), 0);
+        assert_eq!(
+            sim::paredes::caja_toca(pos, r, h, pl),
+            vuelve(l) != 0,
+            "{corrida} Wall_BoxTouchesPlane({pos:?}, {r}, {h}, {pl:?}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Wall_BoxTouchesPlane: {n} llamadas iguales");
+}
+
+/// Los primeros `n` (hasta 16, lo que cabe en los 32 bytes del vector) `s16` de `outTris` después.
+fn tris_de(l: &Llamada, desde: usize, n: usize) -> Vec<u16> {
+    let b = bytes(l, "outTris", true);
+    (desde..(desde + n).min(16))
+        .map(|j| s16(b, 2 * j) as u16)
+        .collect()
+}
+
+/// `dir` si `mode` lo pide (modo 0, la sonda de la IA: sin dirección).
+fn dir_de(l: &Llamada) -> Option<[i32; 3]> {
+    (arg(l, "mode") != 0).then(|| ancho(sv(bytes(l, "dir", false), 0)))
+}
+
+/// `Walls_CollectTris`: los triángulos de la lista de una hoja que toca la columna, añadidos desde
+/// `count` sin repetir ([`sim::paredes::en_hoja`]). La zona es la de `tris`, y la lista, la de `indices`.
+#[test]
+fn walls_collect_tris() {
+    let (mut añaden, mut saltadas) = (0, 0);
+    let n = con_nivel("Walls_CollectTris", |corrida, niv, l| {
+        let tris = arg_dir(l, "tris");
+        let k = niv
+            .dirs
+            .iter()
+            .position(|d| d.tris == tris)
+            .unwrap_or_else(|| panic!("{tris:#X}"));
+        let (k2, off) = niv.indices(arg_dir(l, "indices"));
+        assert_eq!(k, k2, "{corrida} llamada {}: la lista es de otra zona", l.n);
+        let (count, max) = (arg(l, "count") as usize, arg(l, "max") as usize);
+        if count > 16 {
+            saltadas += 1;
+            return false;
+        }
+        let z = &niv.esc.zonas[k];
+        let lista = &z.indices[off..off + arg(l, "numTris") as usize];
+        let pos = ancho(sv(bytes(l, "pos", false), 0));
+        let (r, h) = (arg(l, "radius"), arg(l, "height"));
+        let antes = bytes(l, "outTris", false);
+        let mut out: Vec<(u16, Plano, TriZona)> = (0..count)
+            .map(|j| {
+                let i = s16(antes, 2 * j) as u16;
+                (
+                    i,
+                    Plano { n: [0; 3], d: 0 },
+                    z.tri(i).unwrap_or(TriZona {
+                        v: [[0; 3]; 3],
+                        n: [0; 3],
+                        d: 0,
+                    }),
+                )
+            })
+            .collect();
+        sim::paredes::en_hoja(
+            z,
+            lista,
+            pos,
+            r,
+            h,
+            dir_de(l),
+            arg(l, "skipFloors") != 0,
+            &mut out,
+            max,
+        );
+        let nuevos: Vec<u16> = out[count..].iter().map(|o| o.0).collect();
+        let r_n = vuelve(l) as usize;
+        añaden += usize::from(r_n > 0);
+        assert_eq!(
+            (
+                nuevos.len(),
+                nuevos.into_iter().take(16 - count).collect::<Vec<_>>()
+            ),
+            (r_n, tris_de(l, count, r_n)),
+            "{corrida} Walls_CollectTris({pos:?}, {r}, {h}) zona {k} llamada {}",
+            l.n
+        );
+        true
+    });
+    eprintln!(
+        "Walls_CollectTris: {n} llamadas iguales ({añaden} añaden; {saltadas} con count > 16 sin comparar)"
+    );
+}
+
+/// `Walls_CollectInZone`: los triángulos de pared de la zona actual (`g_pWallZone`, que no va en los
+/// argumentos: vale si alguna de las zonas cercanas da lo mismo) ([`sim::paredes::en_zona`]).
+#[test]
+fn walls_collect_in_zone() {
+    let (mut varias, mut con) = (0, 0);
+    let n = con_nivel("Walls_CollectInZone", |corrida, niv, l| {
+        let esc = niv.esc_en(l);
+        let pos = ancho(sv(bytes(l, "pos", false), 0));
+        let (r, h) = (arg(l, "radius"), arg(l, "height"));
+        assert_eq!(arg(l, "max"), 0x20);
+        let saltar = arg(l, "skipFloors") != 0;
+        let dir = dir_de(l);
+        let r_n = vuelve(l) as usize;
+        let nativo = (r_n, tris_de(l, 0, r_n));
+        con += usize::from(r_n > 0);
+        let c: Vec<usize> = (0..esc.zonas.len())
+            .filter(|&k| sim::paredes::zona_cerca(&esc.zonas[k], pos[0], pos[2], r))
+            .collect();
+        let res: Vec<(usize, Vec<u16>)> = c
+            .iter()
+            .map(|&k| {
+                let o = sim::paredes::en_zona(&esc.zonas[k], pos, r, h, dir, saltar);
+                (o.len(), o.iter().take(16).map(|x| x.0).collect())
+            })
+            .collect();
+        assert!(
+            res.contains(&nativo),
+            "{corrida} Walls_CollectInZone({pos:?}, {r}, {h}) llamada {}: nativo {nativo:?}, port en {c:?}: {res:?}",
+            l.n
+        );
+        varias += usize::from(c.len() > 1);
+        true
+    });
+    eprintln!(
+        "Walls_CollectInZone: {n} llamadas iguales ({con} con planos; {varias} con varias zonas cercanas)"
+    );
+}
+
+/// `Walls_ZoneNear`: la zona `i` si (x, z) está dentro o a menos de `r` de su esquina más cercana
+/// ([`sim::paredes::zona_cerca`]).
+#[test]
+fn walls_zone_near() {
+    let n = con_nivel("Walls_ZoneNear", |corrida, niv, l| {
+        let (x, z, r, i) = (arg(l, "x"), arg(l, "z"), arg(l, "r"), arg(l, "i") as usize);
+        let port = sim::paredes::zona_cerca(&niv.esc_en(l).zonas[i], x, z, r).then_some(i);
+        assert_eq!(
+            port,
+            niv.zona(vuelve_dir(l)),
+            "{corrida} Walls_ZoneNear({x}, {z}, {r}, {i}) llamada {}",
+            l.n
+        );
+        true
+    });
+    eprintln!("Walls_ZoneNear: {n} llamadas iguales");
+}
+
+/// `Wall_PlaneDist`: distancia con signo al plano, en 16.16 ([`sim::paredes::distancia`]).
+#[test]
+fn wall_plane_dist() {
+    let n = sin_nivel("Wall_PlaneDist", |corrida, l| {
+        let pl = plano(bytes(l, "plane", false), 0);
+        let pos = campo_vec3(l, "pos", false);
+        let (h, off) = (arg(l, "height"), arg(l, "off"));
+        assert_eq!(
+            sim::paredes::distancia(pl, pos, h, off),
+            vuelve(l),
+            "{corrida} Wall_PlaneDist({pl:?}, {pos:?}, {h}, {off}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Wall_PlaneDist: {n} llamadas iguales");
+}
+
+/// `Wall_PushOut`: saca la posición del plano en X y Z ([`sim::paredes::empujar`]; `from` se suma y se
+/// resta, y no cambia nada con la aritmética de 32 bits).
+#[test]
+fn wall_push_out() {
+    let n = sin_nivel("Wall_PushOut", |corrida, l| {
+        let pl = plano(bytes(l, "plane", false), 0);
+        let mut pos = campo_vec3(l, "pos", false);
+        let (h, off) = (arg(l, "height"), arg(l, "off"));
+        sim::paredes::empujar(pl, &mut pos, h, off);
+        assert_eq!(
+            pos,
+            campo_vec3(l, "pos", true),
+            "{corrida} Wall_PushOut({pl:?}, {h}, {off}) llamada {}",
+            l.n
+        );
+    });
+    eprintln!("Wall_PushOut: {n} llamadas iguales");
+}
+
+/// `Wall_PickPlane`: de los planos `from..to` (punteros a normales de las zonas, con la distancia en
+/// `dist`), el atravesado más cercano a `prev` ([`sim::paredes::elegir`]).
+#[test]
+fn wall_pick_plane() {
+    let mut saltadas = 0;
+    let n = con_nivel("Wall_PickPlane", |corrida, niv, l| {
+        let (desde, hasta) = (arg(l, "from") as usize, arg(l, "to") as usize);
+        if hasta > 8 {
+            saltadas += 1;
+            return false;
+        }
+        let pp = bytes(l, "planes", false);
+        let dd = bytes(l, "dist", false);
+        let mut planos = Vec::new();
+        let mut cual = Vec::new();
+        for i in desde..hasta {
+            let a = s32(pp, 4 * i) as u32;
+            if a == 0 {
+                continue;
+            }
+            let (k, j) = niv.normal(a);
+            planos.push(Plano {
+                n: niv.esc.zonas[k].normales[j],
+                d: s16(dd, 2 * i),
+            });
+            cual.push(i as i32);
+        }
+        let prev = campo_vec3(l, "prev", false);
+        let pos = campo_vec3(l, "pos", false);
+        let (off, h) = (arg(l, "off"), arg(l, "height"));
+        let port = sim::paredes::elegir(&planos, prev, pos, off, h).map_or(-1, |k| cual[k]);
+        assert_eq!(
+            port,
+            vuelve(l),
+            "{corrida} Wall_PickPlane({planos:?}) llamada {}",
+            l.n
+        );
+        true
+    });
+    eprintln!("Wall_PickPlane: {n} llamadas iguales ({saltadas} con más de 8 planos sin comparar)");
+}
+
+/// `Walls_Collect`: los planos de todas las zonas cercanas ([`sim::paredes::recoger`]): cuántos y los
+/// triángulos.
+#[test]
+fn walls_collect() {
+    let mut con = 0;
+    let n = con_nivel("Walls_Collect", |corrida, niv, l| {
+        let pos = ancho(sv(bytes(l, "pos", false), 0));
+        let (r, h) = (arg(l, "radius"), arg(l, "height"));
+        assert_eq!((arg(l, "max"), arg(l, "skipFloors")), (0x20, 1));
+        let o = sim::paredes::recoger(niv.esc_en(l), pos, r, h, dir_de(l));
+        let r_n = vuelve(l) as usize;
+        con += usize::from(r_n > 0);
+        assert_eq!(
+            (o.len(), o.iter().take(16).map(|x| x.0).collect::<Vec<_>>()),
+            (r_n, tris_de(l, 0, r_n)),
+            "{corrida} Walls_Collect({pos:?}, {r}, {h}) llamada {}",
+            l.n
+        );
+        true
+    });
+    eprintln!("Walls_Collect: {n} llamadas iguales ({con} con planos)");
+}
+
+/// `Obj_SlideOnWalls` sin IA (`obj->ai` nulo): cuántos planos quedan, `*outHit` y la posición que deja
+/// ([`sim::paredes::deslizar`]). Con IA, el vector no trae el `AiBlock` (`modes`, `wallProbe`…): esas
+/// llamadas se cuentan aparte.
+#[test]
+fn obj_slide_on_walls() {
+    let (mut con_ia, mut chocan) = (0, 0);
+    let n = con_nivel("Obj_SlideOnWalls", |corrida, niv, l| {
+        if l.antes["obj.ai"].numero() != Some(0) {
+            con_ia += 1;
+            return false;
+        }
+        let mut pos = campo_vec3(l, "obj.pos", false);
+        let desde = campo_vec3(l, "from", false);
+        let dir = ancho(sv(bytes(l, "dir", false), 0));
+        let radio = campo(l, "obj.radius", false) as i32;
+        let altura = (campo(l, "obj.height", false) as i32) >> 16;
+        let d = sim::paredes::deslizar(niv.esc_en(l), &mut pos, desde, dir, radio, altura);
+        let choque = match d.choque {
+            sim::paredes::Choque::Ninguno => 0,
+            sim::paredes::Choque::Dentro => 1,
+            sim::paredes::Choque::Fuera => 2,
+        };
+        chocan += usize::from(choque != 0);
+        assert_eq!(
+            (d.planos as i32, choque, pos),
+            (
+                vuelve(l),
+                s32(bytes(l, "outHit", true), 0),
+                campo_vec3(l, "obj.pos", true)
+            ),
+            "{corrida} Obj_SlideOnWalls(dir {dir:?}, radio {radio}, altura {altura}) llamada {}",
+            l.n
+        );
+        true
+    });
+    eprintln!(
+        "Obj_SlideOnWalls: {n} llamadas sin IA iguales ({chocan} con paredes cerca); {con_ia} con IA sin comparar"
+    );
 }

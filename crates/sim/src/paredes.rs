@@ -18,9 +18,9 @@ const PILA: usize = 8;
 
 /// El plano de un triángulo: normal en 1.15 y distancia en unidades.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Plano {
-    n: [i16; 3],
-    d: i16,
+pub struct Plano {
+    pub n: [i16; 3],
+    pub d: i16,
 }
 
 /// Cómo acaba el deslizamiento (`*outHit` de `Obj_SlideOnWalls`).
@@ -76,7 +76,7 @@ fn sv(p: [i32; 3]) -> [i32; 3] {
 /// hacia abajo) proyectados al plano vertical que más se ve de frente (`Wall_TriNear`, 0x8007711C): para
 /// cada lado del triángulo, la esquina del rectángulo que más entra queda dentro (NCLIP); el sentido
 /// según hacia dónde mira la normal.
-fn tri_cerca(pos: [i32; 3], radio: i32, alto: i32, t: &TriZona) -> bool {
+pub fn tri_cerca(pos: [i32; 3], radio: i32, alto: i32, t: &TriZona) -> bool {
     let h = alto >> 1;
     let cy = pos[1] + h;
     let [nx, _, nz] = t.n.map(i32::from);
@@ -108,16 +108,11 @@ fn tri_cerca(pos: [i32; 3], radio: i32, alto: i32, t: &TriZona) -> bool {
 /// Con `saltar_suelos`, los suelos (normal hacia −Y y más vertical que horizontal) no cuentan. Basta un
 /// vértice dentro del cilindro; si no, las paredes van por [`tri_cerca`] y el resto mira si el centro
 /// cae en la planta del triángulo ensanchada en `r`.
-fn toca_tri(p: [i32; 3], r: i32, h: i32, saltar_suelos: bool, t: &TriZona) -> bool {
+pub fn toca_tri(p: [i32; 3], r: i32, h: i32, saltar_suelos: bool, t: &TriZona) -> bool {
     let v = t.v.map(|v| v.map(i32::from));
     let (px, py, pz) = (p[0], p[1], p[2]);
-    let zs = [v[0][2], v[1][2], v[2][2]];
-    // Fuera de la caja X-Z ensanchada (el mínimo en X solo mira v0) o entero por encima o por debajo.
-    if px + r < v[0][0]
-        || px - r > v[1][0].max(v[2][0])
-        || pz + r < zs.into_iter().min().unwrap_or(0)
-        || pz - r > zs.into_iter().max().unwrap_or(0)
-    {
+    // Fuera de la caja X-Z ensanchada o entero por encima o por debajo.
+    if fuera_xz(px, pz, r, &v) {
         return false;
     }
     let ys = [v[0][1], v[1][1], v[2][1]];
@@ -165,10 +160,20 @@ fn toca_tri(p: [i32; 3], r: i32, h: i32, saltar_suelos: bool, t: &TriZona) -> bo
         && dentro(nclip(a[2], a[0], esquina(v[2], v[0])))
 }
 
+/// Si el cuadrado de centro (`px`, `pz`) y lado 2·`r` queda fuera de la caja X-Z del triángulo
+/// (`inl_OutsideXZ`): el mínimo en X solo mira `v0` (los vértices van por X).
+pub fn fuera_xz(px: i32, pz: i32, r: i32, v: &[[i32; 3]; 3]) -> bool {
+    let zs = [v[0][2], v[1][2], v[2][2]];
+    px + r < v[0][0]
+        || px - r > v[1][0].max(v[2][0])
+        || pz + r < zs.into_iter().min().unwrap_or(0)
+        || pz - r > zs.into_iter().max().unwrap_or(0)
+}
+
 /// Si la columna del objeto (de `pos` hacia abajo `h`, de lado 2·`r`) cruza el plano
 /// (`Wall_BoxTouchesPlane`, 0x80078350): su eje lo cruza o, con el eje delante, la columna de la
 /// esquina más metida lo cruza o queda detrás.
-fn caja_toca(pos: [i32; 3], r: i32, h: i32, pl: Plano) -> bool {
+pub fn caja_toca(pos: [i32; 3], r: i32, h: i32, pl: Plano) -> bool {
     let d = i32::from(pl.d);
     let alto = h.wrapping_mul(i32::from(pl.n[1])) >> 15;
     let a = (punto(pos, pl.n) >> 15).wrapping_add(d);
@@ -190,16 +195,16 @@ fn caja_toca(pos: [i32; 3], r: i32, h: i32, pl: Plano) -> bool {
 /// Los planos de una zona que toca la columna y miran contra `dir` (sin `dir`, el modo 0 de la IA:
 /// todos) (`Walls_CollectInZone`, 0x800787C0, y `Walls_CollectTris`, 0x8007848C): baja por la rejilla
 /// con el círculo del objeto, guardando para después la otra mitad de los cortes que cruza. Hasta
-/// [`MAX_PLANOS`], sin repetir triángulo. Con cada plano, su triángulo.
-fn en_zona(
+/// [`MAX_PLANOS`], sin repetir triángulo. Con cada plano, su triángulo y su número en la zona.
+pub fn en_zona(
     z: &Zona,
     pos: [i32; 3],
     r: i32,
     h: i32,
     dir: Option<[i32; 3]>,
     saltar: bool,
-) -> Vec<(Plano, TriZona)> {
-    let mut out: Vec<(u16, Plano, TriZona)> = Vec::new();
+) -> Vec<(u16, Plano, TriZona)> {
+    let mut out = Vec::new();
     let (x, zz) = (pos[0], pos[2]);
     let (mut x0, mut z0) = (i32::from(z.x0), i32::from(z.z0));
     let mut pila: Vec<(usize, i32, i32)> = Vec::with_capacity(PILA);
@@ -228,37 +233,68 @@ fn en_zona(
                 }
                 continue;
             }
-            Some(&Nodo::Hoja { desde, cuenta, .. }) => {
-                for &i in z.lista(desde, cuenta) {
-                    let Some(t) = z.tri(i) else { continue };
-                    if !toca_tri(pos, r, h, saltar, &t) {
-                        continue;
-                    }
-                    let pl = Plano { n: t.n, d: t.d };
-                    if dir.is_some_and(|d| punto(d, pl.n) >= 0) || !caja_toca(pos, r, h, pl) {
-                        continue;
-                    }
-                    if out.iter().all(|&(j, ..)| j != i) {
-                        out.push((i, pl, t));
-                        if out.len() >= MAX_PLANOS {
-                            return out.into_iter().map(|(_, p, t)| (p, t)).collect();
-                        }
-                    }
-                }
+            Some(&Nodo::Hoja { desde, cuenta, .. })
+                if en_hoja(
+                    z,
+                    z.lista(desde, cuenta),
+                    pos,
+                    r,
+                    h,
+                    dir,
+                    saltar,
+                    &mut out,
+                    MAX_PLANOS,
+                ) =>
+            {
+                return out;
             }
-            None => {}
+            Some(&Nodo::Hoja { .. }) | None => {}
         }
         let Some((nodo, sx, sz)) = pila.pop() else {
             break;
         };
         (n, x0, z0) = (nodo, sx, sz);
     }
-    out.into_iter().map(|(_, p, t)| (p, t)).collect()
+    out
+}
+
+/// Los triángulos de la lista de una hoja que toca la columna y miran contra `dir` (sin `dir`, todos),
+/// añadidos a `out` sin repetir triángulo (`Walls_CollectTris`, 0x8007848C). Devuelve si `out` llegó a
+/// `max` (y entonces para).
+#[allow(clippy::too_many_arguments)]
+pub fn en_hoja(
+    z: &Zona,
+    lista: &[u16],
+    pos: [i32; 3],
+    r: i32,
+    h: i32,
+    dir: Option<[i32; 3]>,
+    saltar: bool,
+    out: &mut Vec<(u16, Plano, TriZona)>,
+    max: usize,
+) -> bool {
+    for &i in lista {
+        let Some(t) = z.tri(i) else { continue };
+        if !toca_tri(pos, r, h, saltar, &t) {
+            continue;
+        }
+        let pl = Plano { n: t.n, d: t.d };
+        if dir.is_some_and(|d| punto(d, pl.n) >= 0) || !caja_toca(pos, r, h, pl) {
+            continue;
+        }
+        if out.iter().all(|&(j, ..)| j != i) {
+            out.push((i, pl, t));
+            if out.len() >= max {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Si (x, z) está en la zona o a menos de `r` de su esquina más cercana (`Walls_ZoneNear`, 0x80078AA4):
 /// en cada eje, el borde más cercano aunque el punto quede entre los dos.
-fn zona_cerca(z: &Zona, x: i32, zz: i32, r: i32) -> bool {
+pub fn zona_cerca(z: &Zona, x: i32, zz: i32, r: i32) -> bool {
     if z.contiene(x, zz) {
         return true;
     }
@@ -279,14 +315,15 @@ fn zona_cerca(z: &Zona, x: i32, zz: i32, r: i32) -> bool {
 }
 
 /// Los planos de todas las zonas cercanas (`Walls_Collect`, 0x80078E2C): cada zona admite
-/// [`MAX_PLANOS`] y se para tras la zona que llega a ese número.
-fn recoger(
+/// [`MAX_PLANOS`] y se para tras la zona que llega a ese número. Con cada plano, su triángulo y su
+/// número en la zona.
+pub fn recoger(
     esc: &Escenario,
     pos: [i32; 3],
     r: i32,
     h: i32,
     dir: Option<[i32; 3]>,
-) -> Vec<(Plano, TriZona)> {
+) -> Vec<(u16, Plano, TriZona)> {
     let mut out = Vec::new();
     for z in &esc.zonas {
         if zona_cerca(z, pos[0], pos[2], r) {
@@ -301,7 +338,7 @@ fn recoger(
 
 /// Distancia con signo de `pos` al plano menos `off`, en 16.16; en un techo (normal hacia abajo), desde
 /// `h` por encima de `pos` (`Wall_PlaneDist`, 0x80078BCC).
-fn distancia(pl: Plano, pos: Vec3Fx, h: i32, off: i32) -> i32 {
+pub fn distancia(pl: Plano, pos: Vec3Fx, h: i32, off: i32) -> i32 {
     let [nx, ny, nz] = pl.n.map(i32::from);
     let y = if ny < 0 {
         pos.y.0 >> 15
@@ -316,7 +353,7 @@ fn distancia(pl: Plano, pos: Vec3Fx, h: i32, off: i32) -> i32 {
 }
 
 /// Saca `pos` del plano en X y Z hasta `off` (`Wall_PushOut`, 0x80078C4C).
-fn empujar(pl: Plano, pos: &mut Vec3Fx, h: i32, off: i32) {
+pub fn empujar(pl: Plano, pos: &mut Vec3Fx, h: i32, off: i32) {
     let d = distancia(pl, *pos, h, off) >> 8;
     pos.x -= Fx((i32::from(pl.n[0]) >> 7).wrapping_mul(d));
     pos.z -= Fx((i32::from(pl.n[2]) >> 7).wrapping_mul(d));
@@ -324,7 +361,7 @@ fn empujar(pl: Plano, pos: &mut Vec3Fx, h: i32, off: i32) {
 
 /// De los planos que tienen `pos` a menos de `off`, el de menor distancia con signo a `previa`
 /// (`Wall_PickPlane`, 0x80078D1C).
-fn elegir(planos: &[Plano], previa: Vec3Fx, pos: Vec3Fx, off: i32, h: i32) -> Option<usize> {
+pub fn elegir(planos: &[Plano], previa: Vec3Fx, pos: Vec3Fx, off: i32, h: i32) -> Option<usize> {
     let mut mejor = None;
     let mut mejor_d = i32::MAX;
     for (i, &pl) in planos.iter().enumerate() {
@@ -355,10 +392,10 @@ pub fn deslizar(
 /// Las paredes que ve la IA que bordea paredes (la rama `AI_WALLS` de `Obj_SlideOnWalls`): de los
 /// planos de la sonda casi verticales y que no le quedan de espaldas, el más cercano de frente (cruce
 /// de hasta ±0x5000) y a cada lado.
-fn ver_paredes(planos: &[(Plano, TriZona)], pos: [i32; 3], sonda: &mut Sonda) {
+fn ver_paredes(planos: &[(u16, Plano, TriZona)], pos: [i32; 3], sonda: &mut Sonda) {
     let f = sonda.frente;
     let mut mejor = [i32::MAX; 3];
-    for &(pl, _) in planos {
+    for &(_, pl, _) in planos {
         let e = pl.n.map(i32::from);
         if e[1].abs() >= 0x5A80 || punto(f, pl.n) >> 12 >= 0x2EE0 {
             continue;
@@ -423,19 +460,19 @@ pub fn deslizar_ia(
             ver_paredes(&todos, cabeza, sonda);
             let quedan: Vec<Plano> = todos
                 .iter()
-                .filter(|(pl, t)| {
+                .filter(|(_, pl, t)| {
                     toca_tri(cabeza, radio, hh - 4, true, t)
                         && punto(sv(dir), pl.n) < 0
                         && caja_toca(cabeza, radio, hh - 4, *pl)
                 })
-                .map(|&(pl, _)| pl)
+                .map(|&(_, pl, _)| pl)
                 .collect();
             // `cnt` cuenta también los que se quitan.
             return empujar_planos(esc, pos, desde, &quedan, todos.len() as i32, radio, hh);
         }
         None => recoger(esc, cabeza, radio, altura - 0x14, Some(sv(dir)))
             .into_iter()
-            .map(|(p, _)| p)
+            .map(|(_, p, _)| p)
             .collect(),
     };
     if planos.is_empty() {
@@ -480,7 +517,7 @@ fn empujar_planos(
     let pies = sv([pos.x.0 >> 16, pos.y.0 >> 16, pos.z.0 >> 16]);
     let planos: Vec<Plano> = recoger(esc, pies, radio, hh - 4, Some(dv))
         .into_iter()
-        .map(|(p, _)| p)
+        .map(|(_, p, _)| p)
         .collect();
     if planos.is_empty() {
         return fuera;
