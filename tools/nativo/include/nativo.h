@@ -1,0 +1,50 @@
+/*
+ * Incluido a la fuerza (-include) delante de cada unidad del decomp en el nativo.
+ *
+ * La libc del juego es la de PSY-Q (en el SLUS, en asm), no la del sistema. Sus nombres chocan con los de la CRT de
+ * MSVC que enlaza Rust, así que el C del juego los ve con el prefijo `psx_`, y el arnés (c/libc.c y src/) da esas
+ * funciones con el comportamiento de la consola. El renombrado es solo de nombres: el C del decomp no cambia.
+ */
+#ifndef NATIVO_H
+#define NATIVO_H
+
+#define memcpy psx_memcpy
+#define memset psx_memset
+#define memmove psx_memmove
+#define memcmp psx_memcmp
+#define bzero psx_bzero
+#define strcpy psx_strcpy
+#define strncpy psx_strncpy
+#define strlen psx_strlen
+#define strcmp psx_strcmp
+#define strncmp psx_strncmp
+#define strcat psx_strcat
+#define printf psx_printf
+#define sprintf psx_sprintf
+#define puts psx_puts
+#define rand psx_rand
+#define srand psx_srand
+#define tolower psx_tolower
+#define toupper psx_toupper
+#define atol psx_atol
+#define atoi psx_atoi
+#define abs psx_abs
+#define labs psx_labs
+#define malloc psx_malloc
+#define calloc psx_calloc
+#define free psx_free
+#define exit psx_exit
+#define main psx_main
+#define __builtin_new psx_builtin_new
+#define __builtin_delete psx_builtin_delete
+
+/* Fin del programa: `break` de MIPS (ASSERT_FAIL, FATAL_STOP, el `break` del asm). El arnés lo apunta y para. */
+void nat_break(unsigned int code);
+
+/* La pila de MIPS que usa el asm transliterado del SLUS (registro $sp). SetSp la cambia; la del x86 no se mueve. */
+extern unsigned int nat_mips_sp;
+
+/* Entrega los callbacks de CD pendientes (la interrupción del CD) y devuelve `p` (parches/cd_espera.txt). */
+void *nat_cd_sondea(void *p);
+
+#endif /* NATIVO_H */
