@@ -221,6 +221,14 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   esto (el mando solo da las acciones de `CtlLoadScheme`). Valen sin la shell (con `nivel`,
   `reproducir`, `video` o en red); en la partida que lanza la shell solo con `--desarrollo`, y N y B
   nunca, porque la campaña la lleva la shell.
+- **Sin escala de objetos.** El original da a cada objeto la escala de su `ObjDef` (`obj->scale`,
+  `objects.c:540`), que la orden de animación `QRY_SCALE` también cambia (`anim_cmd.c:684`), y
+  `Obj_UpdateMatrix` la mete en su matriz con `ScaleMatrix` (`objects.c:270-271`). Esa matriz es la
+  que usa `Obj_Collide` para girar la velocidad de lo que choca con un objeto que no es el jugador
+  (`obj_collide.c:467-468`). Aquí la simulación no guarda escala: la matriz de los objetos es la de
+  escala 1 (el giro y la posición), y solo el dibujo de la aplicación aplica la escala de la `ObjDef`.
+  Se nota en el choque con el cohete (`ObjDef` 0x9EED43D5, escala 1,8 en diez niveles de la campaña)
+  y en lo que cambie de escala con `QRY_SCALE`, que tampoco se dibuja.
 
 ## Combate
 
