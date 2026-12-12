@@ -1,0 +1,160 @@
+# Formatos de salida del nativo (fase N2)
+
+Todos son texto UTF-8 con una línea por dato, pensados para compararlos con `diff` y para que los lea otra
+herramienta (la del port, fase O2). Los nombres de los campos no se escriben a mano: salen de las tablas que el script
+de compilación genera desde clang (`build/generador.rs` → `gen/tipos.c`, `gen/funciones.c`; `src/tablas.rs` las lee).
+Si el decomp cambia una estructura, el formato la sigue solo.
+
+| Opción | Archivo | Qué es |
+|---|---|---|
+| `--traza ARCHIVO` | traza por paso | el estado del juego al final de cada paso lógico |
+| `--llamadas ARCHIVO` | registro de llamadas | cuántas veces se llamó cada función en cada paso |
+| `--cobertura ARCHIVO` | cobertura | cada función con sus llamadas y el primer paso en que corrió |
+| `--vectores LISTA --vectores-dir DIR` | vectores por función | entradas, salida y efectos de las llamadas a esas funciones |
+| `--ubsan ARCHIVO` | UBSan (modo `ubsan`) | cada sitio de comportamiento indefinido (UBSAN.md) |
+| `--bajas ARCHIVO` | accesos bajos | lecturas y escrituras en la memoria baja, por función e instrucción |
+| `--png PASO:DIR` | imagen | la pantalla y la VRAM en ese paso (`paso_N.png`, `paso_N_vram.png`) |
+
+## Cuándo se escribe: el paso lógico
+
+El punto de volcado es la entrada de `Frame_Sync` (parche `parches/n2_fotograma.txt`). Frame_Sync es lo primero que
+hace cada vuelta de `MainLoop` al acabar un fotograma: ya han corrido los pasos de objetos, `DrawFrame` y
+`Sound_Update`, y aún no se ha esperado al VSync. `nat_fin_fotograma()` solo lee.
+
+Se escribe un bloque si cambió `g_TickCount` desde el anterior, o si apareció o desapareció el jugador. Un fotograma
+puede avanzar más de un paso (Frame_Sync reparte los VSync de espera): en 1_1 el primer bloque es el paso 1 y el
+siguiente el 3, y eso es del juego (README, «Pendiente de N1»).
+
+## Traza (`--traza`)
+
+```
+# traza del nativo v1 mision=1 nivel=1 dificultad=1 semilla=0
+@ 1
+rand.semilla=2359694016
+g.g_TickCount=1
++ jugador.obj
+jugador.obj.handle=196610
+jugador.obj.pos.x=-850788352
+...
+@ 3
+rand.semilla=...
+jugador.obj.updateStamp=3
+- obj[00070006]
+```
+
+- `# traza del nativo v1 ...`: versión del formato y lo que se pidió por la línea de órdenes (`semilla` es la de
+  `--semilla`, no la de rand).
+- `@ N`: empieza el bloque del paso `N` (`g_TickCount`).
+- `rand.semilla=`: la semilla del `rand` de PSY-Q (`seed = seed * 1103515245 + 12345`, devuelve
+  `(seed >> 16) & 0x7FFF`), sin signo, en cada bloque.
+- `clave=valor`: un campo hoja que cambió desde el bloque anterior (comparación byte a byte). El primer bloque lleva
+  todos. Enteros en decimal con su signo, según el tipo del campo; campos de bits ya extraídos; tablas campo a campo
+  (`chan[1].frame`).
+- `+ región` / `- región`: la región aparece o desaparece. Al aparecer se escriben todos sus campos.
+
+### Regiones
+
+| Región | Qué es |
+|---|---|
+| `g.<global>` | cada global de datos del juego de 4 KiB o menos, salvo las de la lista `FUERA` |
+| `jugador.obj`, `jugador.ctl` | el `Obj` de `g_pPlayerObj` y su `PlayerCtl`, enteros |
+| `obj[HANDLE]`, `obj[HANDLE].ctl` | cada objeto de la lista `g_pObjectList` salvo el jugador, por su handle en hex, y su control con el tipo que le toca (abajo) |
+| `ent[i]` | cada `Entity` de `SceneCtl.entityList` (las entidades del nivel: disparadores, guiones, objetivos) |
+
+El estado del nivel y los objetivos están en las globales (`g_LevelFlags`, `g_LevelResult`, `g_ObjectiveCount`,
+`g_ObjectiveDone`, `g_bPrimaryObjectivesComplete`, `g_LevelKills`…). Los guiones corren sobre objetos y entidades:
+su estado está en el `ctl` de cada objeto y en las banderas de cada `ent[i]`.
+
+El tipo del `ctl` de un objeto sale de su `onUpdate`: se busca el prefijo de la función (`Enemy_Update` → `Enemy`) en
+la tabla `nat_clases_ctl` (sacada de los comentarios «la reserva Obj_Create en X_Create» de `level.h`); si no está, se
+prueba `<Prefijo>Ctl`. Sin tipo conocido no se escribe el `ctl`.
+
+Globales que no entran (`FUERA`, en `src/traza.rs`): `g_SectorBuf` (búfer del CD), `g_PrimNext` (puntero de
+primitivas), `g_GteSaveStack` y `g_GteSaveTop` (pila del GTE), `g_LastVSync` (reloj del arnés), `g_DrawCtx` (contexto
+de dibujo), `g_VisNodes`, `g_NumVisNodes`, `g_VisMask0`, `g_VisMask1` (visibilidad, del dibujo) y `g_HeapFree`. Cambian
+cada fotograma sin ser lógica del juego, o dependen del arnés.
+
+### Punteros
+
+Un campo puntero se escribe por lo que señala, para que dos ejecuciones o dos programas (nativo y port) se puedan
+comparar aunque las direcciones x86 cambien:
+
+| Forma | Qué es |
+|---|---|
+| `0` | nulo |
+| `&Funcion` | una función del juego o del SDK (por la tabla de funciones) |
+| `obj[H]`, `obj[H]+0xOFF` | dentro de un objeto vivo (handle `H`) |
+| `ram:800XXXXX` | otra dirección de la RAM de la consola |
+| `scratch:1F80XXXX` | el scratchpad |
+| `x86:XXXXXXXX` | memoria del arnés (no es del juego; solo en los vectores, para argumentos en la pila) |
+
+## Registro de llamadas (`--llamadas`)
+
+Necesita el modo normal (`-finstrument-functions-after-inlining`, `-fno-inline`). Una línea por paso:
+
+```
+1: InitHeap=2 LoadOverlayFile=1 CdLoadFile=2 ...
+3: Obj_UpdateAll=2 ...
+```
+
+`N:` es el paso (`g_TickCount` al escribir) y detrás cada función que corrió desde la línea anterior con sus veces, en
+el orden de la primera llamada. Las funciones del SDK interpretadas cuentan por su envoltorio. Apagarlo no cambia
+nada: el gancho corre siempre y solo cuenta (las trazas son iguales con y sin `--llamadas`, prueba
+`tests/nivel_1_1.rs`).
+
+## Cobertura (`--cobertura`)
+
+```
+# función	veces	primer_paso	dónde
+Abs	0	-1	src/level/ai_sight.c:90
+AddPrim	12	1	SDK 0x8001DD10
+```
+
+Todas las funciones de la tabla, con las llamadas totales y el primer paso (`-1`: no corrió). `dónde` es el
+archivo y la línea del decomp, o `SDK 0x...` para las del SDK.
+
+## Vectores por función (`--vectores LISTA`)
+
+`LISTA` es un archivo con un nombre de función por línea (`#` comenta). Para cada una se escribe `DIR/<función>.txt`
+con sus primeras `--vectores-max` llamadas (20 por omisión) **distintas**: dos llamadas son la misma si coinciden los
+argumentos y lo que señalan (hash FNV), así que no se repiten las de cada fotograma.
+
+```
+# Obj_Create src/level/objects.c:754 firma: p.Obj createFlags:s32 ctlSize:s32 ... objDef:p.ObjDef
+llamada 1 paso=0
+  desde Scene_Create
+  arg createFlags:s32=0
+  arg objDef:p.ObjDef=0
+  *objDef.<campo>=...
+  vuelve=ram:801693E0
+  despues *objDef.<campo>=...
+  mem g_HeapSerial (ram:80039D70): 196608 -> 262144
+  mem g.g_ObjectTable[0]: 0 -> ram:801693E0
+  mem obj[00010000].pos.x: 0 -> 1234
+```
+
+- La cabecera da el nombre, dónde está y la firma (`retorno arg:tipo ...`, códigos de `include/gen.h`: `v`, `s8`…`u64`,
+  `f32`, `p`, `p.Estructura`, `fp` puntero a función, `r.Estructura.tam` estructura por valor).
+- `llamada N paso=P`: el número de la llamada guardada y el paso.
+- `desde`: la función que llama (por la dirección de vuelta).
+- `arg`: cada argumento con su tipo; si es un puntero a una estructura conocida, detrás van sus campos antes de la
+  llamada (`*arg.campo=`).
+- `vuelve=`: el valor devuelto (`eax`, o `edx:eax` en 64 bits). `(no vuelve antes de acabar el programa)` si la
+  función no volvió.
+- `despues`: los campos de las estructuras de los argumentos que cambiaron.
+- `mem`: cada palabra de la RAM (2 MB) o del scratchpad que cambió durante la llamada (incluidas las llamadas que hizo),
+  con su nombre: objeto y campo, global, símbolo del decomp (`nombre+off`) o la dirección. Como mucho 300 líneas.
+
+Las funciones del SDK interpretadas llevan como argumentos `a0`-`a3` y como vuelta `v0`.
+
+## Accesos bajos (`--bajas`)
+
+```
+función	lecturas	escrituras	direcciones
+Obj_CalcHitPoints	180000	30000	0x0018-0x0044
+    eip 0x0045861F	0	10000	0x0020-0x0020
+```
+
+La memoria baja (por debajo de 0x10000) es en la consola la RAM del núcleo; en el nativo la atiende el manejador de
+excepciones (`src/mem.rs`) contra una copia que empieza a cero. Cada acceso se cuenta por instrucción x86 y se agrupa por
+la función del juego que la contiene (tabla de funciones del generador).
