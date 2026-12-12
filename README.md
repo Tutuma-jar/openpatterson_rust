@@ -217,7 +217,7 @@ más abajo).
 cargo run -p app --release -- --disco "<imagen>.cue"                # o OPENPATTERSON_DISC=<imagen>.cue
 cargo run -p app --release -- --disco "<imagen>.cue" --nivel 1_2
 cargo run -p app --release -- --background --exit-after 10 ...      # sin quitar el foco, sale a los 10 s
-cargo run -p app --release -- --background --disco "<imagen>.cue" --nivel 1_1     --vista "-7662,150,15418,0,-5" --animacion 10 --pasos 8 --captura salida.png
+cargo run -p app --release -- --background --disco "<imagen>.cue" --nivel 1_1     --vista "-7662,150,15418,0,-5" --pasos 8 --captura salida.png
 cargo run -p app --release -- --disco "<imagen>.cue" --grabar sesion.opgrab           # graba lo que se hace
 cargo run -p app --release -- --disco "<imagen>.cue" --reproducir sesion.opgrab --traza traza.txt
 ```
@@ -247,7 +247,7 @@ local (con CORS) en vez de pedirlo.
 | `pantalla` | arranca la shell en esa pantalla (`m_title`, `m_war`, `m_mission`, `m_brief`, `m_option`…); `m_pmeval` y `m_postmis`, tras ganar el 1_1 con unas estadísticas de ejemplo (para capturas) |
 | `disco` | escritorio: la imagen (`.cue`, `.bin` o `.iso`); navegador: una dirección de donde descargarla |
 | `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados); el jugador arranca ahí en modo vuelo |
-| `animacion` | número de la animación de pose con la que arrancan los personajes que la tienen |
+| `animacion` | en un nivel sin guiones, número de la animación de pose con la que arrancan los objetos con esqueleto, que la repiten (con guiones, los crean ellos y corren su programa) |
 | `semilla` | semilla del generador de la simulación (1 por defecto) |
 | `municion` | sin valor: empieza con todas las armas del nivel cargadas al máximo (el truco de munición del original; sin él, una partida nueva empieza sin balas y hay que recogerlas) |
 | `reproducir` | una grabación (`.opgrab`) que se reproduce en vez de leer la entrada, con su nivel, semilla, animación y vista; escritorio: su archivo; navegador: una dirección. Al acabar, el registro muestra la última línea de la traza y vuelve el control |
@@ -285,7 +285,7 @@ escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/sha
 | Retroceso | volver al punto de inicio |
 | N, B | nivel siguiente y anterior |
 | F | quitar o poner la niebla |
-| M | pasar los personajes a su siguiente animación |
+| M | en un nivel sin guiones, pasar los objetos con esqueleto a su siguiente animación |
 
 **Con un mando** (el primero conectado; en escritorio con `gilrs`, en el navegador con la Gamepad
 API), el esquema de control de serie del original, con los nombres del de PlayStation:

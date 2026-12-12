@@ -711,9 +711,27 @@ fn vida_nueva_al_morir() {
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
+    // Con guiones no hay entidades que repitan una animación: los objetos los crean los guiones.
+    assert!(m.entidades.iter().all(|(_, e)| e.anim.is_none()));
     for _ in 0..10 {
         m.paso(&esc, &[Comando::default()]);
     }
+    // Un punto de la escena cambiado por la orden 53 (`AnimCmd_SetScenePoint`), y ocupado.
+    assert!(!esc.puntos.is_empty());
+    if m.puntos.is_empty() {
+        m.puntos = esc
+            .puntos
+            .iter()
+            .map(|p| sim::enemigo::PuntoVivo {
+                var: p.var,
+                usuario: 0,
+            })
+            .collect();
+    }
+    m.puntos[0] = sim::enemigo::PuntoVivo {
+        var: 0x1234,
+        usuario: 7,
+    };
     m.jugadores[0].herir(i32::MAX);
     let mut pasos = 0;
     while !partida::toca_vida_nueva(&m) {
@@ -730,6 +748,15 @@ fn vida_nueva_al_morir() {
     assert_eq!(otra.jugadores[0].vida, otra.jugadores[0].vida_max);
     assert_eq!(otra.estadisticas, Default::default());
     assert!(!partida::toca_vida_nueva(&otra));
+    // El objeto escena sobrevive a `InitNewLife`: la variable del punto sigue; quien lo ocupaba se
+    // ha borrado.
+    assert_eq!(
+        otra.puntos[0],
+        sim::enemigo::PuntoVivo {
+            var: 0x1234,
+            usuario: 0,
+        }
+    );
 }
 
 /// Las pantallas de la shell se montan desde los guiones de `GLOBAL.RSC`, con los enlaces resueltos.

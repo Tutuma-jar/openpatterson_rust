@@ -15,10 +15,9 @@ use crate::nivel::{self, EYE_HEIGHT, Nivel};
 /// - un jugador por cada uno de `a.jugadores`, en su punto de inicio (el del jugador 0 si el suyo no
 ///   existe, y el centro del nivel si tampoco); el 0, en `a.vista` si la hay, y entonces en modo
 ///   vuelo, para que la cámara se quede donde se ha puesto;
-/// - una entidad por cada objeto con esqueleto y alguna animación con fotogramas, con la primera (o
-///   `a.animacion` si la tiene);
-/// - el mensaje 0 a las entidades con guion, que crean los soldados y los recogibles (sin guiones,
-///   todos al empezar);
+/// - el mensaje 0 a las entidades con guion, que crean los soldados, los objetos y los recogibles;
+/// - sin guiones, todos ellos al empezar, y una entidad por cada objeto con esqueleto, sin programa y
+///   con alguna animación con fotogramas, que repite la primera (o `a.animacion` si la tiene);
 /// - los colores animados de la escena.
 pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
     let esc = crate::escenario::escenario(nivel);
@@ -62,8 +61,20 @@ fn crear_seguido(nivel: &Nivel, esc: &Escenario, a: &Arranque, rand: Rand) -> Mu
             m.add_objeto(esc, k as u16);
         }
     }
-    for o in nivel.objetos() {
+    // El visor sin guiones: una entidad por cada objeto con esqueleto sin programa, que repite una
+    // animación (M, `--animacion`). Con guiones, los objetos los crean ellos y corren su programa.
+    let animados = if guiones { Vec::new() } else { nivel.objetos() };
+    for o in animados {
         if o.blanco.is_some() && esc.actor(o.def).is_some() {
+            continue;
+        }
+        // Los objetos del escenario con programa ya los ha creado `add_objeto`, y corren el suyo.
+        if o.del_escenario
+            && esc
+                .objetos
+                .iter()
+                .any(|d| usize::from(d.entidad) == o.entidad && d.programas.is_some())
+        {
             continue;
         }
         let Some(def) = nivel.bsd.obj_def(o.def) else {
@@ -259,8 +270,23 @@ pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -
     m.paso = antes.paso;
     // El objeto escena sobrevive a `InitNewLife`: los colores animados siguen su fase…
     m.colores.clone_from(&antes.colores);
-    // Y la distancia de la niebla que haya puesto un guion (`g_pScene->fogDist`).
+    // La distancia de la niebla que haya puesto un guion (`g_pScene->fogDist`)…
     m.guiones.niebla = antes.guiones.niebla;
+    // Y la variable de los puntos de la escena que haya cambiado la orden 53
+    // (`AnimCmd_SetScenePoint`: `scene->points[i].scriptVar`). Quien los ocupaba (`hUser`) era un
+    // soldado o un perro, que la vida nueva borra: su handle queda viejo y el punto, libre. Si
+    // ninguna variable ha cambiado, la lista queda vacía, como en un mundo nuevo.
+    let puntos: Vec<_> = antes
+        .puntos
+        .iter()
+        .map(|p| sim::enemigo::PuntoVivo {
+            var: p.var,
+            usuario: 0,
+        })
+        .collect();
+    if puntos.iter().zip(&esc.puntos).any(|(p, f)| p.var != f.var) {
+        m.puntos = puntos;
+    }
     // `Decals_Reset` borra las marcas pero no `g_LastDecalPos`.
     m.marcas.ultima = antes.marcas.ultima;
     m

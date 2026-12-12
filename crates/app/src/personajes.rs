@@ -323,6 +323,15 @@ fn pose_de(mundo: &Mundo, h: Handle) -> Option<(Pose, (i32, i32))> {
     if let Some(en) = mundo.enemigo(h) {
         return Some((en.anim.pose, (en.anim.semitransparente, en.anim.alfa)));
     }
+    // Un objeto del escenario con esqueleto, con la pose de su programa.
+    if let Some(a) = mundo
+        .objetos
+        .iter()
+        .find(|o| o.entidad == h)
+        .and_then(|o| o.anim.as_ref())
+    {
+        return Some((a.pose, (a.semitransparente, a.alfa)));
+    }
     let anim = mundo.entidades.get(h)?.anim.as_ref()?;
     let pose = Pose {
         anim: anim.numero() as i16,
@@ -398,7 +407,8 @@ impl Personajes {
         esc: &sim::escenario::Escenario,
         mundo: &Mundo,
     ) {
-        // Los soldados y perros aparecen cuando los crean los guiones y se van cuando los borran.
+        // Los soldados, los perros y los objetos con esqueleto aparecen cuando los crean los guiones y
+        // se van cuando los borran.
         self.list.retain(|a| {
             let sigue = a.cuerpo.is_none() || mundo.entidades.get(a.entidad).is_some();
             if !sigue {
@@ -416,6 +426,30 @@ impl Personajes {
             else {
                 continue;
             };
+            if !self.add(gpu, bsd, def, h, None, (p.anim as u16, p.fotograma as u16)) {
+                self.sin_malla.push(h);
+            }
+        }
+        // Los objetos del escenario con esqueleto, cuando los crean sus guiones (`Entity_Spawn`), con
+        // la pose de su programa; se van cuando se borran.
+        for o in &mundo.objetos {
+            let h = o.entidad;
+            if self.list.iter().any(|a| a.entidad == h) || self.sin_malla.contains(&h) {
+                continue;
+            }
+            let (Some(p), Some(def)) = (
+                o.anim.as_ref().map(|a| a.pose),
+                mundo
+                    .entidades
+                    .get(h)
+                    .and_then(|e| e.modelo)
+                    .and_then(|id| bsd.obj_def(id)),
+            ) else {
+                continue;
+            };
+            if !game::nivel::tiene_esqueleto(def) || p.anim < 0 || p.fotograma < 0 {
+                continue;
+            }
             if !self.add(gpu, bsd, def, h, None, (p.anim as u16, p.fotograma as u16)) {
                 self.sin_malla.push(h);
             }
