@@ -1938,6 +1938,67 @@ fn vec_angles_to() {
     eprintln!("Vec_AnglesTo: {n} llamadas iguales");
 }
 
+/// `Vec_AnglesTo` con entradas al azar: las 20000 llamadas al C del nativo de `nativo_level --semilla 7
+/// --angulos-prueba 20000:…` (`vectores_t2\azar\Vec_AnglesTo.txt`). La mitad son puntos en 16.16 del rango
+/// del juego, con [`sim::proyectil::angulos_hacia`]. La otra mitad son puntos enteros en todo el rango de
+/// 16 bits, con [`sim::arma_fija::angulos`], la de `Projectile_AimAngles` y `V2_StartDive`: el C resta en
+/// 16.16 de 32 bits y desplaza, así que la diferencia da la vuelta en 16 bits. Ninguna grabación pasa de
+/// 0x8000 (la mayor, 3320 en `level2p_12_1`); el picado del V2, que sí podría, no se da en ninguna.
+#[test]
+fn vec_angles_to_al_azar() {
+    let Some(raiz) = std::env::var_os("ORACULO_VECTORES") else {
+        eprintln!("prueba saltada: falta ORACULO_VECTORES");
+        return;
+    };
+    // La tabla de `ratan2` del disco (sin ella, la arcotangente puede diferir en una unidad).
+    if disco().is_none() {
+        return;
+    }
+    let ruta = Path::new(&raiz).join("azar").join("Vec_AnglesTo.txt");
+    let Ok(texto) = std::fs::read_to_string(&ruta) else {
+        eprintln!("prueba saltada: no hay {}", ruta.display());
+        return;
+    };
+    let (mut n, mut enteros, mut vuelta) = (0, 0, 0);
+    for (k, linea) in texto.lines().enumerate() {
+        let v: Vec<i32> = linea
+            .split_whitespace()
+            .skip(1)
+            .map(|x| x.parse().unwrap())
+            .collect();
+        assert_eq!(v[6], 0, "línea {}: height", k + 1);
+        let nativo = (v[7], v[8]);
+        let fx = |i: usize| Vec3Fx::new(Fx(v[i]), Fx(v[i + 1]), Fx(v[i + 2]));
+        let (a, b) = (fx(0), fx(3));
+        let (g, c) = sim::proyectil::angulos_hacia(a, b);
+        assert_eq!(
+            (c << 16, g << 16),
+            nativo,
+            "línea {}: Vec_AnglesTo({a:?}, {b:?})",
+            k + 1
+        );
+        if v[..6].iter().all(|x| x & 0xFFFF == 0) {
+            let u = |i: usize| [v[i] >> 16, v[i + 1] >> 16, v[i + 2] >> 16];
+            let (desde, hasta) = (u(0), u(3));
+            let (g, c) = sim::arma_fija::angulos(desde, hasta);
+            assert_eq!(
+                (c << 16, g << 16),
+                nativo,
+                "línea {}: arma_fija::angulos({desde:?}, {hasta:?})",
+                k + 1
+            );
+            enteros += 1;
+            vuelta += usize::from((0..3).any(|i| (hasta[i] - desde[i]).abs() >= 0x8000));
+        }
+        n += 1;
+    }
+    eprintln!(
+        "Vec_AnglesTo al azar: {n} iguales; {enteros} con puntos enteros, {vuelta} con una diferencia de \
+         0x8000 o más"
+    );
+    assert!(vuelta > 0);
+}
+
 /// `Projectile_AimAngles`: hacia el blanco desde `from`, o de `rear` a `tip` sin blanco
 /// ([`sim::arma_fija::angulos`], el de los soldados y la ametralladora fija). `from` es la boca en
 /// unidades (`tip << 16`): se comprueba que no lleva fracción.
@@ -2708,13 +2769,13 @@ fn mira_del_jugador() {
 
 /// Qué objetos del escenario ve la mira ([`sim::proyectil::se_apunta`]) frente a los del nativo: cada tipo,
 /// banderas (`flags`, `flags2`) de objeto del escenario (0x1770-0x177F) que sale en las trazas del nativo
-/// (`<corrida>/mira/objetos.txt`, de `oraculo_moh\t2b\copiar_objetos.py`). `Player_UpdateAim` lo mira si
-/// es `OBJ_PROP | OBJ_FIXED_GUN` sin `OBJ2_NO_TOUCH | OBJ2_BULLET | OBJ2_NO_AIM`; el port, si
-/// `se_apunta(tipo)`. Las dos cosas deben coincidir, en los dos sentidos.
+/// (`<corrida>/mira/objetos.txt`, de `oraculo_moh\t2b\copiar_objetos.py`). `Player_UpdateAim`
+/// (player.c:2081-2083) mira todo objeto sin `OBJ2_NO_TOUCH | OBJ2_BULLET | OBJ2_NO_AIM`; el port, si
+/// `se_apunta(tipo)`. Las dos cosas deben coincidir, en los dos sentidos. Además, los que se miran deben ser
+/// `OBJ_PROP` (cajas con planos, `Obj_TraceLine`), que es como el port los mira.
 #[test]
 fn objetos_que_ve_la_mira() {
     const OBJ_PROP: i64 = 0x400;
-    const OBJ_FIXED_GUN: i64 = 0x1_0000;
     const NO_MIRA: i64 = 0x2 | 0x4 | 0x200;
     let Some(raiz) = std::env::var_os("ORACULO_VECTORES") else {
         eprintln!("prueba saltada: falta ORACULO_VECTORES");
@@ -2728,7 +2789,12 @@ fn objetos_que_ve_la_mira() {
         for l in texto.lines().filter(|l| !l.starts_with('#')) {
             let v: Vec<i64> = l.split(' ').map(|x| x.parse().unwrap()).collect();
             let (tipo, flags, flags2) = (v[0], v[1], v[2]);
-            let mira = flags & (OBJ_PROP | OBJ_FIXED_GUN) != 0 && flags2 & NO_MIRA == 0;
+            let mira = flags2 & NO_MIRA == 0;
+            assert!(
+                !mira || flags & OBJ_PROP != 0,
+                "{:?}: tipo {tipo:#x} se mira sin OBJ_PROP (flags {flags:#x})",
+                e.file_name()
+            );
             assert_eq!(
                 sim::proyectil::se_apunta(tipo as i32),
                 mira,
@@ -2745,46 +2811,69 @@ fn objetos_que_ve_la_mira() {
     eprintln!("objetos que ve la mira: {tipos:x?}");
 }
 
-/// La esfera del otro jugador en la mira de dos jugadores: el port reproduce `level2p_12_1` y, en cada paso
-/// en que la mira del nativo pregunta por un jugador (`Obj_TraceSphere` desde `Player_UpdateAim`), el
-/// candidato de ese jugador en [`sim::Mundo::candidatos_mira`] lleva el `boundRadius` del nativo: 200, o
-/// lo que ponga su programa del arma (`QRY_BOUND_RADIUS`, anim_cmd.c:699-700). El jugador se empareja por
-/// la posición más cercana.
+/// La esfera del otro jugador en la mira de dos jugadores. El port reproduce cada grabación de dos
+/// jugadores que tiene vectores de la mira: `level2p_12_1` (`2p_12_1`) y la misma con los mandos de los dos
+/// jugadores cambiados (`2p_12_1_cambiada`, ver el `LEEME.md` de los vectores), para que también cambie el
+/// radio del jugador 1. En cada paso en que la mira del nativo pregunta por un jugador (`Obj_TraceSphere`
+/// desde `Player_UpdateAim`), el candidato de ese jugador en [`sim::Mundo::candidatos_mira`] debe llevar el
+/// `boundRadius` del nativo: 200, o lo que ponga su programa del arma (`QRY_BOUND_RADIUS`,
+/// anim_cmd.c:699-700).
+///
+/// Se compara lo que usa la mira del port en el juego: `Mundo::paso` guarda las esferas de los jugadores al
+/// empezar el paso (`Mundo::esferas_jugadores`) y llama a la mira (`mirar_enemigos` y `disparos`) cuando ya
+/// han corrido los programas de las armas de los dos, que son lo único que cambia `radio_limites`. Así que
+/// aquí se guardan las esferas antes de `mundo.paso` y se llama a `candidatos_mira` con ellas después. En
+/// el original el jugador 1 va antes que el 0 en `g_pObjectList`: el 1 ve el radio del 0 de antes de su
+/// paso y el 0 ve el del 1 de después. Se cuentan los dos sentidos. El jugador mirado se empareja por la
+/// posición más cercana.
 #[test]
 fn radio_del_otro_jugador_en_la_mira() {
     const OBJ_PLAYER: i64 = 0x1;
     let esferas = vectores_mira("Obj_TraceSphere");
-    let Some(v) = esferas.get("2p_12_1") else {
-        eprintln!("prueba saltada: no hay vectores de la mira de 2p_12_1");
-        return;
-    };
     let Some(mut disco) = disco() else { return };
-    let ruta =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo/level2p_12_1.opgrab");
-    let g = sim::Grabacion::from_bytes(&std::fs::read(&ruta).unwrap()).unwrap();
-    // Las esferas de jugador que mira el nativo, por paso: posición y radio.
-    let mut por_paso: BTreeMap<u32, Vec<(Vec3Fx, i64)>> = BTreeMap::new();
-    for l in &v.llamadas {
-        if l.desde.as_deref() == Some("Player_UpdateAim")
-            && campo(l, "obj.flags", false) & OBJ_PLAYER != 0
-        {
-            por_paso.entry(l.paso).or_default().push((
-                campo_fx(l, "obj.pos", false),
-                campo(l, "obj.boundRadius", false),
-            ));
+    let mut corridas = 0;
+    // Por sentido (el 1 mira al 0, el 0 mira al 1): iguales y cuántas de ellas en un paso en que el radio
+    // del mirado cambia en el port.
+    let mut cuenta = [[0usize; 2]; 2];
+    for (corrida, grabacion) in [
+        ("2p_12_1", None),
+        ("2p_12_1_cambiada", Some("level2p_12_1_cambiada.opgrab")),
+    ] {
+        let Some(v) = esferas.get(corrida) else {
+            eprintln!("{corrida}: no hay vectores de la mira");
+            continue;
+        };
+        let ruta = match grabacion {
+            None => Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../grabaciones/oraculo/level2p_12_1.opgrab"),
+            Some(f) => {
+                let raiz = std::env::var_os("ORACULO_VECTORES").unwrap();
+                Path::new(&raiz).join(corrida).join(f)
+            }
+        };
+        let g = sim::Grabacion::from_bytes(&std::fs::read(&ruta).unwrap()).unwrap();
+        // Las esferas de jugador que mira el nativo, por paso: posición y radio.
+        let mut por_paso: BTreeMap<u32, Vec<(Vec3Fx, i64)>> = BTreeMap::new();
+        for l in &v.llamadas {
+            if l.desde.as_deref() == Some("Player_UpdateAim")
+                && campo(l, "obj.flags", false) & OBJ_PLAYER != 0
+            {
+                por_paso.entry(l.paso).or_default().push((
+                    campo_fx(l, "obj.pos", false),
+                    campo(l, "obj.boundRadius", false),
+                ));
+            }
         }
-    }
-    let o = &g.arranque.partida;
-    let mut nivel =
-        game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes).unwrap();
-    let mut mundo = game::partida::crear(&nivel, &g.arranque);
-    let mut esc = game::escenario::escenario(&nivel);
-    let (mut n, mut grandes) = (0, 0);
-    for (i, c) in g.comandos.iter().enumerate() {
-        // El paso `i + 1` del nativo: su mira corre dentro del paso, antes de que el programa del arma de
-        // ese paso cambie el radio, así que se compara con el estado del port antes de dar el paso.
-        if let Some(es) = por_paso.get(&(i as u32 + 1)) {
-            for &(pos, radio) in es {
+        let o = &g.arranque.partida;
+        let mut nivel =
+            game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes).unwrap();
+        let mut mundo = game::partida::crear(&nivel, &g.arranque);
+        let mut esc = game::escenario::escenario(&nivel);
+        for (i, c) in g.comandos.iter().enumerate() {
+            let antes = mundo.esferas_jugadores();
+            mundo.paso(&esc, c);
+            // El paso `i + 1` del nativo.
+            for &(pos, radio) in por_paso.get(&(i as u32 + 1)).into_iter().flatten() {
                 let cerca = |k: usize| {
                     let e = mundo.entidades.get(mundo.jugadores[k].entidad).unwrap();
                     let d = |a: Fx, b: Fx| (i64::from(a.0 >> 16) - i64::from(b.0 >> 16)).abs();
@@ -2794,29 +2883,45 @@ fn radio_del_otro_jugador_en_la_mira() {
                     .min_by_key(|&k| cerca(k))
                     .unwrap();
                 let otro = 1 - k;
-                let e = mundo.entidades.get(mundo.jugadores[k].entidad).unwrap().pos;
+                let ahora = mundo.esferas_jugadores()[k].unwrap();
+                let s = if k < otro { antes[k].unwrap() } else { ahora };
                 let cand = mundo
-                    .candidatos_mira(&esc, otro)
+                    .candidatos_mira(&esc, otro, &antes)
                     .into_iter()
-                    .find(|c| c.pos == e)
+                    .find(|c| c.caja.is_none() && c.pos == s.pos)
                     .unwrap_or_else(|| {
-                        panic!("paso {}: el jugador {k} no es candidato de la mira", i + 1)
+                        panic!(
+                            "{corrida} paso {}: el jugador {k} no es candidato de la mira",
+                            i + 1
+                        )
                     });
                 assert_eq!(
                     i64::from(cand.radio),
                     radio,
-                    "paso {}: boundRadius del jugador {k} en la mira del jugador {otro}",
-                    i + 1
+                    "{corrida} paso {}: boundRadius del jugador {k} en la mira del jugador {otro} \
+                     (antes de su paso {}, después {})",
+                    i + 1,
+                    antes[k].unwrap().radio,
+                    ahora.radio
                 );
-                n += 1;
-                grandes += usize::from(radio != 200);
+                cuenta[k][0] += 1;
+                cuenta[k][1] += usize::from(antes[k].unwrap().radio != ahora.radio);
             }
+            game::partida::seguir(&mut disco, &g.arranque, &mut nivel, &mut esc, &mut mundo)
+                .unwrap();
         }
-        mundo.paso(&esc, c);
-        game::partida::seguir(&mut disco, &g.arranque, &mut nivel, &mut esc, &mut mundo).unwrap();
+        corridas += 1;
     }
-    eprintln!("radio del otro jugador en la mira: {n} iguales ({grandes} distintos de 200)");
-    assert!(grandes > 0);
+    if corridas == 0 {
+        eprintln!("prueba saltada: no hay vectores de la mira de dos jugadores");
+        return;
+    }
+    eprintln!(
+        "radio del otro jugador en la mira: el 1 mira al 0 {} iguales ({} en pasos en que cambia), \
+         el 0 mira al 1 {} iguales ({} en pasos en que cambia)",
+        cuenta[0][0], cuenta[0][1], cuenta[1][0], cuenta[1][1]
+    );
+    assert!(cuenta[0][1] > 0);
 }
 
 #[test]
