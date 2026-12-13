@@ -1,7 +1,5 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
 primera diferencia: paso 1 jugador.obj.health: nativo 2097152 port 8388608
-  g.g_LevelMelee: desde el paso 1553 (247 pasos): paso 1553 g.g_LevelMelee: nativo 0 port 1
-  g.g_LevelShots: desde el paso 64 (1736 pasos): paso 64 g.g_LevelShots: nativo 0 port 1
   jugador.ctl.crossY: desde el paso 282 (28 pasos): paso 282 jugador.ctl.crossY: nativo 71 port 69
   jugador.obj.floorY: desde el paso 69 (1505 pasos): paso 69 jugador.obj.floorY: nativo 10354688 port 10420224
   jugador.obj.health: desde el paso 1 (1798 pasos): paso 1 jugador.obj.health: nativo 2097152 port 8388608

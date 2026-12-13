@@ -387,6 +387,12 @@ impl Mundo {
                 c.temblar(t);
             }
         }
+        // LEVEL2P no cuenta las estadísticas del nivel: `ResetLevelStats` las pone a cero y nada las
+        // suma (su `Player_CountMelee` no toca `g_LevelMelee`, su `Player_AddKills` lleva solo las bajas
+        // de cada jugador y `Obj_Hurt` no llama a `Player_CountHitTaken`).
+        if self.jugadores.len() > 1 {
+            self.estadisticas = crate::estadisticas::Estadisticas::default();
+        }
     }
 
     /// La pasada de choques después de mover a todos (`Obj_CollideAll`): cada jugador con los que le

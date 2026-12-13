@@ -315,28 +315,69 @@ fn inl_to_sv() {
 /// `PlayerCtl` del nativo en todos los pasos. Necesita `OPENPATTERSON_DISC`.
 #[test]
 fn mira_level2p() {
+    let Some(inf) = frente_al_nativo("apuntar_level2p_12_1") else {
+        return;
+    };
+    let mira = campos(&inf, "jugador.ctl.");
+    assert!(inf.pasos > 1700, "{} pasos", inf.pasos);
+    assert!(
+        mira.is_empty(),
+        "{}",
+        mira.join(
+            "
+"
+        )
+    );
+    eprintln!("mira_level2p: {} pasos con la mira igual", inf.pasos);
+}
+
+/// En LEVEL2P las estadísticas del nivel (`g_LevelShots`, `g_LevelMelee`, `g_LevelKills`, `g_LevelHitsTaken`…) se
+/// quedan en 0: `Player_CountMelee` no suma `g_LevelMelee`, `Player_AddKills` solo lleva las bajas de cada jugador
+/// y `Obj_Hurt` no llama a `Player_CountHitTaken`. En `level2p_12_1` y `apuntar_level2p_12_1` el jugador dispara
+/// y golpea, y ninguna cambia. Necesita `OPENPATTERSON_DISC`.
+#[test]
+fn estadisticas_level2p() {
+    for nombre in ["level2p_12_1", "apuntar_level2p_12_1"] {
+        let Some(inf) = frente_al_nativo(nombre) else {
+            return;
+        };
+        let g = campos(&inf, "g.g_Level");
+        assert!(
+            g.is_empty(),
+            "{nombre}: {}",
+            g.join(
+                "
+"
+            )
+        );
+    }
+}
+
+/// La comparación del port con el nativo en la grabación `nombre` de `grabaciones/oraculo` (como `replay oraculo`),
+/// si hay `OPENPATTERSON_DISC`.
+fn frente_al_nativo(nombre: &str) -> Option<oraculo::comparar::Informe> {
     let Some(imagen) = std::env::var_os("OPENPATTERSON_DISC") else {
         eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
-        return;
+        return None;
     };
     let carpeta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo");
     let g = sim::Grabacion::from_bytes(
-        &std::fs::read(carpeta.join("apuntar_level2p_12_1.opgrab")).unwrap(),
+        &std::fs::read(carpeta.join(format!("{nombre}.opgrab"))).unwrap(),
     )
     .unwrap();
-    let nativo = std::fs::read_to_string(carpeta.join("apuntar_level2p_12_1.nativo")).unwrap();
+    let nativo = std::fs::read_to_string(carpeta.join(format!("{nombre}.nativo"))).unwrap();
     let mut disco = disc::open_path(std::path::Path::new(&imagen)).unwrap();
     let port = oraculo::correr::port(&mut disco, &g).unwrap();
-    let inf = oraculo::comparar::comparar(&nativo, &port).unwrap();
-    let mira: Vec<_> = inf
-        .por_campo
+    Some(oraculo::comparar::comparar(&nativo, &port).unwrap())
+}
+
+/// Los campos que empiezan por `prefijo` que difieren en algún paso, con su primera diferencia.
+fn campos(inf: &oraculo::comparar::Informe, prefijo: &str) -> Vec<String> {
+    inf.por_campo
         .iter()
-        .filter(|(k, _)| k.starts_with("jugador.ctl."))
+        .filter(|(k, _)| k.starts_with(prefijo))
         .map(|(k, (d, n))| format!("{k}: {d} ({n} pasos)"))
-        .collect();
-    assert!(inf.pasos > 1700, "{} pasos", inf.pasos);
-    assert!(mira.is_empty(), "{}", mira.join("\n"));
-    eprintln!("mira_level2p: {} pasos con la mira igual", inf.pasos);
+        .collect()
 }
 
 /// `Player_Stand` (`player.c:47-90`): las 99 llamadas del nativo son de `Player_Reset` y `PlayerApplyOptions`,
