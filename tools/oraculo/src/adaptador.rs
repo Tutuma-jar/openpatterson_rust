@@ -8,6 +8,7 @@
 //! ([`crate::volcado`]):
 //!
 //! - [`ObjJugador`]: el `Obj` del jugador ↔ el jugador 0 de un [`Mundo`] y su entidad;
+//! - [`CtlJugador`]: el `PlayerCtl` del jugador de LEVEL ↔ el jugador 0 (vista, mira, zum, munición);
 //! - [`ObjEnemigo`]: el `Obj` de un soldado o un perro ↔ un [`Enemigo`].
 //!
 //! Las tandas añaden campos a estas tablas y adaptadores nuevos (`PlayerCtl`, `EnemyCtl`, guiones…)
@@ -95,7 +96,10 @@ impl Adaptador for ObjJugador {
     }
 }
 
-static JUGADOR: [Campo<Mundo>; 15] = [
+/// Sin `rot.y`: la del `Obj` del jugador es la de su cuerpo y su arma, que `Player_UpdateAim` hace girar hacia
+/// lo que apunta (`obj->spin`); el port no la lleva (divergencia «El cuerpo del jugador no gira hacia la mira»).
+/// La guiñada de la vista es `PlayerCtl.yaw` ([`CtlJugador`]).
+static JUGADOR: [Campo<Mundo>; 14] = [
     Campo {
         nombre: "pos.x",
         leer: |m| ent(m).pos.x.0.into(),
@@ -110,11 +114,6 @@ static JUGADOR: [Campo<Mundo>; 15] = [
         nombre: "pos.z",
         leer: |m| ent(m).pos.z.0.into(),
         poner: |m, v| ent_mut(m).pos.z = Fx(i(v)),
-    },
-    Campo {
-        nombre: "rot.y",
-        leer: |m| ent(m).rot[1].0.into(),
-        poner: |m, v| ent_mut(m).rot[1].0 = i(v),
     },
     Campo {
         nombre: "health",
@@ -170,6 +169,102 @@ static JUGADOR: [Campo<Mundo>; 15] = [
         nombre: "onGround",
         leer: |m| i64::from(m.jugadores[0].en_suelo),
         poner: |m, v| m.jugadores[0].en_suelo = v != 0,
+    },
+];
+
+/// El `PlayerCtl` del jugador de LEVEL (`level.h`) en el jugador 0 de un [`Mundo`]: los campos cuyo
+/// equivalente está claro. El de LEVEL2P es otra estructura: con dos jugadores no se vuelca.
+pub struct CtlJugador;
+
+impl Adaptador for CtlJugador {
+    type Port = Mundo;
+    const ESTRUCTURA: &'static str = "PlayerCtl";
+
+    fn campos() -> &'static [Campo<Mundo>] {
+        &CTL_JUGADOR
+    }
+}
+
+/// La munición de reserva (`ammo`) o del cargador (`clip`) de la ranura `k`; 0 en las ranuras que el
+/// nivel no usa (las trazas del nativo las tienen a 0).
+fn ranura(v: &[i16], k: usize) -> i64 {
+    v.get(k).map_or(0, |&x| x.into())
+}
+
+macro_rules! municion {
+    ($nombre:literal, $campo:ident, $k:literal) => {
+        Campo {
+            nombre: $nombre,
+            leer: |m| ranura(&m.jugadores[0].armas.$campo, $k),
+            poner: |m, v| {
+                if let Some(x) = m.jugadores[0].armas.$campo.get_mut($k) {
+                    *x = v as i16;
+                }
+            },
+        }
+    };
+}
+
+static CTL_JUGADOR: [Campo<Mundo>; 18] = [
+    // El C acumula la guiñada en un `s32` sin dar la vuelta; el port la tiene en una vuelta ([`sim::fijo::Angulo`]):
+    // el comparador las compara módulo una vuelta ([`crate::comparar::angulo`]).
+    Campo {
+        nombre: "yaw",
+        leer: |m| ent(m).rot[1].0.into(),
+        poner: |m, v| ent_mut(m).rot[1].0 = i(v),
+    },
+    Campo {
+        nombre: "pitch",
+        leer: |m| m.jugadores[0].cabeceo.0.into(),
+        poner: |m, v| m.jugadores[0].cabeceo.0 = i(v),
+    },
+    Campo {
+        nombre: "crossX",
+        leer: |m| m.jugadores[0].cruz[0].into(),
+        poner: |m, v| m.jugadores[0].cruz[0] = i(v),
+    },
+    Campo {
+        nombre: "crossY",
+        leer: |m| m.jugadores[0].cruz[1].into(),
+        poner: |m, v| m.jugadores[0].cruz[1] = i(v),
+    },
+    Campo {
+        nombre: "crossRangeX",
+        leer: |_| sim::jugador::RANGO_MIRA[0].into(),
+        poner: |_, _| {},
+    },
+    Campo {
+        nombre: "crossRangeY",
+        leer: |_| sim::jugador::RANGO_MIRA[1].into(),
+        poner: |_, _| {},
+    },
+    Campo {
+        nombre: "zoom",
+        leer: |m| m.jugadores[0].armas.zoom.into(),
+        poner: |m, v| m.jugadores[0].armas.zoom = i(v),
+    },
+    Campo {
+        nombre: "slot",
+        leer: |m| m.jugadores[0].armas.ranura.into(),
+        poner: |m, v| m.jugadores[0].armas.ranura = v as u8,
+    },
+    municion!("ammo[0]", municion, 0),
+    municion!("ammo[1]", municion, 1),
+    municion!("ammo[2]", municion, 2),
+    municion!("ammo[3]", municion, 3),
+    municion!("clip[0]", cargador, 0),
+    municion!("clip[1]", cargador, 1),
+    municion!("clip[2]", cargador, 2),
+    municion!("clip[3]", cargador, 3),
+    Campo {
+        nombre: "knockFrames",
+        leer: |m| m.jugadores[0].empuje_pasos.into(),
+        poner: |m, v| m.jugadores[0].empuje_pasos = v as u8,
+    },
+    Campo {
+        nombre: "lastHitBy",
+        leer: |m| m.jugadores[0].causa.into(),
+        poner: |m, v| m.jugadores[0].causa = i(v),
     },
 ];
 

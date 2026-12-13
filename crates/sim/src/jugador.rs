@@ -817,7 +817,7 @@ impl Jugador {
 
     /// `PlayerScale`: con la mira telescópica, a la octava parte; con la mira móvil, `PlayerScaleAim`;
     /// si no, el freno.
-    fn escala(&self, m: u8, v: i32) -> i32 {
+    pub fn escala(&self, m: u8, v: i32) -> i32 {
         if self.armas.mira {
             v >> 3
         } else if m < modo::APUNTAR_PRECISION {

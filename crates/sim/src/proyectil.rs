@@ -638,7 +638,7 @@ pub(crate) fn angulos_mira(j: &Jugador, e: &crate::entidad::Entidad) -> (i32, i3
 }
 
 /// `inl_DistVec`: el eje mayor más un cuarto de los otros dos.
-fn distancia_aprox(v: [i32; 3]) -> i32 {
+pub fn distancia_aprox(v: [i32; 3]) -> i32 {
     let mut a = v.map(i32::wrapping_abs);
     a.sort_unstable();
     a[2] + ((a[0] + a[1]) >> 2)
@@ -764,7 +764,7 @@ pub fn angulos_hacia(desde: Vec3Fx, hasta: Vec3Fx) -> (i32, i32) {
 }
 
 /// Distancia en planta aproximada (`Obj_DistXZ`): |dx| + |dz| − mín/2.
-fn distancia_xz(a: [i32; 3], b: [i32; 3]) -> i32 {
+pub fn distancia_xz(a: [i32; 3], b: [i32; 3]) -> i32 {
     let (dx, dz) = ((b[0] - a[0]).abs(), (b[2] - a[2]).abs());
     dx + dz - (dx.min(dz) >> 1)
 }

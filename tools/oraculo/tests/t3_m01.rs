@@ -1,0 +1,200 @@
+//! Tanda T3 (M01): el jugador, sus armas y el mando (`player.c`, `control.c`, `pad.c`, `builtin.c` y la parte del
+//! jugador de `projectile.c`) del port frente a los vectores del nativo del decomp (`tools/nativo --vectores`).
+//!
+//! Los vectores no están en el repo: se leen de `ORACULO_VECTORES` (la carpeta `oraculo_moh\vectores_t3`, una
+//! subcarpeta por nivel con los `<función>.txt`; su `LEEME.md` dice cómo se hacen). Sin la variable, o sin la
+//! función en ninguna corrida, la prueba se salta con un aviso.
+//!
+//! Lo que el jugador hace paso a paso (la vista, la mira, el zum, la munición, el empujón y la causa del último
+//! daño: el adaptador `CtlJugador`) se compara además en `replay oraculo` con las trazas de `grabaciones/oraculo`,
+//! entre ellas `apuntar_1_1`, la de 1_1 con el jugador apuntando.
+
+use std::path::PathBuf;
+
+use oraculo::vectores::{Llamada, Valor, Vectores};
+use sim::entidad::Handle;
+use sim::jugador::{Inicio, Jugador, bajo_mira};
+
+/// Las corridas con vectores de `nombre` (el archivo `nombre.txt`), por nombre de la carpeta (el nivel).
+fn vectores(nombre: &str) -> Vec<(String, Vectores)> {
+    let Some(raiz) = std::env::var_os("ORACULO_VECTORES") else {
+        eprintln!("prueba saltada: falta ORACULO_VECTORES");
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&raiz)
+        .map(|r| r.filter_map(|e| Some(e.ok()?.path())).collect())
+        .unwrap_or_default();
+    dirs.sort();
+    for d in dirs {
+        for sub in [d.join("vectores"), d.clone()] {
+            if sub.join(format!("{nombre}.txt")).is_file() {
+                let v = Vectores::de_carpeta(&sub, nombre).unwrap();
+                out.push((d.file_name().unwrap().to_string_lossy().into_owned(), v));
+                break;
+            }
+        }
+    }
+    if out.is_empty() {
+        eprintln!("prueba saltada: no hay vectores de {nombre}");
+    }
+    out
+}
+
+/// El argumento `nombre` como entero de 32 bits.
+fn arg(l: &Llamada, nombre: &str) -> i32 {
+    l.arg(nombre)
+        .and_then(|a| a.valor.numero())
+        .unwrap_or_else(|| panic!("llamada {}: sin el argumento {nombre}", l.n)) as i32
+}
+
+/// La vuelta como entero de 32 bits.
+fn vuelve(l: &Llamada) -> i32 {
+    l.vuelve
+        .as_ref()
+        .and_then(Valor::numero)
+        .unwrap_or_else(|| panic!("llamada {}: sin vuelta", l.n)) as i32
+}
+
+/// Los bytes a los que apunta el argumento `a`, antes o después (si no cambiaron, los de antes).
+fn bytes<'a>(l: &'a Llamada, a: &str, despues: bool) -> &'a [u8] {
+    let antes = l
+        .bytes
+        .get(a)
+        .unwrap_or_else(|| panic!("llamada {}: sin los bytes de {a}", l.n));
+    if despues {
+        l.bytes_despues.get(a).unwrap_or(antes)
+    } else {
+        antes
+    }
+}
+
+fn s32(b: &[u8], o: usize) -> i32 {
+    i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+
+/// Un campo numérico de un argumento estructura (`ctl.flags`), antes o después.
+fn campo(l: &Llamada, nombre: &str, despues: bool) -> i64 {
+    let (a, resto) = nombre.split_once('.').unwrap();
+    let c = if despues {
+        l.campos_despues(a)
+    } else {
+        l.campos_antes(a)
+    };
+    c.get(resto)
+        .unwrap_or_else(|e| panic!("llamada {}: {e} ({nombre})", l.n))
+}
+
+/// Lo que dejó la llamada en la palabra `nombre` de la RAM (`mem nombre: a -> b`), si cambió.
+#[allow(dead_code)]
+fn mem(l: &Llamada, nombre: &str) -> Option<i64> {
+    l.mem
+        .iter()
+        .find(|m| m.nombre == nombre)
+        .and_then(|m| m.despues.numero())
+}
+
+fn jugador() -> Jugador {
+    Jugador::new(
+        Handle {
+            indice: 0,
+            generacion: 0,
+        },
+        Inicio::default(),
+    )
+}
+
+/// Cuenta las llamadas comparadas y falla si no hubo ninguna con vectores.
+fn hechas(nombre: &str, n: usize, hay: bool) {
+    eprintln!("{nombre}: {n} llamadas comparadas");
+    if hay {
+        assert!(n > 0, "{nombre}: ninguna llamada comparada");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Giro.
+
+/// `PlayerScale` (`player.c:2323`): el giro rebajado por la mira telescópica (`PL_SCOPE_MASK`), la mira móvil
+/// (`PlayerScaleAim` en los modos 0 y 1, con `PL_SLOW_AIM`) o el enemigo bajo la mira (`PL_ON_ENEMY`, más con
+/// `PL_ENEMY_FAR`), con `Jugador::escala`. El port no tiene FAST AIM: `PL_SLOW_AIM` va siempre (lo pone
+/// `PlayerApplyOptions` con las opciones de serie).
+#[test]
+fn player_scale() {
+    let todas = vectores("PlayerScale");
+    let mut n = 0;
+    for (corrida, v) in &todas {
+        for l in &v.llamadas {
+            let flags = campo(l, "ctl.flags", false) as i32;
+            let modo = campo(l, "ctl.ctlMode", false) as u8;
+            assert_ne!(
+                flags & 0x8_0000,
+                0,
+                "{corrida} llamada {}: sin PL_SLOW_AIM",
+                l.n
+            );
+            let entra = s32(bytes(l, "v", false), 0);
+            let sale = s32(bytes(l, "v", true), 0);
+            let mut j = jugador();
+            j.armas.mira = flags & 0x100 != 0;
+            j.sobre_enemigo = if flags & 0x10_0000 != 0 {
+                bajo_mira::ENEMIGO | if flags < 0 { bajo_mira::LEJOS } else { 0 }
+            } else {
+                0
+            };
+            assert_eq!(
+                j.escala(modo, entra),
+                sale,
+                "{corrida} llamada {} (paso {}): modo {modo} flags {flags:#X} v {entra}",
+                l.n,
+                l.paso
+            );
+            n += 1;
+        }
+    }
+    hechas("PlayerScale", n, !todas.is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Distancias.
+
+/// `inl_DistXZ` (`player.c`): |dx| + |dz| − mín/2, con `proyectil::distancia_xz`.
+#[test]
+fn inl_dist_xz() {
+    let todas = vectores("inl_DistXZ");
+    let mut n = 0;
+    for (corrida, v) in &todas {
+        for l in &v.llamadas {
+            let (dx, dz) = (arg(l, "dx"), arg(l, "dz"));
+            assert_eq!(
+                sim::proyectil::distancia_xz([0; 3], [dx, 0, dz]),
+                vuelve(l),
+                "{corrida} llamada {}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    hechas("inl_DistXZ", n, !todas.is_empty());
+}
+
+/// `inl_DistVec` (`player.c`): el eje mayor más un cuarto de los otros dos, con `proyectil::distancia_aprox`.
+#[test]
+fn inl_dist_vec() {
+    let todas = vectores("inl_DistVec");
+    let mut n = 0;
+    for (corrida, v) in &todas {
+        for l in &v.llamadas {
+            let b = bytes(l, "d", false);
+            let d = [s32(b, 0), s32(b, 4), s32(b, 8)];
+            assert_eq!(
+                sim::proyectil::distancia_aprox(d),
+                vuelve(l),
+                "{corrida} llamada {}: {d:?}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    hechas("inl_DistVec", n, !todas.is_empty());
+}

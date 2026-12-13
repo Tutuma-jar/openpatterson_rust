@@ -7,7 +7,7 @@ nativo del decomp (`tools/nativo`) y se pueda comparar con el port paso a paso.
 | Archivo | Qué es |
 |---|---|
 | `X.opgrab` | La grabación del port (`replay generar ... --mando 1`). |
-| `X.nativo` | La traza del nativo con esa entrada, tomada a la salida de `Frame_Sync` (`--traza-tras-espera`, desde N3), filtrada (`oraculo filtrar`): solo números, solo los campos que vuelca el port (`g.g_TickCount`, `rand.semilla`, las estadísticas `g_Level*`, `jugador.obj` y `obj[H]` de soldados, perros, proyectiles, recogibles, explosiones y objetos del escenario). Ningún dato del juego. |
+| `X.nativo` | La traza del nativo con esa entrada, tomada a la salida de `Frame_Sync` (`--traza-tras-espera`, desde N3), filtrada (`oraculo filtrar`): solo números, solo los campos que vuelca el port (`g.g_TickCount`, `rand.semilla`, las estadísticas `g_Level*`, `jugador.obj`, `jugador.ctl` (el `PlayerCtl`: vista, mira, zum, munición, empujón y causa del último daño; desde T3) y `obj[H]` de soldados, perros, proyectiles, recogibles, explosiones y objetos del escenario). Ningún dato del juego. |
 | `X.presentacion` | La presentación del nativo (`--presentacion`, `oraculo filtrar-presentacion`): por paso, el resumen de la tabla de ordenación, los encendidos de la SPU y cada `Sound_Play`. `replay oraculo` compara los sonidos con los del port (comparador P) y lo añade al `.estado`. |
 | `X.estado` | Lo que da hoy `replay oraculo` para ese escenario (primera diferencia, primera de cada campo, objetos sin pareja). Se compara en cada pasada: si cambia, `replay oraculo` sale con 1. |
 | `shell_X.nativo` | El volcado de `nativo_shell` con la entrada `shell_X.entrada`, filtrado (`oraculo filtrar-shell`): por fotograma de la shell, pantalla y elemento elegido como FNV-1a de su nombre, opción, misión y nivel que se lanzan, `g_ShellDone` y los botones que leyó el juego. Sin `.opgrab`: el port repite esos botones (`oraculo::shell`). |
@@ -46,6 +46,14 @@ Hasta N3, en `4_1`, `4_2`, `4_3`, `5_3` y `9_2` el nativo caía con la entrada (
 `Coll_WorldFloorAt` un `s32` donde escribe un `SVECTOR`, y en el x86 los 4 bytes de más pisaban un
 registro guardado (`tools/nativo/parches/n3_marcos.txt`). Desde N3 sus `X.nativo` llegan a los 1800
 pasos; los otros 17 escenarios regenerados con el nativo arreglado salen idénticos.
+
+## Apuntar (T3)
+
+`apuntar_1_1`: la grabación de `nivel_1_1` con el jugador apuntando (R2) entre los pasos 60 y 700: mueve la mira
+a los lados y arriba y abajo (con triángulo y la cruceta: sin triángulo, `mando::pad` lo da por el stick, que el
+port lee lineal), la suelta, la centra con L3 y dispara. La hace el programa `apuntar` de
+`oraculo_moh	3puntar` (cambia los comandos de esos pasos de la grabación de `nivel_1_1`); su `.nativo` se saca
+como el de los demás. Compara la mira (`crossX`, `crossY`, `crossRange`), el zum y la vista al apuntar.
 
 ## La partida a dos (N3)
 

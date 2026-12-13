@@ -1,12 +1,16 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
-primera diferencia: paso 1 rand.semilla: nativo 3216810172 port 104486194
+primera diferencia: paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
   g.g_LevelHitsTaken: desde el paso 222 (1408 pasos): paso 222 g.g_LevelHitsTaken: nativo 0 port 1
+  jugador.ctl.crossRangeX: desde el paso 1 (1798 pasos): paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
+  jugador.ctl.crossRangeY: desde el paso 1 (1798 pasos): paso 1 jugador.ctl.crossRangeY: nativo 30 port 86
+  jugador.ctl.knockFrames: desde el paso 222 (189 pasos): paso 222 jugador.ctl.knockFrames: nativo 0 port 8
+  jugador.ctl.lastHitBy: desde el paso 1 (289 pasos): paso 1 jugador.ctl.lastHitBy: nativo -1 port 0
+  jugador.ctl.yaw: desde el paso 231 (1565 pasos): paso 231 jugador.ctl.yaw: nativo 68288512 port 68354048
   jugador.obj.floorY: desde el paso 224 (1517 pasos): paso 224 jugador.obj.floorY: nativo 0 port 65536
   jugador.obj.health: desde el paso 222 (1408 pasos): paso 222 jugador.obj.health: nativo 8388608 port 7864320
   jugador.obj.pos.x: desde el paso 223 (1577 pasos): paso 223 jugador.obj.pos.x: nativo -806719488 port -807112704
   jugador.obj.pos.y: desde el paso 224 (1517 pasos): paso 224 jugador.obj.pos.y: nativo 0 port 65536
   jugador.obj.pos.z: desde el paso 223 (1577 pasos): paso 223 jugador.obj.pos.z: nativo -147263488 port -147267328
-  jugador.obj.rot.y: desde el paso 14 (1786 pasos): paso 14 jugador.obj.rot.y: nativo 62455808 port 65208320
   obj(13F4).pos.x: desde el paso 587 (16 pasos): paso 587 obj[000E0006].pos.x: nativo -954556416 port -678110912
   obj(13F4).pos.y: desde el paso 587 (16 pasos): paso 587 obj[000E0006].pos.y: nativo 4677632 port -12694496
   obj(13F4).pos.z: desde el paso 587 (16 pasos): paso 587 obj[000E0006].pos.z: nativo -148660224 port -136011616

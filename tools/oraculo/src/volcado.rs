@@ -15,7 +15,7 @@ use sim::Mundo;
 use sim::escenario::{ClaseActor, Escenario};
 use sim::proyectil::{Clase, Tirador};
 
-use crate::adaptador::{Adaptador, ObjEnemigo, ObjJugador};
+use crate::adaptador::{Adaptador, CtlJugador, ObjEnemigo, ObjJugador};
 
 use crate::traza::Estado;
 
@@ -142,6 +142,12 @@ pub fn estado_con(m: &Mundo, esc: Option<&Escenario>) -> EstadoPort {
         for (k, v) in ObjJugador::leer(m).0 {
             g.insert(format!("jugador.obj.{k}"), v.to_string());
         }
+        // El `PlayerCtl` de LEVEL; el de LEVEL2P es otra estructura.
+        if m.jugadores.len() == 1 {
+            for (k, v) in CtlJugador::leer(m).0 {
+                g.insert(format!("jugador.ctl.{k}"), v.to_string());
+            }
+        }
     }
     let mut objetos = Vec::new();
     let mut cuenta: BTreeMap<u32, usize> = BTreeMap::new();
@@ -236,6 +242,9 @@ pub fn comparable(clave: &str) -> bool {
     }
     if let Some(campo) = clave.strip_prefix("jugador.obj.") {
         return ObjJugador::campos().iter().any(|c| c.nombre == campo);
+    }
+    if let Some(campo) = clave.strip_prefix("jugador.ctl.") {
+        return CtlJugador::campos().iter().any(|c| c.nombre == campo);
     }
     match clave.strip_prefix("obj[").and_then(|r| r.split_once("].")) {
         Some((h, campo)) => {

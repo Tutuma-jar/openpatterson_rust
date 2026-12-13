@@ -9,7 +9,6 @@ primera diferencia: paso 1 jugador.obj.health: nativo 2097152 port 8388608
   jugador.obj.pos.x: desde el paso 64 (1736 pasos): paso 64 jugador.obj.pos.x: nativo -171727318 port -171449638
   jugador.obj.pos.y: desde el paso 69 (1439 pasos): paso 69 jugador.obj.pos.y: nativo 10354688 port 10420224
   jugador.obj.pos.z: desde el paso 64 (1736 pasos): paso 64 jugador.obj.pos.z: nativo 95085591 port 95056919
-  jugador.obj.rot.y: desde el paso 31 (1768 pasos): paso 31 jugador.obj.rot.y: nativo 40304640 port 48234496
   jugador.obj.speed: desde el paso 211 (275 pasos): paso 211 jugador.obj.speed: nativo 2284800 port 2293760
   jugador.obj.vel.x: desde el paso 64 (759 pasos): paso 64 jugador.obj.vel.x: nativo 0 port 523771
   jugador.obj.vel.y: desde el paso 281 (27 pasos): paso 281 jugador.obj.vel.y: nativo 1441792 port 0

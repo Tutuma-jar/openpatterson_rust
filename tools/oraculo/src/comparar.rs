@@ -171,13 +171,25 @@ impl Informe {
     }
 }
 
+/// Los campos de ángulo que el C acumula en un `s32` sin dar la vuelta (`PlayerCtl.yaw`) y el port lleva en
+/// una vuelta (4096 en 16.16, [`sim::fijo::Angulo`]).
+pub const ANGULOS: [&str; 1] = ["jugador.ctl.yaw"];
+
+/// Si `vn` y `vp` son el mismo ángulo de un campo de [`ANGULOS`] (iguales módulo una vuelta).
+pub fn angulo(k: &str, vn: &str, vp: &str) -> bool {
+    match (vn.parse::<i32>(), vp.parse::<i32>()) {
+        (Ok(a), Ok(b)) if ANGULOS.contains(&k) => a.wrapping_sub(b) & 0x0FFF_FFFF == 0,
+        _ => false,
+    }
+}
+
 /// Compara el estado del nativo `n` con el del port `p` en el paso `paso`, y lo anota en `inf`.
 pub fn comparar_paso(inf: &mut Informe, paso: u32, n: &Estado, p: &EstadoPort) {
     inf.pasos += 1;
     // Globales y jugador.
     for (k, vp) in &p.globales {
         let vn = n.get(k).unwrap_or("-");
-        if vn != vp {
+        if vn != vp && !angulo(k, vn, vp) {
             inf.anotar(
                 Diferencia {
                     paso,

@@ -1,17 +1,23 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
-primera diferencia: paso 1 jugador.obj.rot.y: nativo -131072 port 268304384
+primera diferencia: paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
   g.g_LevelHits: desde el paso 199 (913 pasos): paso 199 g.g_LevelHits: nativo 0 port 1
   g.g_LevelHitsTaken: desde el paso 328 (861 pasos): paso 328 g.g_LevelHitsTaken: nativo 1 port 0
   g.g_LevelKills: desde el paso 242 (740 pasos): paso 242 g.g_LevelKills: nativo 0 port 1
   g.g_LevelMelee: desde el paso 1160 (464 pasos): paso 1160 g.g_LevelMelee: nativo 0 port 1
   g.g_LevelShots: desde el paso 762 (1038 pasos): paso 762 g.g_LevelShots: nativo 16 port 17
+  jugador.ctl.ammo[0]: desde el paso 521 (908 pasos): paso 521 jugador.ctl.ammo[0]: nativo 16 port 8
+  jugador.ctl.clip[0]: desde el paso 762 (998 pasos): paso 762 jugador.ctl.clip[0]: nativo 8 port 7
+  jugador.ctl.crossRangeX: desde el paso 1 (1798 pasos): paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
+  jugador.ctl.crossRangeY: desde el paso 1 (1798 pasos): paso 1 jugador.ctl.crossRangeY: nativo 30 port 86
+  jugador.ctl.knockFrames: desde el paso 328 (434 pasos): paso 328 jugador.ctl.knockFrames: nativo 8 port 0
+  jugador.ctl.lastHitBy: desde el paso 1 (1310 pasos): paso 1 jugador.ctl.lastHitBy: nativo -1 port 0
+  jugador.ctl.yaw: desde el paso 135 (1665 pasos): paso 135 jugador.ctl.yaw: nativo -40566784 port 227278848
   jugador.obj.floorY: desde el paso 137 (1503 pasos): paso 137 jugador.obj.floorY: nativo -11272192 port -11337728
   jugador.obj.health: desde el paso 328 (862 pasos): paso 328 jugador.obj.health: nativo 7733248 port 8388608
   jugador.obj.onGround: desde el paso 859 (7 pasos): paso 859 jugador.obj.onGround: nativo 0 port 1
   jugador.obj.pos.x: desde el paso 135 (1665 pasos): paso 135 jugador.obj.pos.x: nativo 201685089 port 201668705
   jugador.obj.pos.y: desde el paso 137 (1498 pasos): paso 137 jugador.obj.pos.y: nativo -11272192 port -11337728
   jugador.obj.pos.z: desde el paso 135 (1665 pasos): paso 135 jugador.obj.pos.z: nativo -982229391 port -982253967
-  jugador.obj.rot.y: desde el paso 1 (1798 pasos): paso 1 jugador.obj.rot.y: nativo -131072 port 268304384
   jugador.obj.speed: desde el paso 785 (3 pasos): paso 785 jugador.obj.speed: nativo 0 port 2097152
   jugador.obj.vel.x: desde el paso 628 (5 pasos): paso 628 jugador.obj.vel.x: nativo 2293760 port 0
   jugador.obj.vel.y: desde el paso 859 (7 pasos): paso 859 jugador.obj.vel.y: nativo 131072 port 0

@@ -1,5 +1,8 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
-primera diferencia: paso 1 rand.semilla: nativo 3818017060 port 3692236519
+primera diferencia: paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
+  jugador.ctl.crossRangeX: desde el paso 1 (1798 pasos): paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
+  jugador.ctl.crossRangeY: desde el paso 1 (1798 pasos): paso 1 jugador.ctl.crossRangeY: nativo 30 port 86
+  jugador.ctl.lastHitBy: desde el paso 1 (1798 pasos): paso 1 jugador.ctl.lastHitBy: nativo -1 port 0
   obj(1402).floorY: desde el paso 16 (259 pasos): paso 16 obj[00110010].floorY: nativo 0 port 40894464
   obj(1402).pos.x: desde el paso 93 (1404 pasos): paso 93 obj[00040003].pos.x: nativo 89456640 port 89653248
   obj(1402).pos.y: desde el paso 16 (259 pasos): paso 16 obj[00110010].pos.y: nativo 40566784 port 40894464

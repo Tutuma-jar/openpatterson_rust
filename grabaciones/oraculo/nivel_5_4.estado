@@ -1,14 +1,18 @@
 1797 pasos comparados (nativo hasta el 1799, port hasta el 1800)
-primera diferencia: paso 1 jugador.obj.rot.y: nativo -131072 port 268304384
+primera diferencia: paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
   g.g_LevelHitsTaken: desde el paso 108 (1603 pasos): paso 108 g.g_LevelHitsTaken: nativo 1 port 0
   g.g_LevelMelee: desde el paso 554 (1245 pasos): paso 554 g.g_LevelMelee: nativo 20 port 19
+  jugador.ctl.crossRangeX: desde el paso 1 (1797 pasos): paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
+  jugador.ctl.crossRangeY: desde el paso 1 (1797 pasos): paso 1 jugador.ctl.crossRangeY: nativo 30 port 86
+  jugador.ctl.knockFrames: desde el paso 108 (798 pasos): paso 108 jugador.ctl.knockFrames: nativo 8 port 0
+  jugador.ctl.lastHitBy: desde el paso 1 (456 pasos): paso 1 jugador.ctl.lastHitBy: nativo -1 port 0
+  jugador.ctl.yaw: desde el paso 3 (1529 pasos): paso 3 jugador.ctl.yaw: nativo -131072 port 0
   jugador.obj.floorY: desde el paso 109 (1387 pasos): paso 109 jugador.obj.floorY: nativo -18612224 port -18546688
   jugador.obj.health: desde el paso 108 (1603 pasos): paso 108 jugador.obj.health: nativo 7733248 port 8388608
   jugador.obj.onGround: desde el paso 654 (11 pasos): paso 654 jugador.obj.onGround: nativo 1 port 0
   jugador.obj.pos.x: desde el paso 109 (1690 pasos): paso 109 jugador.obj.pos.x: nativo 1396309024 port 1396375552
   jugador.obj.pos.y: desde el paso 109 (1273 pasos): paso 109 jugador.obj.pos.y: nativo -18612224 port -18546688
   jugador.obj.pos.z: desde el paso 109 (1690 pasos): paso 109 jugador.obj.pos.z: nativo -204138304 port -203751424
-  jugador.obj.rot.y: desde el paso 1 (1785 pasos): paso 1 jugador.obj.rot.y: nativo -131072 port 268304384
   jugador.obj.vel.y: desde el paso 654 (11 pasos): paso 654 jugador.obj.vel.y: nativo 0 port 131072
   obj(13F4).pos.x: desde el paso 353 (10 pasos): paso 353 obj[0015000A].pos.x: nativo 1387896832 port 1384518848
   obj(13F4).pos.y: desde el paso 353 (10 pasos): paso 353 obj[0015000A].pos.y: nativo -28196864 port -21287072
