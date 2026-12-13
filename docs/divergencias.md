@@ -544,6 +544,11 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   regla de que los propios proyectiles no dañan a quien los dispara (sus explosiones, sí). El golpe
   cuerpo a cuerpo es el de `Player_OnDamage` de LEVEL2P: gasta las piezas que golpean de quien lo da
   y, si quita salud, la que dio vuelve a ser normal y suena el culatazo; los quejidos son los de LEVEL.
+- **Cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
+  de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
+  la línea 0x3C) y la aplicación la pinta a la misma altura respecto al centro de la pantalla entera.
+  Como en LEVEL2P, con varios jugadores no se cuentan las estadísticas del nivel (`g_LevelShots`,
+  `g_LevelMelee`, `g_LevelKills`…): solo las bajas de cada uno.
 - **La muerte en red es la de LEVEL.** Con más de un jugador, quien muere pasa por la cámara de la
   muerte del nivel (`MODEL_CAMERA`), no por la que mira a su propio cuerpo (`CAM_BODY`), y reaparece a
   los 300 pasos en su punto de inicio, con la salud y las armas con las que empezó el nivel; con uno
