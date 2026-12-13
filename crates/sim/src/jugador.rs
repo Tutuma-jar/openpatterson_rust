@@ -761,8 +761,10 @@ impl Jugador {
         }
     }
 
-    /// `Player_Stand` (0x80079718): de pie al momento, sin mirar si cabe (como el original).
-    fn levantarse(&mut self) {
+    /// `Player_Stand` (0x80079718): de pie al momento, sin mirar si cabe (como el original): la altura
+    /// de pie (`standHeight`), los ejes de andar y de lado a su escala y el ojo a −240. El centro de la
+    /// esfera de límites (`boundLocal.vy` −100) sale de la altura ([`crate::objetos::limites`]).
+    pub fn levantarse(&mut self) {
         self.agachado = false;
         self.altura = ALTURA;
         for k in [ANDAR, LATERAL] {

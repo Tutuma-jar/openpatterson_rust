@@ -338,3 +338,75 @@ fn mira_level2p() {
     assert!(mira.is_empty(), "{}", mira.join("\n"));
     eprintln!("mira_level2p: {} pasos con la mira igual", inf.pasos);
 }
+
+/// `Player_Stand` (`player.c:47-90`): las 99 llamadas del nativo son de `Player_Reset` y `PlayerApplyOptions`,
+/// con el jugador de pie. Con `pad` ≥ 0, la altura queda en la de pie (240), el centro de la esfera de límites
+/// en −100 y el ojo en −240: lo de `Jugador::levantarse` (`ALTURA`, `CENTRO_DE_PIE` y `OJO`), con los ejes de
+/// andar y de lado a su escala de siempre. Con `pad` −1 (el primer `Player_Reset`, antes de `Player_Init`) la
+/// altura queda en `standHeight`, que aún es 0: en la siguiente llamada, del mismo paso, ya es 240 (el port la
+/// pone de una vez en `Jugador::new`).
+#[test]
+fn player_stand() {
+    let todas = vectores("Player_Stand");
+    let mut n = 0;
+    for (corrida, v) in &todas {
+        // El ojo solo sale si cambia: el último que se vio.
+        let mut ojo: Option<i32> = None;
+        for (k, l) in v.llamadas.iter().enumerate() {
+            let donde = format!("{corrida} llamada {} (paso {})", l.n, l.paso);
+            let alto = campo(l, "obj.height", true) as i32;
+            let centro = campo(l, "obj.boundLocal.vy", true) as i32;
+            if let Some(o) = mem(l, "jugador.ctl.eyeHeightGoal") {
+                ojo = Some(o as i32);
+            }
+            assert_eq!(
+                centro,
+                sim::objetos::CENTRO_DE_PIE,
+                "{donde}: boundLocal.vy"
+            );
+            if arg(l, "pad") < 0 {
+                assert_eq!(alto, 0, "{donde}: height");
+                let s = v.llamadas.get(k + 1).expect("otra llamada");
+                assert_eq!(s.paso, l.paso, "{donde}: la siguiente");
+                assert_eq!(
+                    campo(s, "obj.height", false) as i32 >> 16,
+                    sim::jugador::ALTURA,
+                    "{donde}: la siguiente"
+                );
+                n += 1;
+                continue;
+            }
+            let mut j = jugador();
+            // Agachado antes, para que levantarse tenga qué cambiar.
+            j.agachado = true;
+            j.altura = sim::jugador::ALTURA_AGACHADO;
+            j.ojo_meta = sim::jugador::OJO_AGACHADO;
+            let base = j.ejes.map(|e| e.max);
+            for e in &mut j.ejes[..2] {
+                e.max >>= 2;
+            }
+            j.levantarse();
+            assert!(!j.agachado, "{donde}");
+            assert_eq!(j.altura, alto >> 16, "{donde}: height");
+            assert_eq!(
+                j.ojo_meta,
+                ojo.expect("eyeHeightGoal"),
+                "{donde}: eyeHeightGoal"
+            );
+            assert_eq!(j.ejes.map(|e| e.max), base, "{donde}: escala de los ejes");
+            let pie = sim::objetos::limites(
+                &j,
+                &sim::entidad::Entidad {
+                    pos: Default::default(),
+                    rot: Default::default(),
+                    modelo: None,
+                    anim: None,
+                    blanco: None,
+                },
+            );
+            assert_eq!(i32::from(pie[1]), centro, "{donde}: boundLocal.vy");
+            n += 1;
+        }
+    }
+    hechas("Player_Stand", n, !todas.is_empty());
+}
