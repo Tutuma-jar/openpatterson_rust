@@ -137,6 +137,12 @@ impl Mundo {
             blanco: None,
         });
         self.jugadores.push(Jugador::new(entidad, inicio));
+        // Con dos jugadores, la mira de LEVEL2P.
+        if self.jugadores.len() > 1 {
+            for j in &mut self.jugadores {
+                j.rango_mira = crate::jugador::RANGO_MIRA_2P;
+            }
+        }
         self.jugadores.len() - 1
     }
 

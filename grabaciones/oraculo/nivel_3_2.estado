@@ -1,8 +1,6 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
-primera diferencia: paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
+primera diferencia: paso 1 jugador.ctl.lastHitBy: nativo -1 port 0
   g.g_LevelHitsTaken: desde el paso 836 (889 pasos): paso 836 g.g_LevelHitsTaken: nativo 0 port 1
-  jugador.ctl.crossRangeX: desde el paso 1 (1798 pasos): paso 1 jugador.ctl.crossRangeX: nativo 64 port 208
-  jugador.ctl.crossRangeY: desde el paso 1 (1798 pasos): paso 1 jugador.ctl.crossRangeY: nativo 30 port 86
   jugador.ctl.knockFrames: desde el paso 836 (16 pasos): paso 836 jugador.ctl.knockFrames: nativo 0 port 8
   jugador.ctl.lastHitBy: desde el paso 1 (1723 pasos): paso 1 jugador.ctl.lastHitBy: nativo -1 port 0
   jugador.obj.health: desde el paso 836 (889 pasos): paso 836 jugador.obj.health: nativo 8388608 port 7864320

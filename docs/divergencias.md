@@ -167,7 +167,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   simulación. El mando usa siempre el esquema de serie (el 1), sin elegir otro ni invertir la vista,
   y si es digital no pasa al esquema 5. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick; gira siempre la
   vista, sin mover la mira ni frenarse con un enemigo debajo. Las opciones de control son las de serie
-  del original: sin FAST AIM (la mira móvil a 3/8) y con ZOOM AIM. Los disparadores de botones de
+  del original (`Opts_SetDefaults`): sin FAST AIM (la mira móvil a 3/8) y sin ZOOM AIM (la mira se aparta
+  hasta 0x40 y 0x1E del centro, 0x40 y 0xF en la partida a dos, y apuntar no acerca la vista). Los disparadores de botones de
   los programas de animación (`Obj_CheckAnimTriggers`) miran los botones que darían en el esquema 1
   las acciones del jugador 0 en este paso y en el anterior. Los de los objetos también: el original
   mira el mando del jugador que maneja el objeto.

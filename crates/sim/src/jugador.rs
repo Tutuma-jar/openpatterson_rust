@@ -83,9 +83,16 @@ pub mod modo {
     pub const AUTOMATICA: u8 = 8;
     pub const PESADA: u8 = 9;
 }
-/// Lo que puede apartarse la mira del centro (`crossRangeX`, `crossRangeY`), con ZOOM AIM, que el
-/// jugador tiene de serie (`inl_SetupPlayer`).
-pub const RANGO_MIRA: [i32; 2] = [0xD0, 0x56];
+/// La opción ZOOM AIM (`g_GameOpts.p1ZoomAim`): apagada de serie (`Opts_SetDefaults`,
+/// `shell_main.c:345`), y el port no tiene la pantalla de opciones de control que la enciende.
+/// `PlayerApplyOptions` (`player.c:332-340`) la lleva a `crossRange` y a `PL_ZOOM_AIM`.
+pub const ZOOM_AIM: bool = false;
+/// Lo que puede apartarse la mira del centro (`crossRangeX`, `crossRangeY`): 0xD0 y 0x56 con ZOOM AIM,
+/// 0x40 y 0x1E sin ella (`PlayerApplyOptions`).
+pub const RANGO_MIRA: [i32; 2] = if ZOOM_AIM { [0xD0, 0x56] } else { [0x40, 0x1E] };
+/// El de la partida a dos (`PlayerApplyOptions` de LEVEL2P, `level2p/player.c:847-855`): la mitad de alto,
+/// 0x2B con ZOOM AIM y 0xF sin ella.
+pub const RANGO_MIRA_2P: [i32; 2] = if ZOOM_AIM { [0xD0, 0x2B] } else { [0x40, 0xF] };
 /// Bits de [`Jugador::sobre_enemigo`]: hay un enemigo bajo la mira (`PL_ON_ENEMY`) y está lejos
 /// (`PL_ENEMY_FAR`).
 pub mod bajo_mira {
@@ -112,6 +119,10 @@ pub struct Inicio {
     pub pos: Vec3Fx,
     pub guinada: Angulo,
     pub cabeceo: Angulo,
+}
+
+fn rango_mira() -> [i32; 2] {
+    RANGO_MIRA
 }
 
 /// Un control digital (`Ctl`, `control.c`): mientras se pide un sentido, la velocidad crece hasta el
@@ -247,6 +258,10 @@ pub struct Jugador {
     pub modo_previo: u8,
     /// Dónde está la mira en la pantalla de 512×240 (`crossX`, `crossY`).
     pub cruz: [i32; 2],
+    /// Lo que puede apartarse la mira del centro (`crossRangeX`, `crossRangeY`): [`RANGO_MIRA`], o
+    /// [`RANGO_MIRA_2P`] en la partida a dos ([`crate::Mundo::add_jugador`]).
+    #[serde(default = "rango_mira")]
+    pub rango_mira: [i32; 2],
     /// Lo que se ha movido la mira con los ejes (`aimYaw`, `aimPitch`; el cabeceo, positivo abajo).
     pub desvio: [i32; 2],
     /// Si hay un enemigo bajo la mira ([`bajo_mira`]), que frena el giro.
@@ -373,6 +388,7 @@ impl Jugador {
             muerte: 0,
             modo_previo: modo::TIRO,
             cruz: [i32::from(armas::MIRA.0), i32::from(armas::MIRA.1)],
+            rango_mira: RANGO_MIRA,
             desvio: [0; 2],
             sobre_enemigo: 0,
             sin_mira: false,
@@ -836,7 +852,7 @@ impl Jugador {
             self.sobre_enemigo = 0;
         }
         let max = [self.ejes[GUINADA].max, self.ejes[CABECEO].max].map(|x| x.max(1));
-        let [rx, ry] = RANGO_MIRA;
+        let [rx, ry] = self.rango_mira;
         if c.tiene(accion::APUNTAR_LIBRE) {
             self.desvio[0] = (self.desvio[0] * 3) >> 2;
             let t = i32::from(((self.desvio[0] << 8) / max[0]) as i16);

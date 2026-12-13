@@ -230,13 +230,13 @@ static CTL_JUGADOR: [Campo<Mundo>; 18] = [
     },
     Campo {
         nombre: "crossRangeX",
-        leer: |_| sim::jugador::RANGO_MIRA[0].into(),
-        poner: |_, _| {},
+        leer: |m| m.jugadores[0].rango_mira[0].into(),
+        poner: |m, v| m.jugadores[0].rango_mira[0] = i(v),
     },
     Campo {
         nombre: "crossRangeY",
-        leer: |_| sim::jugador::RANGO_MIRA[1].into(),
-        poner: |_, _| {},
+        leer: |m| m.jugadores[0].rango_mira[1].into(),
+        poner: |m, v| m.jugadores[0].rango_mira[1] = i(v),
     },
     Campo {
         nombre: "zoom",

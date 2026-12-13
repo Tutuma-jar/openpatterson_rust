@@ -691,8 +691,8 @@ impl Armas {
                 self.zoom_suave = false;
                 self.mira = true;
                 self.zoom_meta = ZOOM_MIRA;
-            } else if d.zoom != 0 {
-                // PL_ZOOM_AIM está puesto de serie.
+            } else if crate::jugador::ZOOM_AIM && d.zoom != 0 {
+                // Zum suave solo con ZOOM AIM (`PL_ZOOM_AIM`, `player.c:520`), apagada de serie.
                 self.mira = false;
                 self.zoom_suave = true;
                 self.zoom_meta = ZOOM_APUNTAR;
