@@ -179,6 +179,20 @@ impl Mundo {
         let jugadores_antes = self.otros_jugadores(esc);
         // Y la mira de cada jugador ve a los de número menor como estaban (`Mundo::candidatos_mira`).
         let esferas_antes = self.esferas_jugadores();
+        // Y la vista de cada jugador al empezar el paso, con la que la cámara traza la mira.
+        let vistas_antes: Vec<_> = self
+            .jugadores
+            .iter()
+            .map(|j| {
+                let e = self.entidades.get(j.entidad)?;
+                Some(crate::proyectil::VistaJugador {
+                    pos: e.pos,
+                    guinada: e.rot[1],
+                    cabeceo: j.cabeceo,
+                    ojo: j.ojo,
+                })
+            })
+            .collect();
         for i in 0..self.jugadores.len() {
             let original = comandos.get(i).copied().unwrap_or_default();
             // Los mandos cambiados por un potenciador; la burla lee la cruceta sin cambiar.
@@ -311,7 +325,7 @@ impl Mundo {
             self.sonar(esc, s);
         }
         self.partida_jugadores(esc, &sucesos);
-        self.mirar_enemigos(esc, &esferas_antes);
+        self.mirar_enemigos(esc, &esferas_antes, &vistas_antes);
         // La acción en los volúmenes donde estaba cada jugador (`Obj_NotifyTriggers`, en
         // `Player_Update` antes de `Obj_Move`: con la máscara del paso anterior) y luego los
         // volúmenes en los que entra o sale (`Obj_UpdateTriggers`).

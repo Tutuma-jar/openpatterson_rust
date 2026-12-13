@@ -629,12 +629,26 @@ pub(crate) fn velocidad(d: [i32; 3], rapidez: i32) -> Vec3Fx {
 /// centro bajado por el retroceso (recoil >> 16 líneas). Cada eje por su lado: una aproximación de la
 /// vista invertida del original.
 pub(crate) fn angulos_mira(j: &Jugador, e: &crate::entidad::Entidad) -> (i32, i32) {
+    angulos_mira_con(j, e.rot[1], j.cabeceo)
+}
+
+/// [`angulos_mira`] con la vista `guinada`, `cabeceo`.
+fn angulos_mira_con(j: &Jugador, guinada: Angulo, cabeceo: Angulo) -> (i32, i32) {
     let zoom = j.armas.zoom.max(1);
     let alto = ((j.armas.retroceso >> 16) + 0x78 - j.cruz[1]) * 64 / 25;
     (
-        e.rot[1].unidades() + ratan2(j.cruz[0] - 0x100, zoom),
-        j.cabeceo.unidades() + ratan2(alto, zoom),
+        guinada.unidades() + ratan2(j.cruz[0] - 0x100, zoom),
+        cabeceo.unidades() + ratan2(alto, zoom),
     )
+}
+
+/// La vista de un jugador al empezar el paso: lo que ve la cámara ([`Mundo::mirar_enemigos`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct VistaJugador {
+    pub pos: Vec3Fx,
+    pub guinada: Angulo,
+    pub cabeceo: Angulo,
+    pub ojo: i32,
 }
 
 /// `inl_DistVec`: el eje mayor más un cuarto de los otros dos.
@@ -963,7 +977,17 @@ impl Mundo {
     /// del arma que la suelte: el soldado o perro
     /// vivo más cercano cuya esfera de límites corta la recta del ojo por la mira (también detrás) y
     /// queda antes que el escenario, a 0x4B0 o más, frena el giro, y a 0xABE o más, lo frena más.
-    pub(crate) fn mirar_enemigos(&mut self, esc: &Escenario, antes: &[Option<EsferaJugador>]) {
+    ///
+    /// La recta sale de la vista de la cámara (`cam->ctl->xform`, `player.c:2013-2038`), que la cámara monta
+    /// (`Camera_UpdateView`) al pasar por ella, la primera de la lista de objetos: es la vista y el ojo del
+    /// jugador al empezar el paso (`vistas`: posición, guiñada, cabeceo y altura del ojo), no los de después
+    /// de girar. La mira (`crossX/Y`) y el zum sí son los de este paso.
+    pub(crate) fn mirar_enemigos(
+        &mut self,
+        esc: &Escenario,
+        antes: &[Option<EsferaJugador>],
+        vistas: &[Option<VistaJugador>],
+    ) {
         for i in 0..self.jugadores.len() {
             let j = &self.jugadores[i];
             let mira = matches!(
@@ -979,11 +1003,11 @@ impl Mundo {
             {
                 continue;
             }
-            let Some(e) = self.entidades.get(j.entidad) else {
+            let Some(v) = vistas.get(i).copied().flatten() else {
                 continue;
             };
-            let ojo = mas(e.pos, [0, j.ojo << 16, 0]);
-            let (g, c) = angulos_mira(j, e);
+            let ojo = mas(v.pos, [0, v.ojo << 16, 0]);
+            let (g, c) = angulos_mira_con(j, v.guinada, v.cabeceo);
             let dir = direccion(g, c);
             let lejos = mas(ojo, dir.map(|c| (c * j.armas.zoom * 8) << 4));
             let blanco =

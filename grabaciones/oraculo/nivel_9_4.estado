@@ -1,6 +1,5 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
 primera diferencia: paso 1 rand.semilla: nativo 1963836353 port 281540652
-  jugador.ctl.yaw: desde el paso 25 (1775 pasos): paso 25 jugador.ctl.yaw: nativo 68026368 port 65077248
   obj(0065).pos.y: desde el paso 1 (23374 pasos): paso 1 obj[00060005].pos.y: nativo -104464384 port -104529920
   rand.semilla: desde el paso 1 (1798 pasos): paso 1 rand.semilla: nativo 1963836353 port 281540652
 comparador P
