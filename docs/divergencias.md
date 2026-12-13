@@ -224,6 +224,18 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La vibración del mando** se pide en la simulación (`PadSetVibration`) y la cuenta la aplicación
   (`PadRead`) una vez por paso de lógica; las explosiones hacen vibrar el mando de cada jugador
   cercano, no solo el del primero.
+- **El cuerpo del jugador no gira hacia la mira.** En el original, con un arma de tiro a tiro o
+  automática sin apuntar, `Player_UpdateAim` hace girar el cuerpo y el arma (`obj->rot`, con
+  `obj->spin` y los desvíos `yawOff`, `pitchOff`) hacia el punto de la mira; la vista (`PlayerCtl.yaw`
+  y `pitch`) es la que mueve el mando y la que mueve al jugador. Aquí el jugador solo tiene la vista: su
+  `rot.y` es la guiñada de la vista, y la boca del arma de la que salen las balas se saca con ella. El
+  oráculo compara la vista (`PlayerCtl.yaw` módulo una vuelta: el original la acumula sin dar la
+  vuelta) y no el `rot.y` del cuerpo.
+- **La mira ve a los soldados de antes de su paso.** En el original el jugador va el último en la lista
+  de objetos y `Player_UpdateAim` corre al final de su `Player_Control`, cuando los soldados y los perros
+  ya se han movido en ese paso. Aquí la mira (lo que frena el giro en el paso siguiente) se mira antes
+  de mover a los soldados. Ponerla detrás no cambia ninguna de las primeras diferencias de las 23
+  grabaciones del oráculo (T3).
 - **El vaivén del ojo agachado** mira si el jugador giró en el paso anterior, en vez de la velocidad de
   giro (`spin.y`) del cuerpo, que aquí no existe.
 - **Escaleras de mano sin el sistema de volúmenes.** El original crea el objeto de la escalera cuando
