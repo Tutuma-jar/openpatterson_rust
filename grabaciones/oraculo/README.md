@@ -52,8 +52,14 @@ pasos; los otros 17 escenarios regenerados con el nativo arreglado salen idénti
 `apuntar_1_1`: la grabación de `nivel_1_1` con el jugador apuntando (R2) entre los pasos 60 y 700: mueve la mira
 a los lados y arriba y abajo (con triángulo y la cruceta: sin triángulo, `mando::pad` lo da por el stick, que el
 port lee lineal), la suelta, la centra con L3 y dispara. La hace el programa `apuntar` de
-`oraculo_moh	3puntar` (cambia los comandos de esos pasos de la grabación de `nivel_1_1`); su `.nativo` se saca
+`oraculo_moh\t3\apuntar` (cambia los comandos de esos pasos de la grabación de `nivel_1_1`); su `.nativo` se saca
 como el de los demás. Compara la mira (`crossX`, `crossY`, `crossRange`), el zum y la vista al apuntar.
+
+`arma_fija_9_4`: 280 pasos de 9_4 en los que el jugador va hasta la ametralladora fija, la toca desde detrás
+sin la acción (paso 172), se sube (240), gira y dispara. La hace el programa `fija` de `oraculo_moh\t3\fija`
+con el nativo en el bucle (`iterar.py`): cada 30 pasos planea el tramo siguiente desde donde dejó el nativo al
+jugador, para que los soldados (distintos desde el paso 1) no lo desvíen. Acaba antes de que el jugador muera
+subido al arma: ahí el nativo se cae. Compara el toque del arma (`lastHitBy` 0x1772) y la subida.
 
 ## La partida a dos (N3)
 

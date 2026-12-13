@@ -274,8 +274,9 @@ pub struct Jugador {
     /// Lo que se asoma de lado apuntando (`aimStrafe`).
     pub asomo: i32,
     /// El tipo de lo que le hizo el último daño (`lastHitBy`, `Obj.type` del causante, como
-    /// `VAR_HURT_BY`): la causa de la muerte. −1 hasta el primero (`Player_Init`, `player.c:1127`); solo
-    /// cambia con un daño que quita salud ([`Jugador::perdio_vida`]).
+    /// `VAR_HURT_BY`): la causa de la muerte. −1 hasta el primero (`Player_Init`, `player.c:1127`); cambia
+    /// con un daño que quita salud ([`Jugador::perdio_vida`]) y al tocar una ametralladora fija
+    /// ([`Jugador::toca_arma_fija`]).
     pub causa: i32,
     /// La cámara de la muerte, mientras está muerto y el nivel la trae.
     pub camara: Option<Box<crate::camara::CamaraMuerte>>,
@@ -443,6 +444,17 @@ impl Jugador {
         self.armas.radio_limites = crate::objetos::RADIO_LIMITES;
         self.causa = tipo;
         true
+    }
+
+    /// `Player_OnDamage` con una ametralladora fija (`TYPE_FIXED_GUN`, `player.c:1293-1310` y `1381-1383`):
+    /// cada vez que sus piezas tocan las del arma, se suba a ella o no, el arma pasa a ser la causa
+    /// (`lastHitBy`) y su pieza 1 se apaga (`parts[1].kind = PART_OFF`) hasta que el programa del arma
+    /// vuelva a poner las suyas.
+    pub fn toca_arma_fija(&mut self) {
+        self.causa = crate::arma_fija::TIPO;
+        if let Some(p) = self.armas.piezas.get_mut(1) {
+            p.clase = crate::rayo::PIEZA_APAGADA;
+        }
     }
 
     /// Las flechas del indicador de golpes y el aviso de lo cogido se apagan con el tiempo (se

@@ -118,17 +118,48 @@ fn hechas(nombre: &str, n: usize, hay: bool) {
 /// 200 (el programa del arma la sube a 400 con el culatazo) y el tipo del causante pasa a `lastHitBy`, solo si
 /// perdió salud; sin perderla, ninguna de las dos cambia. Lo hace `Jugador::perdio_vida`, que es lo que llama
 /// `danar_jugador`. La causa de antes no sale en los vectores (no es del `Obj`): se pone una que no puede ser.
+/// Con la ametralladora fija (los vectores de `fija_9_4`, la grabación `arma_fija_9_4`), lo de
+/// `Jugador::toca_arma_fija`: la causa es el arma y la pieza 1 se apaga, sin daño.
 #[test]
 fn player_on_damage() {
     const NINGUNA: i32 = -12345;
     let todas = vectores("Player_OnDamage");
     let mut n = 0;
     let mut radio = 0;
+    let mut fija = 0;
     for (corrida, v) in &todas {
         for l in &v.llamadas {
             let antes = campo(l, "self.health", false) as i32;
             let despues = mem(l, "jugador.health").map_or(antes, |x| x as i32);
             let tipo = campo(l, "src.type", false) as i32;
+            let donde = format!("{corrida} llamada {} (paso {})", l.n, l.paso);
+            if tipo == sim::arma_fija::TIPO {
+                // La ametralladora fija (`player.c:1293-1310`, `1381-1383`): sin daño, la causa pasa a ser el
+                // arma y la pieza 1 del jugador se apaga, se suba o no.
+                let piezas = campo(l, "self.numParts", false) as usize;
+                let mut j = jugador();
+                j.causa = NINGUNA;
+                j.armas.piezas = (0..piezas)
+                    .map(|k| sim::armas::PiezaArma {
+                        clase: campo(l, &format!("self.parts[{k}].kind"), false) as i32,
+                        ..Default::default()
+                    })
+                    .collect();
+                j.toca_arma_fija();
+                assert_eq!(despues, antes, "{donde}: salud");
+                assert_eq!(j.causa, sim::arma_fija::TIPO, "{donde}: lastHitBy");
+                // Solo sale si cambió; si no, ya era el arma.
+                if let Some(c) = mem(l, "jugador.ctl.lastHitBy") {
+                    assert_eq!(c as i32, sim::arma_fija::TIPO, "{donde}: lastHitBy");
+                }
+                for (k, p) in j.armas.piezas.iter().enumerate() {
+                    let nativo = campo(l, &format!("self.parts[{k}].kind"), true) as i32;
+                    assert_eq!(p.clase, nativo, "{donde}: parts[{k}].kind");
+                }
+                fija += 1;
+                n += 1;
+                continue;
+            }
             let mut j = jugador();
             j.armas.radio_limites = campo(l, "self.boundRadius", false) as i32;
             j.causa = NINGUNA;
@@ -138,7 +169,6 @@ fn player_on_damage() {
                 .unwrap_or_else(|| campo(l, "self.boundRadius", false))
                 as i32;
             let causa_c = mem(l, "jugador.ctl.lastHitBy").map_or(NINGUNA, |x| x as i32);
-            let donde = format!("{corrida} llamada {} (paso {})", l.n, l.paso);
             assert_eq!(perdio, despues != antes, "{donde}");
             assert_eq!(j.armas.radio_limites, radio_c, "{donde}: boundRadius");
             // `lastHitBy` solo sale si cambió: con la misma causa que ya tenía no hay línea `mem`.
@@ -153,7 +183,7 @@ fn player_on_damage() {
             n += 1;
         }
     }
-    eprintln!("player_on_damage: {radio} con la esfera a 400");
+    eprintln!("player_on_damage: {radio} con la esfera a 400, {fija} con la ametralladora fija");
     hechas("Player_OnDamage", n, !todas.is_empty());
 }
 

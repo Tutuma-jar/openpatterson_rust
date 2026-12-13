@@ -181,15 +181,14 @@ pub(crate) fn paso_montado(
 }
 
 impl crate::Mundo {
-    /// La parte de `Obj_CollideAll` que sube a un jugador a una ametralladora fija (`Player_OnDamage`
-    /// con `TYPE_FIXED_GUN`): con la acción pulsada en este paso, sin apuntar, cambiar de arma ni lanzar
-    /// una granada ni haberse bajado en este paso, si su esfera de límites y alguna de sus piezas tocan
-    /// las del arma (que no esté apagada) y está detrás de ella. `usar` dice, por jugador, si ha pulsado
-    /// la acción.
+    /// La parte de `Obj_CollideAll` entre los jugadores y las ametralladoras fijas: si la esfera de límites
+    /// y alguna pieza del jugador tocan las del arma (que no esté apagada), `Player_OnDamage` con
+    /// `TYPE_FIXED_GUN` (`player.c:1293-1310`). Lo sube a ella con la acción pulsada en este paso, sin
+    /// apuntar, cambiar de arma ni lanzar una granada, sin estar ya subido ni haberse bajado en este paso, y
+    /// si está detrás de ella; y, se suba o no, el arma pasa a ser la causa y su pieza 1 se apaga
+    /// ([`crate::jugador::Jugador::toca_arma_fija`], `player.c:1381-1383`). `usar` dice, por jugador, si
+    /// ha pulsado la acción.
     pub(crate) fn montar(&mut self, esc: &Escenario, usar: &[bool]) {
-        if !usar.iter().any(|&u| u) {
-            return;
-        }
         let armas: Vec<(Handle, DefArmaFija, i32)> = self
             .objetos
             .iter()
@@ -202,20 +201,11 @@ impl crate::Mundo {
             return;
         }
         let objetivos = self.objetivos(esc);
-        for (i, &u) in usar.iter().enumerate() {
+        for i in 0..self.jugadores.len() {
             let Some(j) = self.jugadores.get(i) else {
                 continue;
             };
-            let a = &j.armas;
-            if !u
-                || j.vuelo
-                || j.muerte > 0
-                || j.montado.is_some()
-                || j.desmontado
-                || a.apuntando
-                || a.cambiando
-                || a.lanzamiento != 0
-            {
+            if j.vuelo {
                 continue;
             }
             let Some(e) = self.entidades.get(j.entidad) else {
@@ -228,47 +218,64 @@ impl crate::Mundo {
                 continue;
             };
             let (pj, limites) = (e.pos, crate::objetos::limites(j, e));
-            let subida = armas.iter().find(|&&(h, d, clase)| {
-                let Some(g) = self.entidades.get(h) else {
-                    return false;
-                };
-                let centro = al_mundo(g.pos, g.rot, [0, CENTRO_LIMITES, 0]).map(|c| c as i16);
-                if clase == PIEZA_APAGADA
-                    || !crate::objetos::se_tocan(
-                        limites,
-                        j.armas.radio_limites,
-                        centro,
-                        RADIO_LIMITES,
-                    )
-                {
-                    return false;
+            // Las que toca, y si está detrás de cada una.
+            let tocadas: Vec<(Handle, bool)> = armas
+                .iter()
+                .filter_map(|&(h, d, clase)| {
+                    let g = self.entidades.get(h)?;
+                    let centro = al_mundo(g.pos, g.rot, [0, CENTRO_LIMITES, 0]).map(|c| c as i16);
+                    if clase == PIEZA_APAGADA
+                        || !crate::objetos::se_tocan(
+                            limites,
+                            j.armas.radio_limites,
+                            centro,
+                            RADIO_LIMITES,
+                        )
+                    {
+                        return None;
+                    }
+                    // `Obj_PartsTouch`: alguna pieza del jugador que no esté apagada.
+                    let c = al_mundo(g.pos, g.rot, d.pieza);
+                    let toca = o.piezas.iter().zip(&o.radios).any(|(p, &r)| {
+                        let d2: i64 = (0..3).map(|k| i64::from(c[k] - p.pos[k]).pow(2)).sum();
+                        let rr = i64::from(r + d.radio);
+                        p.clase != PIEZA_APAGADA && rr * rr - d2 > 0
+                    });
+                    if !toca {
+                        return None;
+                    }
+                    // `Obj_FacesAlong`: del jugador al arma, hacia donde mira el arma.
+                    let m = rot_yxz(g.rot.map(Angulo::unidades));
+                    let a = crate::proyectil::unidades(g.pos);
+                    let b = crate::proyectil::unidades(pj);
+                    let detras = (0..3)
+                        .map(|k| i64::from(m[k][2]) * i64::from(a[k] - b[k]))
+                        .sum::<i64>()
+                        > 0;
+                    Some((h, detras))
+                })
+                .collect();
+            for (h, detras) in tocadas {
+                let j = &self.jugadores[i];
+                let a = &j.armas;
+                let puede = usar.get(i).copied().unwrap_or(false)
+                    && j.muerte == 0
+                    && j.montado.is_none()
+                    && !j.desmontado
+                    && !a.apuntando
+                    && !a.cambiando
+                    && a.lanzamiento == 0;
+                if puede && detras {
+                    let yo = j.entidad;
+                    self.jugadores[i].montado = Some(Montado {
+                        arma: Some(h),
+                        guardada: pj,
+                        mira: 0,
+                    });
+                    // `Obj_NotifyTriggers`: la acción en los volúmenes donde está, otra vez.
+                    self.actuar(esc, yo);
                 }
-                // `Obj_PartsTouch`: alguna pieza del jugador que no esté apagada.
-                let c = al_mundo(g.pos, g.rot, d.pieza);
-                let toca = o.piezas.iter().zip(&o.radios).any(|(p, &r)| {
-                    let d2: i64 = (0..3).map(|k| i64::from(c[k] - p.pos[k]).pow(2)).sum();
-                    let rr = i64::from(r + d.radio);
-                    p.clase != PIEZA_APAGADA && rr * rr - d2 > 0
-                });
-                // `Obj_FacesAlong`: del jugador al arma, hacia donde mira el arma.
-                let m = rot_yxz(g.rot.map(Angulo::unidades));
-                let a = crate::proyectil::unidades(g.pos);
-                let b = crate::proyectil::unidades(pj);
-                let detras = (0..3)
-                    .map(|k| i64::from(m[k][2]) * i64::from(a[k] - b[k]))
-                    .sum::<i64>()
-                    > 0;
-                toca && detras
-            });
-            if let Some(&(h, _, _)) = subida {
-                let yo = j.entidad;
-                self.jugadores[i].montado = Some(Montado {
-                    arma: Some(h),
-                    guardada: pj,
-                    mira: 0,
-                });
-                // `Obj_NotifyTriggers`: la acción en los volúmenes donde está, otra vez.
-                self.actuar(esc, yo);
+                self.jugadores[i].toca_arma_fija();
             }
         }
     }
