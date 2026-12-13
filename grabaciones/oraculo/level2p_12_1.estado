@@ -2,6 +2,7 @@
 primera diferencia: paso 1 jugador.obj.health: nativo 2097152 port 8388608
   g.g_LevelMelee: desde el paso 1553 (247 pasos): paso 1553 g.g_LevelMelee: nativo 0 port 1
   g.g_LevelShots: desde el paso 64 (1736 pasos): paso 64 g.g_LevelShots: nativo 0 port 1
+  jugador.ctl.crossY: desde el paso 282 (28 pasos): paso 282 jugador.ctl.crossY: nativo 71 port 69
   jugador.obj.floorY: desde el paso 69 (1505 pasos): paso 69 jugador.obj.floorY: nativo 10354688 port 10420224
   jugador.obj.health: desde el paso 1 (1798 pasos): paso 1 jugador.obj.health: nativo 2097152 port 8388608
   jugador.obj.maxHealth: desde el paso 1 (1798 pasos): paso 1 jugador.obj.maxHealth: nativo 2097152 port 8388608
@@ -22,7 +23,7 @@ primera diferencia: paso 1 jugador.obj.health: nativo 2097152 port 8388608
   obj(13F7).pos.z: desde el paso 867 (25 pasos): paso 867 obj[00C50035].pos.z: nativo -137469952 port -105870048
   objetos de tipo 0031: desde el paso 65 (1173 pasos): paso 65 objetos de tipo 0031: nativo 1 port 0
   objetos de tipo 13F6: desde el paso 65 (45 pasos): paso 65 objetos de tipo 13F6: nativo 0 port 1
-  objetos de tipo 13F7: desde el paso 812 (55 pasos): paso 812 objetos de tipo 13F7: nativo 0 port 1
+  objetos de tipo 13F7: desde el paso 812 (74 pasos): paso 812 objetos de tipo 13F7: nativo 0 port 1
   rand.semilla: desde el paso 1 (1798 pasos): paso 1 rand.semilla: nativo 3583612070 port 1559050216
   sin pareja nativo obj[001F001B]: desde el paso 65 (37 pasos)
   sin pareja nativo obj[0022001E]: desde el paso 66 (35 pasos)
@@ -133,10 +134,10 @@ primera diferencia: paso 1 jugador.obj.health: nativo 2097152 port 8388608
   sin pareja nativo obj[018A0027]: desde el paso 1673 (36 pasos)
   sin pareja nativo obj[018D002A]: desde el paso 1676 (33 pasos)
   sin pareja port obj[port:13F6:0]: desde el paso 65 (27 pasos)
-  sin pareja port obj[port:13F7:0]: desde el paso 812 (34 pasos)
-  sin pareja port obj[port:13F7:1]: desde el paso 815 (11 pasos)
+  sin pareja port obj[port:13F7:0]: desde el paso 812 (53 pasos)
+  sin pareja port obj[port:13F7:1]: desde el paso 815 (19 pasos)
 comparador P
-1799 pasos; sonidos: 1520 iguales; 302 pedidos en el nativo, 307 en el port
+1799 pasos; sonidos: 1521 iguales; 302 pedidos en el nativo, 305 en el port
 primera diferencia de sonidos: paso 1
   solo nativo: banco=2 muestra=3 vol=131072 vol_azar=0 tono=32767 tono_azar=0 bucle=0 alcance=0 banderas=0
   solo nativo: banco=2 muestra=3 vol=131072 vol_azar=0 tono=32767 tono_azar=0 bucle=0 alcance=0 banderas=0

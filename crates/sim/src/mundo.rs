@@ -137,10 +137,14 @@ impl Mundo {
             blanco: None,
         });
         self.jugadores.push(Jugador::new(entidad, inicio));
-        // Con dos jugadores, la mira de LEVEL2P.
+        // Con dos jugadores, la mira de LEVEL2P: su margen, su centro y su escala.
         if self.jugadores.len() > 1 {
             for j in &mut self.jugadores {
                 j.rango_mira = crate::jugador::RANGO_MIRA_2P;
+                if !j.mira_2p {
+                    j.mira_2p = true;
+                    j.cruz[1] -= crate::jugador::SUBIDA_MIRA_2P;
+                }
             }
         }
         self.jugadores.len() - 1
@@ -1399,7 +1403,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xFC10_544E_16BE_DDD5);
+        assert_eq!(m.huella(), 0x1419_10D1_C8A1_2BF7);
     }
 
     #[test]

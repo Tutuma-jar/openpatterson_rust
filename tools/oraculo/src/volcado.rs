@@ -122,6 +122,9 @@ fn otro(tipo: u32, orden: &mut BTreeMap<u32, usize>, pos: [i32; 3], salud: Optio
     o
 }
 
+/// Los campos del `PlayerCtl` de LEVEL2P que se comparan: los de la mira.
+const MIRA_2P: [&str; 4] = ["crossX", "crossY", "crossRangeX", "crossRangeY"];
+
 /// El estado de `m`; con `esc`, también los objetos del escenario.
 pub fn estado_con(m: &Mundo, esc: Option<&Escenario>) -> EstadoPort {
     let mut g = BTreeMap::new();
@@ -142,9 +145,11 @@ pub fn estado_con(m: &Mundo, esc: Option<&Escenario>) -> EstadoPort {
         for (k, v) in ObjJugador::leer(m).0 {
             g.insert(format!("jugador.obj.{k}"), v.to_string());
         }
-        // El `PlayerCtl` de LEVEL; el de LEVEL2P es otra estructura.
-        if m.jugadores.len() == 1 {
-            for (k, v) in CtlJugador::leer(m).0 {
+        // El `PlayerCtl` de LEVEL; el de LEVEL2P es otra estructura, con los mismos nombres: de él, la
+        // mira del jugador 0.
+        let dos = m.jugadores.len() > 1;
+        for (k, v) in CtlJugador::leer(m).0 {
+            if !dos || MIRA_2P.contains(&k.as_str()) {
                 g.insert(format!("jugador.ctl.{k}"), v.to_string());
             }
         }

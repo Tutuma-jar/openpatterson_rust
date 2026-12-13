@@ -635,7 +635,8 @@ pub(crate) fn angulos_mira(j: &Jugador, e: &crate::entidad::Entidad) -> (i32, i3
 /// [`angulos_mira`] con la vista `guinada`, `cabeceo`.
 fn angulos_mira_con(j: &Jugador, guinada: Angulo, cabeceo: Angulo) -> (i32, i32) {
     let zoom = j.armas.zoom.max(1);
-    let alto = ((j.armas.retroceso >> 16) + 0x78 - j.cruz[1]) * 64 / 25;
+    // El centro de la pantalla: la línea 0x78, o la 0x3C en la pantalla de la partida a dos.
+    let alto = ((j.armas.retroceso >> 16) + 0x78 - j.subida_mira() - j.cruz[1]) * 64 / 25;
     (
         guinada.unidades() + ratan2(j.cruz[0] - 0x100, zoom),
         cabeceo.unidades() + ratan2(alto, zoom),

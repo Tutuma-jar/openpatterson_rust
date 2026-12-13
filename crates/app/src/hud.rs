@@ -174,7 +174,9 @@ pub fn primitivas(
         // Con las armas de tiro a tiro, en el punto al que apunta, proyectado (`Player_DrawAimCross`):
         // la mira llevada al mundo con el retroceso subiéndola (`Player_UpdateAim`); con una animación
         // que suelta la mira, en el último sitio, que es el mismo.
-        let mut cruz = j.cruz.map(|c| c as i16);
+        // En la partida a dos la mira es la de la media pantalla de LEVEL2P; aquí, en la pantalla
+        // entera, a la misma altura respecto a su centro.
+        let mut cruz = [j.cruz[0], j.cruz[1] + j.subida_mira()].map(|c| c as i16);
         if j.modo(esc) == sim::jugador::modo::APUNTAR_TIRO {
             cruz[1] = cruz[1].wrapping_sub((j.armas.retroceso >> 16) as i16);
         }

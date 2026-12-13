@@ -93,6 +93,11 @@ pub const RANGO_MIRA: [i32; 2] = if ZOOM_AIM { [0xD0, 0x56] } else { [0x40, 0x1E
 /// El de la partida a dos (`PlayerApplyOptions` de LEVEL2P, `level2p/player.c:847-855`): la mitad de alto,
 /// 0x2B con ZOOM AIM y 0xF sin ella.
 pub const RANGO_MIRA_2P: [i32; 2] = if ZOOM_AIM { [0xD0, 0x2B] } else { [0x40, 0xF] };
+/// Lo que la mira de la partida a dos está más arriba que la de LEVEL: su pantalla es la mitad de alta,
+/// con el centro en la línea 0x3C y no en la 0x78, y las constantes verticales de la mira de LEVEL2P son
+/// las de LEVEL menos esto (`crossY` 0x47 y no 0x83, la del lanzacohetes 0x37 y no 0x73:
+/// `level2p/player.c`, `Player_Init`, `Player_Control`, `Player_CenterCrosshair` y `Player_UpdateAim`).
+pub const SUBIDA_MIRA_2P: i32 = 0x3C;
 /// Bits de [`Jugador::sobre_enemigo`]: hay un enemigo bajo la mira (`PL_ON_ENEMY`) y está lejos
 /// (`PL_ENEMY_FAR`).
 pub mod bajo_mira {
@@ -262,6 +267,10 @@ pub struct Jugador {
     /// [`RANGO_MIRA_2P`] en la partida a dos ([`crate::Mundo::add_jugador`]).
     #[serde(default = "rango_mira")]
     pub rango_mira: [i32; 2],
+    /// La mira vertical de LEVEL2P ([`SUBIDA_MIRA_2P`]; la escala, 60 y no 120), en la partida a dos
+    /// ([`crate::Mundo::add_jugador`]).
+    #[serde(default)]
+    pub mira_2p: bool,
     /// Lo que se ha movido la mira con los ejes (`aimYaw`, `aimPitch`; el cabeceo, positivo abajo).
     pub desvio: [i32; 2],
     /// Si hay un enemigo bajo la mira ([`bajo_mira`]), que frena el giro.
@@ -391,6 +400,7 @@ impl Jugador {
             modo_previo: modo::TIRO,
             cruz: [i32::from(armas::MIRA.0), i32::from(armas::MIRA.1)],
             rango_mira: RANGO_MIRA,
+            mira_2p: false,
             desvio: [0; 2],
             sobre_enemigo: 0,
             sin_mira: false,
@@ -815,7 +825,14 @@ impl Jugador {
         }
         let m = self.modo(esc);
         let g = self.ejes[GUINADA].leer(c.girar, ACEL_GIRO);
-        let p = self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
+        let mut p = self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
+        // Moviendo la mira, sin cabeceo, con triángulo el stick izquierdo también la sube y la baja
+        // (`PlayerAxisWith`: `CtlAxisValueWith(pad, 0, 2, 1)`, el eje de andar leído con la
+        // configuración del cabeceo, que pide triángulo). En el port andar con triángulo solo puede
+        // venir del stick (con la cruceta es mirar), leído lineal como los demás.
+        if m < modo::APUNTAR_PRECISION && p == 0 && c.tiene(accion::SALTAR) && c.andar != 0 {
+            p = (i64::from(c.andar) * i64::from(self.ejes[CABECEO].max) / 127) as i32;
+        }
         let (g, p) = if m < modo::APUNTAR_PRECISION {
             self.mira_movil(m, c, g, p)
         } else {
@@ -869,6 +886,16 @@ impl Jugador {
         }
     }
 
+    /// Lo que su mira está más arriba que la de LEVEL: [`SUBIDA_MIRA_2P`] en la partida a dos, 0 si no.
+    pub fn subida_mira(&self) -> i32 {
+        if self.mira_2p { SUBIDA_MIRA_2P } else { 0 }
+    }
+
+    /// Las líneas de la mira por cada `max` de `aimPitch`: 120 en LEVEL, 60 en LEVEL2P.
+    fn escala_mira(&self) -> i32 {
+        if self.mira_2p { 60 } else { 120 }
+    }
+
     /// Modos 0 y 1: los ejes mueven la mira por la pantalla, y la vista solo gira cuando la mira llega
     /// a su borde. Con `CTL_FREE_AIM` la mira vuelve al centro (`Player_CenterCrosshair`). Devuelve el
     /// giro y el cabeceo que pasan a la vista.
@@ -879,6 +906,11 @@ impl Jugador {
         }
         let max = [self.ejes[GUINADA].max, self.ejes[CABECEO].max].map(|x| x.max(1));
         let [rx, ry] = self.rango_mira;
+        // El centro y la escala verticales: 0x83 y 120 en LEVEL, 0x47 y 60 en LEVEL2P.
+        let (cy, ey) = (
+            armas::MIRA.1 as i32 - self.subida_mira(),
+            self.escala_mira(),
+        );
         if c.tiene(accion::APUNTAR_LIBRE) {
             self.desvio[0] = (self.desvio[0] * 3) >> 2;
             let t = i32::from(((self.desvio[0] << 8) / max[0]) as i16);
@@ -890,13 +922,13 @@ impl Jugador {
                 0x100 - rx
             };
             self.desvio[1] = (self.desvio[1] * 3) >> 2;
-            let u = i32::from((self.desvio[1] * 0x78 / max[1]) as i16);
+            let u = i32::from((self.desvio[1] * ey / max[1]) as i16);
             self.cruz[1] = if u.abs() <= ry {
-                u + 0x83
+                u + cy
             } else if self.desvio[1] > 0 {
-                ry + 0x83
+                ry + cy
             } else {
-                0x83 - ry
+                cy - ry
             };
             return (0, 0);
         }
@@ -920,16 +952,16 @@ impl Jugador {
         let mut cabeceo = 0;
         let v = self.escala_movil(-p);
         self.desvio[1] += v >> 3;
-        let q = self.desvio[1] * 120 / max[1];
+        let q = self.desvio[1] * ey / max[1];
         if i32::from(q as i16).abs() <= ry {
-            self.cruz[1] = q + 0x83;
+            self.cruz[1] = q + cy;
         } else {
             if self.desvio[1] > 0 {
-                self.cruz[1] = ry + 0x83;
-                self.desvio[1] = ry * max[1] / 120;
+                self.cruz[1] = ry + cy;
+                self.desvio[1] = ry * max[1] / ey;
             } else {
-                self.cruz[1] = 0x83 - ry;
-                self.desvio[1] = -(ry * max[1]) / 120;
+                self.cruz[1] = cy - ry;
+                self.desvio[1] = -(ry * max[1]) / ey;
             }
             cabeceo = -v;
         }
@@ -947,7 +979,7 @@ impl Jugador {
             } else {
                 armas::MIRA
             };
-            self.cruz = [i32::from(x), i32::from(y)];
+            self.cruz = [i32::from(x), i32::from(y) - self.subida_mira()];
         }
         let g = self.escala(m, g);
         if c.tiene(accion::APUNTAR_LIBRE) {

@@ -61,6 +61,12 @@ con el nativo en el bucle (`iterar.py`): cada 30 pasos planea el tramo siguiente
 jugador, para que los soldados (distintos desde el paso 1) no lo desvíen. Acaba antes de que el jugador muera
 subido al arma: ahí el nativo se cae. Compara el toque del arma (`lastHitBy` 0x1772) y la subida.
 
+`apuntar_level2p_12_1`: la de `level2p_12_1` con el jugador 0 apuntando como en `apuntar_1_1` y, entre los pasos
+630 y 690, con el stick izquierdo y triángulo (que también mueve la mira: `PlayerAxisWith`). La hace el mismo
+programa con `apuntar level2p_12_1.opgrab apuntar_level2p_12_1.opgrab andar`. En la partida a dos se compara
+del `PlayerCtl` del jugador 0 solo la mira (`crossX`, `crossY`, `crossRangeX`, `crossRangeY`); la prueba
+`mira_level2p` de `tools/oraculo/tests/t3_m01.rs` exige que sea igual en todos los pasos.
+
 ## La partida a dos (N3)
 
 `level2p_12_1`: dos jugadores en el primer mapa de LEVEL2P (`12_1`, el escenario 5 de la shell), 1800

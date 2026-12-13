@@ -308,3 +308,33 @@ fn inl_to_sv() {
     }
     hechas("inl_ToSV", n, !todas.is_empty());
 }
+
+/// La mira de la partida a dos (LEVEL2P: `Player_Control`, `Player_CenterCrosshair`, `PlayerApplyOptions`): con
+/// la grabación `apuntar_level2p_12_1` (`level2p_12_1` con el jugador 0 apuntando, moviendo la mira con la cruceta
+/// y con el stick izquierdo y triángulo), el `crossX`, `crossY`, `crossRangeX` y `crossRangeY` del port son los del
+/// `PlayerCtl` del nativo en todos los pasos. Necesita `OPENPATTERSON_DISC`.
+#[test]
+fn mira_level2p() {
+    let Some(imagen) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let carpeta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo");
+    let g = sim::Grabacion::from_bytes(
+        &std::fs::read(carpeta.join("apuntar_level2p_12_1.opgrab")).unwrap(),
+    )
+    .unwrap();
+    let nativo = std::fs::read_to_string(carpeta.join("apuntar_level2p_12_1.nativo")).unwrap();
+    let mut disco = disc::open_path(std::path::Path::new(&imagen)).unwrap();
+    let port = oraculo::correr::port(&mut disco, &g).unwrap();
+    let inf = oraculo::comparar::comparar(&nativo, &port).unwrap();
+    let mira: Vec<_> = inf
+        .por_campo
+        .iter()
+        .filter(|(k, _)| k.starts_with("jugador.ctl."))
+        .map(|(k, (d, n))| format!("{k}: {d} ({n} pasos)"))
+        .collect();
+    assert!(inf.pasos > 1700, "{} pasos", inf.pasos);
+    assert!(mira.is_empty(), "{}", mira.join("\n"));
+    eprintln!("mira_level2p: {} pasos con la mira igual", inf.pasos);
+}
