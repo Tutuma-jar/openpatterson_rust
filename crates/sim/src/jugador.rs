@@ -169,7 +169,7 @@ impl EjeDigital {
 
     /// El valor del eje para la entrada `e` de un [`Comando`]: ±127 es un botón (el control digital,
     /// con su aceleración); lo de en medio, un stick (`CtlAxisValue`, que solo se mira con el digital
-    /// a 0), proporcional y sin la curva del mando, que es cosa de cada equipo.
+    /// a 0), con [`EjeDigital::stick`].
     pub(crate) fn leer(&mut self, e: i8, acel: i32) -> i32 {
         let dir = match e {
             127 => 1,
@@ -178,10 +178,19 @@ impl EjeDigital {
         };
         let v = self.paso(dir, acel);
         if v == 0 && dir == 0 && e != 0 {
-            (i64::from(e) * i64::from(self.max) / 127) as i32
+            self.stick(e)
         } else {
             v
         }
+    }
+
+    /// Lo que da el stick `e` (±[`crate::mando::STICK_MAX`] al tope) con la escala de este eje:
+    /// proporcional y sin la curva del mando (`g_CtlStickCurve`), que es cosa de cada equipo, pero con
+    /// el tope del original: la curva acaba en 255, así que el stick al tope da 255/256 de la escala
+    /// (`CtlAxisRead`: `curva[126] · (scale >> 8)`, con la calibración de serie).
+    pub(crate) fn stick(&self, e: i8) -> i32 {
+        let tope = i64::from(crate::mando::STICK_MAX) * 256;
+        (i64::from(e) * i64::from(self.max) * 255 / tope) as i32
     }
 }
 
@@ -828,12 +837,18 @@ impl Jugador {
         let m = self.modo(esc);
         let g = self.ejes[GUINADA].leer(c.girar, ACEL_GIRO);
         let mut p = self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
-        // Moviendo la mira, sin cabeceo, con triángulo el stick izquierdo también la sube y la baja
-        // (`PlayerAxisWith`: `CtlAxisValueWith(pad, 0, 2, 1)`, el eje de andar leído con la
-        // configuración del cabeceo, que pide triángulo). En el port andar con triángulo solo puede
-        // venir del stick (con la cruceta es mirar), leído lineal como los demás.
-        if m < modo::APUNTAR_PRECISION && p == 0 && c.tiene(accion::SALTAR) && c.andar != 0 {
-            p = (i64::from(c.andar) * i64::from(self.ejes[CABECEO].max) / 127) as i32;
+        // Sin cabeceo, el stick de andar también sube y baja la mira o la vista: con la mira móvil
+        // siempre (`PlayerAxisWith`) y en los demás modos solo apuntando (`PlayerAxisWithFlag`). Es
+        // `CtlAxisValueWith(pad, 0, 2, 1)`, el stick de andar leído con la configuración del cabeceo,
+        // que no lleva botón (`CtlLoadScheme`): con o sin triángulo. La cruceta no: solo el stick, que
+        // en el comando es lo de en medio (±127 son botones, [`crate::mando::STICK_MAX`]), leído como
+        // los demás sticks.
+        if p == 0
+            && (m < modo::APUNTAR_PRECISION || self.armas.apuntando)
+            && c.andar != 0
+            && c.andar.unsigned_abs() < 127
+        {
+            p = self.ejes[CABECEO].stick(c.andar);
         }
         let (g, p) = if m < modo::APUNTAR_PRECISION {
             self.mira_movil(m, c, g, p)
@@ -1244,12 +1259,12 @@ mod tests {
         let mut m = mundo(0, 0, 0);
         m.paso(&esc, &[andar(127, 127)]);
         assert_eq!(pos(&m), [32 << 16, 0, 32 << 16]);
-        // Un stick a medias: proporcional, sin aceleración.
+        // Un stick a medias: proporcional, sin aceleración (al tope, ±126, 255/256 de la escala).
         let mut m = mundo(0, 0, 0);
         m.paso(&esc, &[andar(64, 0)]);
         assert_eq!(
             pos(&m)[2],
-            ((i64::from(VELOCIDAD) * 64 / 127) >> 12 << 12) as i32
+            ((i64::from(VELOCIDAD) * 64 * 255 / (126 * 256)) >> 12 << 12) as i32
         );
     }
 

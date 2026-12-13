@@ -55,7 +55,8 @@ pub struct Comando {
     /// con el comando anterior, como `CtlActionPressed` con `g_PadPrevButtons`.
     pub acciones: u16,
     /// Adelante (+) o atrás (−), −127…127 (`AXIS_WALK`). ±127 es un botón, con la aceleración del
-    /// control digital; lo de en medio, un stick.
+    /// control digital; lo de en medio, un stick (al tope, ±126: [`crate::mando::STICK_MAX`]). Lo
+    /// mismo en los otros tres ejes.
     pub andar: i8,
     /// Derecha (+) o izquierda (−), −127…127 (`AXIS_STRAFE`).
     pub lateral: i8,

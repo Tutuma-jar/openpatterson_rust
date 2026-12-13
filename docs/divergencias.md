@@ -215,8 +215,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   fotogramas por segundo.
 - **Ejes analógicos lineales.** Un stick a medias da una velocidad proporcional, sin la curva del
   mando del original y con una zona muerta fija del 20 % en vez de su calibración (eso es de la
-  traducción del mando, fuera de la simulación). Con
-  el eje al máximo, la rampa de `CtlDigitalUpdate` es la del original.
+  traducción del mando, fuera de la simulación). Al tope da lo mismo que el original con su
+  calibración de serie, 255/256 de la escala (el final de la curva), y sin rampa. La rampa de
+  `CtlDigitalUpdate` es la de los botones (la cruceta, L1 y R1), como en el original: en el comando,
+  ±127 es un botón y el stick llega a ±126 (`mando::STICK_MAX`).
 - **Los trucos de salto y de daño se ponen en cualquier momento.** `PlayerApplyOptions` mira la
   combinación (L1, L2, R1, R2 y triángulo con arriba, o equis con abajo) solo cuando aplica las
   opciones: al crear al jugador o al cambiar el mando de digital a analógico. Aquí llega como dos

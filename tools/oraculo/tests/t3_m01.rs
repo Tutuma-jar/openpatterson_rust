@@ -311,7 +311,7 @@ fn inl_to_sv() {
 
 /// La mira de la partida a dos (LEVEL2P: `Player_Control`, `Player_CenterCrosshair`, `PlayerApplyOptions`): con
 /// la grabación `apuntar_level2p_12_1` (`level2p_12_1` con el jugador 0 apuntando, moviendo la mira con la cruceta
-/// y con el stick izquierdo y triángulo), el `crossX`, `crossY`, `crossRangeX` y `crossRangeY` del port son los del
+/// y con el stick izquierdo), el `crossX`, `crossY`, `crossRangeX` y `crossRangeY` del port son los del
 /// `PlayerCtl` del nativo en todos los pasos. Necesita `OPENPATTERSON_DISC`.
 #[test]
 fn mira_level2p() {
@@ -329,6 +329,63 @@ fn mira_level2p() {
         )
     );
     eprintln!("mira_level2p: {} pasos con la mira igual", inf.pasos);
+}
+
+/// El stick de andar mueve la mira o la vista apuntando, sin triángulo. Con la cruceta y el stick del cabeceo a 0,
+/// `CtlAxisValueWith(pad, 0, 2, 1)` lee el stick de andar con la configuración del cabeceo, que no lleva botón
+/// (`CtlLoadScheme`, `control.c:415`). Lo hacen `PlayerAxisWith` (`player.c:2285-2293`), con la mira móvil, y
+/// `PlayerAxisWithFlag` (:2296-2305), en los demás modos con `PL_AIMING`. Dos grabaciones de `nivel_1_1`, con R2
+/// y el stick izquierdo al tope, adelante y atrás, sin triángulo:
+/// - `apuntar_stick_1_1`: apuntando como `apuntar_1_1` y, entre los pasos 630 y 690, con el stick. La mira sube,
+///   llega al borde y la vista cabecea.
+/// - `lanzar_stick_1_1`: 400 pasos quieto; cambia a la granada (paso 60) y apunta (120 a 260), con el stick entre
+///   150 y 230. La vista cabecea (`PlayerAxisWithFlag`, modo de lanzar).
+///
+/// En el nativo `pitch` cambia en el tramo del stick; el port da la misma mira y la misma vista en todos los pasos
+/// (`crossX/Y`, `pitch` y `yaw`). Necesita `OPENPATTERSON_DISC`.
+#[test]
+fn mira_stick() {
+    for (nombre, tramo, pasos) in [
+        ("apuntar_stick_1_1", 630..690, 1700),
+        ("lanzar_stick_1_1", 150..230, 390),
+    ] {
+        let Some(inf) = frente_al_nativo(nombre) else {
+            return;
+        };
+        let carpeta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo");
+        let nativo = std::fs::read_to_string(carpeta.join(format!("{nombre}.nativo"))).unwrap();
+        // Los pasos del tramo del stick en que el nativo cambia el cabeceo de la vista.
+        let mut paso = 0;
+        let mut cabecea = 0;
+        for l in nativo.lines() {
+            if let Some(p) = l.strip_prefix("@ ") {
+                paso = p.trim().parse().unwrap_or(0);
+            } else if tramo.contains(&paso) && l.starts_with("jugador.ctl.pitch=") {
+                cabecea += 1;
+            }
+        }
+        assert!(
+            cabecea > 40,
+            "{nombre}: el stick no cabecea la vista en el nativo ({cabecea} pasos)"
+        );
+        let mut mira = Vec::new();
+        for c in ["cross", "pitch", "yaw"] {
+            mira.extend(campos(&inf, &format!("jugador.ctl.{c}")));
+        }
+        assert!(inf.pasos > pasos, "{nombre}: {} pasos", inf.pasos);
+        assert!(
+            mira.is_empty(),
+            "{nombre}: {}",
+            mira.join(
+                "
+"
+            )
+        );
+        eprintln!(
+            "mira_stick: {nombre}, {} pasos con la mira y la vista iguales ({cabecea} cabeceando con el stick)",
+            inf.pasos
+        );
+    }
 }
 
 /// En LEVEL2P las estadísticas del nivel (`g_LevelShots`, `g_LevelMelee`, `g_LevelKills`, `g_LevelHitsTaken`…) se

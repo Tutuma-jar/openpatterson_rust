@@ -3,7 +3,9 @@
 //!
 //! Las grabaciones viejas giran con el ratón (el piloto y el generador al azar apuntan con
 //! `guinada`/`cabeceo`) y usan acciones de desarrollo: eso no lo da ningún mando de la consola, así
-//! que no pasa al nativo. Los números quedan fijos aquí para que un cambio se vea.
+//! que no pasa al nativo. Tampoco andar a ±127 (la cruceta) con triángulo, que con triángulo mira, ni mirar a
+//! ±127 sin él: el generador al azar los da, y el stick llega a ±126 (`mando::STICK_MAX`). Los números quedan
+//! fijos aquí para que un cambio se vea.
 
 use std::path::Path;
 
@@ -85,16 +87,16 @@ fn las_grabaciones_del_repo_y_su_mando() {
 
 /// grabación, comandos, exactos, ratón, acciones sin botón, zona muerta, combinación.
 const ESPERADO: &str = "\
-combate_1_1 1800 0 1800 90 200 0
-combate_1_3 1800 0 1800 121 338 0
-combate_dos_jugadores_1_1 3600 0 3600 129 817 0
-dos_jugadores_1_1 1800 0 1800 83 360 0
+combate_1_1 1800 0 1800 90 200 520
+combate_1_3 1800 0 1800 121 338 198
+combate_dos_jugadores_1_1 3600 0 3600 129 817 989
+dos_jugadores_1_1 1800 0 1800 83 360 452
 escalera_1_2_0 231 230 0 1 0 0
 escalera_1_2_1 231 230 0 1 0 0
 escalera_1_3_0 231 230 0 1 0 0
-paseo_1_1 900 0 900 42 87 0
-paseo_1_2 900 0 900 42 87 0
-paseo_1_3 900 0 900 42 87 0
+paseo_1_1 900 0 900 42 87 136
+paseo_1_2 900 0 900 42 87 136
+paseo_1_3 900 0 900 42 87 136
 piloto_1_1 5400 2904 2496 0 0 0
 piloto_1_2 5400 3796 1604 0 0 0
 piloto_1_3 5400 1854 3546 0 0 0
@@ -104,5 +106,5 @@ piloto_4_1 5400 2135 3265 0 0 0
 piloto_5_1 5400 3203 2197 0 0 0
 piloto_7_1 5400 2341 3059 0 0 0
 piloto_9_1 5400 3693 1707 0 0 0
-piloto_dos_jugadores_1_1 7200 1767 5433 170 807 0
+piloto_dos_jugadores_1_1 7200 1767 5433 170 807 804
 ";

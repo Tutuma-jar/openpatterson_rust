@@ -98,15 +98,28 @@ pub fn byte_de_eje(v: f32) -> u8 {
     (f32::from(CENTRO) + (v * 127.0).round()).clamp(0.0, 255.0) as u8
 }
 
-/// Lo que da un eje: −127…127, 0 dentro de la zona muerta.
+/// El mayor valor de un stick en un [`Comando`]: ±127 es de los botones (el control digital, con su
+/// aceleración), así que el stick al tope da ±126. Así el comando dice de dónde viene cada eje, y la
+/// simulación puede hacer lo que en el original solo hace el stick (`PlayerAxisWith`: el stick de
+/// andar mueve la mira apuntando, la cruceta no).
+pub const STICK_MAX: i8 = 126;
+
+/// Lo que da un eje: −126…126 ([`STICK_MAX`]), 0 dentro de la zona muerta.
 pub fn stick(byte: u8) -> i8 {
-    let s = (i32::from(byte) - i32::from(CENTRO)).clamp(-127, 127);
+    let s =
+        (i32::from(byte) - i32::from(CENTRO)).clamp(-i32::from(STICK_MAX), i32::from(STICK_MAX));
     if s.abs() < ZONA_MUERTA { 0 } else { s as i8 }
 }
 
-/// El byte que da `v` con [`stick`].
+/// El byte que da `v` con [`stick`]: ±[`STICK_MAX`], el stick al tope (1 o 255).
 fn byte_de_stick(v: i8) -> u8 {
-    (i32::from(CENTRO) + i32::from(v)) as u8
+    let v = i32::from(v);
+    let v = if v.abs() >= i32::from(STICK_MAX) {
+        v.signum() * 127
+    } else {
+        v
+    };
+    (i32::from(CENTRO) + v) as u8
 }
 
 /// El comando que da el mando `p` con el esquema 1: X dispara, triángulo salta, círculo cambia de
@@ -182,10 +195,9 @@ impl std::fmt::Display for NoCabe {
     }
 }
 
-/// Un mando que da `c` con [`comando`], si lo hay. Los ejes a ±127 van por la cruceta, L1 y R1 o
-/// izquierda y derecha (los botones, con la aceleración del control digital, como en el port) siempre
-/// que se pueda; si no (andar con triángulo, mirar sin él, o los botones ocupados por un truco), por
-/// el stick al tope.
+/// Un mando que da `c` con [`comando`], si lo hay. Los ejes a ±127 son botones: la cruceta, L1 y R1
+/// o izquierda y derecha. Si el botón no puede darlo (andar con triángulo, mirar sin él, o los botones
+/// ocupados por un truco), no hay mando: el stick da como mucho ±[`STICK_MAX`].
 pub fn pad(c: &Comando) -> Result<Pad, NoCabe> {
     let mut no = NoCabe {
         raton: c.guinada != 0 || c.cabeceo != 0,
@@ -337,8 +349,14 @@ mod tests {
                     c.acciones = a;
                     match pad(&c) {
                         Ok(p) => assert_eq!(comando(&p), c),
+                        Err(e) if e.zona_muerta => {
+                            assert!(v != 0 && i32::from(v).abs() < ZONA_MUERTA);
+                        }
+                        // ±127 es la cruceta: andar con triángulo o mirar sin él no lo da.
                         Err(e) => {
-                            assert!(e.zona_muerta && v != 0 && i32::from(v).abs() < ZONA_MUERTA);
+                            let tri = a != 0;
+                            assert!(e.combinacion && v.abs() == 127, "{c:?}");
+                            assert!((k == 0 && tri) || (k == 3 && !tri), "{c:?}");
                         }
                     }
                 }
@@ -362,15 +380,26 @@ mod tests {
             boton::CRUZ | boton::L2 | boton::ARRIBA | boton::IZQUIERDA | boton::R1
         );
         assert_eq!(p.ejes, [CENTRO, CENTRO - 60, CENTRO, CENTRO]);
-        // Andar con triángulo: el stick, porque la cruceta mira.
+        // Andar con triángulo: el stick, porque la cruceta mira; al tope, ±126.
         let c = Comando {
             acciones: accion::SALTAR,
-            andar: 127,
+            andar: STICK_MAX,
             ..Default::default()
         };
         let p = pad(&c).unwrap();
         assert_eq!(p.botones, boton::TRIANGULO);
         assert_eq!(p.ejes[EJE_IY], CENTRO - 127);
+        // Andar a 127 con triángulo sería la cruceta, que con triángulo mira: no hay mando.
+        let c = Comando {
+            acciones: accion::SALTAR,
+            andar: 127,
+            ..Default::default()
+        };
+        assert!(pad(&c).unwrap_err().combinacion);
+        // El stick al tope no es un botón.
+        assert_eq!(stick(0), -STICK_MAX);
+        assert_eq!(stick(1), -STICK_MAX);
+        assert_eq!(stick(255), STICK_MAX);
     }
 
     #[test]

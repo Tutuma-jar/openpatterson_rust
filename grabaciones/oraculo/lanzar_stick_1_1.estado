@@ -1,0 +1,5 @@
+398 pasos comparados (nativo hasta el 399, port hasta el 400)
+primera diferencia: paso 1 rand.semilla: nativo 1687282666 port 3692236519
+  obj(1771).pos.x: desde el paso 6 (394 pasos): paso 6 obj[00070006].pos.x: nativo -785911808 port -786563072
+  obj(1771).pos.z: desde el paso 6 (394 pasos): paso 6 obj[00070006].pos.z: nativo 863719424 port 862584832
+  rand.semilla: desde el paso 1 (398 pasos): paso 1 rand.semilla: nativo 1687282666 port 3692236519

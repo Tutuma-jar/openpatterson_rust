@@ -50,8 +50,8 @@ pasos; los otros 17 escenarios regenerados con el nativo arreglado salen idénti
 ## Apuntar (T3)
 
 `apuntar_1_1`: la grabación de `nivel_1_1` con el jugador apuntando (R2) entre los pasos 60 y 700: mueve la mira
-a los lados y arriba y abajo (con triángulo y la cruceta: sin triángulo, `mando::pad` lo da por el stick, que el
-port lee lineal), la suelta, la centra con L3 y dispara. La hace el programa `apuntar` de
+a los lados y arriba y abajo (con triángulo y la cruceta: mirar a ±127 es un botón, y sin triángulo la cruceta
+no mira), la suelta, la centra con L3 y dispara. La hace el programa `apuntar` de
 `oraculo_moh\t3\apuntar` (cambia los comandos de esos pasos de la grabación de `nivel_1_1`); su `.nativo` se saca
 como el de los demás. Compara la mira (`crossX`, `crossY`, `crossRange`), el zum y la vista al apuntar.
 
@@ -62,10 +62,26 @@ jugador, para que los soldados (distintos desde el paso 1) no lo desvíen. Acaba
 subido al arma: ahí el nativo se cae. Compara el toque del arma (`lastHitBy` 0x1772) y la subida.
 
 `apuntar_level2p_12_1`: la de `level2p_12_1` con el jugador 0 apuntando como en `apuntar_1_1` y, entre los pasos
-630 y 690, con el stick izquierdo y triángulo (que también mueve la mira: `PlayerAxisWith`). La hace el mismo
-programa con `apuntar level2p_12_1.opgrab apuntar_level2p_12_1.opgrab andar`. En la partida a dos se compara
+630 y 690, con el stick izquierdo al tope y triángulo (el stick mueve la mira con triángulo o sin él:
+`PlayerAxisWith`). La hace el mismo programa con `apuntar level2p_12_1.opgrab apuntar_level2p_12_1.opgrab andar`. En la partida a dos se compara
 del `PlayerCtl` del jugador 0 solo la mira (`crossX`, `crossY`, `crossRangeX`, `crossRangeY`); la prueba
 `mira_level2p` de `tools/oraculo/tests/t3_m01.rs` exige que sea igual en todos los pasos.
+
+`apuntar_stick_1_1` y `lanzar_stick_1_1` (T3, E5): el stick izquierdo mueve la mira o la vista apuntando, sin
+triángulo (`CtlAxisValueWith(pad, 0, 2, 1)`: el stick de andar con la configuración del cabeceo, que no lleva
+botón).
+- `apuntar_stick_1_1`: como `apuntar_1_1`, y entre los pasos 630 y 690 con R2 y el stick al tope, adelante y atrás
+  (`PlayerAxisWith`, la mira móvil). La hace `apuntar nivel_1_1.opgrab apuntar_stick_1_1.opgrab stick`.
+- `lanzar_stick_1_1`: 400 pasos de `nivel_1_1` quieto; cambia a la granada (círculo, paso 60), apunta (120 a 260)
+  y, entre 150 y 230, el stick al tope (`PlayerAxisWithFlag`, el modo de lanzar). La hace
+  `apuntar nivel_1_1.opgrab lanzar_stick_1_1.opgrab lanzar`.
+
+La prueba `mira_stick` de `tools/oraculo/tests/t3_m01.rs` exige la mira y la vista (`crossX/Y`, `pitch`, `yaw`)
+iguales en todos los pasos de las dos.
+
+En el comando, ±127 es un botón y el stick al tope da ±126 (`mando::STICK_MAX`). Las dos de LEVEL2P llevaban el
+stick al tope con triángulo como ±127: `apuntar ENTRADA SALIDA migrar` las pasó a ±126, con la misma entrada del
+nativo (`oraculo entrada` da los mismos bytes), así que sus `.nativo` no cambian.
 
 ## La partida a dos (N3)
 
