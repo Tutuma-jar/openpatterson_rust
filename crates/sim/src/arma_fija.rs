@@ -257,6 +257,12 @@ impl crate::Mundo {
                 .collect();
             for (h, detras) in tocadas {
                 let j = &self.jugadores[i];
+                // Muerto, ya no: `Player_Die` le quita `onDamage` (`player.c:221`). Lo procesa el
+                // `Player_Update` del paso siguiente al golpe (`muerte` 2), antes de los choques; en el paso
+                // del golpe aún toca, como en la pasada de choques.
+                if j.muerte > 1 {
+                    continue;
+                }
                 let a = &j.armas;
                 let puede = usar.get(i).copied().unwrap_or(false)
                     && j.muerte == 0

@@ -1586,6 +1586,61 @@ fn la_ametralladora_fija_de_1_1() {
     assert_ne!(m.entidades.get(yo).unwrap().pos, antes, "vuelve a andar");
 }
 
+/// Tocar la ametralladora fija la deja de causa (`Player_OnDamage`, `TYPE_FIXED_GUN`), pero el muerto ya no la
+/// toca: `Player_Die` le quita `onDamage` (`player.c:221`). El C lo procesa en el `Player_Update` del paso
+/// siguiente al golpe, antes de los choques.
+#[test]
+fn el_muerto_no_toca_la_ametralladora_fija() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: false,
+        partida: Default::default(),
+    };
+    let mut m = partida::crear(&nivel, &a);
+    let def = esc
+        .objetos
+        .iter()
+        .position(|d| d.arma_fija.is_some())
+        .expect("1_1 tiene ametralladoras fijas") as u16;
+    let h = match m.objetos.iter().find(|o| o.def == def) {
+        Some(o) => o.entidad,
+        None => m.add_objeto(&esc, def).expect("crear el arma"),
+    };
+    let home = i32::from(esc.objetos[usize::from(def)].rot[1]);
+    let (s, c) = (sim::trig::rsin(home) as i64, sim::trig::rcos(home) as i64);
+    let g = m.entidades.get(h).unwrap().pos;
+    let detras = Vec3Fx::new(
+        sim::fijo::Fx(g.x.0 - ((s * 150 / 4096) << 16) as i32),
+        g.y,
+        sim::fijo::Fx(g.z.0 - ((c * 150 / 4096) << 16) as i32),
+    );
+    let yo = m.jugadores[0].entidad;
+    m.entidades.get_mut(yo).unwrap().pos = detras;
+    for _ in 0..30 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    assert_eq!(m.jugadores[0].causa, sim::arma_fija::TIPO, "vivo, la toca");
+    // Muere (el golpe, al final de este paso); en los pasos siguientes sigue junto al arma.
+    m.jugadores[0].causa = 49;
+    assert!(m.jugadores[0].herir(i32::MAX));
+    for k in 0..10 {
+        m.paso(&esc, &[Comando::default()]);
+        assert!(m.jugadores[0].muerte > 1);
+        assert_eq!(m.jugadores[0].causa, 49, "muerto, la toca en el paso {k}");
+    }
+}
+
 /// El culatazo de 1_1: las armas de la misión 1 golpean con su pieza 0, colgada de una articulación
 /// y en la zona 0x1. Sin balas, con un soldado delante a 150 y apuntándole al pecho, el disparo
 /// arranca el programa del culatazo (orden 12: la pieza pasa a `PART_HIT5`), que cuenta golpes y
