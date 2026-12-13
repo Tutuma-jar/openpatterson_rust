@@ -2536,7 +2536,6 @@ impl Mundo {
             self.estadisticas.recibidos += 1;
         }
         let j = &mut self.jugadores[i];
-        j.causa = g.tipo;
         let vivo = j.muerte == 0;
         if !j.herir(dano) {
             return;
@@ -2571,7 +2570,7 @@ impl Mundo {
         } else if z > 0 {
             j.golpes[0] = PASOS_FLECHA;
         }
-        if j.vida == antes {
+        if !j.perdio_vida(antes, g.tipo) {
             return;
         }
         j.empuje = Vec3Fx::new(Fx(g.dir[0] * 96), Fx(g.dir[1] * 96), Fx(g.dir[2] * 96));

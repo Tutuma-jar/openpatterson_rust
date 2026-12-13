@@ -273,8 +273,9 @@ pub struct Jugador {
     pub ancla: Option<Vec3Fx>,
     /// Lo que se asoma de lado apuntando (`aimStrafe`).
     pub asomo: i32,
-    /// El tipo de lo que le hizo el último daño (`Obj.type` del causante, como `VAR_HURT_BY`): la
-    /// causa de la muerte.
+    /// El tipo de lo que le hizo el último daño (`lastHitBy`, `Obj.type` del causante, como
+    /// `VAR_HURT_BY`): la causa de la muerte. −1 hasta el primero (`Player_Init`, `player.c:1127`); solo
+    /// cambia con un daño que quita salud ([`Jugador::perdio_vida`]).
     pub causa: i32,
     /// La cámara de la muerte, mientras está muerto y el nivel la trae.
     pub camara: Option<Box<crate::camara::CamaraMuerte>>,
@@ -394,7 +395,7 @@ impl Jugador {
             sin_mira: false,
             ancla: None,
             asomo: 0,
-            causa: 0,
+            causa: -1,
             camara: None,
             camara_lista: None,
             fundido: 0,
@@ -429,6 +430,19 @@ impl Jugador {
                 true
             }
         }
+    }
+
+    /// Tras el daño de `Player_OnDamage` (`player.c:1352-1354`): si la salud ya no es `antes`, la esfera de
+    /// límites vuelve a su radio de 200 (`boundRadius = 0xC8`, que el programa del arma pudo cambiar) y
+    /// `tipo` pasa a ser la causa (`lastHitBy`); sin perder salud, ninguna de las dos cambia. Devuelve si la
+    /// perdió.
+    pub fn perdio_vida(&mut self, antes: i32, tipo: i32) -> bool {
+        if self.vida == antes {
+            return false;
+        }
+        self.armas.radio_limites = crate::objetos::RADIO_LIMITES;
+        self.causa = tipo;
+        true
     }
 
     /// Las flechas del indicador de golpes y el aviso de lo cogido se apagan con el tiempo (se

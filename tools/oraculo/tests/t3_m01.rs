@@ -86,7 +86,6 @@ fn campo(l: &Llamada, nombre: &str, despues: bool) -> i64 {
 }
 
 /// Lo que dejó la llamada en la palabra `nombre` de la RAM (`mem nombre: a -> b`), si cambió.
-#[allow(dead_code)]
 fn mem(l: &Llamada, nombre: &str) -> Option<i64> {
     l.mem
         .iter()
@@ -110,6 +109,52 @@ fn hechas(nombre: &str, n: usize, hay: bool) {
     if hay {
         assert!(n > 0, "{nombre}: ninguna llamada comparada");
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Daño.
+
+/// `Player_OnDamage` (`player.c:1352-1354`): con la salud que le dejó el golpe, la esfera de límites vuelve a
+/// 200 (el programa del arma la sube a 400 con el culatazo) y el tipo del causante pasa a `lastHitBy`, solo si
+/// perdió salud; sin perderla, ninguna de las dos cambia. Lo hace `Jugador::perdio_vida`, que es lo que llama
+/// `danar_jugador`. La causa de antes no sale en los vectores (no es del `Obj`): se pone una que no puede ser.
+#[test]
+fn player_on_damage() {
+    const NINGUNA: i32 = -12345;
+    let todas = vectores("Player_OnDamage");
+    let mut n = 0;
+    let mut radio = 0;
+    for (corrida, v) in &todas {
+        for l in &v.llamadas {
+            let antes = campo(l, "self.health", false) as i32;
+            let despues = mem(l, "jugador.health").map_or(antes, |x| x as i32);
+            let tipo = campo(l, "src.type", false) as i32;
+            let mut j = jugador();
+            j.armas.radio_limites = campo(l, "self.boundRadius", false) as i32;
+            j.causa = NINGUNA;
+            j.vida = despues;
+            let perdio = j.perdio_vida(antes, tipo);
+            let radio_c = mem(l, "jugador.boundRadius")
+                .unwrap_or_else(|| campo(l, "self.boundRadius", false))
+                as i32;
+            let causa_c = mem(l, "jugador.ctl.lastHitBy").map_or(NINGUNA, |x| x as i32);
+            let donde = format!("{corrida} llamada {} (paso {})", l.n, l.paso);
+            assert_eq!(perdio, despues != antes, "{donde}");
+            assert_eq!(j.armas.radio_limites, radio_c, "{donde}: boundRadius");
+            // `lastHitBy` solo sale si cambió: con la misma causa que ya tenía no hay línea `mem`.
+            if causa_c != NINGUNA || !perdio {
+                assert_eq!(j.causa, causa_c, "{donde}: lastHitBy");
+            } else {
+                assert_eq!(j.causa, tipo, "{donde}: lastHitBy");
+            }
+            if campo(l, "self.boundRadius", false) != 200 && perdio {
+                radio += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("player_on_damage: {radio} con la esfera a 400");
+    hechas("Player_OnDamage", n, !todas.is_empty());
 }
 
 // ---------------------------------------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
-primera diferencia: paso 1 jugador.ctl.lastHitBy: nativo -1 port 0
+primera diferencia: paso 1 rand.semilla: nativo 1963836353 port 4252610049
   g.g_LevelHits: desde el paso 199 (913 pasos): paso 199 g.g_LevelHits: nativo 0 port 1
   g.g_LevelHitsTaken: desde el paso 328 (861 pasos): paso 328 g.g_LevelHitsTaken: nativo 1 port 0
   g.g_LevelKills: desde el paso 242 (740 pasos): paso 242 g.g_LevelKills: nativo 0 port 1
@@ -8,7 +8,7 @@ primera diferencia: paso 1 jugador.ctl.lastHitBy: nativo -1 port 0
   jugador.ctl.ammo[0]: desde el paso 521 (908 pasos): paso 521 jugador.ctl.ammo[0]: nativo 16 port 8
   jugador.ctl.clip[0]: desde el paso 762 (998 pasos): paso 762 jugador.ctl.clip[0]: nativo 8 port 7
   jugador.ctl.knockFrames: desde el paso 328 (434 pasos): paso 328 jugador.ctl.knockFrames: nativo 8 port 0
-  jugador.ctl.lastHitBy: desde el paso 1 (1310 pasos): paso 1 jugador.ctl.lastHitBy: nativo -1 port 0
+  jugador.ctl.lastHitBy: desde el paso 328 (518 pasos): paso 328 jugador.ctl.lastHitBy: nativo 5108 port -1
   jugador.ctl.yaw: desde el paso 135 (1665 pasos): paso 135 jugador.ctl.yaw: nativo -40566784 port 227278848
   jugador.obj.floorY: desde el paso 137 (1503 pasos): paso 137 jugador.obj.floorY: nativo -11272192 port -11337728
   jugador.obj.health: desde el paso 328 (862 pasos): paso 328 jugador.obj.health: nativo 7733248 port 8388608
