@@ -243,3 +243,38 @@ fn inl_dist_vec() {
     }
     hechas("inl_DistVec", n, !todas.is_empty());
 }
+
+/// `inl_ToSV` (`player.c:36`): el `VECTOR` 16.16 a unidades en un `SVECTOR` (`>> 16`, y `setVector` se queda con
+/// los 16 bits bajos), con `proyectil::unidades`; el cuarto `s16` (`pad`) no se toca.
+#[test]
+fn inl_to_sv() {
+    let todas = vectores("inl_ToSV");
+    let mut n = 0;
+    for (corrida, v) in &todas {
+        for l in &v.llamadas {
+            let b = bytes(l, "v", false);
+            let p = sim::fijo::Vec3Fx {
+                x: sim::fijo::Fx(s32(b, 0)),
+                y: sim::fijo::Fx(s32(b, 4)),
+                z: sim::fijo::Fx(s32(b, 8)),
+            };
+            let (antes, despues) = (bytes(l, "s", false), bytes(l, "s", true));
+            let s16 = |b: &[u8], o: usize| i16::from_le_bytes([b[o], b[o + 1]]);
+            let u = sim::proyectil::unidades(p);
+            assert_eq!(
+                u.map(|c| c as i16),
+                [s16(despues, 0), s16(despues, 2), s16(despues, 4)],
+                "{corrida} llamada {}",
+                l.n
+            );
+            assert_eq!(
+                s16(despues, 6),
+                s16(antes, 6),
+                "{corrida} llamada {}: pad",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    hechas("inl_ToSV", n, !todas.is_empty());
+}

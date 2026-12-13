@@ -569,7 +569,7 @@ pub fn direccion(guinada: i32, cabeceo: i32) -> [i32; 3] {
     ]
 }
 
-pub(crate) fn unidades(p: Vec3Fx) -> [i32; 3] {
+pub fn unidades(p: Vec3Fx) -> [i32; 3] {
     [p.x.0 >> 16, p.y.0 >> 16, p.z.0 >> 16]
 }
 
