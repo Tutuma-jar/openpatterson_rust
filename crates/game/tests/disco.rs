@@ -1587,8 +1587,8 @@ fn la_ametralladora_fija_de_1_1() {
 }
 
 /// Tocar la ametralladora fija la deja de causa (`Player_OnDamage`, `TYPE_FIXED_GUN`), pero el muerto ya no la
-/// toca: `Player_Die` le quita `onDamage` (`player.c:221`). El C lo procesa en el `Player_Update` del paso
-/// siguiente al golpe, antes de los choques.
+/// toca: `Player_Die` le quita `onDamage` (`player.c:221`). En el port, `montar` solo mira a los jugadores de
+/// `Mundo::objetivos`, que deja fuera a los muertos.
 #[test]
 fn el_muerto_no_toca_la_ametralladora_fija() {
     let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
