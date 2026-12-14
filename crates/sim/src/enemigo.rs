@@ -1163,7 +1163,16 @@ impl Enemigo {
             instancia: *instancia,
             blanco,
         };
+        // `Entity_SpawnPosed` da ese paso antes de que `Obj_PlaceAtEntity` lo ponga en su sitio
+        // (`SpawnEntityDef`, spawn.c:62-74): el programa lo ve en el origen y sin giro (el punto de su ruta
+        // más cercano, `Path_NearestPoint`, es el más cercano al origen).
+        let (pos, rot) = (cx.c.pos, cx.c.rot);
+        cx.c.pos = Vec3Fx::default();
+        cx.c.rot = [0; 3];
         anim.avanzar(&actor.anim, &mut cx, rand);
+        cx.c.rot = rot;
+        cx.c.pos = pos;
+        cx.c.previa = pos;
     }
 
     /// Lo que sigue al `onUpdate` en `Obj_UpdateAll`: se borran `state`, `request` y los bits del guion,
