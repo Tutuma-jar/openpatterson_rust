@@ -17,10 +17,10 @@ use sim::anim::Pose;
 use sim::entidad::Handle;
 
 /// Una pose de esqueleto: un cuaternión por articulación y la raíz (`RenderObj.pose`, `rootPos`).
-#[derive(Clone, PartialEq)]
-struct Postura {
-    q: Vec<Quat>,
-    raiz: [i16; 3],
+#[derive(Debug, Clone, PartialEq)]
+pub struct Postura {
+    pub q: Vec<Quat>,
+    pub raiz: [i16; 3],
 }
 
 /// La animación de pose número `anim` del modelo.
@@ -29,7 +29,7 @@ fn pose_anim<'a>(bsd: &'a Bsd, def: &ObjDef, anim: usize) -> Option<&'a PoseAnim
 }
 
 /// La pose del fotograma `frame` de la animación `anim`, con la raíz del fotograma.
-fn postura(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<Postura> {
+pub fn postura(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<Postura> {
     let frames = pose_anim(bsd, def, anim)?.frames(&bsd.anim_keys);
     let q = frame_pose(frames, frame)?;
     let r = frames.get(frame)?.root;
@@ -41,7 +41,7 @@ fn postura(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<Postura
 
 /// `4 − blend` cuartos del camino de `prev` a `t` (`Obj_PoseSkeleton`): 0, la anterior; 1, 2 y 3, ¼,
 /// ½ y ¾ con `inl_SlerpQuarter`, `inl_SlerpHalf` e `inl_Slerp3Quarters`, y la raíz igual en enteros.
-fn mezcla(prev: &Postura, t: &Postura, k: i8) -> Postura {
+pub fn mezcla(prev: &Postura, t: &Postura, k: i8) -> Postura {
     if k <= 0 {
         return prev.clone();
     }

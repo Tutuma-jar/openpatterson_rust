@@ -393,7 +393,7 @@ pub struct Animador {
 
 /// Cómo sigue el programa tras una orden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Sig {
+pub enum Sig {
     /// La orden siguiente, tras `n` argumentos (`ANIM_NEXT(op, n)`).
     Avanza(u32),
     /// A esa orden del programa de arriba de la pila.
@@ -784,10 +784,11 @@ impl Animador {
         parar
     }
 
-    /// Una orden en el canal `j` (`Anim_Exec`): lo que hace y cómo sigue el programa. Las que mueven el
-    /// canal fuera de su sitio (saltos, vuelta, otra animación) lo hacen aquí, como el original, para que
-    /// valgan también desde un disparador.
-    fn orden<E: Entorno + ?Sized>(
+    /// Una orden en el canal `j` (`Anim_Exec`): lo que hace y cómo sigue el programa, y si acaba las órdenes del
+    /// paso (`g_AnimYield`). Las que mueven el canal fuera de su sitio (saltos, vuelta, otra animación) lo hacen
+    /// aquí, como el original, para que valgan también desde un disparador. Pública para las pruebas del oráculo
+    /// (`tools/oraculo`), que la llaman con el estado de los vectores del nativo.
+    pub fn orden<E: Entorno + ?Sized>(
         &mut self,
         m: &Modelo,
         j: usize,

@@ -426,7 +426,7 @@ pub struct Fuego {
 }
 
 /// Todo lo de un personaje salvo su programa de animación.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Cuerpo {
     pub pos: Vec3Fx,
     /// `Obj.rot` en 16.16 de 4096 por vuelta.
@@ -502,6 +502,19 @@ const VIDA_NUBE: u8 = 60;
 const GRIS_NUBE: u8 = 60;
 
 impl Cuerpo {
+    /// `Ai_ResetSize`: los tres radios vuelven a los guardados en la IA, la escala de velocidad a 1, sin
+    /// distancia de frenado y con el bordeo de paredes desde el principio.
+    pub fn tamano(&mut self) {
+        self.radio = self.ia.radio;
+        self.radio_limites = self.ia.radio_limites;
+        self.radio_pared = self.ia.radio_pared;
+        self.ia.lado_pared = 0;
+        self.ia.lenta = 0;
+        self.escala_vel = 0x1_0000;
+        self.ia.reves_pared = 0;
+        self.ia.sonda[0] = self.ia.sonda_base[0];
+    }
+
     /// Una nube de polvo en `pos` en el primer hueco libre (`DustPuff_Add`); sin hueco, nada. El giro
     /// y su ritmo, que el original saca de `rand()`, salen aquí de la posición: son solo para verla y
     /// no gastan el generador de la partida.
@@ -718,9 +731,10 @@ pub fn foto_de<'a>(actor: &'a ModeloActor, a: &Animador) -> Option<&'a Foto> {
     foto(actor, a)
 }
 
-/// El centro de la esfera de límites de un cuerpo en el mundo: su articulación 0 o, sin ella, `alto`
-/// sobre los pies.
-fn centro_de(c: &Cuerpo, alto: i16) -> [i16; 3] {
+/// El centro de la esfera de límites de un cuerpo en el mundo (`Obj_UpdateBounds` con
+/// `RenderObj_JointToWorld`): su articulación 0 o, sin ella, `alto` sobre los pies. Pública para las pruebas del
+/// oráculo.
+pub fn centro_de(c: &Cuerpo, alto: i16) -> [i16; 3] {
     let p = crate::objetos::unidades(c.pos);
     match c.junta0 {
         Some(j) => {
@@ -2162,15 +2176,7 @@ impl Ctx<'_> {
 
     /// `Ai_ResetSize`.
     fn tamano(&mut self) {
-        let c = &mut *self.c;
-        c.radio = c.ia.radio;
-        c.radio_limites = c.ia.radio_limites;
-        c.radio_pared = c.ia.radio_pared;
-        c.ia.lado_pared = 0;
-        c.ia.lenta = 0;
-        c.escala_vel = 0x1_0000;
-        c.ia.reves_pared = 0;
-        c.ia.sonda[0] = c.ia.sonda_base[0];
+        self.c.tamano();
     }
 
     /// `Ai_FindScenePoint`: el punto más cercano a menos de `maxd` de las clases de `mascara`, más cerca

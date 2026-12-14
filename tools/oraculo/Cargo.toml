@@ -15,6 +15,7 @@ sim.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 app.workspace = true
 assets.workspace = true
+render.workspace = true
 
 [lints]
 workspace = true

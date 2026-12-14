@@ -40,6 +40,9 @@ mod video;
 /// `FormatNumber`, para las pruebas del oráculo.
 pub use efectos::{TRAZADORA, con_trazadora};
 pub use hud::cifras;
+/// La pose de un fotograma y la mezcla al cambiar de animación (`RenderObj_UnpackPose`, `Obj_PoseSkeleton`), para
+/// las pruebas del oráculo.
+pub use personajes::{Postura, mezcla, postura};
 
 use std::f32::consts::{PI, TAU};
 
