@@ -800,10 +800,11 @@ pub fn puede_ver(
     rayo::mundo(esc, hasta, desde).is_none()
 }
 
-/// El ángulo de `desde` (con guiñada `rot_y`, 16.16) hacia `hacia`, a ±media vuelta (`Obj_AngleTo`).
+/// El ángulo de `desde` (con guiñada `rot_y`, 16.16) hacia `hacia`, a ±media vuelta (`Obj_AngleTo`). Como el
+/// original, la diferencia se pasa a unidades después de restar (en 16.16) y se guarda en 16 bits (`SVECTOR`).
 pub fn angulo_a(desde: Vec3Fx, rot_y: i32, hacia: Vec3Fx) -> i32 {
-    let d = resta(unidades(hacia), unidades(desde));
-    envolver(ratan2(d[0], d[2]) - (rot_y >> 16))
+    let d = |a: Fx, b: Fx| i32::from((a.0.wrapping_sub(b.0) >> 16) as i16);
+    envolver(ratan2(d(hacia.x, desde.x), d(hacia.z, desde.z)) - (rot_y >> 16))
 }
 
 /// El jugador que atiende un personaje en `pos`: el vivo más cercano de `vista` (divergencia: el
