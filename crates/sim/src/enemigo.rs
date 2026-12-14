@@ -700,10 +700,11 @@ pub struct PuntoVivo {
     pub usuario: i32,
 }
 
-/// Lo que mira un personaje de sí mismo para ver.
-struct Ojo {
-    pos: [i32; 3],
-    frente: i32,
+/// Lo que mira un personaje de sí mismo para ver: el ojo en el mundo y el ángulo hacia el que mira. Público para
+/// las pruebas del oráculo.
+pub struct Ojo {
+    pub pos: [i32; 3],
+    pub frente: i32,
 }
 
 /// El ojo de un personaje en el mundo (articulación 0xD y un punto delante en sus ejes).
@@ -770,6 +771,59 @@ fn foto<'a>(actor: &'a ModeloActor, a: &Animador) -> Option<&'a Foto> {
         .get(usize::try_from(p.fotograma).ok()?)
 }
 
+/// El punto de la escena más cercano a `pos` (a menos de `maxd`) de alguna clase de `mascara`, más cerca de él que
+/// del jugador (en `jugador`), a menos de 10000 de este y de cara a él (`Ai_FindScenePoint`); `ocupado` dice si un
+/// punto tiene usuario. Pública para las pruebas del oráculo.
+pub fn buscar_punto(
+    puntos: &[crate::escenario::PuntoEscena],
+    pos: Vec3Fx,
+    jugador: Vec3Fx,
+    maxd: i32,
+    salta: i32,
+    mascara: i32,
+    ocupado: impl Fn(i32) -> bool,
+) -> i32 {
+    let p = unidades(pos);
+    let q = unidades(jugador);
+    let mut mejor = -1;
+    let mut max = maxd.abs();
+    for (i, pt) in puntos.iter().enumerate() {
+        let i = i as i32;
+        // Salta `salta` y los ocupados, salvo con `salta` −1.
+        if i == salta || (salta != -1 && ocupado(i)) {
+            continue;
+        }
+        let pos = pt.pos.map(i32::from);
+        let dist = aprox(resta(p, pos));
+        if max >= dist && (pt.clase & mascara != 0 || mascara == -1) {
+            let mut d = resta(q, pos);
+            let pj = aprox(d);
+            if (dist < pj || mascara == 8) && pj < 10000 {
+                d[1] = 0;
+                let dir = [i32::from(pt.dir[0]), 0, i32::from(pt.dir[2])];
+                if punto_sv(d, dir) > 100 || mascara == 8 {
+                    mejor = i;
+                    max = dist;
+                }
+            }
+        }
+    }
+    mejor
+}
+
+/// Un vértice `v` de un acople en el mundo (`Attachment_VertWorldPos`): puesto, con su matriz; si no, con su giro;
+/// los dos desde su posición. Pública para las pruebas del oráculo.
+pub fn vertice_en_el_mundo(a: &Acople, v: [i16; 3]) -> [i32; 3] {
+    let m = if a.junta != 0 && a.flags & att::VISTO != 0 {
+        a.m
+    } else {
+        rot_yxz(a.rot.map(|r| r >> 16))
+    };
+    let base = a.pos.map(|c| c >> 16);
+    let r = girar(&m, v);
+    std::array::from_fn(|k| base[k] + r[k])
+}
+
 /// Si el personaje ve el punto de un blanco (`Ai_CanSee`): a menos de `alcance`, dentro de la mitad del
 /// campo de visión desde el ojo y sin escenario en medio (trazado desde el blanco). Los objetos que tapan
 /// la vista (`OBJ2_BLOCKS_SIGHT`) no se miran.
@@ -782,8 +836,21 @@ pub fn puede_ver(
     agachado: bool,
     alcance: i32,
 ) -> bool {
+    desde_el_ojo(esc, &ojo(c, f), c.ia.fov, blanco, alto, agachado, alcance)
+}
+
+/// Lo de [`puede_ver`] desde un ojo dado (`fov`, la mitad del campo de visión). Pública para las pruebas del
+/// oráculo.
+pub fn desde_el_ojo(
+    esc: &Escenario,
+    o: &Ojo,
+    fov: i32,
+    blanco: Vec3Fx,
+    alto: i32,
+    agachado: bool,
+    alcance: i32,
+) -> bool {
     let alto = if agachado { alto >> 1 } else { alto };
-    let o = ojo(c, f);
     let b = [
         blanco.x.0 >> 16,
         (blanco.y.0 - alto) >> 16,
@@ -792,7 +859,7 @@ pub fn puede_ver(
     let dir = resta(b, o.pos).map(|x| i32::from(x as i16));
     let d = envolver(ratan2(dir[0], dir[2]) - o.frente).abs();
     let dist = aprox(dir);
-    if dist >= i32::from(alcance as i16) || d >= c.ia.fov {
+    if dist >= i32::from(alcance as i16) || d >= fov {
         return false;
     }
     let hasta = Vec3Fx::new(blanco.x, Fx(blanco.y.0 - alto), blanco.z);
@@ -2197,32 +2264,15 @@ impl Ctx<'_> {
         let Some(j) = self.jugador() else {
             return -1;
         };
-        let p = unidades(self.c.pos);
-        let q = unidades(j.pos);
-        let mut mejor = -1;
-        let mut max = maxd.abs();
-        for (i, pt) in self.esc.puntos.iter().enumerate() {
-            let i = i as i32;
-            // Salta `salta` y los ocupados, salvo con `salta` −1.
-            if i == salta || (salta != -1 && self.usuario(i).is_some()) {
-                continue;
-            }
-            let pos = pt.pos.map(i32::from);
-            let dist = aprox(resta(p, pos));
-            if max >= dist && (pt.clase & mascara != 0 || mascara == -1) {
-                let mut d = resta(q, pos);
-                let pj = aprox(d);
-                if (dist < pj || mascara == 8) && pj < 10000 {
-                    d[1] = 0;
-                    let dir = [i32::from(pt.dir[0]), 0, i32::from(pt.dir[2])];
-                    if punto_sv(d, dir) > 100 || mascara == 8 {
-                        mejor = i;
-                        max = dist;
-                    }
-                }
-            }
-        }
-        mejor
+        buscar_punto(
+            &self.esc.puntos,
+            self.c.pos,
+            j.pos,
+            maxd,
+            salta,
+            mascara,
+            |i| self.usuario(i).is_some(),
+        )
     }
 
     /// `Obj_ProbeMove`: paso libre a `dist` en una de cuatro direcciones de sus ejes.
@@ -2400,18 +2450,7 @@ impl Ctx<'_> {
         }
         let [atras, boca] = w.cana?;
         let a = self.c.acoples.first().filter(|a| a.modelo != 0)?;
-        // `Attachment_VertWorldPos`: puesto, con su matriz; si no, con su giro.
-        let m = if a.junta != 0 && a.flags & att::VISTO != 0 {
-            a.m
-        } else {
-            rot_yxz(a.rot.map(|r| r >> 16))
-        };
-        let base = a.pos.map(|c| c >> 16);
-        let mundo = |v: [i16; 3]| -> [i32; 3] {
-            let r = girar(&m, v);
-            std::array::from_fn(|k| base[k] + r[k])
-        };
-        Some([mundo(atras), mundo(boca)])
+        Some([vertice_en_el_mundo(a, atras), vertice_en_el_mundo(a, boca)])
     }
 
     /// Un proyectil desde la boca del arma hacia `hacia` o, sin él, en la dirección del cañón
