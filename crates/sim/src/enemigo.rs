@@ -962,6 +962,50 @@ pub fn al_nacer(clase: ClaseActor, pos: Vec3Fx, rot: [i32; 3]) -> AlNacer {
     }
 }
 
+/// Quién es el personaje que corre una orden con [`orden_del_personaje`].
+#[derive(Debug, Clone, Copy)]
+pub struct Quien {
+    pub yo: Handle,
+    /// Su número en [`Escenario::soldados`], su modelo, su clase y su instancia.
+    pub def: u16,
+    pub modelo: u32,
+    pub clase: ClaseActor,
+    pub instancia: i32,
+}
+
+/// Una orden del programa de un personaje con el entorno de su paso (el `Ctx` con que la corre el juego), con su
+/// cuerpo `c`, lo que ve `vista` (con su blanco) y lo que deja en `sal`. Sin el modelo de `quien.modelo`, nada.
+/// Lo usan las pruebas frente al nativo de las órdenes que leen o cambian el mundo.
+#[allow(clippy::too_many_arguments)]
+pub fn orden_del_personaje(
+    esc: &Escenario,
+    quien: Quien,
+    c: &mut Cuerpo,
+    vista: &Vista,
+    blanco: Option<usize>,
+    sal: &mut Salida,
+    a: &mut Animador,
+    j: usize,
+    palabras: &[u32],
+    rand: &mut Rand,
+) -> Option<(anim::Sig, bool)> {
+    let actor = esc.actor(quien.modelo)?;
+    let mut cx = Ctx {
+        esc,
+        actor,
+        c,
+        vista,
+        sal,
+        yo: quien.yo,
+        def: quien.def,
+        modelo: quien.modelo,
+        clase: quien.clase,
+        instancia: quien.instancia,
+        blanco,
+    };
+    Some(a.orden(&actor.anim, j, palabras, &mut cx, rand))
+}
+
 impl Enemigo {
     /// Un soldado o un perro del nivel (`Enemy_Create`, `Dog_Create`) en su entidad.
     pub fn new(esc: &Escenario, def: u16, entidad: Handle, instancia: i32) -> Option<Self> {
