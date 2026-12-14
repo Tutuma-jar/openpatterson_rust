@@ -1013,6 +1013,15 @@ fn obj_def_reloc_anims() {
 /// Las llamadas de `nombre` en todas las corridas, con la corrida; `f` da las diferencias o el motivo para dejar
 /// la llamada fuera de la cuenta.
 fn por_llamada(nombre: &str, f: impl Fn(&str, &Llamada) -> Result<Vec<String>, &'static str>) {
+    por_llamada_como(nombre, nombre, f);
+}
+
+/// [`por_llamada`] con otro nombre en la cuenta (`etiqueta`), para otra prueba de los vectores de `nombre`.
+fn por_llamada_como(
+    nombre: &str,
+    etiqueta: &str,
+    f: impl Fn(&str, &Llamada) -> Result<Vec<String>, &'static str>,
+) {
     let todas = vectores(nombre);
     let mut cuenta = Cuenta::default();
     for (corrida, v) in &todas {
@@ -1029,7 +1038,7 @@ fn por_llamada(nombre: &str, f: impl Fn(&str, &Llamada) -> Result<Vec<String>, &
             }
         }
     }
-    cuenta.cerrar(nombre, !todas.is_empty());
+    cuenta.cerrar(etiqueta, !todas.is_empty());
 }
 
 /// Un campo numérico de la llamada, antes (`despues` falso) o después.
@@ -1956,11 +1965,317 @@ fn soldado_da_su_primer_paso_en_el_origen() {
     assert!(p.as_ref().is_none_or(|(n, _)| *n >= 3), "nivel_3_2: {p:?}");
 }
 
+/// Cómo nace cada personaje (`sim::enemigo::al_nacer`, la que usan `Enemigo::new` y `Enemigo::arrancar`) frente a
+/// las llamadas a `Obj_SetAnim` desde `Entity_SpawnPosed` (objects.c:2015), justo antes del primer paso de su
+/// programa: la posición, el giro y la matriz (`obj->m`) con que lo da. El soldado (0x1402) no está colocado y su
+/// matriz es la identidad; el perro (0x1405) ya está en su sitio con la matriz de su entidad (`Dog_Create`,
+/// dog.c:131-132). Los vectores no dicen de qué entidad es: vale una de su clase en el nivel que dé lo mismo.
+#[test]
+fn personaje_al_nacer() {
+    use sim::escenario::ClaseActor;
+    por_llamada_como("Obj_SetAnim", "personaje_al_nacer", |corrida, l| {
+        if l.desde.as_deref() != Some("Entity_SpawnPosed") {
+            return Err("no es desde Entity_SpawnPosed");
+        }
+        let clase = match campo(l, "obj.type", false) {
+            Some(0x1402) => ClaseActor::Soldado,
+            Some(0x1405) => ClaseActor::Perro,
+            _ => return Err("no es un soldado ni un perro"),
+        };
+        let niv = nivel(corrida);
+        let c = |k: &str| campo(l, &format!("obj.{k}"), false).expect(k) as i32;
+        let pos = [c("pos.x"), c("pos.y"), c("pos.z")];
+        let rot = [c("rot.x"), c("rot.y"), c("rot.z")];
+        let m: [[i32; 3]; 3] =
+            std::array::from_fn(|i| std::array::from_fn(|j| c(&format!("m.m[{i}][{j}]"))));
+        let mut vistos = Vec::new();
+        for d in niv.esc.soldados.iter().filter(|d| d.clase == clase) {
+            let n = sim::enemigo::al_nacer(
+                clase,
+                sim::fijo::Vec3Fx::de_unidades(d.pos),
+                d.rot.map(|r| i32::from(r) << 16),
+            );
+            let p = [n.pos.x.0, n.pos.y.0, n.pos.z.0];
+            let mp = sim::gte::rot_yxz(n.rot_matriz.map(|r| r >> 16));
+            if p == pos && n.rot == rot && mp == m {
+                return Ok(vec![]);
+            }
+            vistos.push(format!("pos {p:?} rot {:?} m {mp:?}", n.rot));
+        }
+        Ok(vec![format!(
+            "{clase:?}: nativo pos {pos:?} rot {rot:?} m {m:?}; port {}",
+            vistos
+                .first()
+                .map_or("sin entidades de su clase", String::as_str)
+        )])
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Las órdenes que leen o cambian el mundo, con el entorno del juego.
+
+/// El giro en y de una matriz del nativo (`obj->m`) que solo gira en y, si lo es: el `rot` (16.16) que da esa
+/// matriz con [`sim::gte::rot_yxz`].
+fn giro_de_la_matriz(m: &[[i32; 3]; 3]) -> Option<[i32; 3]> {
+    (0..4096)
+        .find(|&y| sim::gte::rot_yxz([0, y, 0]) == *m)
+        .map(|y| [0, y << 16, 0])
+}
+
+/// Los `Msg_Send` desde `AnimCmd_SendMsgSelf` de cada corrida: por paso y objeto, los mensajes en su orden.
+type Mensajes = HashMap<String, HashMap<(u32, String), Vec<i64>>>;
+
+fn mensajes_del_nativo() -> &'static Mensajes {
+    static M: OnceLock<Mensajes> = OnceLock::new();
+    M.get_or_init(|| {
+        let mut out: Mensajes = HashMap::new();
+        for (corrida, v) in vectores("Msg_Send") {
+            let t = out.entry(corrida).or_default();
+            for l in v
+                .llamadas
+                .iter()
+                .filter(|l| l.desde.as_deref() == Some("AnimCmd_SendMsgSelf"))
+            {
+                let a = |k: &str| l.args.iter().find(|a| a.nombre == k).map(|a| &a.valor);
+                let (Some(id), Some(obj)) = (a("id").and_then(Valor::numero), a("obj")) else {
+                    continue;
+                };
+                t.entry((l.paso, format!("{obj:?}"))).or_default().push(id);
+            }
+        }
+        out
+    })
+}
+
+/// Compara una orden que lee o cambia el mundo (`AnimCmd_GetQuadrant`, `AnimCmd_FindScenePoint`,
+/// `AnimCmd_SendMsgSelf`) con el entorno con que la corre el juego (`sim::enemigo::orden_del_personaje`): el cuerpo
+/// del objeto del nativo (su `pos`, su `rot` y el giro de su `obj->m`) y, como blanco, el jugador en su posición al
+/// acabar el paso anterior en la traza del nativo (piensa después de los personajes: `ObjList_InsertAfterCamera`).
+/// Mira el `Animador` después, la orden siguiente, `g_AnimYield` y, en `AnimCmd_SendMsgSelf`, el mensaje frente al
+/// `Msg_Send` del nativo.
+fn orden_con_el_mundo(nombre: &str) {
+    use sim::enemigo::{Cuerpo, Mensaje, Otro, Quien, Salida, Vista};
+    use sim::fijo::{Fx, Vec3Fx};
+    let todas = vectores(nombre);
+    let mut cuenta = Cuenta::default();
+    for (corrida, v) in &todas {
+        let niv = nivel(corrida);
+        let jugador = jugador_del_nativo(corrida);
+        let mut vistos: HashMap<(u32, String), usize> = HashMap::new();
+        for l in &v.llamadas {
+            let donde = format!("{corrida} llamada {} (paso {})", l.n, l.paso);
+            let Some(arg_op) = l.args.iter().find(|a| a.tipo == "p.AnimOp") else {
+                cuenta.saltar("sin la orden");
+                continue;
+            };
+            let Some(op) = ptr(&arg_op.valor) else {
+                cuenta.saltar("sin la orden");
+                continue;
+            };
+            let Some(arg_obj) = l.args.iter().find(|a| a.tipo == "p.Obj") else {
+                cuenta.saltar("sin el objeto");
+                continue;
+            };
+            let mascara = l
+                .args
+                .iter()
+                .find(|a| a.tipo == "s32")
+                .and_then(|a| a.valor.numero())
+                .unwrap_or(0) as u32;
+            let obj = arg_obj.nombre.as_str();
+            let antes = Est::de(l, obj, false);
+            let despues = Est::de(l, obj, true);
+            let Some(m) = modelo(&niv, &antes) else {
+                cuenta.saltar("modelo sin programas en el port");
+                continue;
+            };
+            let Some(j) = canal_de(&antes, &op) else {
+                cuenta.saltar("canal desconocido");
+                continue;
+            };
+            let n = &arg_op.nombre;
+            let palabras: Vec<u32> = std::iter::once(format!("{n}.h.flags"))
+                .chain((0..7).map(|i| format!("{n}.arg[{i}]")))
+                .map(|k| l.antes.get(&k).and_then(Valor::numero).unwrap_or(0) as u32)
+                .collect();
+            let mut a = animador(&antes, m);
+            if nombre == "AnimCmd_GetQuadrant"
+                && a.arg(1, mascara, palabras[1] as i32, &SinMundo::default()) == -1
+            {
+                // El otro objeto sale de una variable (un puntero a su `Obj`), que no se puede llevar al port.
+                cuenta.saltar("el otro objeto sale de una variable");
+                continue;
+            }
+            if nombre == "AnimCmd_FindScenePoint"
+                && a.arg(3, mascara, palabras[3] as i32, &SinMundo::default()) != -1
+            {
+                // Con un punto que saltar mira quién ocupa los puntos (`hUser`), que no viene en los vectores.
+                cuenta.saltar("mira los puntos ocupados");
+                continue;
+            }
+            let clase = match antes.get("type") {
+                Some(0x1402) => sim::escenario::ClaseActor::Soldado,
+                Some(0x1405) => sim::escenario::ClaseActor::Perro,
+                _ => {
+                    cuenta.saltar("no es un soldado ni un perro");
+                    continue;
+                }
+            };
+            let mat: [[i32; 3]; 3] = std::array::from_fn(|i| {
+                std::array::from_fn(|k| antes.n(&format!("m.m[{i}][{k}]")) as i32)
+            });
+            let Some(rot_matriz) = giro_de_la_matriz(&mat) else {
+                cuenta.saltar("matriz con giro fuera de y");
+                continue;
+            };
+            let Some(pj) = jugador.get(&(l.paso - 1)) else {
+                cuenta.saltar("sin el jugador en la traza");
+                continue;
+            };
+            let p = |k: &str| Fx(antes.n(k) as i32);
+            let mut c = Cuerpo {
+                pos: Vec3Fx::new(p("pos.x"), p("pos.y"), p("pos.z")),
+                rot: [
+                    antes.n("rot.x") as i32,
+                    antes.n("rot.y") as i32,
+                    antes.n("rot.z") as i32,
+                ],
+                rot_matriz,
+                ..Default::default()
+            };
+            let h = antes.n("handle") as u32;
+            let quien = Quien {
+                yo: sim::entidad::Handle {
+                    indice: h as u16,
+                    generacion: (h >> 16) as u16,
+                },
+                // Su entidad no viene en los vectores; estas órdenes no la miran.
+                def: 0,
+                modelo: antes.n("def.id") as u32,
+                clase,
+                instancia: antes.n("instance") as i32,
+            };
+            let vista = Vista {
+                otros: vec![Otro {
+                    h: sim::entidad::Handle {
+                        indice: 0xFFFF,
+                        generacion: 0xFFFF,
+                    },
+                    tipo: sim::enemigo::tipo::JUGADOR,
+                    instancia: 0,
+                    pos: Vec3Fx::new(Fx(pj[0]), Fx(pj[1]), Fx(pj[2])),
+                    centro: [0; 3],
+                    rot_y: 0,
+                    alto: 0,
+                    vida: pj[3],
+                    // Muerto, con `OBJ_DEAD` (obj_collide.c:136, :203), como el `vivo` del juego.
+                    vivo: pj[3] > 0,
+                    roto: false,
+                    sin_toques: 0,
+                    invulnerable: 0,
+                    agachado: false,
+                    flags2: 0,
+                    banco: 0,
+                    jugador: Some(0),
+                    cabeceo: 0,
+                    arma: 0,
+                    anim_arma: 0,
+                    bits: 0,
+                }],
+                ..Default::default()
+            };
+            let mut sal = Salida::default();
+            let (s0, _) = semilla(l).unwrap_or((0, 0));
+            let mut r = Rand::new(s0);
+            let Some((sig, parar)) = sim::enemigo::orden_del_personaje(
+                &niv.esc,
+                quien,
+                &mut c,
+                &vista,
+                Some(0),
+                &mut sal,
+                &mut a,
+                j,
+                &palabras,
+                &mut r,
+            ) else {
+                cuenta.saltar("sin el modelo en el escenario");
+                continue;
+            };
+            let mut f = diferencias(&a, &animador(&despues, m), m);
+            let Some(vuelve) = l.vuelve.as_ref().and_then(ptr) else {
+                cuenta.saltar("sin vuelta");
+                continue;
+            };
+            let siguiente = match sig {
+                Sig::Avanza(n) => Some(Ptr(op.0.clone(), op.1 + 4 * (1 + i64::from(n)))),
+                Sig::Ir(u32::MAX) => Some(Ptr("ram".into(), 0)),
+                Sig::Ir(p) => despues.base(j).map(|b| Ptr(b.0, b.1 + 4 * i64::from(p))),
+                Sig::Queda => Some(op.clone()),
+            };
+            if siguiente.as_ref() != Some(&vuelve) {
+                f.push(format!(
+                    "siguiente: port {siguiente:?} ({sig:?}), nativo {vuelve:?}"
+                ));
+            }
+            if parar != acaba(l) {
+                f.push(format!("g_AnimYield: port {parar}, nativo {}", acaba(l)));
+            }
+            if nombre == "AnimCmd_SendMsgSelf" {
+                let clave = (l.paso, format!("{:?}", arg_obj.valor));
+                let k = vistos.entry(clave.clone()).or_default();
+                let Some(id) = mensajes_del_nativo()
+                    .get(corrida)
+                    .and_then(|t| t.get(&clave))
+                    .and_then(|v| v.get(*k))
+                else {
+                    cuenta.saltar("sin su Msg_Send en los vectores");
+                    continue;
+                };
+                *k += 1;
+                let esperado = vec![Mensaje::Mandar {
+                    msg: *id as i32,
+                    de: quien.yo,
+                }];
+                if sal.mensajes != esperado {
+                    f.push(format!(
+                        "mensajes: port {:?}, nativo {esperado:?}",
+                        sal.mensajes
+                    ));
+                }
+            } else if !sal.mensajes.is_empty() {
+                f.push(format!("mensajes: port {:?}, nativo ninguno", sal.mensajes));
+            }
+            if f.is_empty() {
+                cuenta.hechas += 1;
+            } else {
+                cuenta.fallos.push(format!("{donde}: {}", f.join("; ")));
+            }
+        }
+    }
+    cuenta.cerrar(nombre, !todas.is_empty());
+}
+
+#[test]
+fn anim_cmd_get_quadrant() {
+    orden_con_el_mundo("AnimCmd_GetQuadrant");
+}
+
+#[test]
+fn anim_cmd_find_scene_point() {
+    orden_con_el_mundo("AnimCmd_FindScenePoint");
+}
+
+#[test]
+fn anim_cmd_send_msg_self() {
+    orden_con_el_mundo("AnimCmd_SendMsgSelf");
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Los puntos de la escena.
 
-/// Las posiciones del jugador por paso.
-type Jugador = Arc<HashMap<u32, [i32; 3]>>;
+/// La posición del jugador y su vida (`health`) por paso.
+type Jugador = Arc<HashMap<u32, [i32; 4]>>;
 
 /// La posición del jugador al acabar cada paso en la traza del nativo de la grabación de una corrida
 /// (`grabaciones/oraculo/nivel_<corrida>.nativo`, la misma entrada que corrió el nativo de los vectores).
@@ -1971,13 +2286,19 @@ fn jugador_del_nativo(corrida: &str) -> Jugador {
         return t.clone();
     }
     let carpeta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo");
-    let texto = std::fs::read_to_string(carpeta.join(format!("nivel_{corrida}.nativo")))
-        .unwrap_or_default();
+    // `1_1` es `nivel_1_1`; las otras (`arma_fija_9_4`) van con su nombre.
+    let archivo = if corrida.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("nivel_{corrida}.nativo")
+    } else {
+        format!("{corrida}.nativo")
+    };
+    let texto = std::fs::read_to_string(carpeta.join(archivo)).unwrap_or_default();
     let mut t = HashMap::new();
     for (paso, e) in oraculo::traza::estados(&texto).unwrap_or_default() {
         let c = |k: &str| e.numero(&format!("jugador.obj.pos.{k}")).map(|x| x as i32);
-        if let (Some(x), Some(y), Some(z)) = (c("x"), c("y"), c("z")) {
-            t.insert(paso, [x, y, z]);
+        let vida = e.numero("jugador.obj.health").map(|x| x as i32);
+        if let (Some(x), Some(y), Some(z), Some(v)) = (c("x"), c("y"), c("z"), vida) {
+            t.insert(paso, [x, y, z, v]);
         }
     }
     let t = Arc::new(t);
