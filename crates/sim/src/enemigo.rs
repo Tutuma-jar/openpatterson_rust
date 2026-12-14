@@ -962,7 +962,9 @@ impl Enemigo {
             c: Cuerpo {
                 pos,
                 rot: d.rot.map(|r| i32::from(r) << 16),
-                rot_matriz: d.rot.map(|r| i32::from(r) << 16),
+                // `Entity_SpawnPosed` rehace la matriz (`Obj_UpdateMatrix`) antes de que `Obj_PlaceAtEntity` le dé
+                // el giro de la entidad: hasta el final de su primer paso, la de giro 0.
+                rot_matriz: [0; 3],
                 previa: pos,
                 segura: pos,
                 vel: [0; 3],
