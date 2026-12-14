@@ -23,7 +23,7 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   obj(1402).prevPos.x: desde el paso 21 (2746 pasos): paso 21 obj[000C000A].prevPos.x: nativo -94044160 port -93782016
   obj(1402).prevPos.y: desde el paso 20 (31 pasos): paso 20 obj[000C000A].prevPos.y: nativo -3407872 port -2949120
   obj(1402).prevPos.z: desde el paso 21 (2706 pasos): paso 21 obj[000C000A].prevPos.z: nativo 182452224 port 182517760
-  obj(1402).rot.y: desde el paso 20 (1849 pasos): paso 20 obj[000C000A].rot.y: nativo 64487424 port 43581440
+  obj(1402).rot.y: desde el paso 20 (1758 pasos): paso 20 obj[000C000A].rot.y: nativo 64487424 port 43581440
   obj(1402).vel.y: desde el paso 306 (8 pasos): paso 306 obj[000C000A].vel.y: nativo 131072 port 0
   obj(1402).velScale: desde el paso 94 (184 pasos): paso 94 obj[000E000C].velScale: nativo 65536 port 39321
   objetos de tipo 0031: desde el paso 297 (670 pasos): paso 297 objetos de tipo 0031: nativo 0 port 1

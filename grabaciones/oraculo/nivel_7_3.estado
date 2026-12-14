@@ -1,16 +1,16 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
 primera diferencia: paso 1 rand.semilla: nativo 58176131 port 104486194
-  obj(1402).floorY: desde el paso 31 (458 pasos): paso 31 obj[00040003].floorY: nativo 35520512 port 35586048
-  obj(1402).pos.x: desde el paso 3 (1541 pasos): paso 3 obj[00040003].pos.x: nativo 712966144 port 713097216
-  obj(1402).pos.y: desde el paso 31 (458 pasos): paso 31 obj[00040003].pos.y: nativo 35520512 port 35586048
-  obj(1402).pos.z: desde el paso 4 (1787 pasos): paso 4 obj[00040003].pos.z: nativo 27590656 port 27656192
-  obj(1402).prevPos.x: desde el paso 3 (1541 pasos): paso 3 obj[00040003].prevPos.x: nativo 712900608 port 712966144
-  obj(1402).prevPos.y: desde el paso 32 (458 pasos): paso 32 obj[00040003].prevPos.y: nativo 35520512 port 35586048
-  obj(1402).prevPos.z: desde el paso 5 (1786 pasos): paso 5 obj[00040003].prevPos.z: nativo 27590656 port 27656192
-  obj(1402).rot.y: desde el paso 1 (1267 pasos): paso 1 obj[00040003].rot.y: nativo 134217728 port 121634816
+  obj(1402).floorY: desde el paso 210 (526 pasos): paso 210 obj[00040003].floorY: nativo 35717120 port 35651584
+  obj(1402).pos.x: desde el paso 147 (1386 pasos): paso 147 obj[00040003].pos.x: nativo 715522048 port 715456512
+  obj(1402).pos.y: desde el paso 210 (526 pasos): paso 210 obj[00040003].pos.y: nativo 35717120 port 35651584
+  obj(1402).pos.z: desde el paso 147 (1623 pasos): paso 147 obj[00040003].pos.z: nativo 70057984 port 69992448
+  obj(1402).prevPos.x: desde el paso 148 (1385 pasos): paso 148 obj[00040003].prevPos.x: nativo 715522048 port 715456512
+  obj(1402).prevPos.y: desde el paso 211 (526 pasos): paso 211 obj[00040003].prevPos.y: nativo 35717120 port 35651584
+  obj(1402).prevPos.z: desde el paso 148 (1622 pasos): paso 148 obj[00040003].prevPos.z: nativo 70057984 port 69992448
+  obj(1402).rot.y: desde el paso 146 (1253 pasos): paso 146 obj[00040003].rot.y: nativo 13238272 port 7143424
   rand.semilla: desde el paso 1 (1760 pasos): paso 1 rand.semilla: nativo 58176131 port 104486194
 comparador P
-1799 pasos; sonidos: 1637 iguales; 139 pedidos en el nativo, 138 en el port
-primera diferencia de sonidos: paso 156
+1799 pasos; sonidos: 1635 iguales; 139 pedidos en el nativo, 139 en el port
+primera diferencia de sonidos: paso 157
   solo port: banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
 nativo (sin pareja en el port): ot F4:28768 FT4:3610 GT3:1953230 MODO:1798 TILE:3596; 2D 0; encendidos de la SPU 140
