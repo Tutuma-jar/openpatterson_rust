@@ -930,6 +930,38 @@ pub fn cuadrante(c: &Cuerpo, v: [i32; 3]) -> (i32, i32) {
     (q, guinada)
 }
 
+/// Cómo deja la creación al objeto cuando `Entity_SpawnPosed` (objects.c:2002-2020) rehace su matriz
+/// (`Obj_UpdateMatrix`) y le da el primer paso de su programa, antes de que `SpawnEntityDef` lo coloque
+/// (`Obj_PlaceAtEntity`, spawn.c:75).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlNacer {
+    /// La posición y el giro (16.16) con que el programa da ese primer paso.
+    pub pos: Vec3Fx,
+    pub rot: [i32; 3],
+    /// El giro de su matriz (`obj->m`) hasta el final de su primer paso en `Obj_UpdateAll`.
+    pub rot_matriz: [i32; 3],
+}
+
+/// [`AlNacer`] de un personaje de la clase `clase` cuya entidad está en `pos` con el giro `rot`.
+/// - El soldado: `Enemy_Create` (enemy.c:484-600) no lo coloca, así que lo ve en el origen y sin giro, con la
+///   matriz identidad.
+/// - El perro: `Dog_Create` hace `Obj_PlaceAtEntity` y `Obj_UpdateMatrix` (dog.c:131-132), así que ya está en su
+///   sitio y su matriz lleva el giro de la entidad.
+pub fn al_nacer(clase: ClaseActor, pos: Vec3Fx, rot: [i32; 3]) -> AlNacer {
+    match clase {
+        ClaseActor::Soldado => AlNacer {
+            pos: Vec3Fx::default(),
+            rot: [0; 3],
+            rot_matriz: [0; 3],
+        },
+        ClaseActor::Perro => AlNacer {
+            pos,
+            rot,
+            rot_matriz: rot,
+        },
+    }
+}
+
 impl Enemigo {
     /// Un soldado o un perro del nivel (`Enemy_Create`, `Dog_Create`) en su entidad.
     pub fn new(esc: &Escenario, def: u16, entidad: Handle, instancia: i32) -> Option<Self> {
@@ -957,6 +989,7 @@ impl Enemigo {
         if perro {
             a.flags = (a.flags & !obj::ENEMIGO) | obj::PERRO;
         }
+        let rot = d.rot.map(|r| i32::from(r) << 16);
         let vida = d.vida << 16;
         let alcance = if d.alcance_vista < 10 {
             0xAF0
@@ -1028,10 +1061,8 @@ impl Enemigo {
             anim: a,
             c: Cuerpo {
                 pos,
-                rot: d.rot.map(|r| i32::from(r) << 16),
-                // `Entity_SpawnPosed` rehace la matriz (`Obj_UpdateMatrix`) antes de que `Obj_PlaceAtEntity` le dé
-                // el giro de la entidad: hasta el final de su primer paso, la de giro 0.
-                rot_matriz: [0; 3],
+                rot,
+                rot_matriz: al_nacer(d.clase, pos, rot).rot_matriz,
                 previa: pos,
                 segura: pos,
                 vel: [0; 3],
@@ -1230,12 +1261,12 @@ impl Enemigo {
             instancia: *instancia,
             blanco,
         };
-        // `Entity_SpawnPosed` da ese paso antes de que `Obj_PlaceAtEntity` lo ponga en su sitio
-        // (`SpawnEntityDef`, spawn.c:62-74): el programa lo ve en el origen y sin giro (el punto de su ruta
-        // más cercano, `Path_NearestPoint`, es el más cercano al origen).
+        // `Entity_SpawnPosed` da ese paso antes de que `SpawnEntityDef` lo ponga en su sitio (`Obj_PlaceAtEntity`,
+        // spawn.c:62-74): el soldado lo da en el origen y sin giro; el perro, ya colocado ([`al_nacer`]).
         let (pos, rot) = (cx.c.pos, cx.c.rot);
-        cx.c.pos = Vec3Fx::default();
-        cx.c.rot = [0; 3];
+        let n = al_nacer(cx.clase, pos, rot);
+        cx.c.pos = n.pos;
+        cx.c.rot = n.rot;
         anim.avanzar(&actor.anim, &mut cx, rand);
         cx.c.rot = rot;
         cx.c.pos = pos;
