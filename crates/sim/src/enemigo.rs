@@ -2798,7 +2798,8 @@ impl Entorno for Ctx<'_> {
             v = v.map(|x| (x * s) >> 16);
         }
         self.c.paso_pose = v;
-        let m = rot_yxz(angulos(self.c.rot));
+        // `gte_SetRotMatrix(&obj->m)`: la matriz del paso anterior (`Obj_UpdateMatrix` va al final del paso).
+        let m = rot_yxz(angulos(self.c.rot_matriz));
         // `ApplyRotMatrix(&sv, &v)`.
         let w = aplicar_giro(&m, v.map(|x| x as i16));
         for k in 0..3 {
