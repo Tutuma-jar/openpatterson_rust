@@ -2115,8 +2115,13 @@ impl Ctx<'_> {
 
     /// `Obj_FindByType`: el de ese tipo e instancia (de los jugadores, el que atiende).
     fn por_tipo(&self, t: i32, n: i32) -> Sujeto {
+        // `Obj_FindByType` (objects.c:1931) salta los objetos con `OBJ_DEAD`: el jugador muerto lo lleva
+        // (obj_collide.c:136, :203), así que no lo encuentra.
         if t == tipo::JUGADOR {
-            return self.blanco.map_or(Sujeto::Nada, Sujeto::Otro);
+            return self
+                .blanco
+                .filter(|&b| self.vista.otros.get(b).is_some_and(|o| o.vivo))
+                .map_or(Sujeto::Nada, Sujeto::Otro);
         }
         if t == self.tipo() && n == self.instancia {
             return Sujeto::Yo;
