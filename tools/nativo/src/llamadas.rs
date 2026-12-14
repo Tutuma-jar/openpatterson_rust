@@ -371,7 +371,240 @@ fn apuntada(cat: &Catalogo, objs: &Objetos, nombre: &str, tipo: &str, v: u32, ou
                 }
             }
         }
+        animacion(cat, objs, nombre, v, out);
     }
+    if ti == cat.tipo("ObjDef") {
+        programas(cat, nombre, v, out);
+    }
+    if ti == cat.tipo("RenderObj") {
+        pose_de(cat, nombre, v, out);
+    }
+}
+
+/// Cuántos cuaterniones de una pose se escriben como mucho.
+const MAX_JUNTAS: u32 = 64;
+
+/// `n` cuaterniones en `dir` como `*{pre}[i]=x,y,z,w`.
+fn cuaterniones(pre: &str, dir: u32, n: u32, out: &mut String) {
+    let n = n.min(MAX_JUNTAS);
+    if dir == 0 || !legible(dir, 8 * n) {
+        return;
+    }
+    for i in 0..n {
+        let q = dir + 8 * i;
+        let c = |k: u32| mem::r16(q + 2 * k) as i16;
+        let _ = writeln!(out, "  *{pre}[{i}]={},{},{},{}", c(0), c(1), c(2), c(3));
+    }
+}
+
+/// De un `RenderObj` (fase T4, `pose.c`, `matrix.c`): su modelo (`def.id`), dónde queda cada articulación
+/// (`jointPos[i]`) y las poses en curso, anterior y calculada (`pose[i]`, `prevPose[i]`, `poseBuf[i]`, `numJoints`
+/// cuaterniones).
+fn pose_de(cat: &Catalogo, nombre: &str, v: u32, out: &mut String) {
+    let def = mem::r32(v + cat.campo("RenderObj", "def"));
+    if def != 0 && legible(def, cat.tipos[cat.tipo("ObjDef")].tam) {
+        let _ = writeln!(out, "  *{nombre}.def.id={}", mem::r32(def + cat.campo("ObjDef", "id")) as i32);
+    }
+    let n = u32::from(mem::r16(v + cat.campo("RenderObj", "numJoints")));
+    // Dónde queda cada articulación (`jointPos[i]`, SVECTOR: x,y,z).
+    let jp = mem::r32(v + cat.campo("RenderObj", "jointPos"));
+    if jp != 0 && legible(jp, 8 * n.min(MAX_JUNTAS)) {
+        for i in 0..n.min(MAX_JUNTAS) {
+            let c = |k: u32| mem::r16(jp + 8 * i + 2 * k) as i16;
+            let _ = writeln!(out, "  *{nombre}.jointPos[{i}]={},{},{}", c(0), c(1), c(2));
+        }
+    }
+    for c in ["pose", "prevPose", "poseBuf"] {
+        let p = mem::r32(v + cat.campo("RenderObj", c));
+        cuaterniones(&format!("{nombre}.{c}"), p, n, out);
+    }
+}
+
+/// Listas que leen o escriben las funciones de las poses (fase T4) y que no se ven por su tipo: antes, las palabras
+/// de `Pose_Unpack` (`src.w`, las de `n` cuaterniones empaquetados) y los cuaterniones de entrada de las
+/// interpolaciones (`pa[i]`, `pb[i]`); después, los de salida (`dst[i]`, `pd[i]`).
+fn listas(cat: &Catalogo, funcion: &str, args: &[(String, String, u32)], despues: bool, out: &mut String) {
+    let arg = |n: &str| args.iter().find(|a| a.0 == n).map(|a| a.2);
+    match funcion {
+        "Pose_Unpack" => {
+            let (Some(src), Some(dst), Some(n)) = (arg("src"), arg("dst"), arg("n")) else {
+                return;
+            };
+            let n = n.min(MAX_JUNTAS);
+            if despues {
+                cuaterniones("dst", dst, n, out);
+            } else {
+                let w = n / 2 * 3 + (n & 1) * 2;
+                if src != 0 && legible(src, 4 * w) {
+                    let t: Vec<String> = (0..w).map(|i| format!("{:08X}", mem::r32(src + 4 * i))).collect();
+                    let _ = writeln!(out, "  *src.w={}", t.join(" "));
+                }
+            }
+        }
+        "inl_SlerpQuarter" | "inl_SlerpHalf" | "inl_Slerp3Quarters" | "Pose_SlerpQuarter" | "Pose_Blend" => {
+            let (Some(pa), Some(pb), Some(pd), Some(n)) = (arg("pa"), arg("pb"), arg("pd"), arg("count")) else {
+                return;
+            };
+            let n = n & 0xFF;
+            if despues {
+                cuaterniones("pd", pd, n, out);
+            } else {
+                cuaterniones("pa", pa, n, out);
+                cuaterniones("pb", pb, n, out);
+            }
+        }
+        "RenderObj_UnpackPose" if despues => {
+            let (Some(mdl), Some(anim), Some(frame), Some(dst)) = (arg("mdl"), arg("anim"), arg("frame"), arg("dst"))
+            else {
+                return;
+            };
+            // `mdl->poseAnims[anim]->frames[frame].numJoints` (PoseAnim: `frames` en +4; PoseFrame, 0x14 bytes,
+            // `numJoints` en +0xF).
+            let pa = mem::r32(mdl + cat.campo("RenderObj", "poseAnims"));
+            if pa == 0 || !legible(pa + 4 * anim, 4) {
+                return;
+            }
+            let a = mem::r32(pa + 4 * anim);
+            if a == 0 || !legible(a, 8) {
+                return;
+            }
+            let f = mem::r32(a + 4) + 0x14 * frame;
+            if legible(f, 0x14) {
+                cuaterniones("dst", dst, u32::from(mem::r8(f + 0xF)), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// De un `ObjDef` (fase T4, `ObjDef_RelocAnims`): las banderas de sus disparadores (`triggers[i].flags`) y sus
+/// programas de animación (`anims[k].`: `classes`, `chance`, `numCmds` y las palabras de las órdenes, `cmds[i]`).
+fn programas(cat: &Catalogo, nombre: &str, def: u32, out: &mut String) {
+    let tam_t = cat.tipos[cat.tipo("AnimTrigger")].tam;
+    let nt = mem::r32(def + cat.campo("ObjDef", "numTriggers")).min(MAX_ANIM);
+    let triggers = mem::r32(def + cat.campo("ObjDef", "triggers"));
+    if triggers != 0 && legible(triggers, nt * tam_t) {
+        for i in 0..nt {
+            let f = mem::r32(triggers + i * tam_t + cat.campo("AnimTrigger", "flags"));
+            let _ = writeln!(out, "  *{nombre}.triggers[{i}].flags={f}");
+        }
+    }
+    let na = u32::from(mem::r16(def + cat.campo("ObjDef", "numAnims"))).min(MAX_ANIM);
+    let anims = mem::r32(def + cat.campo("ObjDef", "anims"));
+    let tam_a = cat.tipos[cat.tipo("AnimDef")].tam;
+    if anims == 0 || !legible(anims, na * tam_a) {
+        return;
+    }
+    for k in 0..na {
+        let a = anims + k * tam_a;
+        let clases = mem::r32(a + cat.campo("AnimDef", "classes"));
+        let chance = mem::r16(a + cat.campo("AnimDef", "chance"));
+        let n = u32::from(mem::r16(a + cat.campo("AnimDef", "numCmds")));
+        let _ = writeln!(out, "  *{nombre}.anims[{k}].classes={clases}");
+        let _ = writeln!(out, "  *{nombre}.anims[{k}].chance={chance}");
+        let _ = writeln!(out, "  *{nombre}.anims[{k}].numCmds={n}");
+        let cmds = mem::r32(a + cat.campo("AnimDef", "cmds"));
+        if cmds != 0 && legible(cmds, 4 * n) {
+            let w: Vec<String> = (0..n).map(|i| format!("{:08X}", mem::r32(cmds + 4 * i))).collect();
+            let _ = writeln!(out, "  *{nombre}.anims[{k}].cmds={}", w.join(" "));
+        }
+    }
+}
+
+/// Las hojas de la estructura `tipo` que hay en `dir`, como `*{pre}.campo=`; nada si no se puede leer.
+fn hojas_en(cat: &Catalogo, objs: &Objetos, pre: &str, tipo: &str, dir: u32, out: &mut String) {
+    let Some(&t) = cat.por_nombre.get(tipo) else {
+        return;
+    };
+    if dir == 0 || !legible(dir, cat.tipos[t].tam) {
+        return;
+    }
+    let fmt = |x: u32| objs.puntero(cat, x);
+    for (n, c, off) in hojas_con_offsets(cat, t) {
+        let val = tablas::texto(c.0, dir + off, c.1, c.2, &fmt);
+        let _ = writeln!(out, "  *{pre}.{n}={val}");
+    }
+}
+
+/// Cuántos disparadores o programas de un modelo se escriben como mucho.
+const MAX_ANIM: u32 = 1024;
+
+/// De un `Obj`, lo que leen y escriben sus programas de animación fuera de él (fase T4): su `RenderObj` (`render.`:
+/// la pose, la mezcla, la semitransparencia), sus bloques de IA (`ai.`), el programa en curso de cada canal y el de
+/// cada subrutina abierta (`chan[j].anim.`, con `cmds`, el principio de sus órdenes), los disparadores de cada canal
+/// (`chan[j].trig[i].`, `numTriggers`) y, de su `ObjDef` (`def.`), la animación inicial, los disparadores del modelo
+/// (`def.triggers[i].`) y la probabilidad de cada programa (`def.anims[k].chance`).
+fn animacion(cat: &Catalogo, objs: &Objetos, nombre: &str, v: u32, out: &mut String) {
+    let render = mem::r32(v + cat.campo("Obj", "render"));
+    hojas_en(cat, objs, &format!("{nombre}.render"), "RenderObj", render, out);
+    if render != 0 && legible(render, cat.tipos[cat.tipo("RenderObj")].tam) {
+        pose_de(cat, &format!("{nombre}.render"), render, out);
+    }
+    let ai = mem::r32(v + cat.campo("Obj", "ai"));
+    hojas_en(cat, objs, &format!("{nombre}.ai"), "AiBlock", ai, out);
+    let n = mem::r32(v + cat.campo("Obj", "numTriggers")).min(MAX_ANIM);
+    let tam_t = cat.tipos[cat.tipo("AnimTrigger")].tam;
+    for j in 0..2u32 {
+        let c = v + cat.campo("Obj", "chan") + j * cat.tipos[cat.tipo("AnimChan")].tam;
+        let anim = mem::r32(c + cat.campo("AnimChan", "anim"));
+        hojas_en(cat, objs, &format!("{nombre}.chan[{j}].anim"), "AnimDef", anim, out);
+        let trig = mem::r32(c + cat.campo("AnimChan", "trig"));
+        for i in 0..n {
+            let pre = format!("{nombre}.chan[{j}].trig[{i}]");
+            hojas_en(cat, objs, &pre, "AnimTrigger", trig + i * tam_t, out);
+        }
+    }
+    if render == 0 || !legible(render, cat.tipos[cat.tipo("RenderObj")].tam) {
+        return;
+    }
+    let def = mem::r32(render + cat.campo("RenderObj", "def"));
+    if def == 0 || !legible(def, cat.tipos[cat.tipo("ObjDef")].tam) {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "  *{nombre}.def.firstAnim={}",
+        mem::r16(def + cat.campo("ObjDef", "firstAnim")) as i16
+    );
+    let nt = mem::r32(def + cat.campo("ObjDef", "numTriggers")).min(MAX_ANIM);
+    let _ = writeln!(out, "  *{nombre}.def.numTriggers={nt}");
+    let triggers = mem::r32(def + cat.campo("ObjDef", "triggers"));
+    for i in 0..nt {
+        let pre = format!("{nombre}.def.triggers[{i}]");
+        hojas_en(cat, objs, &pre, "AnimTrigger", triggers + i * tam_t, out);
+    }
+    let na = u32::from(mem::r16(def + cat.campo("ObjDef", "numAnims"))).min(MAX_ANIM);
+    let anims = mem::r32(def + cat.campo("ObjDef", "anims"));
+    let tam_a = cat.tipos[cat.tipo("AnimDef")].tam;
+    let chance = cat.campo("AnimDef", "chance");
+    if anims != 0 && legible(anims, na * tam_a) {
+        for k in 0..na {
+            let p = anims + k * tam_a + chance;
+            let _ = writeln!(out, "  *{nombre}.def.anims[{k}].chance={}", mem::r16(p));
+        }
+        // El programa de cada subrutina abierta, por su número en el modelo (`calls[k].prog`; −1, ninguno): el C
+        // solo guarda el principio de sus órdenes.
+        let cmds = cat.campo("AnimDef", "cmds");
+        let tam_c = cat.tipos[cat.tipo("AnimCall")].tam;
+        for j in 0..2u32 {
+            let c = v + cat.campo("Obj", "chan") + j * cat.tipos[cat.tipo("AnimChan")].tam;
+            for k in 0..5u32 {
+                let p = mem::r32(c + cat.campo("AnimChan", "calls") + k * tam_c + cat.campo("AnimCall", "cmds"));
+                if p == 0 {
+                    continue;
+                }
+                // El primero con ese principio y ese largo (dos pueden compartir órdenes con otro largo).
+                let largo = mem::r16(c + cat.campo("AnimChan", "calls") + k * tam_c + cat.campo("AnimCall", "numCmds"));
+                let i = (0..na).find(|&i| {
+                    mem::r32(anims + i * tam_a + cmds) == p
+                        && mem::r16(anims + i * tam_a + cat.campo("AnimDef", "numCmds")) == largo
+                });
+                let i = i.map_or(-1, |i| i as i64);
+                let _ = writeln!(out, "  *{nombre}.chan[{j}].calls[{k}].prog={i}");
+            }
+        }
+    }
+    let _ = writeln!(out, "  *{nombre}.def.id={}", mem::r32(def + cat.campo("ObjDef", "id")) as i32);
 }
 
 /// Cuántas piezas de un `Obj` se escriben como mucho (las de un personaje son 17).
@@ -431,7 +664,25 @@ fn foto() -> (Vec<u8>, Vec<u8>) {
 fn captura_entra(id: usize, marco: *mut u32, sitio: u32) {
     let cat = tablas::cat();
     let f = &cat.funciones[id];
-    let args = argumentos(&f.firma, |s| unsafe { *marco.add(2 + s as usize) });
+    let mut args = argumentos(&f.firma, |s| unsafe { *marco.add(2 + s as usize) });
+    // Las órdenes de animación con la firma `(s32 unused, AnimOp *op)` no reciben el objeto: se añade como
+    // argumento `obj` el que corre la orden, el dueño del canal `g_AnimChan` (`Anim_Exec`) (fase T4).
+    if f.nombre.starts_with("AnimCmd_")
+        && !args.iter().any(|a| a.1 == "p.Obj")
+        && let (Some(c), Some(k)) = (simbolo(cat, "g_AnimChan"), simbolo(cat, "g_AnimChanIdx"))
+    {
+        let chan = mem::r32(c);
+        let tam = cat.tipos[cat.tipo("AnimChan")].tam;
+        let obj = chan.wrapping_sub(cat.campo("Obj", "chan") + mem::r32(k).wrapping_mul(tam));
+        if chan != 0 {
+            args.push(("obj".into(), "p.Obj".into(), obj));
+            // `AnimCmd_Null49` no recibe ni la orden: la de su canal.
+            if !args.iter().any(|a| a.1 == "p.AnimOp") {
+                let pos = mem::r32(chan + cat.campo("AnimChan", "pos"));
+                args.push(("op".into(), "p.AnimOp".into(), pos));
+            }
+        }
+    }
     if !empieza(id, args, false) {
         return;
     }
@@ -457,6 +708,13 @@ fn captura_entra(id: usize, marco: *mut u32, sitio: u32) {
         p.ret = *marco.add(1);
         *marco.add(1) = nat_trampolin as *const () as usize as u32;
     }
+}
+
+/// La dirección de un dato del decomp por su nombre (los símbolos, también los que no tienen tipo en las tablas).
+fn simbolo(cat: &Catalogo, nombre: &str) -> Option<u32> {
+    cat.global(nombre)
+        .map(|g| g.dir)
+        .or_else(|| cat.simbolos.iter().find(|s| s.1 == nombre).map(|s| s.0))
 }
 
 /// Decide si se captura esta llamada (variedad) y, si sí, apila su foto. Devuelve si se capturó.
@@ -517,6 +775,7 @@ fn empieza(id: usize, args: Vec<(String, String, u32)>, sdk: bool) -> bool {
     for (n, t, x) in &args {
         apuntada(cat, &objs, n, t, *x, &mut ap);
     }
+    listas(cat, &cat.funciones[id].nombre, &args, false, &mut ap);
     let _ = writeln!(ap, "  gte {}", gte_texto());
     texto.push_str(&ap);
     let (ram, scratch) = foto();
@@ -578,11 +837,18 @@ fn termina(p: Pendiente, eax: u32, edx: u32) {
     if let Some(v) = val {
         let _ = writeln!(t, "  vuelve={v}");
     }
+    // Lo que apunta la vuelta, si es de un tipo conocido (fase T4: `inl_PoseFrame`): `*vuelve.campo=`.
+    if ret.starts_with("p.") {
+        let mut v = String::new();
+        apuntada(cat, &objs, "vuelve", ret, eax, &mut v);
+        t.push_str(&v);
+    }
     // Lo apuntado, después.
     let mut despues = String::new();
     for (n, ty, x) in &p.args {
         apuntada(cat, &objs, n, ty, *x, &mut despues);
     }
+    listas(cat, &cat.funciones[p.id].nombre, &p.args, true, &mut despues);
     let _ = writeln!(despues, "  gte {}", gte_texto());
     // Solo lo que cambió (lo de la RAM sale también abajo, en «mem»; esto cubre lo que vive en la pila del x86).
     let antes: HashSet<&str> = p.apuntado.iter().map(|s| s.as_str()).collect();

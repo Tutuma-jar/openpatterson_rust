@@ -260,6 +260,10 @@ impl Vectores {
                     let (k, val) = x.split_once('=').ok_or_else(|| error("despues"))?;
                     ll.despues.insert(k.into(), Valor::leer(val));
                 } else if let Some(x) = r.strip_prefix("mem ") {
+                    // `mem ... (N cambios más)`: el nativo corta la lista de cambios.
+                    if x.starts_with("... ") {
+                        continue;
+                    }
                     let (nombre, cambio) = x.rsplit_once(": ").ok_or_else(|| error("mem"))?;
                     let (a, d) = cambio.split_once(" -> ").ok_or_else(|| error("mem"))?;
                     ll.mem.push(Mem {

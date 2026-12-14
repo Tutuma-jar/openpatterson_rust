@@ -182,7 +182,24 @@ llamada 1 paso=0
   función no volvió.
 - `despues`: los campos de las estructuras de los argumentos que cambiaron.
 - `mem`: cada palabra de la RAM (2 MB) o del scratchpad que cambió durante la llamada (incluidas las llamadas que hizo),
-  con su nombre: objeto y campo, global, símbolo del decomp (`nombre+off`) o la dirección. Como mucho 300 líneas.
+  con su nombre: objeto y campo, global, símbolo del decomp (`nombre+off`) o la dirección. Como mucho 300 líneas; si
+  hay más, la última es `mem ... (N cambios más)`.
+
+Lo que se añade para las funciones de animación (fase T4):
+
+- De un `Obj`: su `render` (hojas, y la pose: `*o.render.def.id`, `*o.render.jointPos[i]=x,y,z`, `*o.render.pose[i]`,
+  `prevPose[i]` y `poseBuf[i]=x,y,z,w`, las `numJoints`, hasta 64), su `ai`, los canales (`chan[j].anim` con sus hojas,
+  `chan[j].trig[i]` de los `numTriggers`), los disparadores del modelo (`def.firstAnim`, `def.numTriggers`,
+  `def.triggers[i]`, `def.anims[k].chance`), `def.id` y, de cada llamada a subrutina, el programa
+  (`chan[j].calls[k].prog`: el primer `AnimDef` con ese `cmds` y ese `numCmds`; −1 si no hay; hasta 1024 programas).
+- De un `ObjDef`: `*def.triggers[i].flags` y, de cada programa, `*def.anims[k].classes`, `chance`, `numCmds` y
+  `*def.anims[k].cmds=` con sus palabras en hexadecimal separadas por espacios.
+- De un `RenderObj` suelto: su pose, como en el `render` de un `Obj`.
+- `Pose_Unpack`: `*src.w=` las palabras empaquetadas y, después, `*dst[i]=x,y,z,w`. `inl_Slerp*`, `Pose_SlerpQuarter`
+  y `Pose_Blend`: `*pa[i]`, `*pb[i]` y, después, `*pd[i]`. `RenderObj_UnpackPose`: después, `*dst[i]`.
+- Si devuelve un puntero a una estructura conocida, sus campos (`*vuelve.campo=`).
+- Las órdenes `AnimCmd_*` que no reciben el objeto llevan el del canal en curso (`g_AnimChan`, `g_AnimChanIdx`) como
+  `arg obj:p.Obj`, y `AnimCmd_Null49` también la orden (`arg op:p.AnimOp`).
 
 Las funciones del SDK interpretadas llevan como argumentos `a0`-`a3` y como vuelta `v0`.
 
