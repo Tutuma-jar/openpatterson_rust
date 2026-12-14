@@ -30,16 +30,16 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   obj(13F4).pos.x: desde el paso 1406 (2 pasos): paso 1406 obj[0047000B].pos.x: nativo -226545664 port -131117952
   obj(13F4).pos.y: desde el paso 1406 (2 pasos): paso 1406 obj[0047000B].pos.y: nativo -5586944 port -9303552
   obj(13F4).pos.z: desde el paso 1406 (2 pasos): paso 1406 obj[0047000B].pos.z: nativo 183709696 port 146024832
-  obj(1402).floorY: desde el paso 26 (1643 pasos): paso 26 obj[00080006].floorY: nativo 0 port 1835008
+  obj(1402).floorY: desde el paso 26 (1616 pasos): paso 26 obj[00080006].floorY: nativo 0 port 1835008
   obj(1402).health: desde el paso 1335 (271 pasos): paso 1335 obj[00430008].health: nativo 524288 port 262144
   obj(1402).instance: desde el paso 819 (2641 pasos): paso 819 obj[003B0006].instance: nativo 4 port 0
   obj(1402).maxHealth: desde el paso 1335 (121 pasos): paso 1335 obj[00430008].maxHealth: nativo 524288 port 262144
   obj(1402).onGround: desde el paso 1430 (4 pasos): paso 1430 obj[0045000A].onGround: nativo 1 port 0
   obj(1402).pos.x: desde el paso 29 (3577 pasos): paso 29 obj[00080006].pos.x: nativo -112918528 port -112984064
-  obj(1402).pos.y: desde el paso 26 (1645 pasos): paso 26 obj[00080006].pos.y: nativo 65536 port 1835008
+  obj(1402).pos.y: desde el paso 26 (1618 pasos): paso 26 obj[00080006].pos.y: nativo 65536 port 1835008
   obj(1402).pos.z: desde el paso 59 (3767 pasos): paso 59 obj[00080006].pos.z: nativo 145555456 port 145031168
   obj(1402).prevPos.x: desde el paso 30 (3570 pasos): paso 30 obj[00080006].prevPos.x: nativo -112918528 port -112984064
-  obj(1402).prevPos.y: desde el paso 27 (1647 pasos): paso 27 obj[00080006].prevPos.y: nativo 65536 port 1835008
+  obj(1402).prevPos.y: desde el paso 27 (1621 pasos): paso 27 obj[00080006].prevPos.y: nativo 65536 port 1835008
   obj(1402).prevPos.z: desde el paso 60 (3759 pasos): paso 60 obj[00080006].prevPos.z: nativo 145555456 port 145031168
   obj(1402).rot.y: desde el paso 56 (3450 pasos): paso 56 obj[00080006].rot.y: nativo 63373312 port 76283904
   obj(1402).vel.y: desde el paso 1431 (3 pasos): paso 1431 obj[0045000A].vel.y: nativo 0 port 131072
@@ -107,7 +107,7 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   sin pareja port obj[port:1402:5]: desde el paso 1456 (165 pasos)
   sin pareja port obj[port:1402:6]: desde el paso 1456 (33 pasos)
 comparador P
-1798 pasos; sonidos: 1388 iguales; 275 pedidos en el nativo, 307 en el port
+1798 pasos; sonidos: 1389 iguales; 275 pedidos en el nativo, 306 en el port
 primera diferencia de sonidos: paso 40
   solo port: banco=5 muestra=13 vol=131072 vol_azar=0 tono=32768 tono_azar=6553 bucle=0 alcance=0 banderas=0
 nativo (sin pareja en el port): ot F3:508 F4:28752 FT4:4214 GT3:1331986 LG:30 MODO:1797 TILE:4023; 2D 0; encendidos de la SPU 276
