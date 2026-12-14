@@ -59,6 +59,9 @@ fn vectores(nombre: &str) -> Vec<(String, Vectores)> {
 struct Nivel {
     modelos: HashMap<u32, Modelo>,
     bsd: assets::bsd::Bsd,
+    /// El escenario como lo monta el juego (`game::escenario::escenario`): puntos de la escena, personajes y
+    /// colisiones.
+    esc: sim::escenario::Escenario,
 }
 
 /// El nivel de una corrida (`1_1`), cargado una vez por proceso.
@@ -81,9 +84,11 @@ fn nivel(corrida: &str) -> Arc<Nivel> {
         .iter()
         .map(|def| (def.id, game::escenario::modelo(&n.bsd, def)))
         .collect();
+    let esc = game::escenario::escenario(&n);
     let n = Arc::new(Nivel {
         modelos,
         bsd: n.bsd,
+        esc,
     });
     m.lock().unwrap().insert(id, n.clone());
     n
@@ -1949,4 +1954,362 @@ fn soldado_da_su_primer_paso_en_el_origen() {
     let p = primer_paso(&inf, "obj(1402).rot.y");
     eprintln!("nivel_3_2: obj(1402).rot.y {p:?}");
     assert!(p.as_ref().is_none_or(|(n, _)| *n >= 3), "nivel_3_2: {p:?}");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Los puntos de la escena.
+
+/// Las posiciones del jugador por paso.
+type Jugador = Arc<HashMap<u32, [i32; 3]>>;
+
+/// La posición del jugador al acabar cada paso en la traza del nativo de la grabación de una corrida
+/// (`grabaciones/oraculo/nivel_<corrida>.nativo`, la misma entrada que corrió el nativo de los vectores).
+fn jugador_del_nativo(corrida: &str) -> Jugador {
+    static TRAZAS: OnceLock<Mutex<HashMap<String, Jugador>>> = OnceLock::new();
+    let m = TRAZAS.get_or_init(Default::default);
+    if let Some(t) = m.lock().unwrap().get(corrida) {
+        return t.clone();
+    }
+    let carpeta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo");
+    let texto = std::fs::read_to_string(carpeta.join(format!("nivel_{corrida}.nativo")))
+        .unwrap_or_default();
+    let mut t = HashMap::new();
+    for (paso, e) in oraculo::traza::estados(&texto).unwrap_or_default() {
+        let c = |k: &str| e.numero(&format!("jugador.obj.pos.{k}")).map(|x| x as i32);
+        if let (Some(x), Some(y), Some(z)) = (c("x"), c("y"), c("z")) {
+            t.insert(paso, [x, y, z]);
+        }
+    }
+    let t = Arc::new(t);
+    m.lock().unwrap().insert(corrida.to_string(), t.clone());
+    t
+}
+
+/// `Ai_FindScenePoint` es [`sim::enemigo::buscar_punto`] con los puntos del nivel, la posición del objeto antes de
+/// la llamada y la del jugador al acabar el paso anterior: el jugador va detrás de los soldados en `g_pObjectList`
+/// (`ObjList_InsertAfterCamera` pone a cada objeto nuevo justo detrás de la cámara), así que cuando piensa un soldado
+/// el jugador aún no se ha movido en ese paso. Los puntos ocupados (`hUser`) no están en los vectores: las llamadas
+/// que los miran (`skip` distinto de −1) se cuentan aparte.
+#[test]
+fn ai_find_scene_point() {
+    use sim::fijo::{Fx, Vec3Fx};
+    por_llamada("Ai_FindScenePoint", |corrida, l| {
+        let arg = |k: &str| {
+            l.args
+                .iter()
+                .find(|a| a.nombre == k)
+                .and_then(|a| a.valor.numero())
+                .map(|x| x as i32)
+        };
+        let (maxd, salta, mascara) = (
+            arg("maxd").ok_or("sin maxd")?,
+            arg("skip").ok_or("sin skip")?,
+            arg("mask").ok_or("sin mask")?,
+        );
+        if salta != -1 {
+            return Err("mira los puntos ocupados");
+        }
+        let o = |k: &str| campo(l, &format!("obj.{k}"), false).map(|x| Fx(x as i32));
+        let pos = Vec3Fx::new(
+            o("pos.x").ok_or("sin pos")?,
+            o("pos.y").ok_or("sin pos")?,
+            o("pos.z").ok_or("sin pos")?,
+        );
+        let j = *jugador_del_nativo(corrida)
+            .get(&(l.paso - 1))
+            .ok_or("sin el jugador en la traza")?;
+        let jugador = Vec3Fx::new(Fx(j[0]), Fx(j[1]), Fx(j[2]));
+        let niv = nivel(corrida);
+        let port =
+            sim::enemigo::buscar_punto(&niv.esc.puntos, pos, jugador, maxd, salta, mascara, |_| {
+                false
+            });
+        let nat = l
+            .vuelve
+            .as_ref()
+            .and_then(Valor::numero)
+            .ok_or("sin vuelta")?;
+        Ok(if i64::from(port) == nat {
+            Vec::new()
+        } else {
+            vec![format!("vuelve: port {port}, nativo {nat}")]
+        })
+    });
+}
+
+/// `Ai_CanSee` es [`sim::enemigo::puede_ver`] con lo que le da el juego: el cuerpo (posición y giro del objeto,
+/// mitad del campo de visión), la foto del fotograma de pose en curso del `Animador` del objeto y el blanco
+/// (posición, altura y si va agachado), con el escenario del nivel. Los vectores son todos de soldados que miran al
+/// jugador.
+///
+/// El ojo del C sale de `RenderObj_JointToWorld` con la matriz del objeto (`obj->m`, la que deja `Obj_UpdateMatrix`
+/// al final del paso anterior) y las articulaciones de la última pose dibujada (`render.jointPos` y `render.pose`, que
+/// solo pone `Obj_PoseSkeleton` al dibujar: todas a 0 si el objeto aún no se ha dibujado), y el port lo pone con la
+/// pose sin mezclar del fotograma en curso en la simulación (divergencia declarada en `docs/divergencias.md`). Una
+/// llamada en que el port da otra cosa cuenta como de esa divergencia solo si, con el ojo del C sacado de los datos
+/// del nativo, el resto del port ([`sim::enemigo::desde_el_ojo`]) da lo mismo que el nativo.
+#[test]
+fn ai_can_see() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let todas = vectores("Ai_CanSee");
+    let mut cuenta = Cuenta::default();
+    let mut motivos: BTreeMap<&str, usize> = BTreeMap::new();
+    for (corrida, v) in &todas {
+        let niv = nivel(corrida);
+        for l in &v.llamadas {
+            let e = Est::de(l, "obj", false);
+            let t = Est::de(l, "target", false);
+            let Some(m) = modelo(&niv, &e) else {
+                cuenta.saltar("modelo sin programas en el port");
+                continue;
+            };
+            let Some(actor) = niv
+                .esc
+                .actores
+                .iter()
+                .find(|a| e.get("def.id").map(|x| x as u32) == Some(a.id))
+            else {
+                cuenta.saltar("sin el personaje en el port");
+                continue;
+            };
+            let a = animador(&e, m);
+            let arg = |k: &str| {
+                l.args
+                    .iter()
+                    .find(|x| x.nombre == k)
+                    .and_then(|x| x.valor.numero())
+                    .unwrap_or_else(|| panic!("falta el argumento {k}")) as i32
+            };
+            let mut c = sim::enemigo::Cuerpo {
+                pos: Vec3Fx::new(
+                    Fx(e.n("pos.x") as i32),
+                    Fx(e.n("pos.y") as i32),
+                    Fx(e.n("pos.z") as i32),
+                ),
+                rot: [
+                    e.n("rot.x") as i32,
+                    e.n("rot.y") as i32,
+                    e.n("rot.z") as i32,
+                ],
+                ..Default::default()
+            };
+            c.ia.fov = e.n("ai.fovHalf") as i32;
+            let blanco = Vec3Fx::new(
+                Fx(t.n("pos.x") as i32),
+                Fx(t.n("pos.y") as i32),
+                Fx(t.n("pos.z") as i32),
+            );
+            let port = sim::enemigo::puede_ver(
+                &niv.esc,
+                &c,
+                sim::enemigo::foto_de(actor, &a),
+                blanco,
+                t.n("height") as i32,
+                t.n("flags2") & 0x800 != 0,
+                arg("range"),
+            );
+            let nat = l.vuelve.as_ref().and_then(Valor::numero) == Some(1);
+            if port == nat {
+                cuenta.hechas += 1;
+                continue;
+            }
+            let Some(ojo) = ojo_del_nativo(l, &e) else {
+                cuenta.saltar("sin el ojo del nativo");
+                continue;
+            };
+            let con_el_ojo = sim::enemigo::desde_el_ojo(
+                &niv.esc,
+                &ojo,
+                c.ia.fov,
+                blanco,
+                t.n("height") as i32,
+                t.n("flags2") & 0x800 != 0,
+                arg("range"),
+            );
+            if con_el_ojo != nat {
+                cuenta.fallos.push(format!(
+                    "{corrida} llamada {} (paso {}): port {port}, nativo {nat}, y con el ojo del nativo {con_el_ojo}",
+                    l.n, l.paso
+                ));
+                continue;
+            }
+            let sin_pose = (0..3).all(|i| {
+                texto(l, &format!("obj.render.jointPos[{i}]"), false).as_deref() == Some("0,0,0")
+            });
+            let mt = [e.n("m.t[0]"), e.n("m.t[1]"), e.n("m.t[2]")];
+            let pos = [e.n("pos.x") >> 16, e.n("pos.y") >> 16, e.n("pos.z") >> 16];
+            let motivo = if sin_pose {
+                "sin pose dibujada"
+            } else if mt != pos {
+                "matriz del paso anterior"
+            } else {
+                "pose dibujada (mezclada)"
+            };
+            *motivos.entry(motivo).or_default() += 1;
+            eprintln!(
+                "  {corrida} llamada {} (paso {}): port {port}, nativo {nat}; igual con el ojo del nativo ({motivo})",
+                l.n, l.paso
+            );
+            cuenta.saltar("el ojo de la pose dibujada (divergencia declarada)");
+        }
+    }
+    eprintln!("Ai_CanSee: llamadas del ojo dibujado por motivo {motivos:?}");
+    cuenta.cerrar("Ai_CanSee", !todas.is_empty());
+}
+
+/// El ojo de `Ai_CanSee` en el C con los datos del nativo: `RenderObj_JointToWorld` de la articulación `eyeJoint`
+/// sola y con el punto `{-100, 0, 15}` (girado por su cuaternión de `pose`, `prevPose` o `poseBuf`, el primero no
+/// nulo), los dos con `obj->m`; mira hacia `ratan2` de la diferencia.
+fn ojo_del_nativo(l: &Llamada, e: &Est) -> Option<sim::enemigo::Ojo> {
+    let idx = e.get("ai.eyeJoint")?;
+    let jp = svec(l, &format!("obj.render.jointPos[{idx}]"), false)?.map(i64::from);
+    let q = ["pose", "prevPose", "poseBuf"].iter().find_map(|k| {
+        if e.0
+            .get(&format!("render.{k}"))
+            .and_then(ptr)
+            .is_none_or(|p| p.nulo())
+        {
+            return None;
+        }
+        quat(l, &format!("obj.render.{k}[{idx}]"), false)
+    })?;
+    let mut m = [[0i64; 3]; 3];
+    for (i, f) in m.iter_mut().enumerate() {
+        for (j, x) in f.iter_mut().enumerate() {
+            *x = e.get(&format!("m.m[{i}][{j}]"))?;
+        }
+    }
+    let t = [e.get("m.t[0]")?, e.get("m.t[1]")?, e.get("m.t[2]")?];
+    // `gte_rt` con `sf`: (TR·4096 + R·v) >> 12, guardado en 16 bits (`gte_stsv_mac`).
+    let rt = |r: &[[i64; 3]; 3], tr: [i64; 3], v: [i64; 3]| -> [i64; 3] {
+        std::array::from_fn(|i| {
+            i64::from((((tr[i] << 12) + (0..3).map(|j| r[i][j] * v[j]).sum::<i64>()) >> 12) as i16)
+        })
+    };
+    let qm = assets::bsd::pose::quat_matrix(q).map(|f| f.map(i64::from));
+    let ojo = rt(&m, t, jp);
+    let delante = rt(&m, t, rt(&qm, jp, [-100, 0, 15]));
+    Some(sim::enemigo::Ojo {
+        pos: ojo.map(|x| x as i32),
+        frente: sim::trig::ratan2((delante[0] - ojo[0]) as i32, (delante[2] - ojo[2]) as i32),
+    })
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Los acoples.
+
+/// `Attachment_VertWorldPos` desde `Weapon_GetBarrelPoints` (la boca y la cola del arma de un soldado) es
+/// [`sim::enemigo::vertice_en_el_mundo`] con el acople del nativo (banderas, articulación, posición, giro y matriz)
+/// y el vértice del cañón del arma (`ArmaEnemigo::cana`, los vértices `barrelRear` y `barrelTip` de su modelo). Los
+/// vectores no dicen de qué modelo es el acople: vale el arma del nivel cuyo vértice de ese índice da la salida del
+/// nativo, y la llamada falla si ninguna la da. Las de `Flash_Draw` colocan el fogonazo al dibujar (el port lo
+/// dibuja en `app`) y se cuentan aparte.
+#[test]
+fn attachment_vert_world_pos() {
+    por_llamada("Attachment_VertWorldPos", |corrida, l| {
+        if l.desde.as_deref() != Some("Weapon_GetBarrelPoints") {
+            return Err("el fogonazo (Flash_Draw)");
+        }
+        let n = |k: &str| campo(l, &format!("part.{k}"), false).ok_or("falta un campo del acople");
+        let point = l
+            .args
+            .iter()
+            .find(|a| a.nombre == "point")
+            .and_then(|a| a.valor.numero())
+            .ok_or("sin point")? as i32;
+        let mut a = sim::acople::Acople::new(1);
+        a.flags = n("flags")? as u8;
+        a.junta = n("joint")? as i32;
+        a.pos = [n("pos.x")? as i32, n("pos.y")? as i32, n("pos.z")? as i32];
+        a.rot = [n("rot.x")? as i32, n("rot.y")? as i32, n("rot.z")? as i32];
+        for (i, f) in a.m.iter_mut().enumerate() {
+            for (j, x) in f.iter_mut().enumerate() {
+                *x = n(&format!("mtx.m[{i}][{j}]"))? as i32;
+            }
+        }
+        let b = l.bytes_despues.get("out").ok_or("sin la salida")?;
+        let h = |i: usize| i16::from_le_bytes([b[2 * i], b[2 * i + 1]]);
+        let nat = [h(0), h(1), h(2)];
+        let niv = nivel(corrida);
+        let mut vistos = Vec::new();
+        for w in &niv.esc.armas_enemigo {
+            let Some([atras, boca]) = w.cana else {
+                continue;
+            };
+            for (idx, v) in [(w.atras, atras), (w.boca, boca)] {
+                if idx != point {
+                    continue;
+                }
+                let port = sim::enemigo::vertice_en_el_mundo(&a, v).map(|x| x as i16);
+                if port == nat {
+                    return Ok(Vec::new());
+                }
+                vistos.push(port);
+            }
+        }
+        Ok(vec![format!(
+            "nativo {nat:?}; el port, con los vértices {point} de las armas: {vistos:?}"
+        )])
+    });
+}
+
+/// `Obj_JointPos` desde `Obj_UpdateBounds` (`obj_collide.c:1252`: la articulación `boundJoint`, sin desplazamiento
+/// ni matriz) es [`sim::enemigo::centro_de`] con la articulación de la última pose dibujada del nativo, como en
+/// [`render_obj_joint_to_world`]. Las de `Weapon_GetBarrelPoints` (el cohete) y `Ai_CanSee` colocan con la pose de la
+/// simulación (divergencia declarada; el ojo lo mira [`ai_can_see`]) y se cuentan aparte.
+#[test]
+fn obj_joint_pos() {
+    use sim::fijo::{Fx, Vec3Fx};
+    por_llamada("Obj_JointPos", |_, l| {
+        if l.desde.as_deref() != Some("Obj_UpdateBounds") {
+            return Err("con la pose de la simulación (divergencia declarada)");
+        }
+        let arg = |k: &str| {
+            l.args
+                .iter()
+                .find(|a| a.nombre == k)
+                .map(|a| a.valor.clone())
+        };
+        let nulo = |k: &str| arg(k).and_then(|v| ptr(&v)).is_none_or(|p| p.nulo());
+        if !nulo("offset") || !nulo("mt") {
+            return Err("con desplazamiento o matriz");
+        }
+        let idx = arg("joint").and_then(|v| v.numero()).ok_or("sin joint")?;
+        if Some(idx) != campo(l, "obj.boundJoint", false) || idx != 0 {
+            return Err("otra articulación");
+        }
+        if campo(l, "obj.type", false) == Some(1) {
+            return Err("el jugador");
+        }
+        let j =
+            svec(l, &format!("obj.render.jointPos[{idx}]"), false).ok_or("sin la articulación")?;
+        let o = |k: &str| campo(l, &format!("obj.{k}"), false).map(|x| x as i32);
+        let c = sim::enemigo::Cuerpo {
+            pos: Vec3Fx::new(
+                Fx(o("pos.x").ok_or("sin pos")?),
+                Fx(o("pos.y").ok_or("sin pos")?),
+                Fx(o("pos.z").ok_or("sin pos")?),
+            ),
+            rot: [
+                o("rot.x").unwrap_or(0),
+                o("rot.y").unwrap_or(0),
+                o("rot.z").unwrap_or(0),
+            ],
+            junta0: Some(j),
+            ..Default::default()
+        };
+        let port = sim::enemigo::centro_de(&c, 0);
+        let b = l
+            .bytes_despues
+            .get("out")
+            .or_else(|| l.bytes.get("out"))
+            .ok_or("sin la salida")?;
+        let h = |i: usize| i16::from_le_bytes([b[2 * i], b[2 * i + 1]]);
+        let nat = [h(0), h(1), h(2)];
+        Ok(if port == nat {
+            Vec::new()
+        } else {
+            vec![format!("port {port:?}, nativo {nat:?}")]
+        })
+    });
 }

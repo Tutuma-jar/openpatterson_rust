@@ -353,7 +353,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   sus disparos y sus granadas, y los acoples que sueltan (arma en la mano, casco, granada). Usa la
   pose del fotograma, sin la mezcla al cambiar de animación, porque esa mezcla se calcula al dibujar
   (`RenderObj_JointToWorld` y `Obj_JointPos` usan la del último dibujo). Los acoples que lleva puesto
-  un soldado vivo sí se dibujan con la pose que se ve.
+  un soldado vivo sí se dibujan con la pose que se ve. Un soldado que aún no se ha dibujado nunca tiene
+  en el original todas las articulaciones a 0, así que ve desde los pies (el origen de su matriz); aquí
+  ve desde la cabeza. En los vectores del nativo de T4 (`Ai_CanSee`, 1260 llamadas de 21 niveles) esto
+  cambia lo que ve el soldado en 10: 5 con la pose mezclada y 5 sin dibujar (prueba `ai_can_see` de
+  `tools/oraculo/tests/t4_m04.rs`).
 - **Los mensajes, la alarma y las peticiones de un programa** (órdenes 63, 64, 72 y 73:
   `AnimCmd_RequestTo`, `AnimCmd_StateTo`, `Msg_SendMessageDirectly` de `AnimCmd_SendMsg`,
   `AnimCmd_Alarm`) se atienden al acabar el paso del soldado o el perro que los manda, no a media
