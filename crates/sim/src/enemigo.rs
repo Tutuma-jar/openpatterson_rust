@@ -2102,7 +2102,11 @@ impl Ctx<'_> {
         if h == self.yo {
             return Sujeto::Yo;
         }
-        let i = self.vista.otros.iter().position(|o| o.h == h && o.vivo);
+        // El C usa el puntero tal cual, sin mirar `OBJ_DEAD` (`AnimCmd_Query`, anim_cmd.c:1012;
+        // `AnimCmd_SetOnObj`, :669; `AnimCmd_GetQuadrant`, :1526; `AnimCmd_RequestTo` y `AnimCmd_FaceObj`):
+        // el jugador o el soldado muertos siguen ahí. Solo las búsquedas por tipo los saltan (`por_tipo`,
+        // `mas_cercano`). Los borrados ya no están en la vista.
+        let i = self.vista.otros.iter().position(|o| o.h == h);
         // Divergencia: con varios jugadores, «el jugador» que guarda el programa (la variable 0x1F
         // de su primera animación) es el que atiende ahora.
         if i.is_some_and(|i| self.vista.otros[i].jugador.is_some())
