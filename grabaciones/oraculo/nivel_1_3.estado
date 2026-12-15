@@ -39,7 +39,7 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   obj(1405).prevPos.z: desde el paso 248 (1333 pasos): paso 248 obj[00080007].prevPos.z: nativo 395968512 port 395902976
   obj(1405).rot.y: desde el paso 248 (1280 pasos): paso 248 obj[00080007].rot.y: nativo 69926912 port 68419584
   obj(1405).vel.y: desde el paso 446 (6 pasos): paso 446 obj[00080007].vel.y: nativo 0 port 131072
-  objetos de tipo 13F4: desde el paso 864 (30 pasos): paso 864 objetos de tipo 13F4: nativo 1 port 0
+  objetos de tipo 13F4: desde el paso 864 (34 pasos): paso 864 objetos de tipo 13F4: nativo 1 port 0
   objetos de tipo 1402: desde el paso 612 (1188 pasos): paso 612 objetos de tipo 1402: nativo 2 port 3
   objetos de tipo 1405: desde el paso 612 (1188 pasos): paso 612 objetos de tipo 1405: nativo 1 port 2
   objetos de tipo 1778: desde el paso 420 (1380 pasos): paso 420 objetos de tipo 1778: nativo 1 port 2
@@ -54,7 +54,7 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   sin pareja nativo obj[00140009]: desde el paso 1437 (2 pasos)
   sin pareja nativo obj[00160009]: desde el paso 1491 (1 pasos)
   sin pareja nativo obj[0019000A]: desde el paso 1545 (1 pasos)
-  sin pareja port obj[port:13F4:0]: desde el paso 1067 (19 pasos)
+  sin pareja port obj[port:13F4:0]: desde el paso 1067 (23 pasos)
   sin pareja port obj[port:1402:0]: desde el paso 625 (1044 pasos)
   sin pareja port obj[port:1402:1]: desde el paso 1581 (219 pasos)
   sin pareja port obj[port:1402:2]: desde el paso 612 (363 pasos)
@@ -63,7 +63,7 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   sin pareja port obj[port:1778:0]: desde el paso 453 (1347 pasos)
   sin pareja port obj[port:1778:1]: desde el paso 420 (1380 pasos)
 comparador P
-1799 pasos; sonidos: 1495 iguales; 206 pedidos en el nativo, 272 en el port
+1799 pasos; sonidos: 1509 iguales; 206 pedidos en el nativo, 252 en el port
 primera diferencia de sonidos: paso 272
   solo nativo: banco=5 muestra=5 vol=131072 vol_azar=0 tono=65536 tono_azar=6553 bucle=0 alcance=0 banderas=0
 nativo (sin pareja en el port): ot F3:746 F4:28768 FT4:3641 GT3:874049 MODO:1798 TILE:3596; 2D 0; encendidos de la SPU 208

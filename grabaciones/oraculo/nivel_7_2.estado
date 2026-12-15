@@ -32,7 +32,7 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   obj(1402).rot.y: desde el paso 72 (797 pasos): paso 72 obj[00050004].rot.y: nativo -128581632 port 128319488
   objetos de tipo 0031: desde el paso 290 (510 pasos): paso 290 objetos de tipo 0031: nativo 0 port 1
   objetos de tipo 13F3: desde el paso 201 (526 pasos): paso 201 objetos de tipo 13F3: nativo 0 port 1
-  objetos de tipo 13F4: desde el paso 110 (268 pasos): paso 110 objetos de tipo 13F4: nativo 0 port 1
+  objetos de tipo 13F4: desde el paso 110 (279 pasos): paso 110 objetos de tipo 13F4: nativo 0 port 1
   objetos de tipo 1402: desde el paso 1509 (112 pasos): paso 1509 objetos de tipo 1402: nativo 0 port 2
   rand.semilla: desde el paso 1 (1776 pasos): paso 1 rand.semilla: nativo 3583612070 port 4252610049
   sin pareja nativo obj[00070006]: desde el paso 142 (4 pasos)
@@ -73,11 +73,12 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   sin pareja nativo obj[00450005]: desde el paso 1780 (20 pasos)
   sin pareja port obj[port:0031:0]: desde el paso 290 (253 pasos)
   sin pareja port obj[port:13F3:0]: desde el paso 201 (253 pasos)
-  sin pareja port obj[port:13F4:0]: desde el paso 110 (159 pasos)
+  sin pareja port obj[port:13F4:0]: desde el paso 110 (170 pasos)
+  sin pareja port obj[port:13F4:1]: desde el paso 1758 (4 pasos)
   sin pareja port obj[port:1402:0]: desde el paso 1509 (112 pasos)
   sin pareja port obj[port:1402:1]: desde el paso 1509 (112 pasos)
 comparador P
-1799 pasos; sonidos: 1493 iguales; 222 pedidos en el nativo, 234 en el port
+1799 pasos; sonidos: 1494 iguales; 222 pedidos en el nativo, 232 en el port
 primera diferencia de sonidos: paso 35
   solo port: banco=0 muestra=15 vol=26214 vol_azar=0 tono=32768 tono_azar=13107 bucle=0 alcance=0 banderas=0
 nativo (sin pareja en el port): ot F3:546 F4:28768 FT4:7689 GT3:1109103 GT4:90 LG:105 MODO:1798 TILE:3596; 2D 0; encendidos de la SPU 222
