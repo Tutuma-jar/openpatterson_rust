@@ -2369,6 +2369,7 @@ fn orden_con_el_mundo(nombre: &str) {
                 }],
                 ..Default::default()
             };
+            let a0 = a.clone();
             let mut sal = Salida::default();
             let (s0, _) = semilla(l).unwrap_or((0, 0));
             let mut r = Rand::new(s0);
@@ -2391,19 +2392,43 @@ fn orden_con_el_mundo(nombre: &str) {
             if let Some((pos, alto, f2, alcance, ve)) = vista_nativa
                 && !f.is_empty()
             {
-                // La vista del port difiere de la del nativo: vale solo si es el ojo de la pose dibujada.
+                // La vista del port difiere de la del nativo: vale solo si es el ojo de la pose dibujada. El port
+                // tiene que haber escrito lo que da su `puede_ver` con ese blanco (si no, no lo miró)...
+                let blanco = Vec3Fx::new(Fx(pos[0]), Fx(pos[1]), Fx(pos[2]));
+                let dst = a0.arg(1, mascara, palabras[1] as i32, &SinMundo::default());
+                let suyo = niv
+                    .esc
+                    .actores
+                    .iter()
+                    .find(|x| x.id == quien.modelo)
+                    .map(|actor| {
+                        sim::enemigo::puede_ver(
+                            &niv.esc,
+                            &c,
+                            sim::enemigo::foto_de(actor, &a0),
+                            blanco,
+                            alto,
+                            f2 & 0x800 != 0,
+                            alcance,
+                        )
+                    });
+                let escrito = usize::try_from(dst)
+                    .ok()
+                    .and_then(|i| a.vars.get(i))
+                    .copied();
+                // ... y, con el ojo del C sacado de los datos del nativo, dar lo mismo que el nativo.
                 let con_el_ojo = ojo_del_nativo(l, &antes).map(|o| {
                     sim::enemigo::desde_el_ojo(
                         &niv.esc,
                         &o,
                         c.ia.fov,
-                        Vec3Fx::new(Fx(pos[0]), Fx(pos[1]), Fx(pos[2])),
+                        blanco,
                         alto,
                         f2 & 0x800 != 0,
                         alcance,
                     )
                 });
-                if con_el_ojo == Some(ve) {
+                if suyo.is_some_and(|v| escrito == Some(i32::from(v))) && con_el_ojo == Some(ve) {
                     cuenta.saltar("el ojo de la pose dibujada (divergencia declarada)");
                     continue;
                 }
