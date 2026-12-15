@@ -2047,21 +2047,127 @@ fn mensajes_del_nativo() -> &'static Mensajes {
     })
 }
 
+/// El `Handle` del jugador en la vista de las pruebas: el del nativo en las grabaciones (`obj[00030002]`).
+const JUGADOR: sim::entidad::Handle = sim::entidad::Handle {
+    indice: 2,
+    generacion: 3,
+};
+
+/// El puntero al `Obj` del jugador en cada corrida, el que guardan los programas en sus variables: lo que escribe
+/// `AnimCmd_Query` con `QRY_OBJ` (8) del tipo jugador (1) con instancia, que es `Obj_FindByType(1, …)`
+/// (anim_cmd.c:1017-1019, :1042).
+fn punteros_del_jugador() -> &'static HashMap<String, i64> {
+    static P: OnceLock<HashMap<String, i64>> = OnceLock::new();
+    P.get_or_init(|| {
+        let mut out = HashMap::new();
+        for (corrida, v) in vectores("AnimCmd_Query") {
+            for l in &v.llamadas {
+                let w = |k: &str| l.antes.get(&format!("op.{k}")).and_then(Valor::numero);
+                let (Some(h), Some(dst), Some(t)) = (w("h.flags"), w("arg[0]"), w("arg[1]")) else {
+                    continue;
+                };
+                let mascara = l
+                    .args
+                    .iter()
+                    .find(|a| a.tipo == "s32")
+                    .and_then(|a| a.valor.numero())
+                    .unwrap_or(0);
+                // `QRY_OBJ`, el tipo, la instancia y el destino dados tal cual (sin variables).
+                if h & 0xFF != 8 || (h >> 8) & 0xFF == 0xFF || t != 1 || mascara & 0xF != 0 {
+                    continue;
+                }
+                if let Some(p) = l
+                    .despues
+                    .get(&format!("obj.vars[{dst}]"))
+                    .and_then(Valor::numero)
+                    .filter(|&p| p != 0)
+                {
+                    out.insert(corrida.clone(), p);
+                    break;
+                }
+            }
+        }
+        out
+    })
+}
+
+/// Las llamadas a `Ai_CanSee` desde `AnimCmd_Query` de cada corrida, por paso y objeto, en su orden: lo que recibió
+/// del blanco (posición, `height`, `flags2`), el alcance y lo que dio.
+type Vistas = HashMap<String, HashMap<(u32, String), Vec<([i32; 3], i32, i64, i32, bool)>>>;
+
+fn vistas_del_nativo() -> &'static Vistas {
+    static V: OnceLock<Vistas> = OnceLock::new();
+    V.get_or_init(|| {
+        let mut out: Vistas = HashMap::new();
+        for (corrida, v) in vectores("Ai_CanSee") {
+            let t = out.entry(corrida).or_default();
+            for l in v
+                .llamadas
+                .iter()
+                .filter(|l| l.desde.as_deref() == Some("AnimCmd_Query"))
+            {
+                let a = |k: &str| l.args.iter().find(|a| a.nombre == k).map(|a| &a.valor);
+                let (Some(obj), Some(alcance)) = (a("obj"), a("range").and_then(Valor::numero))
+                else {
+                    continue;
+                };
+                let b = Est::de(l, "target", false);
+                let (Some(x), Some(y), Some(z), Some(alto), Some(f2)) = (
+                    b.get("pos.x"),
+                    b.get("pos.y"),
+                    b.get("pos.z"),
+                    b.get("height"),
+                    b.get("flags2"),
+                ) else {
+                    continue;
+                };
+                let ve = l.vuelve.as_ref().and_then(Valor::numero) == Some(1);
+                t.entry((l.paso, format!("{obj:?}"))).or_default().push((
+                    [x as i32, y as i32, z as i32],
+                    alto as i32,
+                    f2,
+                    alcance as i32,
+                    ve,
+                ));
+            }
+        }
+        out
+    })
+}
+
+/// Cambia en las variables de `a` el puntero del nativo `p` por la referencia del port al mismo objeto.
+fn con_referencia(a: &mut Animador, p: i64, h: sim::entidad::Handle) {
+    let r = sim::enemigo::referencia(h);
+    for v in a.vars.iter_mut().filter(|v| i64::from(**v) == p) {
+        *v = r;
+    }
+}
+
 /// Compara una orden que lee o cambia el mundo (`AnimCmd_GetQuadrant`, `AnimCmd_FindScenePoint`,
-/// `AnimCmd_SendMsgSelf`) con el entorno con que la corre el juego (`sim::enemigo::orden_del_personaje`): el cuerpo
+/// `AnimCmd_SendMsgSelf`, `AnimCmd_Query`) con el entorno con que la corre el juego (`sim::enemigo::orden_del_personaje`): el cuerpo
 /// del objeto del nativo (su `pos`, su `rot` y el giro de su `obj->m`) y, como blanco, el jugador en su posición al
 /// acabar el paso anterior en la traza del nativo (piensa después de los personajes: `ObjList_InsertAfterCamera`).
 /// Mira el `Animador` después, la orden siguiente, `g_AnimYield` y, en `AnimCmd_SendMsgSelf`, el mensaje frente al
 /// `Msg_Send` del nativo.
+///
+/// Un puntero al jugador en una variable del nativo pasa a ser su referencia en el port ([`con_referencia`]): así
+/// se comparan también las órdenes que reciben el objeto por una variable, que en el C lo usan tal cual, vivo o
+/// muerto. En `AnimCmd_Query`, las consultas de vista (`QRY_SEES`, `QRY_SEES_NEAR`) toman el blanco que recibió
+/// `Ai_CanSee` en el nativo (su posición, su altura y si va agachado), y una que da otra cosa solo cuenta como de la
+/// divergencia declarada del ojo si, con el ojo del C sacado de los datos del nativo, da lo mismo.
 fn orden_con_el_mundo(nombre: &str) {
     use sim::enemigo::{Cuerpo, Mensaje, Otro, Quien, Salida, Vista};
     use sim::fijo::{Fx, Vec3Fx};
     let todas = vectores(nombre);
     let mut cuenta = Cuenta::default();
+    let mut con_el_muerto = 0;
+    let mut sin_jugador: BTreeMap<String, usize> = BTreeMap::new();
     for (corrida, v) in &todas {
         let niv = nivel(corrida);
         let jugador = jugador_del_nativo(corrida);
+        let puntero = punteros_del_jugador().get(corrida).copied();
         let mut vistos: HashMap<(u32, String), usize> = HashMap::new();
+        let mut miradas: HashMap<(u32, String), usize> = HashMap::new();
         for l in &v.llamadas {
             let donde = format!("{corrida} llamada {} (paso {})", l.n, l.paso);
             let Some(arg_op) = l.args.iter().find(|a| a.tipo == "p.AnimOp") else {
@@ -2099,12 +2205,76 @@ fn orden_con_el_mundo(nombre: &str) {
                 .map(|k| l.antes.get(&k).and_then(Valor::numero).unwrap_or(0) as u32)
                 .collect();
             let mut a = animador(&antes, m);
+            let mut nat = animador(&despues, m);
+            let arg = |a: &Animador, i: u32, w: usize| {
+                i64::from(a.arg(i, mascara, palabras[w] as i32, &SinMundo::default()))
+            };
+            // Un objeto dado por puntero (no 0): solo se puede llevar al port el del jugador.
+            let es_otro_objeto = |v: i64| v != 0 && Some(v) != puntero;
             if nombre == "AnimCmd_GetQuadrant"
-                && a.arg(1, mascara, palabras[1] as i32, &SinMundo::default()) == -1
+                && arg(&a, 1, 1) == -1
+                && es_otro_objeto(arg(&a, 3, 3))
             {
-                // El otro objeto sale de una variable (un puntero a su `Obj`), que no se puede llevar al port.
-                cuenta.saltar("el otro objeto sale de una variable");
+                cuenta.saltar("el otro objeto sale de una variable y no es el jugador");
                 continue;
+            }
+            let qry = palabras[0] as i64 & 0xFF;
+            let mut vista_nativa = None;
+            if nombre == "AnimCmd_Query" {
+                let sujeto = arg(&a, 4, 3);
+                let tipo = arg(&a, 2, 2);
+                if es_otro_objeto(sujeto) || (qry == 10 && es_otro_objeto(tipo)) {
+                    cuenta.saltar(
+                        "el sujeto es otro objeto por puntero, que no viene en los vectores",
+                    );
+                    continue;
+                }
+                if sujeto == 0 && tipo != 1 && tipo != -1 {
+                    cuenta
+                        .saltar("el sujeto es otro objeto por tipo, que no viene en los vectores");
+                    continue;
+                }
+                match qry {
+                    // `QRY_HEARS` no mira el sujeto: los sonidos con posición (`g_Voices`) no vienen en los vectores.
+                    17 => {
+                        cuenta.saltar("QRY_HEARS: mira los sonidos, no el sujeto");
+                        continue;
+                    }
+                    // `QRY_IN_SIGHTS` mira la mira del jugador (su `m` y su cabeceo), que no viene en la traza.
+                    15 => {
+                        cuenta.saltar("QRY_IN_SIGHTS: mira la mira del jugador");
+                        continue;
+                    }
+                    // `QRY_SELF` da el puntero de su propio `Obj`, que no tiene equivalente en el port.
+                    13 => {
+                        cuenta.saltar("QRY_SELF: el puntero de su propio Obj");
+                        continue;
+                    }
+                    // La altura, lo que tapa y la inmunidad del jugador no vienen en la traza.
+                    3..=6 if sujeto != 0 || tipo == 1 => {
+                        cuenta.saltar("un dato del jugador que no viene en la traza");
+                        continue;
+                    }
+                    11 | 16 | 18 => {
+                        let clave = (l.paso, format!("{:?}", arg_obj.valor));
+                        let k = miradas.entry(clave.clone()).or_default();
+                        let Some(v) = vistas_del_nativo()
+                            .get(corrida)
+                            .and_then(|t| t.get(&clave))
+                            .and_then(|v| v.get(*k))
+                        else {
+                            cuenta.saltar("sin su Ai_CanSee en los vectores");
+                            continue;
+                        };
+                        *k += 1;
+                        vista_nativa = Some(*v);
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(p) = puntero {
+                con_referencia(&mut a, p, JUGADOR);
+                con_referencia(&mut nat, p, JUGADOR);
             }
             if nombre == "AnimCmd_FindScenePoint"
                 && a.arg(3, mascara, palabras[3] as i32, &SinMundo::default()) != -1
@@ -2129,6 +2299,7 @@ fn orden_con_el_mundo(nombre: &str) {
                 continue;
             };
             let Some(pj) = jugador.get(&(l.paso - 1)) else {
+                *sin_jugador.entry(corrida.clone()).or_default() += 1;
                 cuenta.saltar("sin el jugador en la traza");
                 continue;
             };
@@ -2141,7 +2312,24 @@ fn orden_con_el_mundo(nombre: &str) {
                     antes.n("rot.z") as i32,
                 ],
                 rot_matriz,
+                vida: antes.n("health") as i32,
                 ..Default::default()
+            };
+            c.ia.alcance_vista = antes.get("ai.sightRange").unwrap_or(0) as i32;
+            c.ia.alcance_oido = antes.get("ai.detectRange").unwrap_or(0) as i32;
+            c.ia.fov = antes.get("ai.fovHalf").unwrap_or(0) as i32;
+            // Lo que recibió `Ai_CanSee` en el nativo: el blanco y, por el alcance, si el jugador iba agachado
+            // (`PL_CROUCHED`: tres cuartos del alcance).
+            let (pos_j, alto_j, flags2_j, agachado_j) = match vista_nativa {
+                Some((pos, alto, f2, alcance, _)) => {
+                    let base = if qry == 11 {
+                        c.ia.alcance_oido
+                    } else {
+                        c.ia.alcance_vista
+                    };
+                    (pos, alto, f2 as u32, qry != 18 && alcance != base)
+                }
+                None => ([pj[0], pj[1], pj[2]], 0, 0, false),
             };
             let h = antes.n("handle") as u32;
             let quien = Quien {
@@ -2157,24 +2345,21 @@ fn orden_con_el_mundo(nombre: &str) {
             };
             let vista = Vista {
                 otros: vec![Otro {
-                    h: sim::entidad::Handle {
-                        indice: 0xFFFF,
-                        generacion: 0xFFFF,
-                    },
+                    h: JUGADOR,
                     tipo: sim::enemigo::tipo::JUGADOR,
                     instancia: 0,
-                    pos: Vec3Fx::new(Fx(pj[0]), Fx(pj[1]), Fx(pj[2])),
+                    pos: Vec3Fx::new(Fx(pos_j[0]), Fx(pos_j[1]), Fx(pos_j[2])),
                     centro: [0; 3],
                     rot_y: 0,
-                    alto: 0,
+                    alto: alto_j,
                     vida: pj[3],
                     // Muerto, con `OBJ_DEAD` (obj_collide.c:136, :203), como el `vivo` del juego.
                     vivo: pj[3] > 0,
                     roto: false,
                     sin_toques: 0,
                     invulnerable: 0,
-                    agachado: false,
-                    flags2: 0,
+                    agachado: agachado_j,
+                    flags2: flags2_j,
                     banco: 0,
                     jugador: Some(0),
                     cabeceo: 0,
@@ -2202,7 +2387,27 @@ fn orden_con_el_mundo(nombre: &str) {
                 cuenta.saltar("sin el modelo en el escenario");
                 continue;
             };
-            let mut f = diferencias(&a, &animador(&despues, m), m);
+            let mut f = diferencias(&a, &nat, m);
+            if let Some((pos, alto, f2, alcance, ve)) = vista_nativa
+                && !f.is_empty()
+            {
+                // La vista del port difiere de la del nativo: vale solo si es el ojo de la pose dibujada.
+                let con_el_ojo = ojo_del_nativo(l, &antes).map(|o| {
+                    sim::enemigo::desde_el_ojo(
+                        &niv.esc,
+                        &o,
+                        c.ia.fov,
+                        Vec3Fx::new(Fx(pos[0]), Fx(pos[1]), Fx(pos[2])),
+                        alto,
+                        f2 & 0x800 != 0,
+                        alcance,
+                    )
+                });
+                if con_el_ojo == Some(ve) {
+                    cuenta.saltar("el ojo de la pose dibujada (divergencia declarada)");
+                    continue;
+                }
+            }
             let Some(vuelve) = l.vuelve.as_ref().and_then(ptr) else {
                 cuenta.saltar("sin vuelta");
                 continue;
@@ -2248,11 +2453,15 @@ fn orden_con_el_mundo(nombre: &str) {
             }
             if f.is_empty() {
                 cuenta.hechas += 1;
+                con_el_muerto += usize::from(pj[3] <= 0);
             } else {
                 cuenta.fallos.push(format!("{donde}: {}", f.join("; ")));
             }
         }
     }
+    eprintln!(
+        "{nombre}: {con_el_muerto} iguales con el jugador muerto; sin el jugador en la traza, por corrida: {sin_jugador:?}"
+    );
     cuenta.cerrar(nombre, !todas.is_empty());
 }
 
@@ -2271,13 +2480,20 @@ fn anim_cmd_send_msg_self() {
     orden_con_el_mundo("AnimCmd_SendMsgSelf");
 }
 
+/// `AnimCmd_Query` sobre el jugador, vivo o muerto: por puntero (la variable 31) lo ve aunque esté muerto, y por
+/// tipo no (`Obj_FindByType`).
+#[test]
+fn anim_cmd_query() {
+    orden_con_el_mundo("AnimCmd_Query");
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Los puntos de la escena.
 
 /// La posición del jugador y su vida (`health`) por paso.
 type Jugador = Arc<HashMap<u32, [i32; 4]>>;
 
-/// La posición del jugador al acabar cada paso en la traza del nativo de la grabación de una corrida
+/// La posición y la vida del jugador al acabar cada paso en la traza del nativo de la grabación de una corrida
 /// (`grabaciones/oraculo/nivel_<corrida>.nativo`, la misma entrada que corrió el nativo de los vectores).
 fn jugador_del_nativo(corrida: &str) -> Jugador {
     static TRAZAS: OnceLock<Mutex<HashMap<String, Jugador>>> = OnceLock::new();
