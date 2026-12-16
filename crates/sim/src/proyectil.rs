@@ -778,6 +778,12 @@ pub fn angulos_hacia(desde: Vec3Fx, hasta: Vec3Fx) -> (i32, i32) {
     )
 }
 
+/// `Obj_DistXZ(self, src)` del jugador en `pos` a la explosión en `centro` (`Player_OnDamage`): con las
+/// diferencias en 16.16, como la de los enemigos ([`crate::enemigo::distancia_xz`]).
+pub fn distancia_a_explosion(pos: Vec3Fx, centro: Vec3Fx) -> i32 {
+    crate::enemigo::distancia_xz(pos, centro)
+}
+
 /// Distancia en planta aproximada (`Obj_DistXZ`): |dx| + |dz| − mín/2.
 pub fn distancia_xz(a: [i32; 3], b: [i32; 3]) -> i32 {
     let (dx, dz) = ((b[0] - a[0]).abs(), (b[2] - a[2]).abs());
@@ -2530,7 +2536,7 @@ impl Mundo {
         let mut dano = g.dano;
         if let Some((centro, vivo)) = g.explosion
             && vivo
-            && distancia_xz(unidades(pos), unidades(centro)) < CERCA_EXPLOSION
+            && distancia_a_explosion(pos, centro) < CERCA_EXPLOSION
         {
             dano = DANO_CERCA;
         }
