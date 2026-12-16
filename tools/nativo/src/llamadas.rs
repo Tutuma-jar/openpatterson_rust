@@ -93,6 +93,18 @@ pub static CTL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// la granada de `Enemy_SetAttachments`).
 pub static JUGADOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// `--vectores-pasos A-B`: solo se capturan las llamadas de los pasos A a B (los dos incluidos), para llegar a las
+/// que se dan tarde (la voz de alerta tras un golpe) sin llenar antes la cuenta de `--vectores-max`.
+pub static DESDE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(i32::MIN);
+pub static HASTA: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(i32::MAX);
+
+/// El paso de ahora cae en `--vectores-pasos`.
+fn en_los_pasos() -> bool {
+    let t = unsafe { nat_tick() };
+    t >= DESDE.load(std::sync::atomic::Ordering::Relaxed)
+        && t <= HASTA.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn estado() -> Option<&'static mut Estado> {
     unsafe { (&raw mut ESTADO).as_mut().and_then(Option::as_mut) }
 }
@@ -518,6 +530,63 @@ fn listas(cat: &Catalogo, funcion: &str, args: &[(String, String, u32)], despues
                 cuaterniones("dst", dst, u32::from(mem::r8(f + 0xF)), out);
             }
         }
+        // La cola de la voz de alerta (fase T5): la llena `Enemy_AlertOthers` y la vacía `Enemy_AlertStep`, que
+        // no tiene argumentos; antes y después, con sus campos (`*g_AlertQueue.campo=`).
+        // Las granadas (`TYPE_GRENADE`) de la lista, después (fase T5): las que crea `Grenade_Create` en un hueco que ya
+        // fue una granada no sacan en `mem` lo que no cambió (`onDamage`, a veces `vel.y`).
+        "Enemy_SetAttachments" if despues && cat.tiene_obj() => {
+            let c = |k: &str| cat.campo("Obj", k);
+            let (h, t, ry, sp, vy) = (c("handle"), c("type"), c("rot.y"), c("speed"), c("vel.y"));
+            for o in traza::lista(cat) {
+                if mem::r32(o + t) != 0x13F3 {
+                    continue;
+                }
+                let n = format!("granada[{:08X}]", mem::r32(o + h));
+                let _ = writeln!(out, "  *{n}.rot.y={}", mem::r32(o + ry) as i32);
+                let _ = writeln!(out, "  *{n}.speed={}", mem::r32(o + sp) as i32);
+                let _ = writeln!(out, "  *{n}.vel.y={}", mem::r32(o + vy) as i32);
+            }
+        }
+        "Enemy_AlertOthers" | "Enemy_AlertStep" => {
+            // `AlertQueue` (level.h): `others[5]` en +0, `caller` en +0x14, `pos` (SVECTOR) en +0x18 y `count` (u8)
+            // en +0x20, que los símbolos dan aparte (`g_AlertQueueCount`).
+            let Some(g) = simbolo(cat, "g_AlertQueue") else {
+                return;
+            };
+            for k in 0..5 {
+                let _ = writeln!(out, "  *g_AlertQueue.others[{k}]={}", mem::r32(g + 4 * k) as i32);
+            }
+            let _ = writeln!(out, "  *g_AlertQueue.caller={}", mem::r32(g + 0x14) as i32);
+            for (k, e) in ["vx", "vy", "vz"].iter().enumerate() {
+                let _ = writeln!(out, "  *g_AlertQueue.pos.{e}={}", mem::r16(g + 0x18 + 2 * k as u32) as i16);
+            }
+            let _ = writeln!(out, "  *g_AlertQueue.count={}", mem::r8(g + 0x20));
+            // `Enemy_AlertOthers`, antes: la lista de objetos en su orden (`g_pObjectList`), con el tipo y los
+            // bits de variable (`varBits`) de cada uno: de ahí elige a quién apunta.
+            if funcion == "Enemy_AlertOthers" && !despues {
+                let (h, t, b) = (cat.campo("Obj", "handle"), cat.campo("Obj", "type"), cat.campo("Obj", "varBits"));
+                for (i, o) in traza::lista(cat).enumerate() {
+                    let _ = writeln!(out, "  *g_pObjectList[{i}].handle={}", mem::r32(o + h) as i32);
+                    let _ = writeln!(out, "  *g_pObjectList[{i}].type={}", mem::r32(o + t) as i32);
+                    let _ = writeln!(out, "  *g_pObjectList[{i}].varBits={}", mem::r32(o + b) as i32);
+                }
+            }
+            // `Enemy_AlertStep`, antes: el que da la voz (`a`) y el último apuntado (`b`), los dos de
+            // `Ai_CanSee(b, a, …)`, como los argumentos de tipo `Obj`.
+            if funcion == "Enemy_AlertStep" && !despues {
+                let objs = Objetos::de_ahora(cat);
+                let k = u32::from(mem::r8(g + 0x20));
+                let por_handle = |h: u32| objs.rangos.iter().find(|r| r.2 == h && h != 0).map(|r| r.0);
+                if k > 0 {
+                    if let Some(pa) = por_handle(mem::r32(g + 0x14)) {
+                        apuntada(cat, &objs, "a", "p.Obj", pa, out);
+                    }
+                    if let Some(pb) = por_handle(mem::r32(g + 4 * (k - 1))) {
+                        apuntada(cat, &objs, "b", "p.Obj", pb, out);
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -768,6 +837,9 @@ fn empieza(id: usize, args: Vec<(String, String, u32)>, sdk: bool) -> bool {
     let Some(v) = estado().and_then(|e| e.vectores.as_mut()) else {
         return false;
     };
+    if !en_los_pasos() {
+        return false;
+    }
     // Variedad: los valores de los argumentos y los bytes de lo que apuntan.
     let mut clave: Vec<u32> = args.iter().map(|a| a.2).collect();
     for (_, t, x) in &args {

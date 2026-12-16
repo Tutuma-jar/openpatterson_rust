@@ -163,6 +163,12 @@ fn opciones() -> Result<Opciones, String> {
             "--vectores-jugador" => {
                 llamadas::JUGADOR.store(true, std::sync::atomic::Ordering::Relaxed)
             }
+            "--vectores-pasos" => {
+                let t = v()?;
+                let (a, b) = t.split_once('-').ok_or("--vectores-pasos: A-B")?;
+                llamadas::DESDE.store(num(a.into())? as i32, std::sync::atomic::Ordering::Relaxed);
+                llamadas::HASTA.store(num(b.into())? as i32, std::sync::atomic::Ordering::Relaxed);
+            }
             "--vectores-dir" => o.vectores_dir = Some(v()?.into()),
             "--ubsan" => o.ubsan = Some(v()?.into()),
             "--bajas" => o.bajas = Some(v()?.into()),
