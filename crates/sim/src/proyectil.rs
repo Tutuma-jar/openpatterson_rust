@@ -2918,7 +2918,7 @@ impl Mundo {
         let perro = en.clase == ClaseActor::Perro;
         let antes = en.c.vida;
         let h_clase = en.c.piezas.get(ib).map_or(0, |p| p[0]);
-        if tocado_con_pieza(en, s.clase, ib, pa, pb, pos_jugador.y) {
+        if tocado_con_pieza(en, s.clase, ib, pa, pb) {
             let a = &mut self.jugadores[i].armas;
             a.anim.estado |= crate::anim::st::GOLPE_DADO;
             for p in &mut a.piezas {
@@ -3043,8 +3043,8 @@ impl Mundo {
 }
 
 /// La parte del soldado o el perro `en` de `Obj_DefaultOnDamage` con la pieza de clase `clase` de un jugador en `pa`
-/// contra su pieza `ib` en `pb` (`y`, la altura del jugador): si la del jugador golpea, le da por delante o por
-/// detrás (`Obj_FacesAlong`: en la pasada de los choques su giro es el de su matriz), con la marca de su clase y por arriba o por abajo; si no golpea ninguna
+/// contra su pieza `ib` en `pb`: si la del jugador golpea, le da por delante o por
+/// detrás (`Obj_FacesAlong`, con su matriz) y con la marca de su clase; si no golpea ninguna
 /// de las dos, solo queda tocado. Devuelve si la del jugador golpea (ninguna de las dos gastada).
 pub fn tocado_con_pieza(
     en: &mut crate::enemigo::Enemigo,
@@ -3052,7 +3052,6 @@ pub fn tocado_con_pieza(
     ib: usize,
     pa: [i32; 3],
     pb: [i32; 3],
-    y: Fx,
 ) -> bool {
     use crate::anim::st;
     let h_clase = en.c.piezas.get(ib).map_or(0, |p| p[0]);
@@ -3076,12 +3075,9 @@ pub fn tocado_con_pieza(
             6 => st::GOLPE_PIEZA6,
             _ => 0,
         };
-        let dy = (en.c.pos.y.0 - y.0) >> 16;
-        if dy > 0 {
-            en.anim.estado |= st::GOLPE_ARRIBA;
-        } else if dy < 0 {
-            en.anim.estado |= st::GOLPE_ABAJO;
-        }
+        // Por arriba o por abajo (`ST_HIT_ABOVE`, `ST_HIT_BELOW`, obj_collide.c:761-766) solo si la pieza del
+        // jugador aún golpea, y `Obj_DisarmParts` ya la ha gastado: el jugador lleva siempre `OBJ2_DISARMS`
+        // (player.c:1112-1114). Su golpe nunca los marca.
         return true;
     }
     if !es_golpe(h_clase) {

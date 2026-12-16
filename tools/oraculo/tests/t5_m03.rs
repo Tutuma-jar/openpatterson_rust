@@ -1139,7 +1139,6 @@ fn golpe_del_jugador(
         h("vy").ok_or("-")?,
         h("vz").ok_or("-")?,
     ];
-    let y = Fx(campo(l, "other.pos.y", false).ok_or("sin jugador")? as i32);
     let perro = q.clase == sim::escenario::ClaseActor::Perro;
     if hit == 0 && !perro && semilla(l).is_some() && c.acoples.is_empty() {
         return Err(
@@ -1160,7 +1159,7 @@ fn golpe_del_jugador(
     let mut rand = sim::rand::Rand::new(semilla(l).map_or(1, |s| s.0));
     let acoples_antes = e.c.acoples.clone();
     let mut sonidos = Vec::new();
-    if tocado_con_pieza(&mut e, clase, hit, pa, pb, y) {
+    if tocado_con_pieza(&mut e, clase, hit, pa, pb) {
         kind = parte::GASTADA;
         if dano != 0 {
             let g = herida_con_pieza(hit, dano, pa, pb, [0; 2]);
