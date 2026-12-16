@@ -2918,7 +2918,11 @@ impl Ctx<'_> {
                 if granada {
                     let (pos, _) = objetivo.unwrap_or((self.c.pos, 0));
                     let (p, q) = (unidades(pos), unidades(self.c.pos));
-                    let g = ratan2(p[0] - q[0], p[2] - q[2]);
+                    // El rumbo al jugador por el suelo, del vector en 16 bits hecho unitario
+                    // (`VectorNormalSS`, enemy_attach.c:681-685): `ratan2` cambia con la escala.
+                    let v = [(p[0] - q[0]) as i16, 0, (p[2] - q[2]) as i16].map(i32::from);
+                    let v = crate::trig::vector_normal(v).0.map(|c| i32::from(c as i16));
+                    let g = ratan2(v[0], v[2]);
                     let d = (self.distancia_xz(pos) - 700).max(0);
                     let rapidez = ((d >> 4) + 50).min(150);
                     self.granada(f, x.junta, g, rapidez, None, rand);
