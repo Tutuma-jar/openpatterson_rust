@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
-//! oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--vectores-repetidas 1] [--vectores-ctl 1] [--presentacion 1] [--registro 1]
+//! oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--vectores-repetidas 1] [--vectores-ctl 1] [--vectores-jugador 1] [--presentacion 1] [--registro 1]
 //! oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
 //! oraculo filtrar <traza del nativo> <salida>
 //! oraculo cobertura <lista de funciones> <cobertura.txt>...
@@ -17,7 +17,8 @@
 //!   la entrada, la traza, el registro de llamadas y la cobertura; con `--vectores`, también los
 //!   vectores de las funciones de la lista (en `<carpeta>/vectores`, hasta `--vectores-max` llamadas
 //!   distintas por función, 20 si no se da; con `--vectores-repetidas 1`, las primeras aunque se
-//!   repitan; con `--vectores-ctl 1`, también el `ctl` de cada `Obj`); con `--registro 1`, el registro del
+//!   repitan; con `--vectores-ctl 1`, también el `ctl` de cada `Obj`; con `--vectores-jugador 1`, el `Obj` del
+//!   jugador en cada llamada); con `--registro 1`, el registro del
 //!   nativo (`printf` del juego y lo que apunta el arnés).
 //! - `comparar` reproduce la grabación en el port y la compara paso a paso con la traza del nativo:
 //!   primera diferencia, primera de cada campo, objetos sin pareja y, con `--llamadas`, qué corrió en
@@ -60,7 +61,7 @@ mod cli {
 
     const USO: &str = "uso:
   oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
-  oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--vectores-repetidas 1] [--vectores-ctl 1] [--presentacion 1] [--registro 1]
+  oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--vectores-repetidas 1] [--vectores-ctl 1] [--vectores-jugador 1] [--presentacion 1] [--registro 1]
   oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
   oraculo filtrar <traza del nativo> <salida>
   oraculo port <imagen> <grabación.opgrab> <salida>
@@ -177,6 +178,9 @@ mod cli {
                     }
                     if opcion(&opciones, "vectores-ctl").is_some_and(|v| v != "0") {
                         extra.push("--vectores-ctl".into());
+                    }
+                    if opcion(&opciones, "vectores-jugador").is_some_and(|v| v != "0") {
+                        extra.push("--vectores-jugador".into());
                     }
                 }
                 let s = correr::nativo(

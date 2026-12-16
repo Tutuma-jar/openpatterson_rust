@@ -201,7 +201,8 @@ Lo que se añade para las funciones de animación (fase T4):
 
 Con `--vectores-ctl` (fase T5), de cada `Obj` también su `ctl` (`*o.ctl.campo=`), con el tipo de la creadora de su
 `onUpdate` como en la traza (`Enemy_Update` -> `EnemyCtl`): el disparo, los acoples, el polvo y la sangre de los
-soldados.
+soldados. Con `--vectores-jugador`, en cada llamada, antes, también los campos del `Obj` del jugador
+(`*g_pPlayerObj.campo=`, sin sus piezas, su animación ni su `ctl`).
 - Las órdenes `AnimCmd_*` que no reciben el objeto llevan el del canal en curso (`g_AnimChan`, `g_AnimChanIdx`) como
   `arg obj:p.Obj`, y `AnimCmd_Null49` también la orden (`arg op:p.AnimOp`).
 

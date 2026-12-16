@@ -88,6 +88,11 @@ static mut ESTADO: Option<Estado> = None;
 /// ([`traza::tipo_ctl`]): el estado de los soldados (disparo, acoples) que no está en el `Obj`.
 pub static CTL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// `--vectores-jugador`: en cada llamada, antes, también los campos del `Obj` del jugador (`*g_pPlayerObj.<campo>`,
+/// sin sus piezas, su animación ni su `ctl`): lo que leen sin argumento las órdenes de los soldados (el lanzamiento de
+/// la granada de `Enemy_SetAttachments`).
+pub static JUGADOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn estado() -> Option<&'static mut Estado> {
     unsafe { (&raw mut ESTADO).as_mut().and_then(Option::as_mut) }
 }
@@ -401,6 +406,23 @@ fn apuntada(cat: &Catalogo, objs: &Objetos, nombre: &str, tipo: &str, v: u32, ou
     }
     if ti == cat.tipo("RenderObj") {
         pose_de(cat, nombre, v, out);
+    }
+}
+
+/// Los campos del `Obj` del jugador (`g_pPlayerObj`), como `*g_pPlayerObj.<campo>=` ([`JUGADOR`]).
+fn jugador(cat: &Catalogo, objs: &Objetos, out: &mut String) {
+    let Some(g) = cat.global("g_pPlayerObj") else {
+        return;
+    };
+    let ti = cat.tipo("Obj");
+    let v = mem::r32(g.dir);
+    if v == 0 || !legible(v, cat.tipos[ti].tam) {
+        return;
+    }
+    let fmt = |x: u32| objs.puntero(cat, x);
+    for (n, c, off) in hojas_con_offsets(cat, ti) {
+        let val = tablas::texto(c.0, v + off, c.1, c.2, &fmt);
+        let _ = writeln!(out, "  *g_pPlayerObj.{n}={val}");
     }
 }
 
@@ -799,6 +821,9 @@ fn empieza(id: usize, args: Vec<(String, String, u32)>, sdk: bool) -> bool {
         apuntada(cat, &objs, n, t, *x, &mut ap);
     }
     listas(cat, &cat.funciones[id].nombre, &args, false, &mut ap);
+    if JUGADOR.load(std::sync::atomic::Ordering::Relaxed) && cat.tiene_obj() {
+        jugador(cat, &objs, &mut ap);
+    }
     let _ = writeln!(ap, "  gte {}", gte_texto());
     texto.push_str(&ap);
     let (ram, scratch) = foto();
