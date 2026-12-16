@@ -20,8 +20,9 @@ use sim::fijo::{Fx, Vec3Fx};
 // ---------------------------------------------------------------------------------------------------------
 // Vectores, disco y niveles.
 
-/// Las corridas con vectores de `nombre` (el archivo `nombre.txt`), por nombre de la carpeta (la grabación).
-fn vectores(nombre: &str) -> Vec<(String, Vectores)> {
+/// Las corridas con vectores de `nombre` (el archivo `nombre.txt`): el nombre de la carpeta (la grabación) y la
+/// carpeta del archivo. Se leen de una en una ([`leer`]): los de `--vectores-ctl` pasan de cientos de MB.
+fn vectores(nombre: &str) -> Vec<(String, PathBuf)> {
     let Some(raiz) = std::env::var_os("ORACULO_VECTORES") else {
         eprintln!("prueba saltada: falta ORACULO_VECTORES");
         return Vec::new();
@@ -38,8 +39,7 @@ fn vectores(nombre: &str) -> Vec<(String, Vectores)> {
     for d in dirs {
         for sub in [d.join("vectores"), d.clone()] {
             if sub.join(format!("{nombre}.txt")).is_file() {
-                let v = Vectores::de_carpeta(&sub, nombre).unwrap();
-                out.push((d.file_name().unwrap().to_string_lossy().into_owned(), v));
+                out.push((d.file_name().unwrap().to_string_lossy().into_owned(), sub));
                 break;
             }
         }
@@ -48,6 +48,11 @@ fn vectores(nombre: &str) -> Vec<(String, Vectores)> {
         eprintln!("prueba saltada: no hay vectores de {nombre}");
     }
     out
+}
+
+/// Los vectores de `nombre` de una corrida (de [`vectores`]).
+fn leer(dir: &std::path::Path, nombre: &str) -> Vectores {
+    Vectores::de_carpeta(dir, nombre).unwrap()
 }
 
 /// La tabla de `ratan2` del disco, una vez por proceso.
@@ -107,7 +112,12 @@ impl Cuenta {
             "{nombre}: {} llamadas comparadas; saltadas {:?}",
             self.hechas, self.saltadas
         );
-        for f in self.fallos.iter().take(10) {
+        // `ORACULO_FALLOS`: cuántas diferencias se escriben (10 si no se da).
+        let n = std::env::var("ORACULO_FALLOS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(10);
+        for f in self.fallos.iter().take(n) {
             eprintln!("  {f}");
         }
         assert!(
@@ -136,7 +146,8 @@ fn por_llamada_como(
 ) {
     let todas = vectores(nombre);
     let mut cuenta = Cuenta::default();
-    for (corrida, v) in &todas {
+    for (corrida, dir) in &todas {
+        let v = leer(dir, nombre);
         for l in &v.llamadas {
             match f(corrida, l) {
                 Ok(d) if d.is_empty() => cuenta.hechas += 1,
@@ -959,6 +970,617 @@ fn ai_set_scene_point() {
         dif(&mut d, "target.vy", Some(c.ia.destino[1]), n("target.vy"));
         dif(&mut d, "target.vz", Some(c.ia.destino[2]), n("target.vz"));
         dif(&mut d, "heldPoint", Some(c.ia.ocupado), n("heldPoint"));
+        Ok(d)
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// El daño (`Enemy_OnDamage`, `Dog_OnDamage` con `Obj_DefaultOnDamage`).
+
+/// Lo que `Enemigo::danar` recibe del golpe de `other` en la pieza `hit` (`Herida`), como lo arma
+/// `Mundo::danar_enemigo`: sin pieza (`part < 0`, un disparo), el daño del causante y de dónde vino (`prevPos`); con
+/// pieza, el de su pieza si golpea, su sitio y la altura del causante.
+fn herida(l: &Llamada, hit: usize, part: i64) -> Option<sim::enemigo::Herida> {
+    let tipo = campo(l, "other.type", false)? as i32;
+    let flags = campo(l, "other.flags", false)? as u32;
+    let proyectil = (0x13F0..0x13FA).contains(&tipo);
+    let de_actor = tipo == campo(l, "obj.type", false)? as i32 || (proyectil && flags & 4 != 0);
+    let h = |k: &str| campo(l, &format!("obj.parts[{hit}].pos.{k}"), false).map(|v| v as i32);
+    let centro = [h("vx")?, h("vy")?, h("vz")?];
+    let (dano, desde, con_pieza) = if part < 0 {
+        let d = campo(l, "other.damage", false)? as i32;
+        (d, pos(l, "other.prevPos", false)?, None)
+    } else {
+        let s = |k: &str| campo(l, &format!("other.parts[{part}].{k}"), false).map(|v| v as i32);
+        let kind = s("kind")?;
+        let d = if matches!(kind, 5 | 6 | 9) {
+            s("damage")?
+        } else {
+            0
+        };
+        let p = [
+            s("pos.vx")? as i16,
+            s("pos.vy")? as i16,
+            s("pos.vz")? as i16,
+        ];
+        let y = campo(l, "other.pos.y", false)? as i32;
+        (d, Vec3Fx::de_unidades(p), Some(y))
+    };
+    Some(sim::enemigo::Herida {
+        pieza: hit,
+        dano,
+        tipo,
+        desde,
+        centro,
+        frente: [0; 2],
+        de_actor,
+        con_pieza,
+    })
+}
+
+/// `Enemy_OnDamage` y `Dog_OnDamage` son `Enemigo::danar`: el golpe de frente, por detrás, por arriba o por abajo
+/// (`obj->state`), la salud, la muerte (`OBJ_DEAD`), las variables del programa (salud en %, quién y dónde) y el azar
+/// del casco. Los golpes de los jugadores con su pieza (culatazo) y los de un proyectil a su tirador los arma el port en
+/// `Mundo::tocado_por_jugador` y `Mundo::danar_enemigo`, fuera de `danar`: van aparte.
+fn enemy_on_damage_como(nombre: &str) {
+    por_llamada(nombre, |corrida, l| {
+        let hit = arg(l, "hit").ok_or("sin pieza")?;
+        let part = arg(l, "part").ok_or("sin pieza del causante")?;
+        if vuelve(l) == Some(0) {
+            return Err("su propio disparo (vuelve antes, en Mundo::danar_enemigo)");
+        }
+        let jugador = campo(l, "other.type", false) == Some(1);
+        if hit < 0 {
+            return Err("sin pieza golpeada");
+        }
+        let niv = nivel(corrida);
+        let q = quien(l, "obj").ok_or("sin modelo")?;
+        let mut anim = animador(&niv.esc, &q, l, "obj").ok_or("sin programa")?;
+        anim.estado = campo(l, "obj.state", false).ok_or("sin estado")? as u32;
+        anim.invulnerable = campo(l, "obj.invulnFrames", false).unwrap_or(0) as i32;
+        let mut c = cuerpo(l, "obj")?;
+        c.vida = campo(l, "obj.health", false).ok_or("sin salud")? as i32;
+        c.vida_max = campo(l, "obj.maxHealth", false).ok_or("sin salud")? as i32;
+        let n = campo(l, "obj.numParts", false).unwrap_or(0) as usize;
+        c.piezas = (0..n)
+            .map(|i| {
+                let k =
+                    |f: &str| campo(l, &format!("obj.parts[{i}].{f}"), false).unwrap_or(0) as i32;
+                [k("kind"), k("radius"), k("damage")]
+            })
+            .collect();
+        let g = herida(l, hit as usize, part).ok_or("sin causante")?;
+        if jugador {
+            return golpe_del_jugador(&niv, q, anim, c, l, hit as usize, part as usize);
+        }
+        if let Some(a) = acoples(l, "obj", false) {
+            c.acoples = a;
+        }
+        if hit == 0
+            && q.clase == sim::escenario::ClaseActor::Soldado
+            && semilla(l).is_some()
+            && c.acoples.is_empty()
+        {
+            return Err(
+                "tiro en la cabeza que tira el azar del casco (los acoples no están en los vectores)",
+            );
+        }
+        let mut e = sim::enemigo::Enemigo {
+            entidad: q.yo,
+            def: 0,
+            modelo: q.modelo,
+            clase: q.clase,
+            instancia: q.instancia,
+            anim,
+            c,
+        };
+        let mut rand = sim::rand::Rand::new(semilla(l).map_or(1, |s| s.0));
+        let antes = e.c.acoples.clone();
+        let mut sonidos = Vec::new();
+        e.danar(&g, &niv.esc, &mut rand, &mut sonidos);
+        let mut d = Vec::new();
+        azar_y_acoples(&mut d, l, &rand, &sonidos, &antes, &e.c.acoples)?;
+        let muerto = 0x2000_0000;
+        dif(
+            &mut d,
+            "state",
+            Some(i64::from(e.anim.estado)),
+            campo(l, "obj.state", true),
+        );
+        dif(
+            &mut d,
+            "health",
+            Some(i64::from(e.c.vida)),
+            campo(l, "obj.health", true),
+        );
+        dif(
+            &mut d,
+            "OBJ_DEAD",
+            e.anim.flags & muerto != 0,
+            campo(l, "obj.flags", true).ok_or("sin banderas")? as u32 & muerto != 0,
+        );
+        for k in [0xC, 0xD, 0x18] {
+            let nat = campo(l, &format!("obj.vars[{k}]"), true);
+            dif(
+                &mut d,
+                &format!("vars[{k}]"),
+                Some(i64::from(e.anim.var(k, &sim::anim::Sistema::default()))),
+                nat,
+            );
+        }
+        Ok(d)
+    });
+}
+
+/// El golpe de la pieza `part` de un jugador en la pieza `hit` del soldado o el perro (`anim`, `c`): lo que hace
+/// `Mundo::tocado_por_jugador` con `proyectil::tocado_con_pieza` y, si golpea con daño, `Enemigo::danar` con la herida
+/// de `Mundo::danar_enemigo` (`proyectil::herida_con_pieza`). También la clase en que queda la pieza del jugador.
+fn golpe_del_jugador(
+    niv: &Nivel,
+    q: sim::enemigo::Quien,
+    anim: sim::anim::Animador,
+    c: sim::enemigo::Cuerpo,
+    l: &Llamada,
+    hit: usize,
+    part: usize,
+) -> Result<Vec<String>, &'static str> {
+    use sim::proyectil::{herida_con_pieza, parte, tocado_con_pieza};
+    let s = |k: &str| campo(l, &format!("other.parts[{part}].{k}"), false).map(|v| v as i32);
+    let h = |k: &str| campo(l, &format!("obj.parts[{hit}].pos.{k}"), false).map(|v| v as i32);
+    let clase = s("kind").ok_or("sin pieza del jugador")?;
+    let dano = s("damage").ok_or("sin pieza del jugador")?;
+    let pa = [
+        s("pos.vx").ok_or("-")?,
+        s("pos.vy").ok_or("-")?,
+        s("pos.vz").ok_or("-")?,
+    ];
+    let pb = [
+        h("vx").ok_or("-")?,
+        h("vy").ok_or("-")?,
+        h("vz").ok_or("-")?,
+    ];
+    let y = Fx(campo(l, "other.pos.y", false).ok_or("sin jugador")? as i32);
+    let perro = q.clase == sim::escenario::ClaseActor::Perro;
+    if hit == 0 && !perro && semilla(l).is_some() && c.acoples.is_empty() {
+        return Err(
+            "tiro en la cabeza que tira el azar del casco (los acoples no están en los vectores)",
+        );
+    }
+    let mut e = sim::enemigo::Enemigo {
+        entidad: q.yo,
+        def: 0,
+        modelo: q.modelo,
+        clase: q.clase,
+        instancia: q.instancia,
+        anim,
+        c,
+    };
+    let antes = e.c.vida;
+    let mut kind = clase;
+    let mut rand = sim::rand::Rand::new(semilla(l).map_or(1, |s| s.0));
+    let acoples_antes = e.c.acoples.clone();
+    let mut sonidos = Vec::new();
+    if tocado_con_pieza(&mut e, clase, hit, pa, pb, y) {
+        kind = parte::GASTADA;
+        if dano != 0 {
+            let g = herida_con_pieza(hit, dano, pa, pb, [0; 2]);
+            e.danar(&g, &niv.esc, &mut rand, &mut sonidos);
+        }
+    }
+    e.anim.poner_var(0x18, 1);
+    e.anim.poner_var(0xC, hit as i32);
+    if clase == parte::GOLPEA && (perro || e.c.vida != antes) {
+        kind = parte::NORMAL;
+        // Y suena el culatazo, como en `Mundo::tocado_por_jugador`.
+        use sim::sonido::{Sonido, snd0};
+        sonidos
+            .push(Sonido::new(0, snd0::CULATAZO, None, e.c.pos, 0x2_0000).tono(0x1_0000, 0x3333));
+    }
+    let mut d = Vec::new();
+    let muerto = 0x2000_0000;
+    dif(
+        &mut d,
+        "state",
+        Some(i64::from(e.anim.estado)),
+        campo(l, "obj.state", true),
+    );
+    dif(
+        &mut d,
+        "health",
+        Some(i64::from(e.c.vida)),
+        campo(l, "obj.health", true),
+    );
+    dif(
+        &mut d,
+        "OBJ_DEAD",
+        e.anim.flags & muerto != 0,
+        campo(l, "obj.flags", true).ok_or("sin banderas")? as u32 & muerto != 0,
+    );
+    for k in [0xC, 0xD, 0x18] {
+        let nat = campo(l, &format!("obj.vars[{k}]"), true);
+        let port = e.anim.var(k, &sim::anim::Sistema::default());
+        dif(&mut d, &format!("vars[{k}]"), Some(i64::from(port)), nat);
+    }
+    let nat = campo(l, &format!("other.parts[{part}].kind"), true);
+    dif(&mut d, "pieza del jugador", Some(i64::from(kind)), nat);
+    azar_y_acoples(&mut d, l, &rand, &sonidos, &acoples_antes, &e.c.acoples)?;
+    Ok(d)
+}
+
+/// El azar que gastó la llamada y, si los vectores traen el `ctl` (`--vectores-ctl`), cómo quedan los acoples (del
+/// que salta, sin su velocidad: sale hacia el jugador, que no está en los vectores; `Attachment_Launch` tiene su
+/// prueba). El azar del tono de los sonidos que salen con voz (`Sound_StartVoice`, sound.c:269) lo pone la
+/// aplicación: divergencia declarada «El azar del tono y del volumen es cosmético»; esas llamadas van aparte.
+fn azar_y_acoples(
+    d: &mut Vec<String>,
+    l: &Llamada,
+    rand: &sim::rand::Rand,
+    sonidos: &[sim::sonido::Sonido],
+    antes: &[sim::acople::Acople],
+    port: &[sim::acople::Acople],
+) -> Result<(), &'static str> {
+    let despues = semilla(l).map_or(1, |s| s.1);
+    let con_tono = sonidos.iter().filter(|s| s.tono_azar != 0).count();
+    let mut tras = rand.clone();
+    let mut azar = Vec::new();
+    for _ in 0..=con_tono {
+        azar.push(tras.estado());
+        tras.rand();
+    }
+    if azar[0] != despues && azar.contains(&despues) {
+        return Err(
+            "con el azar del tono del casco o del culatazo (divergencia declarada: lo pone la aplicación)",
+        );
+    }
+    dif(d, "azar", rand.estado(), despues);
+    if let Some(nat) = acoples(l, "obj", true).filter(|_| !port.is_empty()) {
+        for (i, (p, n)) in port.iter().zip(&nat).enumerate() {
+            let mut p = *p;
+            let salta = antes
+                .get(i)
+                .is_some_and(|a| a.flags & sim::acople::att::CAYENDO == 0)
+                && p.flags & sim::acople::att::CAYENDO != 0;
+            if salta {
+                p.vel = n.vel;
+            }
+            let mut d1 = Vec::new();
+            dif_acople(&mut d1, &p, n);
+            dif(&mut d1, "modelo", p.modelo, n.modelo);
+            d.extend(d1.into_iter().map(|x| format!("acople {i}: {x}")));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn enemy_on_damage() {
+    enemy_on_damage_como("Enemy_OnDamage");
+}
+
+#[test]
+fn dog_on_damage() {
+    enemy_on_damage_como("Dog_OnDamage");
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Alcances, disparo y acoples en el paso del soldado (`Enemy_SetRangeVars`, `Enemy_Fire`, `Enemy_SetAttachments`,
+// `Enemy_UpdateAttachments`).
+
+/// Un jugador quieto en el origen, agachado o no, para la vista de un personaje.
+fn jugador_en_vista(agachado: bool) -> sim::enemigo::Otro {
+    sim::enemigo::Otro {
+        h: sim::entidad::Handle {
+            indice: 0,
+            generacion: 0,
+        },
+        tipo: sim::enemigo::tipo::JUGADOR,
+        instancia: 0,
+        pos: Vec3Fx::default(),
+        centro: [0; 3],
+        rot_y: 0,
+        alto: 0,
+        vida: 0,
+        vivo: true,
+        roto: false,
+        sin_toques: 0,
+        invulnerable: 0,
+        agachado,
+        flags2: 0,
+        banco: 0,
+        jugador: Some(0),
+        cabeceo: 0,
+        arma: 0,
+        anim_arma: -1,
+        bits: 0,
+    }
+}
+
+/// `Enemy_SetRangeVars` es `EntornoDelPersonaje::alcances`: el alcance cercano común sale del primer soldado de la
+/// corrida (`g_EnemyNearRange`, un tercio de su `sightRange`) y vale para los demás; las variables 5, 6 y 7. Los
+/// vectores no dicen si el jugador estaba agachado: la llamada se compara de pie, y si el nativo no da eso, agachado
+/// (y se cuenta aparte).
+#[test]
+fn enemy_set_range_vars() {
+    let todas = vectores("Enemy_SetRangeVars");
+    let mut cuenta = Cuenta::default();
+    let mut agachado = 0;
+    for (corrida, dir) in &todas {
+        let v = leer(dir, "Enemy_SetRangeVars");
+        let niv = nivel(corrida);
+        let mut cerca: Option<i32> = None;
+        for l in &v.llamadas {
+            let r = (|| -> Result<Vec<String>, &'static str> {
+                let q = quien(l, "obj").ok_or("sin modelo")?;
+                let mut c = cuerpo(l, "obj")?;
+                c.ia.alcance_vista = campo(l, "obj.ai.sightRange", false).ok_or("sin IA")? as i32;
+                let nat = [5, 6, 7].map(|k| campo(l, &format!("obj.vars[{k}]"), true));
+                let mut vistas = [false, true].map(|a| {
+                    let mut v = sim::enemigo::Vista::default();
+                    v.otros.push(jugador_en_vista(a));
+                    v.cerca = cerca;
+                    v
+                });
+                let mut port = Vec::new();
+                let mut nueva = None;
+                for v in &mut vistas {
+                    let mut sal = sim::enemigo::Salida::default();
+                    let mut a = animador(&niv.esc, &q, l, "obj").ok_or("sin programa")?;
+                    let mut c = c.clone();
+                    let mut e = sim::enemigo::EntornoDelPersonaje::new(
+                        &niv.esc,
+                        q,
+                        &mut c,
+                        v,
+                        Some(0),
+                        &mut sal,
+                    )
+                    .ok_or("modelo que el port no tiene")?;
+                    e.alcances(&mut a);
+                    nueva = nueva.or(e.salida().cerca);
+                    let s = sim::anim::Sistema::default();
+                    port.push([5, 6, 7].map(|k| Some(i64::from(a.var(k, &s)))));
+                }
+                let mut d = Vec::new();
+                if let Some(n) = nueva {
+                    let m = l
+                        .mem
+                        .iter()
+                        .find(|m| m.nombre.starts_with("g_EnemyNearRange"));
+                    let nat = m.and_then(|m| m.despues.numero());
+                    dif(&mut d, "g_EnemyNearRange", Some(i64::from(n)), nat);
+                    cerca = Some(n);
+                }
+                if port[0] != nat && port[1] == nat {
+                    agachado += 1;
+                } else {
+                    dif(&mut d, "vars[5..8]", port[0], nat);
+                }
+                Ok(d)
+            })();
+            match r {
+                Ok(d) if d.is_empty() => cuenta.hechas += 1,
+                Ok(d) => cuenta.fallos.push(format!(
+                    "{corrida} llamada {} (paso {}): {}",
+                    l.n,
+                    l.paso,
+                    d.join("; ")
+                )),
+                Err(m) => cuenta.saltar(m),
+            }
+        }
+    }
+    eprintln!("Enemy_SetRangeVars: {agachado} con el jugador agachado");
+    cuenta.cerrar("Enemy_SetRangeVars", !todas.is_empty());
+}
+
+/// El estado de disparo del `EnemyCtl` del nativo (`--vectores-ctl`): `fireState`, `shotWait`, `burstLeft`,
+/// `pauseLeft`.
+fn fuego(l: &Llamada, o: &str, despues: bool) -> Option<sim::enemigo::Fuego> {
+    let c = |k: &str| campo(l, &format!("{o}.ctl.{k}"), despues).map(|v| v as i32);
+    Some(sim::enemigo::Fuego {
+        estado: c("fireState")?,
+        espera: c("shotWait")?,
+        rafaga: c("burstLeft")?,
+        pausa: c("pauseLeft")?,
+    })
+}
+
+/// `Enemy_Fire` es `EntornoDelPersonaje::disparar`: la máquina del disparo (`fireState`, las esperas, la ráfaga y la
+/// pausa), la petición de fin de ráfaga (`REQ_BURST_END`), el azar que gasta (la dispersión, la rapidez de la bala y las
+/// esperas) y el fogonazo (`Flash_Trigger`). El sitio y la dirección de cada tiro salen de `Bullet_PullBack` e
+/// `inl_Jitter`, que tienen su prueba; el jugador agachado, de su `PlayerCtl` (`tgt.ctl.flags`, `PL_CROUCHED`).
+#[test]
+fn enemy_fire() {
+    por_llamada("Enemy_Fire", |corrida, l| {
+        let idx = arg(l, "weaponIdx").ok_or("sin argumentos")? as i32;
+        let antes = fuego(l, "obj", false).ok_or("sin ctl (vectores sin --vectores-ctl)")?;
+        let niv = nivel(corrida);
+        let q = quien(l, "obj").ok_or("sin modelo")?;
+        let mut c = cuerpo(l, "obj")?;
+        c.ia.dispersion = campo(l, "obj.ai.aimSpread", false).ok_or("sin IA")? as i32;
+        c.fuego = antes;
+        let mut j = otro_jugador(l, "tgt").ok_or("sin blanco")?;
+        j.alto = campo(l, "tgt.height", false).ok_or("sin blanco")? as i32;
+        j.agachado = campo(l, "tgt.ctl.flags", false).ok_or("sin PlayerCtl")? & 2 != 0;
+        let mut vista = sim::enemigo::Vista::default();
+        vista.otros.push(j);
+        let mut a = animador(&niv.esc, &q, l, "obj").ok_or("sin programa")?;
+        a.peticion = campo(l, "obj.request", false).ok_or("sin petición")? as u32;
+        let (semilla_antes, semilla_despues) = semilla(l).unwrap_or((1, 1));
+        let mut rand = sim::rand::Rand::new(semilla_antes);
+        let mut sal = sim::enemigo::Salida::default();
+        let mut e =
+            sim::enemigo::EntornoDelPersonaje::new(&niv.esc, q, &mut c, &vista, Some(0), &mut sal)
+                .ok_or("modelo que el port no tiene")?;
+        e.disparar(&mut a, idx, None, &mut rand);
+        let tiros = e.salida().proyectiles.len();
+        let con_tono = e
+            .salida()
+            .sonidos
+            .iter()
+            .filter(|s| s.tono_azar != 0)
+            .count();
+        // El azar del tono de cada sonido que sale con voz (`Sound_StartVoice`, sound.c:269: `rand() % k`) lo pone
+        // la aplicación con su generador: divergencia declarada «El azar del tono y del volumen es cosmético».
+        let mut tras = rand.clone();
+        let mut azar = Vec::new();
+        for _ in 0..=con_tono {
+            azar.push(tras.estado());
+            tras.rand();
+        }
+        if azar[0] != semilla_despues && azar.contains(&semilla_despues) {
+            return Err(
+                "con el azar del tono del arma (divergencia declarada: lo pone la aplicación)",
+            );
+        }
+        let mut d = Vec::new();
+        dif(&mut d, "fuego", Some(c.fuego), fuego(l, "obj", true));
+        dif(
+            &mut d,
+            "request",
+            Some(i64::from(a.peticion)),
+            campo(l, "obj.request", true),
+        );
+        dif(&mut d, "azar", rand.estado(), semilla_despues);
+        let flash = (
+            campo(l, "obj.ctl.flash.frames", false),
+            campo(l, "obj.ctl.flash.frames", true),
+        );
+        let nat = flash.1 == Some(1)
+            && (flash.0 != Some(1) || l.despues.contains_key("obj.ctl.flash.frames"));
+        dif(
+            &mut d,
+            "fogonazo",
+            c.fogonazo,
+            nat || (c.fogonazo && flash.1 == Some(1)),
+        );
+        dif(&mut d, "tiros", tiros, usize::from(c.fogonazo));
+        Ok(d)
+    });
+}
+
+/// Los acoples del `EnemyCtl` del nativo (`ctl.parts`, `--vectores-ctl`) con su modelo (`render.def.id`).
+fn acoples(l: &Llamada, o: &str, despues: bool) -> Option<Vec<sim::acople::Acople>> {
+    let n = campo(l, &format!("{o}.ctl.parts.n"), despues)? as usize;
+    (0..n)
+        .map(|i| {
+            let k = format!("{o}.ctl.parts.part[{i}]");
+            let mut a = acople(l, &k, despues)?;
+            a.modelo = campo(l, &format!("{k}.render.def.id"), despues).unwrap_or(0) as u32;
+            Some(a)
+        })
+        .collect()
+}
+
+/// `Enemy_SetAttachments` es `EntornoDelPersonaje::ordenar_acoples`: la orden (`cmd`) a los acoples que eligen sus
+/// bits bajos (articulación, ocultar, mostrar, soltar la granada, lanzarla o soltarlos), con lo que queda de cada uno
+/// y el azar que gasta. Los vectores no traen al jugador (`g_pPlayerObj`): de lo que sale lanzado no se compara la
+/// velocidad (`Attachment_Launch` tiene su prueba) ni a dónde va la granada; sí que salga una.
+#[test]
+fn enemy_set_attachments() {
+    por_llamada("Enemy_SetAttachments", |corrida, l| {
+        let cmd = arg(l, "cmd").ok_or("sin argumentos")? as i32;
+        let joint = arg(l, "joint").ok_or("sin argumentos")? as i32;
+        let mut c = cuerpo(l, "obj")?;
+        c.acoples = acoples(l, "obj", false).ok_or("sin ctl (vectores sin --vectores-ctl)")?;
+        let nat = acoples(l, "obj", true).ok_or("sin ctl")?;
+        let niv = nivel(corrida);
+        let q = quien(l, "obj").ok_or("sin modelo")?;
+        let (semilla_antes, semilla_despues) = semilla(l).unwrap_or((1, 1));
+        let mut rand = sim::rand::Rand::new(semilla_antes);
+        let vista = sim::enemigo::Vista::default();
+        let mut sal = sim::enemigo::Salida::default();
+        let antes = c.acoples.clone();
+        let mut e =
+            sim::enemigo::EntornoDelPersonaje::new(&niv.esc, q, &mut c, &vista, None, &mut sal)
+                .ok_or("modelo que el port no tiene")?;
+        e.ordenar_acoples(cmd, joint, None, &mut rand);
+        let granadas = e.salida().proyectiles.len();
+        let mut d = Vec::new();
+        for (i, (p, n)) in c.acoples.iter().zip(&nat).enumerate() {
+            let mut d1 = Vec::new();
+            let mut p = *p;
+            if p.flags & sim::acople::att::CAYENDO != 0
+                && antes[i].flags & sim::acople::att::CAYENDO == 0
+            {
+                // Lanzado hacia el jugador, que no está en los vectores.
+                p.vel = n.vel;
+            }
+            dif_acople(&mut d1, &p, n);
+            dif(&mut d1, "modelo", p.modelo, n.modelo);
+            d.extend(d1.into_iter().map(|x| format!("acople {i}: {x}")));
+        }
+        dif(&mut d, "acoples", c.acoples.len(), nat.len());
+        // Las granadas: cada acople que pasa a usado con la orden de soltar la granada (`ATTC_DROP_GRENADE`) o de
+        // lanzarla (`ATTC_THROW`, `ATTC_THROW_FWD`).
+        let nat_granadas = (0..nat.len())
+            .filter(|&i| {
+                cmd & 0x2300_0000 != 0
+                    && antes[i].flags & sim::acople::att::USADO == 0
+                    && nat[i].flags & sim::acople::att::USADO != 0
+            })
+            .count();
+        dif(&mut d, "granadas", granadas, nat_granadas);
+        dif(&mut d, "azar", rand.estado(), semilla_despues);
+        Ok(d)
+    });
+}
+
+/// `Enemy_UpdateAttachments` es `EntornoDelPersonaje::paso_acoples`: los que caen (`Attachment_Fall`, con el sonido al
+/// botar y su parte al azar), el cambio de modelo al morir y los que se enderezan en el suelo. Lo que suelta al acabar
+/// de enderezarse depende de la entidad del soldado (`dropKind`), que los vectores no dicen: esas llamadas van aparte.
+#[test]
+fn enemy_update_attachments() {
+    por_llamada("Enemy_UpdateAttachments", |corrida, l| {
+        let mut c = cuerpo(l, "obj")?;
+        c.acoples = acoples(l, "obj", false).ok_or("sin ctl (vectores sin --vectores-ctl)")?;
+        let nat = acoples(l, "obj", true).ok_or("sin ctl")?;
+        let suelta = c.acoples.iter().zip(&nat).any(|(a, n)| {
+            a.flags & sim::acople::att::EN_SUELO != 0
+                && n.flags & sim::acople::att::EN_SUELO == 0
+                && a.flags & sim::acople::att::SUELTA != 0
+        });
+        if suelta {
+            return Err("acaba de enderezar una suelta (dropKind de su entidad)");
+        }
+        let niv = nivel(corrida);
+        let q = quien(l, "obj").ok_or("sin modelo")?;
+        let a = animador(&niv.esc, &q, l, "obj").ok_or("sin programa")?;
+        let (semilla_antes, semilla_despues) = semilla(l).unwrap_or((1, 1));
+        let mut rand = sim::rand::Rand::new(semilla_antes);
+        let vista = sim::enemigo::Vista::default();
+        let mut sal = sim::enemigo::Salida::default();
+        let mut e =
+            sim::enemigo::EntornoDelPersonaje::new(&niv.esc, q, &mut c, &vista, None, &mut sal)
+                .ok_or("modelo que el port no tiene")?;
+        e.paso_acoples(&a, &mut rand);
+        // El azar del tono del sonido al botar (`Sound_StartVoice`, sound.c:269) lo pone la aplicación: divergencia
+        // declarada «El azar del tono y del volumen es cosmético».
+        let con_tono = e
+            .salida()
+            .sonidos
+            .iter()
+            .filter(|s| s.tono_azar != 0)
+            .count();
+        let mut tras = rand.clone();
+        let mut azar = Vec::new();
+        for _ in 0..=con_tono {
+            azar.push(tras.estado());
+            tras.rand();
+        }
+        if azar[0] != semilla_despues && azar.contains(&semilla_despues) {
+            return Err(
+                "con el azar del tono del bote (divergencia declarada: lo pone la aplicación)",
+            );
+        }
+        let mut d = Vec::new();
+        for (i, (p, n)) in c.acoples.iter().zip(&nat).enumerate() {
+            let mut d1 = Vec::new();
+            dif_acople(&mut d1, p, n);
+            dif(&mut d1, "modelo", p.modelo, n.modelo);
+            d.extend(d1.into_iter().map(|x| format!("acople {i}: {x}")));
+        }
+        dif(&mut d, "azar", rand.estado(), semilla_despues);
         Ok(d)
     });
 }
