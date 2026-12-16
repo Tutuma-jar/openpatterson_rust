@@ -1851,8 +1851,9 @@ fn enemy_alert_step() {
             .unwrap_or(req);
         if con(oye) != nativo {
             // El ojo del C sale de la última pose dibujada (`render.jointPos`, `render.pose`) con la matriz del paso
-            // anterior, y el del port de la pose del fotograma en curso: la divergencia declarada de `Ai_CanSee`
-            // (prueba `ai_can_see` de T4). Con el ojo del nativo, el resto del port tiene que dar lo mismo.
+            // anterior, y el del port de la pose del fotograma en curso: la divergencia declarada «La simulación
+            // coloca con la pose sin mezclar» (prueba `ai_can_see` de T4). Con el ojo del nativo, el resto del port
+            // tiene que dar lo mismo.
             let ojo = ojo_del_nativo(l, "b").ok_or("sin el ojo del nativo")?;
             let con_el_ojo = sim::enemigo::desde_el_ojo(
                 &niv.esc,
@@ -1870,7 +1871,9 @@ fn enemy_alert_step() {
                 nativo,
             );
             if d.is_empty() {
-                return Err("el ojo de la pose dibujada (divergencia declarada de Ai_CanSee)");
+                return Err(
+                    "el ojo de la pose dibujada (divergencia declarada «La simulación coloca con la pose sin mezclar»)",
+                );
             }
         }
         Ok(d)
