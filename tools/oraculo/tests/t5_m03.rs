@@ -646,6 +646,11 @@ fn attachment_launch() {
         let mut rand = sim::rand::Rand::new(antes);
         a.lanzar(&s, frente, flags, &mut rand);
         let mut d = Vec::new();
+        // El frente es la columna z de la matriz del jugador (`m[0][2]`, `m[2][2]`), con su cabeceo: con la
+        // rapidez 10 de estas llamadas la velocidad lo redondea, así que se compara también el frente.
+        let m = |k: &str| campo(l, &format!("obj.m.m[{k}][2]"), false);
+        dif(&mut d, "frente x", Some(i64::from(frente[0])), m("0"));
+        dif(&mut d, "frente z", Some(i64::from(frente[1])), m("2"));
         dif_acople(&mut d, &a, &nat);
         if semilla(l).is_some() {
             dif(&mut d, "semilla", rand.estado(), despues);
@@ -1487,26 +1492,19 @@ fn acoples(l: &Llamada, o: &str, despues: bool) -> Option<Vec<sim::acople::Acopl
         .collect()
 }
 
-/// Las granadas que crea una llamada del nativo (los objetos nuevos con `onDamage = &Grenade_OnDamage` en sus
-/// `mem`): su rumbo (`rot.y`), su rapidez en planta (`speed`) y su velocidad vertical (`vel.y`), en 16.16.
-fn granadas_del_nativo(l: &Llamada) -> Vec<[i32; 3]> {
-    let despues = |k: String| {
-        l.mem
-            .iter()
-            .find(|m| m.nombre == k)
-            .and_then(|m| m.despues.numero())
-            .unwrap_or(0) as i32
-    };
+/// Las granadas que crea una llamada del nativo: los objetos que estrenan `handle` en sus `mem` (lo único que crea
+/// `Enemy_SetAttachments` es la granada de `Grenade_Create`; en un hueco que ya fue una granada, `onDamage` no
+/// cambia y no sale), con su rumbo (`rot.y`), su rapidez en planta (`speed`) y su velocidad vertical (`vel.y`), en
+/// 16.16, de las granadas de la lista que el nativo vuelca al volver (`*granada[H].campo`). `None` si no las vuelca
+/// (vectores de antes de esa fase).
+fn granadas_del_nativo(l: &Llamada) -> Vec<Option<[i32; 3]>> {
     l.mem
         .iter()
-        .filter(|m| matches!(&m.despues, Valor::Funcion(f) if f == "Grenade_OnDamage"))
-        .filter_map(|m| m.nombre.strip_suffix(".onDamage"))
-        .map(|o| {
-            [
-                despues(format!("{o}.rot.y")),
-                despues(format!("{o}.speed")),
-                despues(format!("{o}.vel.y")),
-            ]
+        .filter_map(|m| m.nombre.strip_suffix(".handle"))
+        .filter_map(|o| o.strip_prefix("obj[")?.strip_suffix(']'))
+        .map(|h| {
+            let c = |k: &str| campo(l, &format!("granada[{h}].{k}"), true).map(|x| x as i32);
+            Some([c("rot.y")?, c("speed")?, c("vel.y")?])
         })
         .collect()
 }
@@ -1514,9 +1512,11 @@ fn granadas_del_nativo(l: &Llamada) -> Vec<[i32; 3]> {
 /// `Enemy_SetAttachments` es `EntornoDelPersonaje::ordenar_acoples`: la orden (`cmd`) a los acoples que eligen sus
 /// bits bajos (articulación, ocultar, mostrar, soltar la granada, lanzarla o soltarlos), con lo que queda de cada uno
 /// y el azar que gasta.
-/// - Con el jugador en los vectores (`--vectores-jugador`, `*g_pPlayerObj.campo`), lo que suelta sale hacia él con
-///   su velocidad, y de cada granada se compara su velocidad con la que dan el rumbo y la rapidez de la del nativo
-///   (`Grenade_Create` deja la rapidez en planta en `speed` y el rumbo en `rot.y`; con `ATTC_THROW_FWD`, el del
+/// - Con el jugador en los vectores (`--vectores-jugador`, `*g_pPlayerObj.campo`: las corridas de 4_2, 4_3, 5_1, 5_3,
+///   7_2, 9_2 y `arma_fija_9_4`, que tienen todas las granadas), lo que suelta sale hacia él con su velocidad, y de
+///   cada granada se compara su velocidad con la que dan el rumbo, la rapidez y la `vel.y` de la del nativo
+///   (`Grenade_Create` deja la rapidez en planta en `speed` y el rumbo en `rot.y`; con `ATTC_THROW`, la rapidez sale
+///   de la distancia al jugador y `vel.y` es `0xFFE20000` o `0xFFDD0000`; con `ATTC_THROW_FWD`, el rumbo es el del
 ///   vector al jugador hecho unitario).
 /// - Sin él, de lo que suelta no se compara la velocidad (`Attachment_Launch` tiene su prueba), y de las granadas
 ///   solo que salga una.
@@ -1551,6 +1551,7 @@ fn enemy_set_attachments() {
         if con_jugador {
             let nat_g = granadas_del_nativo(l);
             for (k, (p, n)) in e.salida().proyectiles.iter().zip(&nat_g).enumerate() {
+                let n = n.ok_or("granada sin volcar (vectores sin *granada[H])")?;
                 let mut v =
                     sim::proyectil::velocidad(sim::proyectil::direccion(n[0] >> 16, 0), n[1] >> 16);
                 v.y = Fx(n[2]);
@@ -1639,6 +1640,239 @@ fn enemy_update_attachments() {
             d.extend(d1.into_iter().map(|x| format!("acople {i}: {x}")));
         }
         azar_sin_tono(&mut d, &rand, semilla_despues, con_tono);
+        Ok(d)
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// La voz de alerta (`g_AlertQueue`): los vectores de las corridas con `--vectores-pasos` (`vectores_t5/LEEME.md`)
+// traen la cola antes y después y, de `Enemy_AlertOthers`, la lista de objetos en su orden.
+
+/// Un `handle` del nativo como `Handle` del port (para comparar: hueco en los 16 bits bajos, generación arriba).
+fn handle_nativo(h: i64) -> sim::entidad::Handle {
+    sim::entidad::Handle {
+        indice: (h & 0xFFFF) as u16,
+        generacion: ((h >> 16) & 0xFFFF) as u16,
+    }
+}
+
+/// Un objeto de la lista del nativo como lo ve un personaje del port: solo su `handle`, su tipo y sus bits de
+/// variable (`varBits`), que es lo que mira `Enemy_AlertOthers`.
+fn otro_de_la_lista(h: i64, tipo: i64, bits: i64) -> sim::enemigo::Otro {
+    sim::enemigo::Otro {
+        h: handle_nativo(h),
+        tipo: tipo as i32,
+        instancia: 0,
+        pos: Vec3Fx::CERO,
+        centro: [0; 3],
+        rot_y: 0,
+        alto: 0,
+        vida: 0,
+        vivo: true,
+        roto: false,
+        sin_toques: 0,
+        invulnerable: 0,
+        agachado: false,
+        flags2: 0,
+        banco: 0,
+        jugador: None,
+        cabeceo: 0,
+        arma: 0,
+        anim_arma: -1,
+        bits: bits as u32,
+    }
+}
+
+/// La cola del nativo antes (`despues` falso) o después: quién la da, los apuntados (`others[0..count]`) y dónde.
+fn cola_del_nativo(l: &Llamada, despues: bool) -> Option<(i64, Vec<i64>, [i64; 3])> {
+    let c = |k: &str| campo(l, &format!("g_AlertQueue.{k}"), despues);
+    let n = c("count")?;
+    let otros = (0..n.min(5))
+        .map(|k| c(&format!("others[{k}]")))
+        .collect::<Option<Vec<_>>>()?;
+    Some((
+        c("caller")?,
+        otros,
+        [c("pos.vx")?, c("pos.vy")?, c("pos.vz")?],
+    ))
+}
+
+/// La cola del port como la del nativo.
+fn cola_del_port(a: &sim::mundo::Alerta) -> (i64, Vec<i64>, [i64; 3]) {
+    let h = |h: sim::entidad::Handle| i64::from(h.indice) | (i64::from(h.generacion) << 16);
+    (
+        a.quien.map_or(0, h),
+        a.otros.iter().map(|&x| h(x)).collect(),
+        a.pos.map(i64::from),
+    )
+}
+
+/// `Enemy_AlertOthers` es `mundo::voz_de_alerta`: mientras le dan, la cola con su posición y hasta 5 soldados o perros
+/// con el bit 9, en el orden de la lista. La [`sim::enemigo::Vista`] del port tiene a los personajes en el orden en
+/// que se crearon, y la lista del nativo los tiene del más nuevo al más viejo (entran detrás de la cámara,
+/// `ObjList_InsertAfterCamera`): se le dan al port al revés que en la lista. Las llamadas sin golpe no tocan la cola.
+#[test]
+fn enemy_alert_others() {
+    por_llamada("Enemy_AlertOthers", |_, l| {
+        if campo(l, "g_pObjectList[0].handle", false).is_none() {
+            return Err("sin la lista ni la cola (vectores sin --vectores-pasos)");
+        }
+        let yo = handle_nativo(campo(l, "obj.handle", false).ok_or("sin objeto")?);
+        let estado = campo(l, "obj.state", false).ok_or("sin estado")? as u32;
+        let p = pos(l, "obj.pos", false).ok_or("sin posición")?;
+        let mut otros = Vec::new();
+        for i in 0.. {
+            let c = |k: &str| campo(l, &format!("g_pObjectList[{i}].{k}"), false);
+            let Some(h) = c("handle") else { break };
+            otros.push(otro_de_la_lista(
+                h,
+                c("type").unwrap_or(0),
+                c("varBits").unwrap_or(0),
+            ));
+        }
+        otros.reverse();
+        let antes = cola_del_nativo(l, false).ok_or("sin la cola")?;
+        let nat = cola_del_nativo(l, true).ok_or("sin la cola")?;
+        let port =
+            sim::mundo::voz_de_alerta(yo, estado, p, &otros).map_or(antes, |a| cola_del_port(&a));
+        let mut d = Vec::new();
+        dif(&mut d, "quien da la voz", port.0, nat.0);
+        dif(&mut d, "apuntados", &port.1, &nat.1);
+        dif(&mut d, "posición", port.2, nat.2);
+        Ok(d)
+    });
+}
+
+/// Un personaje del nativo (`a` o `b` de `Enemy_AlertStep`) como `Cuerpo` del port con lo que mira `Ai_CanSee`: su
+/// posición y su giro, su altura, la mitad de su campo de visión y su alcance de vista.
+fn cuerpo_que_ve(l: &Llamada, o: &str) -> Result<sim::enemigo::Cuerpo, &'static str> {
+    let mut c = cuerpo(l, o)?;
+    c.alto = campo(l, &format!("{o}.height"), false).ok_or("sin altura")? as i32;
+    c.ia.fov = campo(l, &format!("{o}.ai.fovHalf"), false).ok_or("sin ai")? as i32;
+    c.ia.alcance_vista = campo(l, &format!("{o}.ai.sightRange"), false).ok_or("sin ai")? as i32;
+    Ok(c)
+}
+
+/// El ojo del nativo del personaje `o` como lo pone `RenderObj_JointToWorld`: la articulación del ojo (`ai.eyeJoint`)
+/// de la última pose dibujada (`render.jointPos`, `render.pose`) con la matriz del objeto (`m`), y el punto 100 por
+/// delante (`{-100, 0, 15}` en los ejes de la articulación), como en la prueba `ai_can_see` de T4.
+fn ojo_del_nativo(l: &Llamada, o: &str) -> Option<sim::enemigo::Ojo> {
+    let idx = campo(l, &format!("{o}.ai.eyeJoint"), false)?;
+    let jp = svec_lista(l, &format!("{o}.render.jointPos[{idx}]"))?.map(i64::from);
+    let q = quat(l, &format!("{o}.render.pose[{idx}]"))?;
+    let m = matriz(l, &format!("{o}.m"), false)?.map(|f| f.map(i64::from));
+    let t = [0, 1, 2].map(|k| campo(l, &format!("{o}.m.t[{k}]"), false));
+    let t = [t[0]?, t[1]?, t[2]?];
+    // `gte_rt` con `sf`: (TR·4096 + R·v) >> 12, guardado en 16 bits (`gte_stsv_mac`).
+    let rt = |r: &[[i64; 3]; 3], tr: [i64; 3], v: [i64; 3]| -> [i64; 3] {
+        std::array::from_fn(|i| {
+            i64::from((((tr[i] << 12) + (0..3).map(|j| r[i][j] * v[j]).sum::<i64>()) >> 12) as i16)
+        })
+    };
+    let qm = assets::bsd::pose::quat_matrix(q).map(|f| f.map(i64::from));
+    let ojo = rt(&m, t, jp);
+    let delante = rt(&m, t, rt(&qm, jp, [-100, 0, 15]));
+    Some(sim::enemigo::Ojo {
+        pos: ojo.map(|x| x as i32),
+        frente: sim::trig::ratan2((delante[0] - ojo[0]) as i32, (delante[2] - ojo[2]) as i32),
+    })
+}
+
+/// `Enemy_AlertStep` es lo que hace `Mundo::paso_alerta` con la cola: saca el último apuntado (`others[count-1]`) y,
+/// si oye la voz (`enemigo::oye_la_voz`, el `Ai_CanSee` de `b` hacia `a` con el alcance de vista de `a`), le pone
+/// `REQ_ALERTED`.
+#[test]
+fn enemy_alert_step() {
+    por_llamada("Enemy_AlertStep", |corrida, l| {
+        let Some(antes) = cola_del_nativo(l, false) else {
+            return Err("sin la cola (vectores sin --vectores-pasos)");
+        };
+        let nat = cola_del_nativo(l, true).ok_or("sin la cola")?;
+        let mut alerta = sim::mundo::Alerta {
+            quien: Some(handle_nativo(antes.0)),
+            otros: antes.1.iter().map(|&h| handle_nativo(h)).collect(),
+            pos: antes.2.map(|x| x as i32),
+        };
+        let mut d = Vec::new();
+        let b = alerta.otros.pop();
+        dif(&mut d, "apuntados", cola_del_port(&alerta).1, nat.1.clone());
+        let Some(b) = b else {
+            return Ok(d);
+        };
+        if campo(l, "b.handle", false).map(handle_nativo) != Some(b)
+            || campo(l, "a.handle", false).is_none()
+        {
+            // Uno de los dos ya no está (`Handle_IsStale`): no hay `Ai_CanSee` ni petición.
+            dif(
+                &mut d,
+                "peticiones",
+                0,
+                l.mem
+                    .iter()
+                    .filter(|m| m.nombre.ends_with(".request"))
+                    .count(),
+            );
+            return Ok(d);
+        }
+        let niv = nivel(corrida);
+        let q = quien(l, "b").ok_or("sin modelo")?;
+        let anim = animador(&niv.esc, &q, l, "b").ok_or("modelo que el port no tiene")?;
+        let actor = niv
+            .esc
+            .actor(q.modelo)
+            .ok_or("modelo que el port no tiene")?;
+        let cb = cuerpo_que_ve(l, "b")?;
+        let ca = cuerpo_que_ve(l, "a")?;
+        let a_flags2 = campo(l, "a.flags2", false).ok_or("sin flags2")? as u32;
+        let oye = sim::enemigo::oye_la_voz(
+            &niv.esc,
+            &cb,
+            sim::enemigo::foto_de(actor, &anim),
+            &ca,
+            a_flags2,
+        );
+        let req = campo(l, "b.request", false).ok_or("sin petición")?;
+        let con = |oye: bool| {
+            if oye {
+                req | i64::from(sim::enemigo::req::ALERTADO)
+            } else {
+                req
+            }
+        };
+        let nombre = format!(
+            "obj[{:08X}].request",
+            campo(l, "b.handle", false).unwrap_or(0)
+        );
+        let nativo = l
+            .mem
+            .iter()
+            .find(|m| m.nombre == nombre)
+            .and_then(|m| m.despues.numero())
+            .unwrap_or(req);
+        if con(oye) != nativo {
+            // El ojo del C sale de la última pose dibujada (`render.jointPos`, `render.pose`) con la matriz del paso
+            // anterior, y el del port de la pose del fotograma en curso: la divergencia declarada de `Ai_CanSee`
+            // (prueba `ai_can_see` de T4). Con el ojo del nativo, el resto del port tiene que dar lo mismo.
+            let ojo = ojo_del_nativo(l, "b").ok_or("sin el ojo del nativo")?;
+            let con_el_ojo = sim::enemigo::desde_el_ojo(
+                &niv.esc,
+                &ojo,
+                cb.ia.fov,
+                ca.pos,
+                ca.alto,
+                a_flags2 & sim::enemigo::obj2::AGACHADO != 0,
+                ca.ia.alcance_vista,
+            );
+            dif(
+                &mut d,
+                "petición de b (con el ojo del nativo)",
+                con(con_el_ojo),
+                nativo,
+            );
+            if d.is_empty() {
+                return Err("el ojo de la pose dibujada (divergencia declarada de Ai_CanSee)");
+            }
+        }
         Ok(d)
     });
 }
