@@ -2893,8 +2893,6 @@ impl Mundo {
         pa: [i32; 3],
         pb: [i32; 3],
     ) {
-        use crate::enemigo::{evar, tipo as obj_tipo};
-        use crate::escenario::ClaseActor;
         let s = self.jugadores[i]
             .armas
             .piezas
@@ -2903,11 +2901,11 @@ impl Mundo {
             .unwrap_or_default();
         let pos_jugador = self.pos_jugador(i);
         let arma = self.jugadores[i].armas.arma(&esc.armas).map(|d| d.tipo);
+        let truco = self.jugadores[i].truco_dano;
         let en = &mut self.enemigos[k];
-        let perro = en.clase == ClaseActor::Perro;
         let antes = en.c.vida;
         let h_clase = en.c.piezas.get(ib).map_or(0, |p| p[0]);
-        if tocado_con_pieza(en, s.clase, ib, pa, pb) {
+        if let Some(dano) = golpe_de_pieza(en, s.clase, s.dano, truco, ib, pa, pb) {
             let a = &mut self.jugadores[i].armas;
             a.anim.estado |= crate::anim::st::GOLPE_DADO;
             for p in &mut a.piezas {
@@ -2915,13 +2913,7 @@ impl Mundo {
                     p.clase = parte::GASTADA;
                 }
             }
-            if s.dano != 0 {
-                // `Obj_Hurt`: el golpe de un jugador con el truco del daño, por cuatro.
-                let dano = if self.jugadores[i].truco_dano {
-                    s.dano.wrapping_mul(4)
-                } else {
-                    s.dano
-                };
+            if dano != 0 {
                 self.danar_enemigo(
                     esc,
                     self.enemigos[k].entidad,
@@ -2929,18 +2921,11 @@ impl Mundo {
                 );
             }
         }
-        let en = &mut self.enemigos[k];
-        en.anim.poner_var(evar::HERIDO_POR, obj_tipo::JUGADOR);
-        en.anim.poner_var(evar::PIEZA, ib as i32);
-        if s.clase == parte::GOLPEA && (perro || en.c.vida != antes) {
-            let pos = en.c.pos;
-            let h = en.entidad;
+        if let Some(s) = tras_golpe_de_pieza(&mut self.enemigos[k], s.clase, ib, antes) {
             if let Some(p) = self.jugadores[i].armas.piezas.get_mut(ia) {
                 p.clase = parte::NORMAL;
             }
-            use crate::sonido::{Sonido, snd0};
-            let s = Sonido::new(0, snd0::CULATAZO, Some(h), pos, 0x2_0000);
-            self.sonar(esc, s.tono(0x1_0000, 0x3333));
+            self.sonar(esc, s);
         }
     }
 
@@ -2972,7 +2957,10 @@ impl Mundo {
             return;
         }
         let golpea = es_golpe(s_clase);
-        let dano = escalar(if golpea { s_dano } else { 0 }, h_clase);
+        let dano = escalar(
+            crate::enemigo::dano_del_causante(0, Some((s_clase, s_dano))),
+            h_clase,
+        );
         let soldado = en.clase == ClaseActor::Soldado;
         let m = rot_yxz(en.c.rot.map(|r| r >> 16));
         let frente = [m[0][2], m[1][2], m[2][2]].map(i32::from);
@@ -3077,6 +3065,46 @@ pub fn tocado_con_pieza(
         };
     }
     false
+}
+
+/// `Obj_DefaultOnDamage` con la pieza de un jugador (de clase `clase` y daño `dano`, en `pa`) contra la pieza `ib` del
+/// soldado o el perro `en` (en `pb`), como en `Mundo::tocado_por_jugador`: el lado del golpe ([`tocado_con_pieza`]) y,
+/// si la del jugador golpea, el daño que le hará `Obj_Hurt` (el de la pieza, por cuatro con el truco del daño; 0, nada).
+/// `None` si no golpea.
+pub fn golpe_de_pieza(
+    en: &mut crate::enemigo::Enemigo,
+    clase: i32,
+    dano: i32,
+    truco: bool,
+    ib: usize,
+    pa: [i32; 3],
+    pb: [i32; 3],
+) -> Option<i32> {
+    if !tocado_con_pieza(en, clase, ib, pa, pb) {
+        return None;
+    }
+    let dano = crate::enemigo::dano_del_causante(0, Some((clase, dano)));
+    // `Obj_Hurt`: el golpe de un jugador con el truco del daño, por cuatro.
+    Some(if truco { dano.wrapping_mul(4) } else { dano })
+}
+
+/// Lo que `Enemy_OnDamage` y `Dog_OnDamage` hacen tras el golpe de la pieza de clase `clase` de un jugador a la pieza
+/// `ib` del soldado o el perro `en`, que tenía `antes` de salud: quién y dónde le dieron (las variables del programa)
+/// y, si es un culatazo que le quita salud (al perro, todos), su sonido; con él, la pieza del jugador vuelve a normal.
+pub fn tras_golpe_de_pieza(
+    en: &mut crate::enemigo::Enemigo,
+    clase: i32,
+    ib: usize,
+    antes: i32,
+) -> Option<crate::sonido::Sonido> {
+    use crate::enemigo::{evar, tipo as obj_tipo};
+    use crate::sonido::{Sonido, snd0};
+    en.anim.poner_var(evar::HERIDO_POR, obj_tipo::JUGADOR);
+    en.anim.poner_var(evar::PIEZA, ib as i32);
+    let perro = en.clase == crate::escenario::ClaseActor::Perro;
+    (clase == parte::GOLPEA && (perro || en.c.vida != antes)).then(|| {
+        Sonido::new(0, snd0::CULATAZO, Some(en.entidad), en.c.pos, 0x2_0000).tono(0x1_0000, 0x3333)
+    })
 }
 
 /// El golpe que [`Mundo::danar_enemigo`] recibe de la pieza de un jugador (`i`, con el arma `arma`) en `pa` que golpea

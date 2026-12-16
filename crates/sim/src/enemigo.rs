@@ -2576,22 +2576,14 @@ impl Ctx<'_> {
         if estado == efire::UNA {
             if w.cohete {
                 let mut t = self.tiro(f, &w, Some(blanco), Clase::Cohete, 0x82, DANO_COHETE);
-                let c = rand.con_signo(spread);
-                let g = rand.con_signo(spread);
-                t.desviar(c, g);
+                t.temblar(false, spread, rand);
                 self.sal.proyectiles.push(t.p);
                 self.sonido_arma(&w, 3);
             } else {
                 let rap = (rand.rand() % 70) as i32 + 0x258;
                 let mut t = self.tiro(f, &w, Some(blanco), Clase::Bala, rap, dano);
                 self.retroceder(&mut t);
-                let c = if j.agachado {
-                    media(rand, spread)
-                } else {
-                    rand.con_signo(spread)
-                };
-                let g = rand.con_signo(spread);
-                t.desviar(c, g);
+                t.temblar(j.agachado, spread, rand);
                 self.sal.proyectiles.push(t.p);
             }
             self.c.fuego.estado = efire::NADA;
@@ -2629,9 +2621,7 @@ impl Ctx<'_> {
         if w.cohete {
             let mut t = self.tiro(f, &w, hacia, Clase::Cohete, 0x96, DANO_COHETE);
             if hacia.is_some() {
-                let c = rand.con_signo(spread);
-                let g = rand.con_signo(spread);
-                t.desviar(c, g);
+                t.temblar(false, spread, rand);
             }
             self.sal.proyectiles.push(t.p);
         } else {
@@ -2639,14 +2629,13 @@ impl Ctx<'_> {
             let mut t = self.tiro(f, &w, hacia, Clase::Bala, rap, dano);
             self.retroceder(&mut t);
             if hacia.is_some() {
-                let (c, g) = if j.agachado {
+                if j.agachado {
                     let c = rand_o0(rand, 40) - 20;
-                    (c, rand_o0(rand, 180) - 90)
+                    let g = rand_o0(rand, 180) - 90;
+                    t.desviar(c, g);
                 } else {
-                    let c = rand.con_signo(spread);
-                    (c, rand.con_signo(spread))
-                };
-                t.desviar(c, g);
+                    t.temblar(false, spread, rand);
+                }
             }
             self.sal.proyectiles.push(t.p);
         }
@@ -2778,6 +2767,19 @@ struct Tiro {
 }
 
 impl Tiro {
+    /// La dispersión de `Enemy_Fire` a los ángulos de su matriz (`o->rot.x`, `o->rot.y`, en 16.16 en el C):
+    /// `inl_Jitter` en los dos ([`con_temblor`]) o, con `medio`, `inl_JitterHalf` en el cabeceo
+    /// ([`con_medio_temblor`]), en ese orden; y rehace la velocidad.
+    fn temblar(&mut self, medio: bool, s: i32, rand: &mut Rand) {
+        let c = if medio {
+            con_medio_temblor(self.cabeceo << 16, s, rand)
+        } else {
+            con_temblor(self.cabeceo << 16, s, rand)
+        };
+        let g = con_temblor(self.guinada << 16, s, rand);
+        self.desviar((c >> 16) - self.cabeceo, (g >> 16) - self.guinada);
+    }
+
     /// Suma la dispersión a los ángulos y rehace la velocidad.
     fn desviar(&mut self, cabeceo: i32, guinada: i32) {
         self.cabeceo += cabeceo;
@@ -2787,6 +2789,27 @@ impl Tiro {
             self.rapidez,
         );
     }
+}
+
+/// `Obj_DefaultOnDamage` (obj_collide.c:655-668): el daño de un golpe, el del causante (`dano`) o, si golpea con una
+/// pieza (`pieza`, su clase y su daño), el de la pieza si es de las que golpean (`IS_HIT_PART`) y 0 si no.
+pub fn dano_del_causante(dano: i32, pieza: Option<(i32, i32)>) -> i32 {
+    match pieza {
+        None => dano,
+        Some((clase, d)) if proyectil::es_golpe(clase) => d,
+        Some(_) => 0,
+    }
+}
+
+/// `inl_Jitter` (enemy_attach.c:340-342): el ángulo `x` (16.16) más `RAND_SIGNED(s)` unidades, con `s` en 16 bits.
+pub fn con_temblor(x: i32, s: i32, rand: &mut Rand) -> i32 {
+    x.wrapping_add(rand.con_signo(i32::from(s as i16)) << 16)
+}
+
+/// `inl_JitterHalf` (enemy_attach.c:345-347): el ángulo `x` (16.16) más un número de [−s/2, s/2) unidades, con `s` en
+/// 16 bits (con `s` 0, nada y sin gastar).
+pub fn con_medio_temblor(x: i32, s: i32, rand: &mut Rand) -> i32 {
+    x.wrapping_add(media(rand, i32::from(s as i16)) << 16)
 }
 
 /// `RAND_OR0(n)`.
