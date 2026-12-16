@@ -1138,7 +1138,7 @@ impl Jugador {
 }
 
 /// Distancia en planta aproximada de `Obj_DistXZ` (0x80050658): |dx| + |dz| − mín/2, en unidades.
-fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
+pub fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
     let dx = b.x.0.wrapping_sub(a.x.0).wrapping_abs();
     let dz = b.z.0.wrapping_sub(a.z.0).wrapping_abs();
     (dx >> 16) + (dz >> 16) - (dx.min(dz) >> 17)

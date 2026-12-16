@@ -518,7 +518,7 @@ impl Cuerpo {
     /// Una nube de polvo en `pos` en el primer hueco libre (`DustPuff_Add`); sin hueco, nada. El giro
     /// y su ritmo, que el original saca de `rand()`, salen aquí de la posición: son solo para verla y
     /// no gastan el generador de la partida.
-    fn nube(&mut self, pos: [i32; 3]) {
+    pub fn nube(&mut self, pos: [i32; 3]) {
         if let Some(n) = self.polvo.iter_mut().find(|n| n.vida == 0) {
             let mezcla =
                 (pos[0] ^ pos[1].rotate_left(11) ^ pos[2].rotate_left(22)).wrapping_mul(0x9E37);
@@ -535,7 +535,7 @@ impl Cuerpo {
     }
 
     /// Avanza las nubes (`DustPuffs_Update`).
-    fn paso_polvo(&mut self) {
+    pub fn paso_polvo(&mut self) {
         for n in &mut self.polvo {
             if n.vida == 0 {
                 continue;
@@ -1004,6 +1004,74 @@ pub fn orden_del_personaje(
         blanco,
     };
     Some(a.orden(&actor.anim, j, palabras, &mut cx, rand))
+}
+
+/// El entorno con que el juego corre las funciones de un personaje en su paso (el `Ctx` de [`orden_del_personaje`]):
+/// lo usan las pruebas frente al nativo de las que no son órdenes de su programa.
+pub struct EntornoDelPersonaje<'a>(Ctx<'a>);
+
+impl<'a> EntornoDelPersonaje<'a> {
+    /// El de `quien`, con su cuerpo `c`, lo que ve `vista` (con su blanco) y lo que deja en `sal`. Sin el modelo de
+    /// `quien.modelo`, nada.
+    pub fn new(
+        esc: &'a Escenario,
+        quien: Quien,
+        c: &'a mut Cuerpo,
+        vista: &'a Vista,
+        blanco: Option<usize>,
+        sal: &'a mut Salida,
+    ) -> Option<Self> {
+        let actor = esc.actor(quien.modelo)?;
+        Some(Self(Ctx {
+            esc,
+            actor,
+            c,
+            vista,
+            sal,
+            yo: quien.yo,
+            def: quien.def,
+            modelo: quien.modelo,
+            clase: quien.clase,
+            instancia: quien.instancia,
+            blanco,
+        }))
+    }
+
+    /// `Enemy_SetRangeVars`.
+    pub fn alcances(&mut self, a: &mut Animador) {
+        self.0.alcances(a);
+    }
+
+    /// `Ai_SetScenePoint` (`probar` falso) o lo que daría (`probar` cierto): si hay aproximación, su punto y el
+    /// destino.
+    pub fn fijar_punto(&mut self, idx: i32, probar: bool) -> Option<(bool, [i32; 2], [i32; 3])> {
+        self.0.fijar_punto(idx, probar)
+    }
+
+    /// `Obj_ProbeMove`.
+    pub fn probar(&self, a: &Animador, dirs: i32, dist: i32) -> i32 {
+        self.0.probar(a, dirs, dist)
+    }
+
+    /// `Enemy_Fire` con el arma `arma` y la pose `f`.
+    pub fn disparar(&mut self, a: &mut Animador, arma: i32, f: Option<Foto>, rand: &mut Rand) {
+        self.0.disparar(a, arma, f, rand);
+    }
+
+    /// `Enemy_UpdateAttachments`.
+    pub fn paso_acoples(&mut self, a: &Animador, rand: &mut Rand) {
+        self.0.paso_acoples(a, rand);
+    }
+
+    /// `Enemy_SetAttachments` con la orden `orden` y su argumento.
+    pub fn ordenar_acoples(&mut self, orden: i32, arg: i32, f: Option<&Foto>, rand: &mut Rand) {
+        self.0.ordenar_acoples(orden, arg, f, rand);
+    }
+
+    /// Lo que deja para los demás.
+    pub fn salida(&self) -> &Salida {
+        self.0.sal
+    }
 }
 
 impl Enemigo {
@@ -2606,18 +2674,26 @@ impl Ctx<'_> {
     /// `Bullet_PullBack`: la bala retrocede tres cuartos de su distancia en planta al tirador; su
     /// trazadora saldrá de la boca (`PROJ_FROM_START`).
     fn retroceder(&self, t: &mut Tiro) {
-        let dir = proyectil::direccion(t.guinada, t.cabeceo);
         let p = &mut t.p;
         p.salida = Some((p.pos, false));
-        let b = unidades(p.pos);
-        let s = unidades(self.c.pos);
-        let mut dist = aprox([b[0] - s[0], 0, b[2] - s[2]]);
-        dist -= dist >> 2;
-        p.pos.x = Fx(p.pos.x.0 + (((-dir[0] * dist) >> 12) << 16));
-        p.pos.y = Fx(p.pos.y.0 + (((-dir[1] * dist) >> 12) << 16));
-        p.pos.z = Fx(p.pos.z.0 + (((-dir[2] * dist) >> 12) << 16));
+        p.pos = retroceso(p.pos, t.guinada, t.cabeceo, self.c.pos);
         p.previo = p.pos;
     }
+}
+
+/// `Bullet_PullBack`: dónde queda la bala en `pos` con el rumbo (`guinada`, `cabeceo`) de su matriz al
+/// retroceder tres cuartos de su distancia en planta (`inl_Dist`) al tirador en `tirador`.
+pub fn retroceso(pos: Vec3Fx, guinada: i32, cabeceo: i32, tirador: Vec3Fx) -> Vec3Fx {
+    let dir = proyectil::direccion(guinada, cabeceo);
+    let b = unidades(pos);
+    let s = unidades(tirador);
+    let mut dist = aprox([b[0] - s[0], 0, b[2] - s[2]]);
+    dist -= dist >> 2;
+    Vec3Fx::new(
+        Fx(pos.x.0 + (((-dir[0] * dist) >> 12) << 16)),
+        Fx(pos.y.0 + (((-dir[1] * dist) >> 12) << 16)),
+        Fx(pos.z.0 + (((-dir[2] * dist) >> 12) << 16)),
+    )
 }
 
 /// Un tiro recién creado con sus ángulos, que la dispersión cambia.
