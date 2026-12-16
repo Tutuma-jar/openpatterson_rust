@@ -619,7 +619,8 @@ pub(crate) fn granada(
     }
 }
 
-pub(crate) fn velocidad(d: [i32; 3], rapidez: i32) -> Vec3Fx {
+/// Pública para las pruebas del oráculo.
+pub fn velocidad(d: [i32; 3], rapidez: i32) -> Vec3Fx {
     let v = d.map(|c| ((i64::from(c) * i64::from(rapidez)) << 4) as i32);
     Vec3Fx::new(Fx(v[0]), Fx(v[1]), Fx(v[2]))
 }

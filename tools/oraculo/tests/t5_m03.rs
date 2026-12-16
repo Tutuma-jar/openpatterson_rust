@@ -98,8 +98,32 @@ fn nivel(corrida: &str) -> Arc<Nivel> {
 #[derive(Default)]
 struct Cuenta {
     hechas: usize,
+    /// De las comparadas, en cuántas no se miró el azar por el tono de un sonido ([`SIN_TONO`]).
+    sin_tono: usize,
     saltadas: BTreeMap<&'static str, usize>,
     fallos: Vec<String>,
+}
+
+/// La marca de una llamada en la que el azar que gasta solo difiere por el tono de los sonidos que salen con voz
+/// (`Sound_StartVoice`, sound.c:269: `rand() % k`), que en el port pone la aplicación con su generador: divergencia
+/// declarada «El azar del tono y del volumen es cosmético». Todo lo demás de la llamada se compara; se cuentan
+/// aparte.
+const SIN_TONO: &str = "\u{1}sin el azar del tono";
+
+/// El azar que gastó una llamada (de `rand`, el estado del port tras ella, al nativo, `despues`), salvo que solo
+/// difiera por el de los `con_tono` sonidos con tono al azar: entonces lo marca ([`SIN_TONO`]).
+fn azar_sin_tono(d: &mut Vec<String>, rand: &sim::rand::Rand, despues: u32, con_tono: usize) {
+    let mut tras = rand.clone();
+    let mut azar = Vec::new();
+    for _ in 0..=con_tono {
+        azar.push(tras.estado());
+        tras.rand();
+    }
+    if azar[0] != despues && azar.contains(&despues) {
+        d.push(SIN_TONO.into());
+    } else {
+        dif(d, "azar", rand.estado(), despues);
+    }
 }
 
 impl Cuenta {
@@ -109,8 +133,8 @@ impl Cuenta {
 
     fn cerrar(self, nombre: &str, hay: bool) {
         eprintln!(
-            "{nombre}: {} llamadas comparadas; saltadas {:?}",
-            self.hechas, self.saltadas
+            "{nombre}: {} llamadas comparadas ({} sin el azar del tono); saltadas {:?}",
+            self.hechas, self.sin_tono, self.saltadas
         );
         // `ORACULO_FALLOS`: cuántas diferencias se escriben (10 si no se da).
         let n = std::env::var("ORACULO_FALLOS")
@@ -150,6 +174,20 @@ fn por_llamada_como(
         let v = leer(dir, nombre);
         for l in &v.llamadas {
             match f(corrida, l) {
+                Ok(mut d) if d.iter().any(|x| x == SIN_TONO) => {
+                    d.retain(|x| x != SIN_TONO);
+                    if d.is_empty() {
+                        cuenta.hechas += 1;
+                        cuenta.sin_tono += 1;
+                    } else {
+                        cuenta.fallos.push(format!(
+                            "{corrida} llamada {} (paso {}, sin el azar del tono): {}",
+                            l.n,
+                            l.paso,
+                            d.join("; ")
+                        ));
+                    }
+                }
                 Ok(d) if d.is_empty() => cuenta.hechas += 1,
                 Ok(d) => cuenta.fallos.push(format!(
                     "{corrida} llamada {} (paso {}): {}",
@@ -747,9 +785,8 @@ fn enemy_place_attachment() {
 /// La escala que el port no lleva (`Sin escala de objetos`, docs/divergencias.md) no toca a los personajes ni a
 /// sus acoples: en todos los niveles del disco, los modelos de los soldados y los perros (`EntityDefEnemy`), los de
 /// sus armas y cabezas (`Enemy_InitAttachments` copia la escala del soldado, `att->scale`) y los de lo que sueltan
-/// (`g_AttachmentDefs`) tienen escala 1 en su `ObjDef`; en los vectores de `Attachment_Place` y de
-/// `Attachment_Fall` del nativo, `obj->scale` y `att->scale` son siempre 1. No compara con el nativo: cuenta el
-/// alcance de la divergencia (lo que cambie `QRY_SCALE` queda en ella).
+/// (`g_AttachmentDefs`) tienen escala 1 en su `ObjDef`. Mira solo los modelos del disco, no los vectores: no compara
+/// con el nativo, cuenta el alcance de la divergencia (lo que cambie `QRY_SCALE` queda en ella).
 #[test]
 fn escala_de_los_personajes() {
     if std::env::var_os("OPENPATTERSON_DISC").is_none()
@@ -1049,12 +1086,12 @@ fn enemy_on_damage_como(nombre: &str) {
                 [k("kind"), k("radius"), k("damage")]
             })
             .collect();
+        if let Some(a) = acoples(l, "obj", false) {
+            c.acoples = a;
+        }
         let g = herida(l, hit as usize, part).ok_or("sin causante")?;
         if jugador {
             return golpe_del_jugador(&niv, q, anim, c, l, hit as usize, part as usize);
-        }
-        if let Some(a) = acoples(l, "obj", false) {
-            c.acoples = a;
         }
         if hit == 0
             && q.clase == sim::escenario::ClaseActor::Soldado
@@ -1206,10 +1243,10 @@ fn golpe_del_jugador(
     Ok(d)
 }
 
-/// El azar que gastó la llamada y, si los vectores traen el `ctl` (`--vectores-ctl`), cómo quedan los acoples (del
-/// que salta, sin su velocidad: sale hacia el jugador, que no está en los vectores; `Attachment_Launch` tiene su
-/// prueba). El azar del tono de los sonidos que salen con voz (`Sound_StartVoice`, sound.c:269) lo pone la
-/// aplicación: divergencia declarada «El azar del tono y del volumen es cosmético»; esas llamadas van aparte.
+/// El azar que gastó la llamada ([`azar_sin_tono`]) y, si los vectores traen el `ctl` (`--vectores-ctl`), cómo
+/// quedan los acoples. Del que salta no se compara su velocidad: sale hacia el jugador, que no está en estos
+/// vectores (`Attachment_Launch` tiene su prueba). La prueba le pone la del nativo y, como `Attachment_Fall` ya la
+/// sumó a su posición en el mismo paso, también cambia en la posición la del port por la del nativo.
 fn azar_y_acoples(
     d: &mut Vec<String>,
     l: &Llamada,
@@ -1220,18 +1257,7 @@ fn azar_y_acoples(
 ) -> Result<(), &'static str> {
     let despues = semilla(l).map_or(1, |s| s.1);
     let con_tono = sonidos.iter().filter(|s| s.tono_azar != 0).count();
-    let mut tras = rand.clone();
-    let mut azar = Vec::new();
-    for _ in 0..=con_tono {
-        azar.push(tras.estado());
-        tras.rand();
-    }
-    if azar[0] != despues && azar.contains(&despues) {
-        return Err(
-            "con el azar del tono del casco o del culatazo (divergencia declarada: lo pone la aplicación)",
-        );
-    }
-    dif(d, "azar", rand.estado(), despues);
+    azar_sin_tono(d, rand, despues, con_tono);
     if let Some(nat) = acoples(l, "obj", true).filter(|_| !port.is_empty()) {
         for (i, (p, n)) in port.iter().zip(&nat).enumerate() {
             let mut p = *p;
@@ -1240,6 +1266,9 @@ fn azar_y_acoples(
                 .is_some_and(|a| a.flags & sim::acople::att::CAYENDO == 0)
                 && p.flags & sim::acople::att::CAYENDO != 0;
             if salta {
+                for k in 0..3 {
+                    p.pos[k] = p.pos[k].wrapping_sub(p.vel[k]).wrapping_add(n.vel[k]);
+                }
                 p.vel = n.vel;
             }
             let mut d1 = Vec::new();
@@ -1419,19 +1448,6 @@ fn enemy_fire() {
             .iter()
             .filter(|s| s.tono_azar != 0)
             .count();
-        // El azar del tono de cada sonido que sale con voz (`Sound_StartVoice`, sound.c:269: `rand() % k`) lo pone
-        // la aplicación con su generador: divergencia declarada «El azar del tono y del volumen es cosmético».
-        let mut tras = rand.clone();
-        let mut azar = Vec::new();
-        for _ in 0..=con_tono {
-            azar.push(tras.estado());
-            tras.rand();
-        }
-        if azar[0] != semilla_despues && azar.contains(&semilla_despues) {
-            return Err(
-                "con el azar del tono del arma (divergencia declarada: lo pone la aplicación)",
-            );
-        }
         let mut d = Vec::new();
         dif(&mut d, "fuego", Some(c.fuego), fuego(l, "obj", true));
         dif(
@@ -1440,7 +1456,7 @@ fn enemy_fire() {
             Some(i64::from(a.peticion)),
             campo(l, "obj.request", true),
         );
-        dif(&mut d, "azar", rand.estado(), semilla_despues);
+        azar_sin_tono(&mut d, &rand, semilla_despues, con_tono);
         let flash = (
             campo(l, "obj.ctl.flash.frames", false),
             campo(l, "obj.ctl.flash.frames", true),
@@ -1471,10 +1487,39 @@ fn acoples(l: &Llamada, o: &str, despues: bool) -> Option<Vec<sim::acople::Acopl
         .collect()
 }
 
+/// Las granadas que crea una llamada del nativo (los objetos nuevos con `onDamage = &Grenade_OnDamage` en sus
+/// `mem`): su rumbo (`rot.y`), su rapidez en planta (`speed`) y su velocidad vertical (`vel.y`), en 16.16.
+fn granadas_del_nativo(l: &Llamada) -> Vec<[i32; 3]> {
+    let despues = |k: String| {
+        l.mem
+            .iter()
+            .find(|m| m.nombre == k)
+            .and_then(|m| m.despues.numero())
+            .unwrap_or(0) as i32
+    };
+    l.mem
+        .iter()
+        .filter(|m| matches!(&m.despues, Valor::Funcion(f) if f == "Grenade_OnDamage"))
+        .filter_map(|m| m.nombre.strip_suffix(".onDamage"))
+        .map(|o| {
+            [
+                despues(format!("{o}.rot.y")),
+                despues(format!("{o}.speed")),
+                despues(format!("{o}.vel.y")),
+            ]
+        })
+        .collect()
+}
+
 /// `Enemy_SetAttachments` es `EntornoDelPersonaje::ordenar_acoples`: la orden (`cmd`) a los acoples que eligen sus
 /// bits bajos (articulación, ocultar, mostrar, soltar la granada, lanzarla o soltarlos), con lo que queda de cada uno
-/// y el azar que gasta. Los vectores no traen al jugador (`g_pPlayerObj`): de lo que sale lanzado no se compara la
-/// velocidad (`Attachment_Launch` tiene su prueba) ni a dónde va la granada; sí que salga una.
+/// y el azar que gasta.
+/// - Con el jugador en los vectores (`--vectores-jugador`, `*g_pPlayerObj.campo`), lo que suelta sale hacia él con
+///   su velocidad, y de cada granada se compara su velocidad con la que dan el rumbo y la rapidez de la del nativo
+///   (`Grenade_Create` deja la rapidez en planta en `speed` y el rumbo en `rot.y`; con `ATTC_THROW_FWD`, el del
+///   vector al jugador hecho unitario).
+/// - Sin él, de lo que suelta no se compara la velocidad (`Attachment_Launch` tiene su prueba), y de las granadas
+///   solo que salga una.
 #[test]
 fn enemy_set_attachments() {
     por_llamada("Enemy_SetAttachments", |corrida, l| {
@@ -1487,22 +1532,49 @@ fn enemy_set_attachments() {
         let q = quien(l, "obj").ok_or("sin modelo")?;
         let (semilla_antes, semilla_despues) = semilla(l).unwrap_or((1, 1));
         let mut rand = sim::rand::Rand::new(semilla_antes);
-        let vista = sim::enemigo::Vista::default();
+        let mut vista = sim::enemigo::Vista::default();
+        let jugador = otro_jugador(l, "g_pPlayerObj").map(|mut j| {
+            j.alto = campo(l, "g_pPlayerObj.height", false).unwrap_or(0) as i32;
+            j
+        });
+        let con_jugador = jugador.is_some();
+        vista.otros.extend(jugador);
+        let blanco = con_jugador.then_some(0);
         let mut sal = sim::enemigo::Salida::default();
         let antes = c.acoples.clone();
         let mut e =
-            sim::enemigo::EntornoDelPersonaje::new(&niv.esc, q, &mut c, &vista, None, &mut sal)
+            sim::enemigo::EntornoDelPersonaje::new(&niv.esc, q, &mut c, &vista, blanco, &mut sal)
                 .ok_or("modelo que el port no tiene")?;
         e.ordenar_acoples(cmd, joint, None, None, &mut rand);
         let granadas = e.salida().proyectiles.len();
         let mut d = Vec::new();
+        if con_jugador {
+            let nat_g = granadas_del_nativo(l);
+            for (k, (p, n)) in e.salida().proyectiles.iter().zip(&nat_g).enumerate() {
+                let mut v =
+                    sim::proyectil::velocidad(sim::proyectil::direccion(n[0] >> 16, 0), n[1] >> 16);
+                v.y = Fx(n[2]);
+                dif(
+                    &mut d,
+                    &format!(
+                        "granada {k}: velocidad (del rumbo {} y la rapidez {})",
+                        n[0] >> 16,
+                        n[1] >> 16
+                    ),
+                    p.vel,
+                    v,
+                );
+            }
+            dif(&mut d, "granadas del nativo", granadas, nat_g.len());
+        }
         for (i, (p, n)) in c.acoples.iter().zip(&nat).enumerate() {
             let mut d1 = Vec::new();
             let mut p = *p;
-            if p.flags & sim::acople::att::CAYENDO != 0
+            if !con_jugador
+                && p.flags & sim::acople::att::CAYENDO != 0
                 && antes[i].flags & sim::acople::att::CAYENDO == 0
             {
-                // Lanzado hacia el jugador, que no está en los vectores.
+                // Lanzado hacia el jugador, que no está en estos vectores.
                 p.vel = n.vel;
             }
             dif_acople(&mut d1, &p, n);
@@ -1553,25 +1625,12 @@ fn enemy_update_attachments() {
             sim::enemigo::EntornoDelPersonaje::new(&niv.esc, q, &mut c, &vista, None, &mut sal)
                 .ok_or("modelo que el port no tiene")?;
         e.paso_acoples(&a, &mut rand);
-        // El azar del tono del sonido al botar (`Sound_StartVoice`, sound.c:269) lo pone la aplicación: divergencia
-        // declarada «El azar del tono y del volumen es cosmético».
         let con_tono = e
             .salida()
             .sonidos
             .iter()
             .filter(|s| s.tono_azar != 0)
             .count();
-        let mut tras = rand.clone();
-        let mut azar = Vec::new();
-        for _ in 0..=con_tono {
-            azar.push(tras.estado());
-            tras.rand();
-        }
-        if azar[0] != semilla_despues && azar.contains(&semilla_despues) {
-            return Err(
-                "con el azar del tono del bote (divergencia declarada: lo pone la aplicación)",
-            );
-        }
         let mut d = Vec::new();
         for (i, (p, n)) in c.acoples.iter().zip(&nat).enumerate() {
             let mut d1 = Vec::new();
@@ -1579,7 +1638,7 @@ fn enemy_update_attachments() {
             dif(&mut d1, "modelo", p.modelo, n.modelo);
             d.extend(d1.into_iter().map(|x| format!("acople {i}: {x}")));
         }
-        dif(&mut d, "azar", rand.estado(), semilla_despues);
+        azar_sin_tono(&mut d, &rand, semilla_despues, con_tono);
         Ok(d)
     });
 }
