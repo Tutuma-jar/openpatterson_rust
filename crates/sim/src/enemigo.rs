@@ -885,6 +885,38 @@ pub fn puede_ver(
     desde_el_ojo(esc, &ojo(c, f), c.ia.fov, blanco, alto, agachado, alcance)
 }
 
+/// `Enemy_AlertOthers`: los compañeros a los que apunta la voz de alerta de `yo`, hasta 5 soldados o perros con el
+/// bit 9 de sus variables, en el orden de `g_pObjectList`. Los personajes entran en la lista detrás de la cámara
+/// (`ObjList_InsertAfterCamera`), así que van del más nuevo al más viejo; en `otros` (la [`Vista`]) van al revés, en
+/// el orden en que se crearon, y por eso se recorren desde el final.
+pub fn cola_de_alerta(yo: Handle, otros: &[Otro]) -> Vec<Handle> {
+    otros
+        .iter()
+        .rev()
+        .filter(|o| {
+            (o.tipo == tipo::SOLDADO || o.tipo == tipo::PERRO)
+                && o.h != yo
+                && o.bits & (1 << 9) != 0
+        })
+        .take(5)
+        .map(|o| o.h)
+        .collect()
+}
+
+/// `Enemy_AlertStep`: el compañero `b` (con su foto, para el ojo) oye la voz si ve al que la da, `a`
+/// (`Ai_CanSee(b, a, 0, a->ai->sightRange, 1, 0)`): a la altura de su cabeza, la mitad si `a` va agachado
+/// (`OBJ2_CROUCHED` en sus `flags2`, `a_flags2`).
+pub fn oye_la_voz(
+    esc: &Escenario,
+    b: &Cuerpo,
+    f: Option<&Foto>,
+    a: &Cuerpo,
+    a_flags2: u32,
+) -> bool {
+    let agachado = a_flags2 & obj2::AGACHADO != 0;
+    puede_ver(esc, b, f, a.pos, a.alto, agachado, a.ia.alcance_vista)
+}
+
 /// Lo de [`puede_ver`] desde un ojo dado (`fov`, la mitad del campo de visión). Pública para las pruebas del
 /// oráculo.
 pub fn desde_el_ojo(
@@ -3740,6 +3772,27 @@ mod pruebas {
     /// `Enemy_OnTouch` decide el lado con el eje z de `obj->m` (enemy_attach.c:752): con la matriz sin giro, la caja
     /// a su derecha (+x) queda del lado positivo y se pone a +0x400 de la normal; con el giro de la entidad quedaría
     /// del otro lado.
+    /// `Ai_CanSee` mira al que da la voz a la altura de su cabeza, la mitad si va agachado (anim_cmd.c:899-901):
+    /// con el alcance de la distancia a su cabeza de pie, solo lo ve agachado.
+    #[test]
+    fn la_voz_de_uno_agachado_se_oye_a_su_altura() {
+        let esc = Escenario::default();
+        let mut b = Cuerpo::default();
+        b.ia.fov = 0x400;
+        let mut a = Cuerpo {
+            pos: Vec3Fx::new(Fx(0), Fx(0), Fx(1000 << 16)),
+            alto: 800 << 16,
+            ..Default::default()
+        };
+        // Sin foto, el ojo va 160 por encima de los pies (`ojo`).
+        let lejos = aprox([0, -800 + 160, 1000]);
+        let cerca = aprox([0, -400 + 160, 1000]);
+        assert!(cerca < lejos);
+        a.ia.alcance_vista = lejos;
+        assert!(!oye_la_voz(&esc, &b, None, &a, 0));
+        assert!(oye_la_voz(&esc, &b, None, &a, obj2::AGACHADO));
+    }
+
     #[test]
     fn el_lado_de_la_caja_va_con_la_matriz() {
         let c = recien_colocado();

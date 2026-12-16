@@ -81,13 +81,28 @@ pub struct Mundo {
     pub estrellas: Vec<[i16; 3]>,
 }
 
-/// La voz de alerta (`g_AlertQueue`): quién la da, los compañeros que aún pueden oírla (el último
-/// primero) y dónde.
+/// La voz de alerta (`g_AlertQueue`): quién la da, los compañeros que aún pueden oírla (en el orden de
+/// `others`, del más nuevo al más viejo; se atiende el último) y dónde.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Alerta {
     pub quien: Option<Handle>,
     pub otros: Vec<Handle>,
     pub pos: [i32; 3],
+}
+
+/// `Enemy_AlertOthers`: mientras le dan (`ST_HIT_FRONT` o `ST_HIT_BACK`), el personaje `yo` rehace la voz de alerta
+/// con su posición y los compañeros que pueden oírla ([`enemigo::cola_de_alerta`]); si no, no la toca (`None`).
+pub fn voz_de_alerta(
+    yo: Handle,
+    estado: u32,
+    pos: Vec3Fx,
+    otros: &[enemigo::Otro],
+) -> Option<Alerta> {
+    (estado & (enemigo::st::GOLPE_DELANTE | enemigo::st::GOLPE_DETRAS) != 0).then(|| Alerta {
+        quien: Some(yo),
+        otros: enemigo::cola_de_alerta(yo, otros),
+        pos: enemigo::aprox_pos(pos),
+    })
 }
 
 impl Mundo {
@@ -1104,24 +1119,8 @@ impl Mundo {
             // `Enemy_AlertOthers`: mientras le dan, rehace la voz con su posición y hasta 5 compañeros
             // que pueden oírla.
             let en = &self.enemigos[k];
-            if en.anim.estado & (enemigo::st::GOLPE_DELANTE | enemigo::st::GOLPE_DETRAS) != 0 {
-                let yo = en.entidad;
-                let otros = vista
-                    .otros
-                    .iter()
-                    .filter(|o| {
-                        (o.tipo == enemigo::tipo::SOLDADO || o.tipo == enemigo::tipo::PERRO)
-                            && o.h != yo
-                            && o.bits & (1 << 9) != 0
-                    })
-                    .take(5)
-                    .map(|o| o.h)
-                    .collect();
-                self.alerta = Alerta {
-                    quien: Some(yo),
-                    otros,
-                    pos: enemigo::aprox_pos(en.c.pos),
-                };
+            if let Some(a) = voz_de_alerta(en.entidad, en.anim.estado, en.c.pos, &vista.otros) {
+                self.alerta = a;
                 vista.alerta = self.alerta.pos;
             }
             let mut sal = Salida {
@@ -1247,7 +1246,7 @@ impl Mundo {
         let Some(a) = self.enemigos.iter().find(|e| e.entidad == quien) else {
             return;
         };
-        let (pos, alto, alcance) = (a.c.pos, a.c.alto, a.c.ia.alcance_vista);
+        let (a, a_flags2) = (a.c.clone(), a.anim.flags2);
         let Some(en) = self.enemigos.iter_mut().find(|e| e.entidad == b) else {
             return;
         };
@@ -1255,7 +1254,7 @@ impl Mundo {
             .actor(en.modelo)
             .and_then(|ac| enemigo::foto_de(ac, &en.anim))
             .copied();
-        if enemigo::puede_ver(esc, &en.c, f.as_ref(), pos, alto, false, alcance) {
+        if enemigo::oye_la_voz(esc, &en.c, f.as_ref(), &a, a_flags2) {
             en.anim.peticion |= enemigo::req::ALERTADO;
         }
     }
