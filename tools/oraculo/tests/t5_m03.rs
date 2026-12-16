@@ -1494,7 +1494,7 @@ fn enemy_set_attachments() {
         let mut e =
             sim::enemigo::EntornoDelPersonaje::new(&niv.esc, q, &mut c, &vista, None, &mut sal)
                 .ok_or("modelo que el port no tiene")?;
-        e.ordenar_acoples(cmd, joint, None, &mut rand);
+        e.ordenar_acoples(cmd, joint, None, None, &mut rand);
         let granadas = e.salida().proyectiles.len();
         let mut d = Vec::new();
         for (i, (p, n)) in c.acoples.iter().zip(&nat).enumerate() {

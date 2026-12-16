@@ -367,11 +367,10 @@ fn rumbo_junto_a(c: &Cuerpo, caja: [i16; 3], normal: [i16; 3]) -> i32 {
 fn centro_pieza(
     esc: &Escenario,
     modelo: u32,
-    anim: &Animador,
+    pose: &crate::anim::Pose,
     c: &Cuerpo,
     k: i32,
 ) -> Option<[i32; 3]> {
-    let pose = anim.pose;
     let centro = *esc
         .golpe(modelo)?
         .centros
@@ -1114,8 +1113,15 @@ impl<'a> EntornoDelPersonaje<'a> {
     }
 
     /// `Enemy_SetAttachments` con la orden `orden` y su argumento.
-    pub fn ordenar_acoples(&mut self, orden: i32, arg: i32, f: Option<&Foto>, rand: &mut Rand) {
-        self.0.ordenar_acoples(orden, arg, f, rand);
+    pub fn ordenar_acoples(
+        &mut self,
+        orden: i32,
+        arg: i32,
+        f: Option<&Foto>,
+        pose: Option<&crate::anim::Pose>,
+        rand: &mut Rand,
+    ) {
+        self.0.ordenar_acoples(orden, arg, f, pose, rand);
     }
 
     /// Lo que deja para los demás.
@@ -1353,7 +1359,8 @@ impl Enemigo {
             let orden = anim.var(evar::ACOPLE, &cx);
             if orden != 0 {
                 let arg = anim.var(evar::ACOPLE_ARG, &cx);
-                cx.ordenar_acoples(orden, arg, f, rand);
+                let pose = anim.pose;
+                cx.ordenar_acoples(orden, arg, f, Some(&pose), rand);
             }
         }
         anim.disparadores(&actor.anim, &mut cx, rand);
@@ -1377,8 +1384,8 @@ impl Enemigo {
         };
         if matches!(anim.var(var_efecto, &cx), 1 | 2 | 4 | 8) {
             let pieza = anim.var(evar::PIEZA, &cx);
-            let pos =
-                centro_pieza(esc, *modelo, anim, cx.c, pieza).unwrap_or_else(|| unidades(cx.c.pos));
+            let pos = centro_pieza(esc, *modelo, &anim.pose, cx.c, pieza)
+                .unwrap_or_else(|| unidades(cx.c.pos));
             cx.c.nube(pos);
             anim.poner_var_en(var_efecto, 0, &mut cx);
         }
@@ -2862,8 +2869,16 @@ impl Ctx<'_> {
         ));
     }
 
-    /// `Enemy_SetAttachments`: la orden `orden` a los acoples que eligen sus bits bajos.
-    fn ordenar_acoples(&mut self, orden: i32, arg: i32, f: Option<&Foto>, rand: &mut Rand) {
+    /// `Enemy_SetAttachments`: la orden `orden` a los acoples que eligen sus bits bajos. `pose` es la del personaje,
+    /// para la pieza de golpe de la que sale un acople sin articulación.
+    fn ordenar_acoples(
+        &mut self,
+        orden: i32,
+        arg: i32,
+        f: Option<&Foto>,
+        pose: Option<&crate::anim::Pose>,
+        rand: &mut Rand,
+    ) {
         let objetivo = self.jugador().map(|o| (o.pos, o.alto));
         let frente = frente(self.vista, self.blanco);
         for i in 0..self.c.acoples.len() {
@@ -2912,11 +2927,14 @@ impl Ctx<'_> {
             } else if x.flags & att::USADO == 0 {
                 // La suelta: pasa al mundo con el giro de su matriz, cambia de modelo si toca y sale.
                 let d = self.esc.sueltas.get(i).copied().unwrap_or_default();
+                let pieza = pose.and_then(|p| centro_pieza(self.esc, self.modelo, p, self.c, arg));
                 let y = &mut self.c.acoples[i];
                 if y.junta == 0 {
-                    // Sale de la pieza de golpe `arg` del objeto: aquí, de sus pies.
-                    let p = self.c.pos;
-                    y.pos = [p.x.0, p.y.0, p.z.0];
+                    // Sale del centro de la pieza de golpe `arg` del objeto (`inl_ObjPart(obj, joint)->pos`,
+                    // enemy_attach.c:706-709), con el mismo cálculo que el efecto del impacto; sin pose ni
+                    // piezas, de sus pies.
+                    let p = pieza.unwrap_or_else(|| unidades(self.c.pos));
+                    y.pos = p.map(|v| v << 16);
                 } else {
                     y.rot = y.angulos_de_la_matriz();
                     y.junta = 0;
