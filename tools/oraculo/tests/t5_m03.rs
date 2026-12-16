@@ -518,12 +518,14 @@ fn health_pickup_init() {
     por_llamada("HealthPickup_Init", |_, l| {
         let k = campo(l, "pickup.kind", false).ok_or("sin clase")?;
         let nat = campo(l, "pickup.amount", true);
+        // Sin salud para la clase, el C no toca la cantidad: queda la de antes.
         let port = u8::try_from(k)
             .ok()
             .and_then(sim::recogible::salud_de_la_clase)
-            .ok_or("clase sin salud")?;
+            .map(i64::from)
+            .or(campo(l, "pickup.amount", false));
         let mut d = Vec::new();
-        dif(&mut d, "amount", Some(i64::from(port)), nat);
+        dif(&mut d, "amount", port, nat);
         Ok(d)
     });
 }
@@ -1018,40 +1020,80 @@ fn ai_set_scene_point() {
 // ---------------------------------------------------------------------------------------------------------
 // El daño (`Enemy_OnDamage`, `Dog_OnDamage` con `Obj_DefaultOnDamage`).
 
-/// Lo que `Enemigo::danar` recibe del golpe de `other` en la pieza `hit` (`Herida`), como lo arma
-/// `Mundo::danar_enemigo`: sin pieza (`part < 0`, un disparo), el daño del causante y de dónde vino (`prevPos`); con
-/// pieza, el de su pieza si golpea, su sitio y la altura del causante.
-fn herida(l: &Llamada, hit: usize, part: i64) -> Option<sim::enemigo::Herida> {
-    let tipo = campo(l, "other.type", false)? as i32;
-    let flags = campo(l, "other.flags", false)? as u32;
-    let proyectil = (0x13F0..0x13FA).contains(&tipo);
-    let de_actor = tipo == campo(l, "obj.type", false)? as i32 || (proyectil && flags & 4 != 0);
+/// La herida que hace el causante de la llamada (`other`), armada por el juego (`proyectil::herida_de_proyectil`,
+/// `proyectil::herida_de_explosion`, las de `Mundo::danar_enemigo`) con lo que el nativo tiene de él: el daño, el
+/// tipo del causante, de dónde viene, si solo quita salud (`de_actor`) y si golpea con una pieza los decide el juego.
+/// Los vectores traen dos clases de causante (fuera del jugador, que va por [`golpe_del_jugador`]): una bala
+/// (`TYPE_BULLET`, sin pieza) y una explosión (`TYPE_EXPLOSION`, con su pieza de daño). Del proyectil, la prueba solo
+/// traduce lo que el nativo tiene: el tirador (un jugador si no lleva `OBJ_ACTOR`) y un arma del jugador que da su
+/// tipo (el `shotWeapon` no está en los vectores); el tipo que sale lo compara [`enemy_on_damage_como`].
+fn herida(l: &Llamada, hit: usize, part: i64) -> Result<sim::enemigo::Herida, &'static str> {
+    use sim::proyectil::{Clase, Explosion, Tirador, herida_de_explosion, herida_de_proyectil};
+    let tipo = campo(l, "other.type", false).ok_or("sin causante")? as i32;
     let h = |k: &str| campo(l, &format!("obj.parts[{hit}].pos.{k}"), false).map(|v| v as i32);
-    let centro = [h("vx")?, h("vy")?, h("vz")?];
-    let (dano, desde, con_pieza) = if part < 0 {
-        let d = sim::enemigo::dano_del_causante(campo(l, "other.damage", false)? as i32, None);
-        (d, pos(l, "other.prevPos", false)?, None)
-    } else {
+    let centro = [
+        h("vx").ok_or("sin pieza golpeada")?,
+        h("vy").ok_or("sin pieza golpeada")?,
+        h("vz").ok_or("sin pieza golpeada")?,
+    ];
+    let clase = campo(l, &format!("obj.parts[{hit}].kind"), false).unwrap_or(0) as i32;
+    if tipo == sim::enemigo::tipo::EXPLOSION && part >= 0 {
         let s = |k: &str| campo(l, &format!("other.parts[{part}].{k}"), false).map(|v| v as i32);
-        let d = sim::enemigo::dano_del_causante(0, Some((s("kind")?, s("damage")?)));
-        let p = [
-            s("pos.vx")? as i16,
-            s("pos.vy")? as i16,
-            s("pos.vz")? as i16,
-        ];
-        let y = campo(l, "other.pos.y", false)? as i32;
-        (d, Vec3Fx::de_unidades(p), Some(y))
+        let ex = Explosion {
+            pos: pos(l, "other.pos", false).ok_or("sin causante")?,
+            radio: s("radius").unwrap_or(0),
+            dispersion: 0,
+            dano: s("damage").ok_or("sin pieza del causante")?,
+            fuego: 1,
+            edad: 0,
+            arma: None,
+            contado: false,
+            autor: None,
+        };
+        return Ok(herida_de_explosion(&ex, hit, clase, centro, [0; 2]));
+    }
+    if part >= 0 {
+        return Err("causante con pieza que no es una explosión");
+    }
+    let flags = campo(l, "other.flags", false).ok_or("sin causante")? as u32;
+    let actor = flags & 4 != 0;
+    let (clase_p, arma) = match tipo {
+        t if t == sim::enemigo::tipo::BALA => (Clase::Bala, sim::armas::tipo::PISTOLA),
+        t if t == sim::enemigo::tipo::PERDIGON => (Clase::Perdigon, sim::armas::tipo::ESCOPETA),
+        t if t == sim::enemigo::tipo::BALA_ENEMIGA => (Clase::Bala, sim::armas::tipo::PISTOLA),
+        _ => return Err("causante que no es una bala ni una explosión"),
     };
-    Some(sim::enemigo::Herida {
-        pieza: hit,
-        dano,
-        tipo,
-        desde,
-        centro,
-        frente: [0; 2],
-        de_actor,
-        con_pieza,
-    })
+    let tirador = if actor {
+        Tirador::Enemigo(sim::entidad::Handle {
+            indice: 0,
+            generacion: 0,
+        })
+    } else {
+        Tirador::Jugador(0)
+    };
+    let posicion = pos(l, "other.pos", false).ok_or("sin causante")?;
+    let p = sim::proyectil::Proyectil {
+        clase: clase_p,
+        tirador,
+        arma,
+        pos: posicion,
+        previo: pos(l, "other.prevPos", false).ok_or("sin causante")?,
+        vel: Vec3Fx::default(),
+        vida: 0,
+        dano: campo(l, "other.damage", false).ok_or("sin causante")? as i32,
+        sin_choque: 0,
+        espoleta: 0,
+        gravedad: 0,
+        rodando: false,
+        choco: false,
+        humo: None,
+        salida: None,
+        contado: false,
+        rebota: false,
+        granada: Default::default(),
+        quieto: false,
+    };
+    Ok(herida_de_proyectil(&p, hit, clase, centro, [0; 2]))
 }
 
 /// `Enemy_OnDamage` y `Dog_OnDamage` son `Enemigo::danar`: el golpe de frente, por detrás, por arriba o por abajo
@@ -1088,10 +1130,10 @@ fn enemy_on_damage_como(nombre: &str) {
         if let Some(a) = acoples(l, "obj", false) {
             c.acoples = a;
         }
-        let g = herida(l, hit as usize, part).ok_or("sin causante")?;
         if jugador {
             return golpe_del_jugador(&niv, q, anim, c, l, hit as usize, part as usize);
         }
+        let g = herida(l, hit as usize, part)?;
         if hit == 0
             && q.clase == sim::escenario::ClaseActor::Soldado
             && semilla(l).is_some()
@@ -1115,6 +1157,12 @@ fn enemy_on_damage_como(nombre: &str) {
         let mut sonidos = Vec::new();
         e.danar(&g, &niv.esc, &mut rand, &mut sonidos);
         let mut d = Vec::new();
+        dif(
+            &mut d,
+            "tipo del causante",
+            Some(i64::from(g.tipo)),
+            campo(l, "other.type", false),
+        );
         azar_y_acoples(&mut d, l, &rand, &sonidos, &antes, &e.c.acoples)?;
         let muerto = 0x2000_0000;
         dif(
@@ -1160,11 +1208,9 @@ fn golpe_del_jugador(
     hit: usize,
     part: usize,
 ) -> Result<Vec<String>, &'static str> {
-    use sim::proyectil::{golpe_de_pieza, herida_con_pieza, parte, tras_golpe_de_pieza};
+    use sim::proyectil::{herida_con_pieza, pieza_del_jugador_golpea, tras_pieza_del_jugador};
     let s = |k: &str| campo(l, &format!("other.parts[{part}].{k}"), false).map(|v| v as i32);
     let h = |k: &str| campo(l, &format!("obj.parts[{hit}].pos.{k}"), false).map(|v| v as i32);
-    let clase = s("kind").ok_or("sin pieza del jugador")?;
-    let dano = s("damage").ok_or("sin pieza del jugador")?;
     let pa = [
         s("pos.vx").ok_or("-")?,
         s("pos.vy").ok_or("-")?,
@@ -1194,20 +1240,33 @@ fn golpe_del_jugador(
         c,
     };
     let antes = e.c.vida;
-    let mut kind = clase;
+    // Las piezas del arma del jugador como las tiene el nativo; las que quedan las decide el juego.
+    let pieza = |i: usize, despues: bool| {
+        let k = |f: &str| campo(l, &format!("other.parts[{i}].{f}"), despues).map(|v| v as i32);
+        Some(sim::armas::PiezaArma {
+            clase: k("kind")?,
+            radio: k("radius").unwrap_or(0),
+            dano: k("damage")?,
+            dano_base: k("baseDamage").unwrap_or(0),
+        })
+    };
+    let n = campo(l, "other.numParts", false).ok_or("sin piezas del jugador")? as usize;
+    let mut piezas: Vec<_> = (0..n)
+        .map(|i| pieza(i, false))
+        .collect::<Option<_>>()
+        .ok_or("sin piezas del jugador")?;
+    let s = *piezas.get(part).ok_or("sin pieza del jugador")?;
     let mut rand = sim::rand::Rand::new(semilla(l).map_or(1, |s| s.0));
     let acoples_antes = e.c.acoples.clone();
     let mut sonidos = Vec::new();
-    // Como `Mundo::tocado_por_jugador`, sin el truco del daño (no está en los vectores).
-    if let Some(dano) = golpe_de_pieza(&mut e, clase, dano, false, hit, pa, pb) {
-        kind = parte::GASTADA;
+    // Lo de `Mundo::tocado_por_jugador`, sin el truco del daño (no está en los vectores).
+    if let Some(dano) = pieza_del_jugador_golpea(&mut e, &mut piezas, s, false, hit, pa, pb) {
         if dano != 0 {
             let g = herida_con_pieza(hit, dano, pa, pb, [0; 2]);
             e.danar(&g, &niv.esc, &mut rand, &mut sonidos);
         }
     }
-    if let Some(s) = tras_golpe_de_pieza(&mut e, clase, hit, antes) {
-        kind = parte::NORMAL;
+    if let Some(s) = tras_pieza_del_jugador(&mut e, &mut piezas, s, part, hit, antes) {
         sonidos.push(s);
     }
     let mut d = Vec::new();
@@ -1235,8 +1294,15 @@ fn golpe_del_jugador(
         let port = e.anim.var(k, &sim::anim::Sistema::default());
         dif(&mut d, &format!("vars[{k}]"), Some(i64::from(port)), nat);
     }
-    let nat = campo(l, &format!("other.parts[{part}].kind"), true);
-    dif(&mut d, "pieza del jugador", Some(i64::from(kind)), nat);
+    for (i, p) in piezas.iter().enumerate() {
+        let nat = campo(l, &format!("other.parts[{i}].kind"), true);
+        dif(
+            &mut d,
+            &format!("pieza {i} del jugador"),
+            Some(i64::from(p.clase)),
+            nat,
+        );
+    }
     azar_y_acoples(&mut d, l, &rand, &sonidos, &acoples_antes, &e.c.acoples)?;
     Ok(d)
 }
@@ -1245,6 +1311,103 @@ fn golpe_del_jugador(
 /// quedan los acoples. Del que salta no se compara su velocidad: sale hacia el jugador, que no está en estos
 /// vectores (`Attachment_Launch` tiene su prueba). La prueba le pone la del nativo y, como `Attachment_Fall` ya la
 /// sumó a su posición en el mismo paso, también cambia en la posición la del port por la del nativo.
+/// Una voz que arranca el nativo en la llamada (`Sound_Play`, sound.c:283-333), de las líneas `mem` de
+/// `g_Voices[k]`; `None` en lo que no cambió respecto a lo que tenía la voz.
+struct VozNativa {
+    k: usize,
+    banco: Option<i64>,
+    muestra: Option<i64>,
+    volumen: Option<i64>,
+    tono: Option<i64>,
+    tono_azar: Option<i64>,
+}
+
+/// Las voces que cambian de dueño, de muestra, de banco o de edad en la llamada: las que arranca.
+fn voces_del_nativo(l: &Llamada) -> Vec<VozNativa> {
+    let mut ks: Vec<usize> = l
+        .mem
+        .iter()
+        .filter_map(|m| {
+            let r = m.nombre.strip_prefix("g.g_Voices[")?;
+            let (k, campo) = r.split_once("].")?;
+            ["obj", "snd", "bank", "age"]
+                .contains(&campo)
+                .then(|| k.parse().ok())?
+        })
+        .collect();
+    ks.sort_unstable();
+    ks.dedup();
+    ks.into_iter()
+        .map(|k| {
+            let c = |f: &str| {
+                let n = format!("g.g_Voices[{k}].{f}");
+                l.mem
+                    .iter()
+                    .find(|m| m.nombre == n)
+                    .and_then(|m| m.despues.numero())
+            };
+            VozNativa {
+                k,
+                banco: c("bank"),
+                muestra: c("snd"),
+                volumen: c("baseVolume"),
+                tono: c("pitch"),
+                tono_azar: c("pitchRand"),
+            }
+        })
+        .collect()
+}
+
+/// Cuántos cascos saltan con la velocidad en planta del nativo (la del frente del jugador).
+static CASCO_EN_PLANTA: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Cuántos sonidos del juego no tienen voz en el nativo porque no había ninguna libre.
+static SIN_VOZ_LIBRE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Cuántos campos de las voces del nativo no se pudieron comparar porque no salen en `mem` (la voz ya tenía ese valor).
+static VOZ_SIN_DATO: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Los sonidos del juego frente a las voces que arranca el nativo, por su muestra: banco, volumen (`baseVolume`),
+/// tono y su azar.
+fn sonidos_y_voces(d: &mut Vec<String>, l: &Llamada, sonidos: &[sim::sonido::Sonido]) {
+    let mut voces = voces_del_nativo(l);
+    for s in sonidos {
+        let i = voces
+            .iter()
+            .position(|v| v.muestra.is_none_or(|m| m == i64::from(s.muestra)));
+        let Some(i) = i else {
+            // Sin voz libre (`Sound_FindFreeVoice` da −1, sound.c:292), `Sound_Play` no arranca nada: depende de las
+            // voces que suenan, que el juego no lleva. Solo vale si el nativo no arranca ninguna en la llamada.
+            let sin_voz = voces_del_nativo(l).is_empty()
+                && !l.mem.iter().any(|m| m.nombre == "g.g_KeyOnMask");
+            if sin_voz {
+                SIN_VOZ_LIBRE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                d.push(format!("sonido {} sin voz en el nativo", s.muestra));
+            }
+            continue;
+        };
+        let v = voces.remove(i);
+        let mut campo = |nombre: &str, port: i64, nat: Option<i64>| match nat {
+            Some(n) => dif(d, &format!("voz {} ({nombre})", v.k), port, n),
+            None => {
+                VOZ_SIN_DATO.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        };
+        campo("muestra", i64::from(s.muestra), v.muestra);
+        campo("banco", i64::from(s.banco), v.banco);
+        campo("volumen", i64::from(s.volumen), v.volumen);
+        campo("tono", i64::from(s.tono), v.tono);
+        campo("azar del tono", i64::from(s.tono_azar), v.tono_azar);
+    }
+    for v in voces {
+        d.push(format!(
+            "voz {} del nativo (muestra {:?}) sin sonido en el port",
+            v.k, v.muestra
+        ));
+    }
+}
+
 fn azar_y_acoples(
     d: &mut Vec<String>,
     l: &Llamada,
@@ -1256,6 +1419,7 @@ fn azar_y_acoples(
     let despues = semilla(l).map_or(1, |s| s.1);
     let con_tono = sonidos.iter().filter(|s| s.tono_azar != 0).count();
     azar_sin_tono(d, rand, despues, con_tono);
+    sonidos_y_voces(d, l, sonidos);
     if let Some(nat) = acoples(l, "obj", true).filter(|_| !port.is_empty()) {
         for (i, (p, n)) in port.iter().zip(&nat).enumerate() {
             let mut p = *p;
@@ -1264,10 +1428,14 @@ fn azar_y_acoples(
                 .is_some_and(|a| a.flags & sim::acople::att::CAYENDO == 0)
                 && p.flags & sim::acople::att::CAYENDO != 0;
             if salta {
-                for k in 0..3 {
+                // El casco que salta sale hacia donde mira el jugador (`Attachment_Launch` con `g_pPlayerObj->m`,
+                // enemy_attach.c:287-288), que no está en los vectores: solo en planta (x, z) se toma la del nativo; la
+                // vertical (`velY`), el giro, la vida y lo demás se comparan.
+                CASCO_EN_PLANTA.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                for k in [0, 2] {
                     p.pos[k] = p.pos[k].wrapping_sub(p.vel[k]).wrapping_add(n.vel[k]);
+                    p.vel[k] = n.vel[k];
                 }
-                p.vel = n.vel;
             }
             let mut d1 = Vec::new();
             dif_acople(&mut d1, &p, n);
@@ -1281,11 +1449,25 @@ fn azar_y_acoples(
 #[test]
 fn enemy_on_damage() {
     enemy_on_damage_como("Enemy_OnDamage");
+    eprintln!(
+        "Enemy_OnDamage: {} campos de voz sin dato en mem; {} sonidos sin voz libre en el nativo; {} cascos con la \
+         velocidad en planta del nativo",
+        VOZ_SIN_DATO.swap(0, std::sync::atomic::Ordering::Relaxed),
+        SIN_VOZ_LIBRE.swap(0, std::sync::atomic::Ordering::Relaxed),
+        CASCO_EN_PLANTA.swap(0, std::sync::atomic::Ordering::Relaxed)
+    );
 }
 
 #[test]
 fn dog_on_damage() {
     enemy_on_damage_como("Dog_OnDamage");
+    eprintln!(
+        "Dog_OnDamage: {} campos de voz sin dato en mem; {} sonidos sin voz libre en el nativo; {} cascos con la \
+         velocidad en planta del nativo",
+        VOZ_SIN_DATO.swap(0, std::sync::atomic::Ordering::Relaxed),
+        SIN_VOZ_LIBRE.swap(0, std::sync::atomic::Ordering::Relaxed),
+        CASCO_EN_PLANTA.swap(0, std::sync::atomic::Ordering::Relaxed)
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1425,6 +1607,8 @@ fn enemy_fire() {
         let mut c = cuerpo(l, "obj")?;
         c.ia.dispersion = campo(l, "obj.ai.aimSpread", false).ok_or("sin IA")? as i32;
         c.fuego = antes;
+        // Los acoples del nativo: el cañón del arma sale de los vértices de su modelo (`Weapon_GetBarrelPoints`).
+        c.acoples = acoples(l, "obj", false).ok_or("sin ctl (vectores sin --vectores-ctl)")?;
         let mut j = otro_jugador(l, "tgt").ok_or("sin blanco")?;
         j.alto = campo(l, "tgt.height", false).ok_or("sin blanco")? as i32;
         j.agachado = campo(l, "tgt.ctl.flags", false).ok_or("sin PlayerCtl")? & 2 != 0;
@@ -1468,8 +1652,99 @@ fn enemy_fire() {
             nat || (c.fogonazo && flash.1 == Some(1)),
         );
         dif(&mut d, "tiros", tiros, usize::from(c.fogonazo));
+        // Cada tiro frente a la bala o el cohete que crea el nativo: de dónde sale (`prevPos`), dónde queda tras
+        // `Bullet_PullBack` (`pos`) y su velocidad, que sale del rumbo y el cabeceo con la dispersión
+        // (`rot.y`, `rot.x`, `inl_Jitter`) y la rapidez (`speed`).
+        // Y el sonido de cada disparo frente a la voz que arranca el nativo.
+        sonidos_y_voces(&mut d, l, &sal.sonidos);
+        let nat = tiros_del_nativo(l);
+        dif(&mut d, "tiros del nativo", tiros, nat.len());
+        let mut sin_campo = false;
+        for (k, (p, n)) in sal.proyectiles.iter().zip(&nat).enumerate() {
+            match (n.rot_x, n.rot_y, n.rapidez) {
+                (Some(x), Some(y), Some(r)) => {
+                    let v = sim::proyectil::velocidad(
+                        sim::proyectil::direccion(y >> 16, x >> 16),
+                        r >> 16,
+                    );
+                    dif(
+                        &mut d,
+                        &format!("tiro {k}: velocidad (del rumbo y la rapidez del nativo)"),
+                        p.vel,
+                        v,
+                    );
+                }
+                _ => sin_campo = true,
+            }
+            match n.pos {
+                Some(pos) => dif(&mut d, &format!("tiro {k}: pos"), p.pos, pos),
+                None => sin_campo = true,
+            }
+            match n.previo {
+                Some(previo) => {
+                    let salida = p.salida.map_or(p.previo, |s| s.0);
+                    dif(&mut d, &format!("tiro {k}: boca (prevPos)"), salida, previo);
+                }
+                None => sin_campo = true,
+            }
+        }
+        if sin_campo && d.is_empty() {
+            // Lo que se pudo comparar cuadra; algún campo del tiro del nativo no sale en `mem` porque el hueco
+            // reciclado ya tenía ese valor.
+            return Err(
+                "tiro del nativo con algún campo sin cambiar en mem (hueco reciclado con el mismo valor)",
+            );
+        }
         Ok(d)
     });
+    eprintln!(
+        "Enemy_Fire: {} campos de voz sin dato en mem; {} sonidos sin voz libre en el nativo",
+        VOZ_SIN_DATO.swap(0, std::sync::atomic::Ordering::Relaxed),
+        SIN_VOZ_LIBRE.swap(0, std::sync::atomic::Ordering::Relaxed)
+    );
+}
+
+/// Un tiro que crea el nativo en `Enemy_Fire`, de las líneas `mem` del objeto nuevo; `None` en lo que no sale en
+/// `mem` (no cambió respecto a lo que había en el hueco).
+struct TiroNativo {
+    rot_x: Option<i32>,
+    rot_y: Option<i32>,
+    rapidez: Option<i32>,
+    pos: Option<Vec3Fx>,
+    previo: Option<Vec3Fx>,
+}
+
+/// Los objetos que estrena el nativo en la llamada (su `handle` cambia en `mem`), en su orden.
+fn tiros_del_nativo(l: &Llamada) -> Vec<TiroNativo> {
+    l.mem
+        .iter()
+        .filter_map(|m| m.nombre.strip_suffix(".handle"))
+        .filter(|o| o.starts_with("obj["))
+        .map(|o| {
+            let c = |k: &str| {
+                let n = format!("{o}.{k}");
+                l.mem
+                    .iter()
+                    .find(|m| m.nombre == n)
+                    .and_then(|m| m.despues.numero())
+                    .map(|x| x as i32)
+            };
+            let v = |k: &str| {
+                Some(Vec3Fx::new(
+                    Fx(c(&format!("{k}.x"))?),
+                    Fx(c(&format!("{k}.y"))?),
+                    Fx(c(&format!("{k}.z"))?),
+                ))
+            };
+            TiroNativo {
+                rot_x: c("rot.x"),
+                rot_y: c("rot.y"),
+                rapidez: c("speed"),
+                pos: v("pos"),
+                previo: v("prevPos"),
+            }
+        })
+        .collect()
 }
 
 /// Los acoples del `EnemyCtl` del nativo (`ctl.parts`, `--vectores-ctl`) con su modelo (`render.def.id`).
@@ -1771,11 +2046,22 @@ fn ojo_del_nativo(l: &Llamada, o: &str) -> Option<sim::enemigo::Ojo> {
     })
 }
 
+/// Las llamadas de `Enemy_AlertStep` en que el ojo de la pose dibujada cambia lo que ve el atendido (corrida y números
+/// de llamada): el C mira desde la última pose dibujada (`render.jointPos`, `render.pose`, `RenderObj_JointToWorld`) y
+/// el juego desde la del fotograma, la divergencia declarada «La simulación coloca con la pose sin mezclar». Solo en
+/// estas se mira con el ojo del nativo, y también lo decide el juego (`mundo::atender_alerta_con`).
+const ALERTA_POR_EL_OJO: [(&str, std::ops::RangeInclusive<u32>); 2] =
+    [("5_3", 5..=12), ("9_2", 47..=47)];
+
 /// `Enemy_AlertStep` es `mundo::atender_alerta`, lo que hace `Mundo::paso_alerta` con la cola: saca el último apuntado
 /// (`others[count-1]`) y, si oye la voz (`enemigo::oye_la_voz`, el `Ai_CanSee` de `b` hacia `a` con el alcance de vista
-/// de `a`), le pone `REQ_ALERTED`. Se compara la cola que deja y la petición que pone frente a las del nativo.
+/// de `a`), le pone `REQ_ALERTED`. Se compara la cola que deja y la petición que pone frente a las del nativo. En las
+/// llamadas de [`ALERTA_POR_EL_OJO`], y solo en ellas, la petición sale distinta por el ojo; entonces se vuelve a
+/// atender con el juego desde el ojo del nativo, que tiene que dar la del nativo, y se aparta. Tienen que ser
+/// exactamente esas 9.
 #[test]
 fn enemy_alert_step() {
+    let por_el_ojo = std::cell::Cell::new(0);
     por_llamada("Enemy_AlertStep", |corrida, l| {
         let Some(antes) = cola_del_nativo(l, false) else {
             return Err("sin la cola (vectores sin --vectores-pasos)");
@@ -1812,9 +2098,10 @@ fn enemy_alert_step() {
             .into_iter()
             .flatten()
             .collect();
+        let (alerta_antes, enemigos_antes) = (alerta.clone(), enemigos.clone());
         let atendido = sim::mundo::atender_alerta(&niv.esc, &mut alerta, &mut enemigos);
         dif(&mut d, "apuntados", cola_del_port(&alerta).1, nat.1.clone());
-        let Some((b, oye)) = atendido else {
+        let Some((b, _)) = atendido else {
             // Sin nadie en la cola, o uno de los dos ya no está: no hay `Ai_CanSee` ni petición.
             dif(
                 &mut d,
@@ -1829,24 +2116,13 @@ fn enemy_alert_step() {
         };
         let b_h = campo(l, "b.handle", false).map(handle_nativo);
         dif(&mut d, "atendido", Some(b), b_h);
-        let (Some(ca), Some(eb)) = (
+        let peticion = |enemigos: &[sim::enemigo::Enemigo]| {
             enemigos
                 .iter()
-                .find(|e| Some(e.entidad) == campo(l, "a.handle", false).map(handle_nativo)),
-            enemigos.iter().find(|e| Some(e.entidad) == b_h),
-        ) else {
-            return Ok(d);
+                .find(|e| Some(e.entidad) == b_h)
+                .map(|e| i64::from(e.anim.peticion))
         };
-        let (ca, cb) = (&ca.c, &eb.c);
-        let a_flags2 = campo(l, "a.flags2", false).map_or(0, |x| x as u32);
         let req = campo(l, "b.request", false).ok_or("sin petición")?;
-        let con = |oye: bool| {
-            if oye {
-                req | i64::from(sim::enemigo::req::ALERTADO)
-            } else {
-                req
-            }
-        };
         let nombre = format!(
             "obj[{:08X}].request",
             campo(l, "b.handle", false).unwrap_or(0)
@@ -1857,41 +2133,43 @@ fn enemy_alert_step() {
             .find(|m| m.nombre == nombre)
             .and_then(|m| m.despues.numero())
             .unwrap_or(req);
-        // La petición que el juego le ha puesto.
-        let port = i64::from(eb.anim.peticion);
+        let port = peticion(&enemigos);
+        let del_ojo = ALERTA_POR_EL_OJO
+            .iter()
+            .any(|(c, r)| *c == corrida && r.contains(&l.n));
+        if !del_ojo {
+            dif(&mut d, "petición de b", port, Some(nativo));
+            return Ok(d);
+        }
+        // Una de las 9 del ojo: tiene que salir distinta con el ojo del juego, y como la del nativo con el suyo.
+        if port == Some(nativo) {
+            d.push(format!(
+                "petición de b: port {nativo} como el nativo, en una llamada de ALERTA_POR_EL_OJO"
+            ));
+            return Ok(d);
+        }
+        let ojo = ojo_del_nativo(l, "b").ok_or("sin el ojo del nativo")?;
+        let (mut alerta, mut enemigos) = (alerta_antes, enemigos_antes);
+        sim::mundo::atender_alerta_con(&niv.esc, &mut alerta, &mut enemigos, Some(&ojo));
         dif(
             &mut d,
-            "petición de b (lo que dice el juego)",
-            port,
-            con(oye),
+            "petición de b (con el ojo del nativo)",
+            peticion(&enemigos),
+            Some(nativo),
         );
-        if port != nativo {
-            // El ojo del C sale de la última pose dibujada (`render.jointPos`, `render.pose`) con la matriz del paso
-            // anterior, y el del port de la pose del fotograma en curso: la divergencia declarada «La simulación
-            // coloca con la pose sin mezclar» (prueba `ai_can_see` de T4). Con el ojo del nativo, el resto del port
-            // tiene que dar lo mismo.
-            let ojo = ojo_del_nativo(l, "b").ok_or("sin el ojo del nativo")?;
-            let con_el_ojo = sim::enemigo::desde_el_ojo(
-                &niv.esc,
-                &ojo,
-                cb.ia.fov,
-                ca.pos,
-                ca.alto,
-                a_flags2 & sim::enemigo::obj2::AGACHADO != 0,
-                ca.ia.alcance_vista,
+        if d.is_empty() {
+            por_el_ojo.set(por_el_ojo.get() + 1);
+            return Err(
+                "el ojo de la pose dibujada (divergencia declarada «La simulación coloca con la pose sin mezclar»)",
             );
-            dif(
-                &mut d,
-                "petición de b (con el ojo del nativo)",
-                con(con_el_ojo),
-                nativo,
-            );
-            if d.is_empty() {
-                return Err(
-                    "el ojo de la pose dibujada (divergencia declarada «La simulación coloca con la pose sin mezclar»)",
-                );
-            }
         }
         Ok(d)
     });
+    if !vectores("Enemy_AlertStep").is_empty() {
+        assert_eq!(
+            por_el_ojo.get(),
+            9,
+            "Enemy_AlertStep: se apartan por el ojo otras que las 9 de ALERTA_POR_EL_OJO"
+        );
+    }
 }
