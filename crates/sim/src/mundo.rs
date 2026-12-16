@@ -105,6 +105,29 @@ pub fn voz_de_alerta(
     })
 }
 
+/// Lo que `Enemy_AlertStep` mira de un personaje de la voz de alerta: su cuerpo, la foto de su pose (para el ojo) y
+/// sus `flags2` (si va agachado).
+pub struct Oyente<'a> {
+    pub c: &'a enemigo::Cuerpo,
+    pub foto: Option<&'a crate::escenario::Foto>,
+    pub flags2: u32,
+}
+
+/// `Enemy_AlertStep` (enemy_attach.c:818-841): saca de la cola el último apuntado, `others[count-1]`, y mira si ve al
+/// que da la voz (`Ai_CanSee(b, a, 0, a->ai->sightRange, 1, 0)`, [`enemigo::oye_la_voz`]). `personaje` da lo que
+/// hace falta de cada uno por su handle; si alguno de los dos ya no está (`Handle_IsStale`), no mira nada. Devuelve el
+/// atendido y si lo ve, y entonces el juego le pone `REQ_ALERTED`.
+pub fn atender_alerta<'a>(
+    esc: &Escenario,
+    alerta: &mut Alerta,
+    personaje: impl Fn(Handle) -> Option<Oyente<'a>>,
+) -> Option<(Handle, bool)> {
+    let b = alerta.otros.pop()?;
+    let a = personaje(alerta.quien?)?;
+    let o = personaje(b)?;
+    Some((b, enemigo::oye_la_voz(esc, o.c, o.foto, a.c, a.flags2)))
+}
+
 impl Mundo {
     /// Un mundo vacío con el generador sembrado con `semilla`.
     pub fn new(semilla: u32) -> Self {
@@ -1237,24 +1260,21 @@ impl Mundo {
 
     /// `Enemy_AlertStep`: el último compañero apuntado en la voz de alerta la oye si ve al que la da.
     fn paso_alerta(&mut self, esc: &Escenario) {
-        let Some(b) = self.alerta.otros.pop() else {
-            return;
-        };
-        let Some(quien) = self.alerta.quien else {
-            return;
-        };
-        let Some(a) = self.enemigos.iter().find(|e| e.entidad == quien) else {
-            return;
-        };
-        let (a, a_flags2) = (a.c.clone(), a.anim.flags2);
-        let Some(en) = self.enemigos.iter_mut().find(|e| e.entidad == b) else {
-            return;
-        };
-        let f = esc
-            .actor(en.modelo)
-            .and_then(|ac| enemigo::foto_de(ac, &en.anim))
-            .copied();
-        if enemigo::oye_la_voz(esc, &en.c, f.as_ref(), &a, a_flags2) {
+        let enemigos = &self.enemigos;
+        let atendido = atender_alerta(esc, &mut self.alerta, |h| {
+            let en = enemigos.iter().find(|e| e.entidad == h)?;
+            let foto = esc
+                .actor(en.modelo)
+                .and_then(|ac| enemigo::foto_de(ac, &en.anim));
+            Some(Oyente {
+                c: &en.c,
+                foto,
+                flags2: en.anim.flags2,
+            })
+        });
+        if let Some((b, true)) = atendido
+            && let Some(en) = self.enemigos.iter_mut().find(|e| e.entidad == b)
+        {
             en.anim.peticion |= enemigo::req::ALERTADO;
         }
     }
