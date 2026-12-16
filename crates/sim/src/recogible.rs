@@ -53,6 +53,12 @@ pub struct ClaseRecogible {
 
 /// La salud de la cantimplora, el botiquín y el botiquín grande.
 pub const SALUD: [i32; 3] = [0xD_0000, 0x20_0000, 0x40_0000];
+
+/// `HealthPickup_Init` (pickup.c:79-93): la salud del recogible de la clase `clase` (0 cantimplora, 1 botiquín, 2
+/// botiquín grande). Con otra clase, el C no toca la cantidad (`None`); el lector del disco solo da esas tres.
+pub fn salud_de_la_clase(clase: u8) -> Option<i32> {
+    SALUD.get(usize::from(clase)).copied()
+}
 /// A menos de esto del suelo, el recogible se posa en él (`Pickup_Create`).
 const POSARSE: i32 = 55;
 /// Pasos que se ve el aviso de lo cogido (`Text_AddFading(…, 0x28, …)`, en los que su color sube 11

@@ -320,9 +320,10 @@ pub fn recogibles(nivel: &Nivel) -> Vec<ClaseRecogible> {
                 tipo: k.kind,
                 modelo: def.map(|d| d.id),
                 efecto: match k.effect {
-                    PickupEffect::Health(i) => {
-                        Efecto::Salud(sim::recogible::SALUD[usize::from(i).min(2)])
-                    }
+                    // `pickup_kind` solo da `Health` a las clases 0, 1 y 2.
+                    PickupEffect::Health(i) => Efecto::Salud(
+                        sim::recogible::salud_de_la_clase(i).unwrap_or(sim::recogible::SALUD[2]),
+                    ),
                     PickupEffect::Ammo(t) => Efecto::Municion(t),
                     PickupEffect::Message => Efecto::Mensaje,
                 },
