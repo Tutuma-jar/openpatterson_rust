@@ -1771,9 +1771,9 @@ fn ojo_del_nativo(l: &Llamada, o: &str) -> Option<sim::enemigo::Ojo> {
     })
 }
 
-/// `Enemy_AlertStep` es lo que hace `Mundo::paso_alerta` con la cola: saca el último apuntado (`others[count-1]`) y,
-/// si oye la voz (`enemigo::oye_la_voz`, el `Ai_CanSee` de `b` hacia `a` con el alcance de vista de `a`), le pone
-/// `REQ_ALERTED`.
+/// `Enemy_AlertStep` es `mundo::atender_alerta`, lo que hace `Mundo::paso_alerta` con la cola: saca el último apuntado
+/// (`others[count-1]`) y, si oye la voz (`enemigo::oye_la_voz`, el `Ai_CanSee` de `b` hacia `a` con el alcance de vista
+/// de `a`), le pone `REQ_ALERTED`. Se compara la cola que deja y la petición que pone frente a las del nativo.
 #[test]
 fn enemy_alert_step() {
     por_llamada("Enemy_AlertStep", |corrida, l| {
@@ -1788,46 +1788,31 @@ fn enemy_alert_step() {
         };
         let mut d = Vec::new();
         // Los dos personajes de la llamada como los tiene el nativo: el que da la voz (`a`) y el último apuntado
-        // (`b`), si no se han ido. A quién atiende lo decide el juego (`mundo::atender_alerta`, el de
-        // `Mundo::paso_alerta`): de cualquier otro, la prueba no tiene nada que darle.
+        // (`b`), si no se han ido. A quién atiende y la petición que le pone los decide el juego
+        // (`mundo::atender_alerta`, el de `Mundo::paso_alerta`): de cualquier otro, la prueba no tiene nada que darle.
         let niv = nivel(corrida);
-        let a_h = campo(l, "a.handle", false).map(handle_nativo);
-        let b_h = campo(l, "b.handle", false).map(handle_nativo);
-        let a_flags2 = campo(l, "a.flags2", false).map_or(0, |x| x as u32);
-        let ca = match a_h {
-            Some(_) => Some(cuerpo_que_ve(l, "a")?),
-            None => None,
+        let personaje = |o: &str| -> Result<Option<sim::enemigo::Enemigo>, &'static str> {
+            let Some(h) = campo(l, &format!("{o}.handle"), false) else {
+                return Ok(None);
+            };
+            let q = quien(l, o).ok_or("sin modelo")?;
+            let mut anim = animador(&niv.esc, &q, l, o).ok_or("modelo que el port no tiene")?;
+            anim.peticion = campo(l, &format!("{o}.request"), false).ok_or("sin petición")? as u32;
+            Ok(Some(sim::enemigo::Enemigo {
+                entidad: handle_nativo(h),
+                def: 0,
+                modelo: q.modelo,
+                clase: q.clase,
+                instancia: q.instancia,
+                anim,
+                c: cuerpo_que_ve(l, o)?,
+            }))
         };
-        let pb = match b_h {
-            Some(_) => {
-                let q = quien(l, "b").ok_or("sin modelo")?;
-                let anim = animador(&niv.esc, &q, l, "b").ok_or("modelo que el port no tiene")?;
-                let actor = niv
-                    .esc
-                    .actor(q.modelo)
-                    .ok_or("modelo que el port no tiene")?;
-                let f2 = campo(l, "b.flags2", false).ok_or("sin flags2")? as u32;
-                Some((cuerpo_que_ve(l, "b")?, anim, actor, f2))
-            }
-            None => None,
-        };
-        let atendido = sim::mundo::atender_alerta(&niv.esc, &mut alerta, |h| {
-            if Some(h) == a_h {
-                return ca.as_ref().map(|c| sim::mundo::Oyente {
-                    c,
-                    foto: None,
-                    flags2: a_flags2,
-                });
-            }
-            if Some(h) == b_h {
-                return pb.as_ref().map(|(c, anim, actor, f2)| sim::mundo::Oyente {
-                    c,
-                    foto: sim::enemigo::foto_de(actor, anim),
-                    flags2: *f2,
-                });
-            }
-            None
-        });
+        let mut enemigos: Vec<_> = [personaje("a")?, personaje("b")?]
+            .into_iter()
+            .flatten()
+            .collect();
+        let atendido = sim::mundo::atender_alerta(&niv.esc, &mut alerta, &mut enemigos);
         dif(&mut d, "apuntados", cola_del_port(&alerta).1, nat.1.clone());
         let Some((b, oye)) = atendido else {
             // Sin nadie en la cola, o uno de los dos ya no está: no hay `Ai_CanSee` ni petición.
@@ -1842,10 +1827,18 @@ fn enemy_alert_step() {
             );
             return Ok(d);
         };
+        let b_h = campo(l, "b.handle", false).map(handle_nativo);
         dif(&mut d, "atendido", Some(b), b_h);
-        let (Some(cb), Some(ca)) = (pb.as_ref().map(|p| &p.0), ca.as_ref()) else {
+        let (Some(ca), Some(eb)) = (
+            enemigos
+                .iter()
+                .find(|e| Some(e.entidad) == campo(l, "a.handle", false).map(handle_nativo)),
+            enemigos.iter().find(|e| Some(e.entidad) == b_h),
+        ) else {
             return Ok(d);
         };
+        let (ca, cb) = (&ca.c, &eb.c);
+        let a_flags2 = campo(l, "a.flags2", false).map_or(0, |x| x as u32);
         let req = campo(l, "b.request", false).ok_or("sin petición")?;
         let con = |oye: bool| {
             if oye {
@@ -1864,7 +1857,15 @@ fn enemy_alert_step() {
             .find(|m| m.nombre == nombre)
             .and_then(|m| m.despues.numero())
             .unwrap_or(req);
-        if con(oye) != nativo {
+        // La petición que el juego le ha puesto.
+        let port = i64::from(eb.anim.peticion);
+        dif(
+            &mut d,
+            "petición de b (lo que dice el juego)",
+            port,
+            con(oye),
+        );
+        if port != nativo {
             // El ojo del C sale de la última pose dibujada (`render.jointPos`, `render.pose`) con la matriz del paso
             // anterior, y el del port de la pose del fotograma en curso: la divergencia declarada «La simulación
             // coloca con la pose sin mezclar» (prueba `ai_can_see` de T4). Con el ojo del nativo, el resto del port
