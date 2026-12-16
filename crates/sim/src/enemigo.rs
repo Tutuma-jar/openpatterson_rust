@@ -899,12 +899,18 @@ pub fn blanco(vista: &Vista, pos: Vec3Fx) -> Option<usize> {
 
 /// El cuadrante en que queda un punto respecto a la cara del objeto y el ángulo (`Obj_QuadrantOf`): 0
 /// delante o detrás (el fallo del original: el intervalo de «detrás» casi no se alcanza), 3 de lado-
-/// detrás, 1 o 2 a un lado o al otro.
+/// detrás, 1 o 2 a un lado o al otro. El ángulo sale de su giro (`obj->rot.y`) y el lado, de su matriz
+/// (`obj->m`, la del final de su paso anterior) con el vector al punto en 16 bits (`SVECTOR`); el `IR2`
+/// del producto se satura, que no cambia su signo.
 pub fn cuadrante(c: &Cuerpo, v: [i32; 3]) -> (i32, i32) {
-    let m = rot_yxz(angulos(c.rot));
+    let m = rot_yxz(angulos(c.rot_matriz));
     let b = [m[0][2], 0, m[2][2]];
     let p = unidades(c.pos);
-    let a = [v[0] - p[0], 0, v[2] - p[2]];
+    let a = [
+        i32::from((v[0] - p[0]) as i16),
+        0,
+        i32::from((v[2] - p[2]) as i16),
+    ];
     let ang = ratan2(a[0], a[2]);
     let mut r = c.rot[1];
     while r < -0x800_0000 {
@@ -922,7 +928,7 @@ pub fn cuadrante(c: &Cuerpo, v: [i32; 3]) -> (i32, i32) {
         3
     } else if !(0x259..0x259 + 0x383).contains(&d) {
         0
-    } else if (o as i16) < 0 {
+    } else if o < 0 {
         1
     } else {
         2
@@ -1502,6 +1508,8 @@ impl Enemigo {
                 ang + 0x400
             };
             c.rot[1] = v << 16;
+            // `Obj_UpdateMatrix`: su matriz ya lleva el giro nuevo en el paso siguiente.
+            c.rot_matriz = c.rot;
             c.ia.estado |= ais::GIRO_OBJETO;
         }
     }
@@ -2436,7 +2444,8 @@ impl Ctx<'_> {
             8 => [0, 0, -dist],
             _ => return 0,
         };
-        let m: Matriz = rot_yxz(angulos(self.c.rot));
+        // Con su matriz (`obj->m`), la del final de su paso anterior.
+        let m: Matriz = rot_yxz(angulos(self.c.rot_matriz));
         let w = girar(&m, sv.map(|x| x as i16));
         let p = unidades(self.c.pos);
         let h = if dirs & 0x10 != 0 {
