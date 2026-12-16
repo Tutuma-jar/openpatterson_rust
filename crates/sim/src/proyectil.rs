@@ -2162,31 +2162,9 @@ impl Mundo {
                             Quien::Jugador(_) if pieza == 0 => 1.min(o.piezas.len() - 1),
                             _ => pieza,
                         };
-                        let contado = self.explosiones[x].contado;
-                        if self.danar(
-                            esc,
-                            o.quien,
-                            Golpe {
-                                pieza: k,
-                                clase: o.piezas[k].clase,
-                                dano: ex.dano,
-                                tipo: crate::enemigo::tipo::EXPLOSION,
-                                explosion: Some((ex.pos, true)),
-                                previo: ex.pos,
-                                pos: ex.pos,
-                                dir: [0, 0, 0x1000],
-                                origen: c,
-                                centro: o.piezas[k].pos,
-                                con_pieza: true,
-                                arma: ex.arma,
-                                de_actor: false,
-                                carne: false,
-                                culatazo: false,
-                                cuerpo: false,
-                                contado,
-                                autor: ex.autor,
-                            },
-                        ) {
+                        let ahora = self.explosiones[x];
+                        let g = golpe_de_explosion(&ahora, k, o.piezas[k].clase, o.piezas[k].pos);
+                        if self.danar(esc, o.quien, g) {
                             self.explosiones[x].contado = true;
                         }
                     }
@@ -2905,14 +2883,9 @@ impl Mundo {
         let en = &mut self.enemigos[k];
         let antes = en.c.vida;
         let h_clase = en.c.piezas.get(ib).map_or(0, |p| p[0]);
-        if let Some(dano) = golpe_de_pieza(en, s.clase, s.dano, truco, ib, pa, pb) {
-            let a = &mut self.jugadores[i].armas;
+        let a = &mut self.jugadores[i].armas;
+        if let Some(dano) = pieza_del_jugador_golpea(en, &mut a.piezas, s, truco, ib, pa, pb) {
             a.anim.estado |= crate::anim::st::GOLPE_DADO;
-            for p in &mut a.piezas {
-                if es_golpe(p.clase) {
-                    p.clase = parte::GASTADA;
-                }
-            }
             if dano != 0 {
                 self.danar_enemigo(
                     esc,
@@ -2921,10 +2894,10 @@ impl Mundo {
                 );
             }
         }
-        if let Some(s) = tras_golpe_de_pieza(&mut self.enemigos[k], s.clase, ib, antes) {
-            if let Some(p) = self.jugadores[i].armas.piezas.get_mut(ia) {
-                p.clase = parte::NORMAL;
-            }
+        let a = &mut self.jugadores[i].armas;
+        if let Some(s) =
+            tras_pieza_del_jugador(&mut self.enemigos[k], &mut a.piezas, s, ia, ib, antes)
+        {
             self.sonar(esc, s);
         }
     }
@@ -3088,6 +3061,44 @@ pub fn golpe_de_pieza(
     Some(if truco { dano.wrapping_mul(4) } else { dano })
 }
 
+/// El golpe de la pieza `s` del arma de un jugador (de sus `piezas`) a la pieza `ib` del soldado o el perro `en`, con
+/// [`golpe_de_pieza`]: si toca, las piezas que golpean del arma quedan gastadas (`PART_SPENT`, `Player_OnDamage`) y
+/// devuelve el daño que hace, que [`Mundo::danar_enemigo`] aplica si no es 0.
+pub fn pieza_del_jugador_golpea(
+    en: &mut crate::enemigo::Enemigo,
+    piezas: &mut [crate::armas::PiezaArma],
+    s: crate::armas::PiezaArma,
+    truco: bool,
+    ib: usize,
+    pa: [i32; 3],
+    pb: [i32; 3],
+) -> Option<i32> {
+    let dano = golpe_de_pieza(en, s.clase, s.dano, truco, ib, pa, pb)?;
+    for p in piezas.iter_mut() {
+        if es_golpe(p.clase) {
+            p.clase = parte::GASTADA;
+        }
+    }
+    Some(dano)
+}
+
+/// Lo de [`tras_golpe_de_pieza`] tras el golpe de la pieza `s` (la `ia` de las `piezas` del arma de un jugador): con el
+/// sonido del culatazo, esa pieza vuelve a normal (`PART_NORMAL`).
+pub fn tras_pieza_del_jugador(
+    en: &mut crate::enemigo::Enemigo,
+    piezas: &mut [crate::armas::PiezaArma],
+    s: crate::armas::PiezaArma,
+    ia: usize,
+    ib: usize,
+    antes: i32,
+) -> Option<crate::sonido::Sonido> {
+    let sonido = tras_golpe_de_pieza(en, s.clase, ib, antes)?;
+    if let Some(p) = piezas.get_mut(ia) {
+        p.clase = parte::NORMAL;
+    }
+    Some(sonido)
+}
+
 /// Lo que `Enemy_OnDamage` y `Dog_OnDamage` hacen tras el golpe de la pieza de clase `clase` de un jugador a la pieza
 /// `ib` del soldado o el perro `en`, que tenía `antes` de salud: quién y dónde le dieron (las variables del programa)
 /// y, si es un culatazo que le quita salud (al perro, todos), su sonido; con él, la pieza del jugador vuelve a normal.
@@ -3182,12 +3193,65 @@ fn unidades_vel(v: Vec3Fx) -> [i32; 3] {
 /// jugador `tirador`: el blanco más cercano (`OBJ2_FIRST_HIT`) y la pieza.
 /// El golpe del proyectil `p` en la pieza `pieza` de `o`, con el daño del proyectil.
 fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
+    golpe_en(p, pieza, o.piezas[pieza].clase, o.piezas[pieza].pos)
+}
+
+/// La herida que [`Mundo::danar_enemigo`] hace con el proyectil `p` a la pieza `pieza` (de clase `clase`, en
+/// `centro`), con `frente`: para las pruebas frente al nativo.
+pub fn herida_de_proyectil(
+    p: &Proyectil,
+    pieza: usize,
+    clase: i32,
+    centro: [i32; 3],
+    frente: [i32; 2],
+) -> crate::enemigo::Herida {
+    herida_de(&golpe_en(p, pieza, clase, centro), frente)
+}
+
+/// La herida que [`Mundo::danar_enemigo`] hace con la pieza de daño de la explosión `ex` a la pieza `pieza` (de clase
+/// `clase`, en `centro`), con `frente`: para las pruebas frente al nativo.
+pub fn herida_de_explosion(
+    ex: &Explosion,
+    pieza: usize,
+    clase: i32,
+    centro: [i32; 3],
+    frente: [i32; 2],
+) -> crate::enemigo::Herida {
+    herida_de(&golpe_de_explosion(ex, pieza, clase, centro), frente)
+}
+
+/// El golpe de la pieza de daño de la explosión `ex` a la pieza `pieza` (de clase `clase`, en `centro`).
+fn golpe_de_explosion(ex: &Explosion, pieza: usize, clase: i32, centro: [i32; 3]) -> Golpe {
+    Golpe {
+        pieza,
+        clase,
+        dano: ex.dano,
+        tipo: crate::enemigo::tipo::EXPLOSION,
+        explosion: Some((ex.pos, true)),
+        previo: ex.pos,
+        pos: ex.pos,
+        dir: [0, 0, 0x1000],
+        origen: unidades(ex.pos),
+        centro,
+        con_pieza: true,
+        arma: ex.arma,
+        de_actor: false,
+        carne: false,
+        culatazo: false,
+        cuerpo: false,
+        contado: ex.contado,
+        autor: ex.autor,
+    }
+}
+
+/// El golpe del proyectil `p` a la pieza `pieza`, de clase `clase`, en `centro`.
+fn golpe_en(p: &Proyectil, pieza: usize, clase: i32, centro: [i32; 3]) -> Golpe {
     // La granada toca con su pieza (`PART_HIT5`, con su mismo daño en los modelos del disco); lo demás
     // es un disparo.
     let granada = p.clase == Clase::Granada;
     Golpe {
         pieza,
-        clase: o.piezas[pieza].clase,
+        clase,
         dano: p.dano,
         tipo: tipo_de(p),
         explosion: None,
@@ -3195,7 +3259,7 @@ fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
         pos: p.pos,
         dir: unitario(unidades_vel(p.vel)).map(i32::from),
         origen: unidades(if granada { p.pos } else { p.previo }),
-        centro: o.piezas[pieza].pos,
+        centro,
         con_pieza: granada,
         arma: arma_de(p),
         contado: p.contado,
