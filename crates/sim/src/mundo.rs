@@ -114,15 +114,32 @@ pub fn atender_alerta(
     alerta: &mut Alerta,
     enemigos: &mut [enemigo::Enemigo],
 ) -> Option<(Handle, bool)> {
+    atender_alerta_con(esc, alerta, enemigos, None)
+}
+
+/// [`atender_alerta`] con el ojo del atendido dado (`ojo`) en vez del de la foto de su pose: el C mira desde la última
+/// pose dibujada (`RenderObj_JointToWorld`), y el juego desde la del fotograma (divergencia declarada «La simulación
+/// coloca con la pose sin mezclar»). Con `None`, el del juego.
+pub fn atender_alerta_con(
+    esc: &Escenario,
+    alerta: &mut Alerta,
+    enemigos: &mut [enemigo::Enemigo],
+    ojo: Option<&enemigo::Ojo>,
+) -> Option<(Handle, bool)> {
     let b = alerta.otros.pop()?;
     let quien = alerta.quien?;
     let a = enemigos.iter().find(|e| e.entidad == quien)?;
     let k = enemigos.iter().position(|e| e.entidad == b)?;
     let o = &enemigos[k];
-    let foto = esc
-        .actor(o.modelo)
-        .and_then(|ac| enemigo::foto_de(ac, &o.anim));
-    let oye = enemigo::oye_la_voz(esc, &o.c, foto, &a.c, a.anim.flags2);
+    let oye = match ojo {
+        Some(ojo) => enemigo::oye_la_voz_desde(esc, &o.c, ojo, &a.c, a.anim.flags2),
+        None => {
+            let foto = esc
+                .actor(o.modelo)
+                .and_then(|ac| enemigo::foto_de(ac, &o.anim));
+            enemigo::oye_la_voz(esc, &o.c, foto, &a.c, a.anim.flags2)
+        }
+    };
     if oye {
         enemigos[k].anim.peticion |= enemigo::req::ALERTADO;
     }

@@ -938,8 +938,21 @@ pub fn oye_la_voz(
     a: &Cuerpo,
     a_flags2: u32,
 ) -> bool {
+    oye_la_voz_desde(esc, b, &ojo(b, f), a, a_flags2)
+}
+
+/// [`oye_la_voz`] desde el ojo `o` de `b`.
+pub fn oye_la_voz_desde(esc: &Escenario, b: &Cuerpo, o: &Ojo, a: &Cuerpo, a_flags2: u32) -> bool {
     let agachado = a_flags2 & obj2::AGACHADO != 0;
-    puede_ver(esc, b, f, a.pos, a.alto, agachado, a.ia.alcance_vista)
+    desde_el_ojo(
+        esc,
+        o,
+        b.ia.fov,
+        a.pos,
+        a.alto,
+        agachado,
+        a.ia.alcance_vista,
+    )
 }
 
 /// Lo de [`puede_ver`] desde un ojo dado (`fov`, la mitad del campo de visión). Pública para las pruebas del
