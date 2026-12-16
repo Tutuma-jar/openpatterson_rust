@@ -424,16 +424,16 @@ fn inl_rand_signed() {
     });
 }
 
-/// `inl_Jitter` (la dispersión de los tiros de `Enemy_Fire`) es `Rand::con_signo` de la dispersión de la IA
-/// (`u16` leído como `s16`), sumada en unidades al ángulo (`Tiro::desviar`).
+/// `inl_Jitter` (la dispersión de los tiros de `Enemy_Fire`) es `enemigo::con_temblor`, la que usa el disparo del
+/// soldado (`Tiro::temblar`).
 #[test]
 fn inl_jitter() {
     por_llamada("inl_Jitter", |_, l| {
         let x = arg(l, "x").ok_or("sin argumento")? as i32;
-        let s = arg(l, "s").ok_or("sin argumento")? as i16;
+        let s = arg(l, "s").ok_or("sin argumento")? as i32;
         let (antes, despues) = semilla(l).ok_or("sin semilla")?;
         let mut rand = sim::rand::Rand::new(antes);
-        let v = x.wrapping_add(rand.con_signo(i32::from(s)) << 16);
+        let v = sim::enemigo::con_temblor(x, s, &mut rand);
         let mut d = Vec::new();
         dif(&mut d, "vuelve", Some(i64::from(v)), vuelve(l));
         dif(&mut d, "semilla", rand.estado(), despues);
@@ -511,20 +511,19 @@ fn pickup_find_kind() {
     });
 }
 
-/// `HealthPickup_Init` es `recogible::SALUD`: la salud de la cantimplora, el botiquín y el grande.
+/// `HealthPickup_Init` es `recogible::salud_de_la_clase`, la que usa el escenario al leer las clases de recogible: la
+/// salud de la cantimplora, el botiquín y el grande.
 #[test]
 fn health_pickup_init() {
     por_llamada("HealthPickup_Init", |_, l| {
         let k = campo(l, "pickup.kind", false).ok_or("sin clase")?;
         let nat = campo(l, "pickup.amount", true);
-        let port = usize::try_from(k)
+        let port = u8::try_from(k)
             .ok()
-            .and_then(|k| sim::recogible::SALUD.get(k))
-            .copied()
-            .map(i64::from)
-            .or(campo(l, "pickup.amount", false));
+            .and_then(sim::recogible::salud_de_la_clase)
+            .ok_or("clase sin salud")?;
         let mut d = Vec::new();
-        dif(&mut d, "amount", port, nat);
+        dif(&mut d, "amount", Some(i64::from(port)), nat);
         Ok(d)
     });
 }
@@ -1030,16 +1029,11 @@ fn herida(l: &Llamada, hit: usize, part: i64) -> Option<sim::enemigo::Herida> {
     let h = |k: &str| campo(l, &format!("obj.parts[{hit}].pos.{k}"), false).map(|v| v as i32);
     let centro = [h("vx")?, h("vy")?, h("vz")?];
     let (dano, desde, con_pieza) = if part < 0 {
-        let d = campo(l, "other.damage", false)? as i32;
+        let d = sim::enemigo::dano_del_causante(campo(l, "other.damage", false)? as i32, None);
         (d, pos(l, "other.prevPos", false)?, None)
     } else {
         let s = |k: &str| campo(l, &format!("other.parts[{part}].{k}"), false).map(|v| v as i32);
-        let kind = s("kind")?;
-        let d = if matches!(kind, 5 | 6 | 9) {
-            s("damage")?
-        } else {
-            0
-        };
+        let d = sim::enemigo::dano_del_causante(0, Some((s("kind")?, s("damage")?)));
         let p = [
             s("pos.vx")? as i16,
             s("pos.vy")? as i16,
@@ -1166,7 +1160,7 @@ fn golpe_del_jugador(
     hit: usize,
     part: usize,
 ) -> Result<Vec<String>, &'static str> {
-    use sim::proyectil::{herida_con_pieza, parte, tocado_con_pieza};
+    use sim::proyectil::{golpe_de_pieza, herida_con_pieza, parte, tras_golpe_de_pieza};
     let s = |k: &str| campo(l, &format!("other.parts[{part}].{k}"), false).map(|v| v as i32);
     let h = |k: &str| campo(l, &format!("obj.parts[{hit}].pos.{k}"), false).map(|v| v as i32);
     let clase = s("kind").ok_or("sin pieza del jugador")?;
@@ -1181,8 +1175,11 @@ fn golpe_del_jugador(
         h("vy").ok_or("-")?,
         h("vz").ok_or("-")?,
     ];
-    let perro = q.clase == sim::escenario::ClaseActor::Perro;
-    if hit == 0 && !perro && semilla(l).is_some() && c.acoples.is_empty() {
+    if hit == 0
+        && q.clase != sim::escenario::ClaseActor::Perro
+        && semilla(l).is_some()
+        && c.acoples.is_empty()
+    {
         return Err(
             "tiro en la cabeza que tira el azar del casco (los acoples no están en los vectores)",
         );
@@ -1201,21 +1198,17 @@ fn golpe_del_jugador(
     let mut rand = sim::rand::Rand::new(semilla(l).map_or(1, |s| s.0));
     let acoples_antes = e.c.acoples.clone();
     let mut sonidos = Vec::new();
-    if tocado_con_pieza(&mut e, clase, hit, pa, pb) {
+    // Como `Mundo::tocado_por_jugador`, sin el truco del daño (no está en los vectores).
+    if let Some(dano) = golpe_de_pieza(&mut e, clase, dano, false, hit, pa, pb) {
         kind = parte::GASTADA;
         if dano != 0 {
             let g = herida_con_pieza(hit, dano, pa, pb, [0; 2]);
             e.danar(&g, &niv.esc, &mut rand, &mut sonidos);
         }
     }
-    e.anim.poner_var(0x18, 1);
-    e.anim.poner_var(0xC, hit as i32);
-    if clase == parte::GOLPEA && (perro || e.c.vida != antes) {
+    if let Some(s) = tras_golpe_de_pieza(&mut e, clase, hit, antes) {
         kind = parte::NORMAL;
-        // Y suena el culatazo, como en `Mundo::tocado_por_jugador`.
-        use sim::sonido::{Sonido, snd0};
-        sonidos
-            .push(Sonido::new(0, snd0::CULATAZO, None, e.c.pos, 0x2_0000).tono(0x1_0000, 0x3333));
+        sonidos.push(s);
     }
     let mut d = Vec::new();
     let muerto = 0x2000_0000;
@@ -1794,15 +1787,50 @@ fn enemy_alert_step() {
             pos: antes.2.map(|x| x as i32),
         };
         let mut d = Vec::new();
-        let b = alerta.otros.pop();
-        dif(&mut d, "apuntados", cola_del_port(&alerta).1, nat.1.clone());
-        let Some(b) = b else {
-            return Ok(d);
+        // Los dos personajes de la llamada como los tiene el nativo: el que da la voz (`a`) y el último apuntado
+        // (`b`), si no se han ido. A quién atiende lo decide el juego (`mundo::atender_alerta`, el de
+        // `Mundo::paso_alerta`): de cualquier otro, la prueba no tiene nada que darle.
+        let niv = nivel(corrida);
+        let a_h = campo(l, "a.handle", false).map(handle_nativo);
+        let b_h = campo(l, "b.handle", false).map(handle_nativo);
+        let a_flags2 = campo(l, "a.flags2", false).map_or(0, |x| x as u32);
+        let ca = match a_h {
+            Some(_) => Some(cuerpo_que_ve(l, "a")?),
+            None => None,
         };
-        if campo(l, "b.handle", false).map(handle_nativo) != Some(b)
-            || campo(l, "a.handle", false).is_none()
-        {
-            // Uno de los dos ya no está (`Handle_IsStale`): no hay `Ai_CanSee` ni petición.
+        let pb = match b_h {
+            Some(_) => {
+                let q = quien(l, "b").ok_or("sin modelo")?;
+                let anim = animador(&niv.esc, &q, l, "b").ok_or("modelo que el port no tiene")?;
+                let actor = niv
+                    .esc
+                    .actor(q.modelo)
+                    .ok_or("modelo que el port no tiene")?;
+                let f2 = campo(l, "b.flags2", false).ok_or("sin flags2")? as u32;
+                Some((cuerpo_que_ve(l, "b")?, anim, actor, f2))
+            }
+            None => None,
+        };
+        let atendido = sim::mundo::atender_alerta(&niv.esc, &mut alerta, |h| {
+            if Some(h) == a_h {
+                return ca.as_ref().map(|c| sim::mundo::Oyente {
+                    c,
+                    foto: None,
+                    flags2: a_flags2,
+                });
+            }
+            if Some(h) == b_h {
+                return pb.as_ref().map(|(c, anim, actor, f2)| sim::mundo::Oyente {
+                    c,
+                    foto: sim::enemigo::foto_de(actor, anim),
+                    flags2: *f2,
+                });
+            }
+            None
+        });
+        dif(&mut d, "apuntados", cola_del_port(&alerta).1, nat.1.clone());
+        let Some((b, oye)) = atendido else {
+            // Sin nadie en la cola, o uno de los dos ya no está: no hay `Ai_CanSee` ni petición.
             dif(
                 &mut d,
                 "peticiones",
@@ -1813,24 +1841,11 @@ fn enemy_alert_step() {
                     .count(),
             );
             return Ok(d);
-        }
-        let niv = nivel(corrida);
-        let q = quien(l, "b").ok_or("sin modelo")?;
-        let anim = animador(&niv.esc, &q, l, "b").ok_or("modelo que el port no tiene")?;
-        let actor = niv
-            .esc
-            .actor(q.modelo)
-            .ok_or("modelo que el port no tiene")?;
-        let cb = cuerpo_que_ve(l, "b")?;
-        let ca = cuerpo_que_ve(l, "a")?;
-        let a_flags2 = campo(l, "a.flags2", false).ok_or("sin flags2")? as u32;
-        let oye = sim::enemigo::oye_la_voz(
-            &niv.esc,
-            &cb,
-            sim::enemigo::foto_de(actor, &anim),
-            &ca,
-            a_flags2,
-        );
+        };
+        dif(&mut d, "atendido", Some(b), b_h);
+        let (Some(cb), Some(ca)) = (pb.as_ref().map(|p| &p.0), ca.as_ref()) else {
+            return Ok(d);
+        };
         let req = campo(l, "b.request", false).ok_or("sin petición")?;
         let con = |oye: bool| {
             if oye {
