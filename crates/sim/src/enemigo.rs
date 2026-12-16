@@ -25,7 +25,7 @@ use crate::proyectil::{self, Clase, Proyectil, Tirador};
 use crate::rand::Rand;
 use crate::rayo;
 use crate::suelo::suelo;
-use crate::trig::{ratan2, rcos, rsin};
+use crate::trig::ratan2;
 
 /// Tipos de objeto (`TYPE_*`).
 pub mod tipo {
@@ -668,12 +668,15 @@ impl Vista {
 }
 
 /// El eje z en planta del jugador `blanco` (`g_pPlayerObj->m.m[0][2]`, `m[2][2]`): hacia donde salen
-/// los acoples que hace saltar.
+/// los acoples que hace saltar. Su matriz es `RotMatrixYXZ` de su giro y su cabeceo (`Obj_UpdateMatrix`),
+/// así que la columna z lleva el coseno del cabeceo; el giro en z no la toca.
 pub fn frente(vista: &Vista, blanco: Option<usize>) -> [i32; 2] {
-    let g = blanco
+    let d = blanco
         .and_then(|b| vista.otros.get(b))
-        .map_or(0, |o| o.rot_y >> 16);
-    [rsin(g), rcos(g)]
+        .map_or(proyectil::direccion(0, 0), |o| {
+            proyectil::direccion(o.rot_y >> 16, o.cabeceo >> 16)
+        });
+    [d[0], d[2]]
 }
 
 /// Un golpe a un personaje ([`Enemigo::danar`]): la pieza, el daño (16.16), el tipo del causante,
