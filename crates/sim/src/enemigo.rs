@@ -3780,9 +3780,6 @@ mod pruebas {
         assert_eq!(velocidad_del_paso(&c), [0, 0, 10]);
     }
 
-    /// `Enemy_OnTouch` decide el lado con el eje z de `obj->m` (enemy_attach.c:752): con la matriz sin giro, la caja
-    /// a su derecha (+x) queda del lado positivo y se pone a +0x400 de la normal; con el giro de la entidad quedaría
-    /// del otro lado.
     /// `Obj_FindNearestOfType` y `Obj_FindNearest` se quedan con el primero de la lista en un empate (`<`), el más
     /// nuevo: de dos a la misma distancia, el último creado.
     #[test]
@@ -3816,6 +3813,9 @@ mod pruebas {
         assert!(oye_la_voz(&esc, &b, None, &a, obj2::AGACHADO));
     }
 
+    /// `Enemy_OnTouch` decide el lado con el eje z de `obj->m` (enemy_attach.c:752): con la matriz sin giro, la caja
+    /// a su derecha (+x) queda del lado positivo y se pone a +0x400 de la normal; con el giro de la entidad quedaría
+    /// del otro lado.
     #[test]
     fn el_lado_de_la_caja_va_con_la_matriz() {
         let c = recien_colocado();
