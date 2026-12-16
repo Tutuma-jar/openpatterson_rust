@@ -1471,24 +1471,12 @@ impl Mundo {
     /// El soldado o perro vivo más cercano a `pos` (`Obj_FindNearest` con `OBJ_ENEMY | OBJ_DOG`), sin
     /// los que están a 1000 o más en altura.
     fn personaje_cercano(&self, pos: Vec3Fx) -> Option<usize> {
-        let mut mejor = None;
-        let mut bd = 0x7FFFu16;
-        for (k, en) in self.enemigos.iter().enumerate() {
-            if en.muerto() {
-                continue;
-            }
-            let d = [
-                pos.x.0.wrapping_sub(en.c.pos.x.0) >> 16,
-                pos.y.0.wrapping_sub(en.c.pos.y.0) >> 16,
-                pos.z.0.wrapping_sub(en.c.pos.z.0) >> 16,
-            ];
-            let dist = crate::enemigo::aprox(d) as u16;
-            if dist < bd && i32::from(d[1] as i16).abs() < 1000 {
-                mejor = Some(k);
-                bd = dist;
-            }
-        }
-        mejor
+        let vivos = self
+            .enemigos
+            .iter()
+            .enumerate()
+            .filter(|(_, en)| !en.muerto());
+        crate::enemigo::el_mas_cercano(pos, vivos.map(|(k, en)| (k, en.c.pos)))
     }
 
     /// `Grenade_HandleRequests`: lo que le piden a la granada `i` los personajes en este paso, que se

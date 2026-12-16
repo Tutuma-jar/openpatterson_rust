@@ -768,6 +768,31 @@ fn ojo(c: &Cuerpo, f: Option<&Foto>) -> Ojo {
     }
 }
 
+/// El más cercano a `p` de `candidatos` (índice y posición, en el orden en que se crearon) como lo buscan
+/// `Obj_FindNearestOfType` y `Obj_FindNearest` (ai_sight.c:387-452): la distancia aproximada en 16 bits sin signo,
+/// sin los que están a 1000 o más de altura, y en un empate el primero de `g_pObjectList`, que es el más nuevo (los
+/// objetos entran detrás de la cámara, `ObjList_InsertAfterCamera`): se recorren desde el final.
+pub fn el_mas_cercano(
+    p: Vec3Fx,
+    candidatos: impl DoubleEndedIterator<Item = (usize, Vec3Fx)>,
+) -> Option<usize> {
+    let mut mejor = None;
+    let mut bd = 0x7FFFu16;
+    for (i, q) in candidatos.rev() {
+        let d = [
+            p.x.0.wrapping_sub(q.x.0) >> 16,
+            p.y.0.wrapping_sub(q.y.0) >> 16,
+            p.z.0.wrapping_sub(q.z.0) >> 16,
+        ];
+        let dist = aprox(d) as u16;
+        if dist < bd && i32::from(d[1] as i16).abs() < 1000 {
+            mejor = Some(i);
+            bd = dist;
+        }
+    }
+    mejor
+}
+
 /// Una posición en unidades.
 pub fn aprox_pos(p: Vec3Fx) -> [i32; 3] {
     unidades(p)
@@ -2269,26 +2294,12 @@ impl Ctx<'_> {
     /// `Obj_FindNearestOfType`: el vivo más cercano de un tipo, sin los que están a 1000 o más en
     /// altura (de los jugadores, solo el que atiende).
     fn mas_cercano(&self, t: i32) -> Sujeto {
-        let p = self.c.pos;
-        let mut mejor = Sujeto::Nada;
-        let mut bd = 0x7FFFu16;
-        for (i, o) in self.vista.otros.iter().enumerate() {
+        let candidatos = self.vista.otros.iter().enumerate().filter(|&(i, o)| {
             let otro_jugador = t == tipo::JUGADOR && Some(i) != self.blanco;
-            if o.tipo != t || o.h == self.yo || !o.vivo || otro_jugador {
-                continue;
-            }
-            let d = [
-                p.x.0.wrapping_sub(o.pos.x.0) >> 16,
-                p.y.0.wrapping_sub(o.pos.y.0) >> 16,
-                p.z.0.wrapping_sub(o.pos.z.0) >> 16,
-            ];
-            let dist = aprox(d) as u16;
-            if dist < bd && i32::from(d[1] as i16).abs() < 1000 {
-                mejor = Sujeto::Otro(i);
-                bd = dist;
-            }
-        }
-        mejor
+            o.tipo == t && o.h != self.yo && o.vivo && !otro_jugador
+        });
+        el_mas_cercano(self.c.pos, candidatos.map(|(i, o)| (i, o.pos)))
+            .map_or(Sujeto::Nada, Sujeto::Otro)
     }
 
     /// Posición, altura y si mide la mitad (`OBJ2_CROUCHED`) de un sujeto.
@@ -3772,6 +3783,18 @@ mod pruebas {
     /// `Enemy_OnTouch` decide el lado con el eje z de `obj->m` (enemy_attach.c:752): con la matriz sin giro, la caja
     /// a su derecha (+x) queda del lado positivo y se pone a +0x400 de la normal; con el giro de la entidad quedaría
     /// del otro lado.
+    /// `Obj_FindNearestOfType` y `Obj_FindNearest` se quedan con el primero de la lista en un empate (`<`), el más
+    /// nuevo: de dos a la misma distancia, el último creado.
+    #[test]
+    fn en_un_empate_gana_el_mas_nuevo() {
+        let en = |x: i32| Vec3Fx::new(Fx(x << 16), Fx(0), Fx(0));
+        let c = [(0, en(100)), (1, en(-100)), (2, en(300))];
+        assert_eq!(el_mas_cercano(en(0), c.into_iter()), Some(1));
+        let c = [(0, en(100)), (1, en(-100)), (2, en(50)), (3, en(70))];
+        // El de más cerca gana aunque sea más viejo que otro.
+        assert_eq!(el_mas_cercano(en(0), c.into_iter()), Some(2));
+    }
+
     /// `Ai_CanSee` mira al que da la voz a la altura de su cabeza, la mitad si va agachado (anim_cmd.c:899-901):
     /// con el alcance de la distancia a su cabeza de pie, solo lo ve agachado.
     #[test]
