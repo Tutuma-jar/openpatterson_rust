@@ -105,27 +105,28 @@ pub fn voz_de_alerta(
     })
 }
 
-/// Lo que `Enemy_AlertStep` mira de un personaje de la voz de alerta: su cuerpo, la foto de su pose (para el ojo) y
-/// sus `flags2` (si va agachado).
-pub struct Oyente<'a> {
-    pub c: &'a enemigo::Cuerpo,
-    pub foto: Option<&'a crate::escenario::Foto>,
-    pub flags2: u32,
-}
-
-/// `Enemy_AlertStep` (enemy_attach.c:818-841): saca de la cola el último apuntado, `others[count-1]`, y mira si ve al
-/// que da la voz (`Ai_CanSee(b, a, 0, a->ai->sightRange, 1, 0)`, [`enemigo::oye_la_voz`]). `personaje` da lo que
-/// hace falta de cada uno por su handle; si alguno de los dos ya no está (`Handle_IsStale`), no mira nada. Devuelve el
-/// atendido y si lo ve, y entonces el juego le pone `REQ_ALERTED`.
-pub fn atender_alerta<'a>(
+/// `Enemy_AlertStep` (enemy_attach.c:818-841): saca de la cola el último apuntado, `others[count-1]`, y si ve al que da
+/// la voz (`Ai_CanSee(b, a, 0, a->ai->sightRange, 1, 0)`, [`enemigo::oye_la_voz`], con el ojo de la foto de su pose) le
+/// pone `REQ_ALERTED`. Si alguno de los dos ya no está entre los `enemigos` (`Handle_IsStale`), no mira nada. Devuelve
+/// el atendido y si lo ve.
+pub fn atender_alerta(
     esc: &Escenario,
     alerta: &mut Alerta,
-    personaje: impl Fn(Handle) -> Option<Oyente<'a>>,
+    enemigos: &mut [enemigo::Enemigo],
 ) -> Option<(Handle, bool)> {
     let b = alerta.otros.pop()?;
-    let a = personaje(alerta.quien?)?;
-    let o = personaje(b)?;
-    Some((b, enemigo::oye_la_voz(esc, o.c, o.foto, a.c, a.flags2)))
+    let quien = alerta.quien?;
+    let a = enemigos.iter().find(|e| e.entidad == quien)?;
+    let k = enemigos.iter().position(|e| e.entidad == b)?;
+    let o = &enemigos[k];
+    let foto = esc
+        .actor(o.modelo)
+        .and_then(|ac| enemigo::foto_de(ac, &o.anim));
+    let oye = enemigo::oye_la_voz(esc, &o.c, foto, &a.c, a.anim.flags2);
+    if oye {
+        enemigos[k].anim.peticion |= enemigo::req::ALERTADO;
+    }
+    Some((b, oye))
 }
 
 impl Mundo {
@@ -1260,23 +1261,7 @@ impl Mundo {
 
     /// `Enemy_AlertStep`: el último compañero apuntado en la voz de alerta la oye si ve al que la da.
     fn paso_alerta(&mut self, esc: &Escenario) {
-        let enemigos = &self.enemigos;
-        let atendido = atender_alerta(esc, &mut self.alerta, |h| {
-            let en = enemigos.iter().find(|e| e.entidad == h)?;
-            let foto = esc
-                .actor(en.modelo)
-                .and_then(|ac| enemigo::foto_de(ac, &en.anim));
-            Some(Oyente {
-                c: &en.c,
-                foto,
-                flags2: en.anim.flags2,
-            })
-        });
-        if let Some((b, true)) = atendido
-            && let Some(en) = self.enemigos.iter_mut().find(|e| e.entidad == b)
-        {
-            en.anim.peticion |= enemigo::req::ALERTADO;
-        }
+        atender_alerta(esc, &mut self.alerta, &mut self.enemigos);
     }
 
     pub(crate) fn pos_jugador(&self, i: usize) -> Vec3Fx {
