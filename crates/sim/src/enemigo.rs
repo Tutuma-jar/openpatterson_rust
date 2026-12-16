@@ -319,6 +319,50 @@ fn unidades(p: Vec3Fx) -> [i32; 3] {
     [p.x.0 >> 16, p.y.0 >> 16, p.z.0 >> 16]
 }
 
+/// La velocidad del paso con que `Obj_Collide` mueve a un personaje contra la caja de un objeto (`animStep` más la
+/// suya; el avance dos veces, `speed + vel.z`), girada con su matriz (`gte_SetRotMatrix(&obj->m)`,
+/// obj_collide.c:466-467); parado, lo que se ha movido.
+fn velocidad_del_paso(c: &Cuerpo) -> [i16; 3] {
+    let vel = [
+        c.paso_pose[0] + (c.vel[0] >> 16),
+        c.paso_pose[1] + (c.vel[1] >> 16),
+        c.paso_pose[2] + (c.rapidez.wrapping_add(c.vel[2]) >> 16),
+    ]
+    .map(|v| v as i16);
+    if vel == [0; 3] {
+        let (p, q) = (unidades(c.pos), unidades(c.previa));
+        std::array::from_fn(|k| (p[k] - q[k]) as i16)
+    } else {
+        let m = rot_yxz(angulos(c.rot_matriz));
+        girar(&m, vel).map(|v| v.clamp(-0x8000, 0x7FFF) as i16)
+    }
+}
+
+/// El rumbo con que `Enemy_OnTouch` (`AI_WALLS`) pone a un personaje paralelo a la cara `normal` de la caja de un
+/// objeto en `caja`: hacia el lado del objeto respecto a donde mira (`gte_op12` del eje z de su matriz, `obj->m`,
+/// con el vector al objeto, enemy_attach.c:752-758), o al revés si tiene pared por ese lado. Si solo se posó, el
+/// original lee una normal sin escribir; aquí, la nula.
+fn rumbo_junto_a(c: &Cuerpo, caja: [i16; 3], normal: [i16; 3]) -> i32 {
+    let m = rot_yxz(angulos(c.rot_matriz));
+    let a = [m[0][2], m[2][2]];
+    let p = unidades(c.pos);
+    let b = [i32::from(caja[0]) - p[0], i32::from(caja[2]) - p[2]];
+    let lado = (a[1] * b[0] - a[0] * b[1]) >> 12;
+    let n = normal.map(i32::from);
+    let ang = ratan2(n[0], n[2]);
+    if lado < 0 {
+        if c.ia.estado & ais::PARED_LADO2 != 0 {
+            ang + 0x400
+        } else {
+            ang - 0x400
+        }
+    } else if c.ia.estado & ais::PARED_LADO1 != 0 {
+        ang - 0x400
+    } else {
+        ang + 0x400
+    }
+}
+
 /// Dónde está en el mundo el centro de la pieza de golpe `k` con la pose de ahora (`ObjPart.pos`).
 fn centro_pieza(
     esc: &Escenario,
@@ -1438,21 +1482,7 @@ impl Enemigo {
     pub fn tocar_caja(&mut self, caja: &crate::objetos::Caja) {
         use crate::objetos::{Movil, chocar_movil, choque};
         let c = &self.c;
-        // La velocidad del paso (`animStep` más la suya; el avance dos veces, `speed + vel.z`), girada
-        // con su matriz; parado, lo que se ha movido.
-        let mut vel = [
-            c.paso_pose[0] + (c.vel[0] >> 16),
-            c.paso_pose[1] + (c.vel[1] >> 16),
-            c.paso_pose[2] + (c.rapidez.wrapping_add(c.vel[2]) >> 16),
-        ]
-        .map(|v| v as i16);
-        if vel == [0; 3] {
-            let (p, q) = (unidades(c.pos), unidades(c.previa));
-            vel = std::array::from_fn(|k| (p[k] - q[k]) as i16);
-        } else {
-            let m = rot_yxz(angulos(c.rot));
-            vel = girar(&m, vel).map(|v| v.clamp(-0x8000, 0x7FFF) as i16);
-        }
+        let vel = velocidad_del_paso(c);
         let mut m = Movil {
             pos: c.pos,
             centro: self.centro(),
@@ -1487,27 +1517,7 @@ impl Enemigo {
             self.anim.peticion |= req::PARED;
         }
         if c.ia.modos & ai::PAREDES != 0 {
-            // El lado del objeto respecto a donde mira (`gte_op12` de su eje con el vector al objeto).
-            let m = rot_yxz(angulos(c.rot));
-            let a = [m[0][2], m[2][2]];
-            let p = unidades(c.pos);
-            let b = [i32::from(caja.pos[0]) - p[0], i32::from(caja.pos[2]) - p[2]];
-            let lado = (a[1] * b[0] - a[0] * b[1]) >> 12;
-            // Solo se posó: el original lee una normal sin escribir; aquí, la nula.
-            let n = t.normal.map(i32::from);
-            let ang = ratan2(n[0], n[2]);
-            let v = if lado < 0 {
-                if c.ia.estado & ais::PARED_LADO2 != 0 {
-                    ang + 0x400
-                } else {
-                    ang - 0x400
-                }
-            } else if c.ia.estado & ais::PARED_LADO1 != 0 {
-                ang - 0x400
-            } else {
-                ang + 0x400
-            };
-            c.rot[1] = v << 16;
+            c.rot[1] = rumbo_junto_a(c, caja.pos, t.normal) << 16;
             // `Obj_UpdateMatrix`: su matriz ya lleva el giro nuevo en el paso siguiente.
             c.rot_matriz = c.rot;
             c.ia.estado |= ais::GIRO_OBJETO;
@@ -1973,7 +1983,8 @@ impl Enemigo {
         // `Obj_DefaultOnDamage`: una pieza contra una pieza gastada no hace nada.
         if con_pieza.is_none() || clase != proyectil::parte::GASTADA {
             let dano = proyectil::escalar(dano, clase);
-            let m = rot_yxz(angulos(self.c.rot));
+            // `Obj_FacesAlong` con su matriz (`obj->m`, obj_collide.c:594-596).
+            let m = rot_yxz(angulos(self.c.rot_matriz));
             let z = [m[0][2], m[1][2], m[2][2]];
             let v = resta(unidades(desde), centro);
             self.anim.estado |= if punto(z, v) > 0 {
@@ -3676,5 +3687,41 @@ impl Ctx<'_> {
         } else {
             0x7FFD
         }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// Un soldado que acaba de nacer por `SpawnEntityDef` (spawn.c:62-77): `Obj_PlaceAtEntity` le pone el giro de la
+    /// entidad, media vuelta, pero su matriz sigue sin giro hasta el `Obj_UpdateMatrix` del final del paso.
+    fn recien_colocado() -> Cuerpo {
+        Cuerpo {
+            rot: [0, 0x800 << 16, 0],
+            rot_matriz: [0; 3],
+            ..Cuerpo::default()
+        }
+    }
+
+    /// `Obj_Collide` gira la velocidad del paso con `obj->m` (obj_collide.c:466-467), no con `rot`.
+    #[test]
+    fn la_velocidad_contra_una_caja_va_con_la_matriz() {
+        let mut c = recien_colocado();
+        c.rapidez = 10 << 16;
+        assert_eq!(velocidad_del_paso(&c), [0, 0, 10]);
+    }
+
+    /// `Enemy_OnTouch` decide el lado con el eje z de `obj->m` (enemy_attach.c:752): con la matriz sin giro, la caja
+    /// a su derecha (+x) queda del lado positivo y se pone a +0x400 de la normal; con el giro de la entidad quedaría
+    /// del otro lado.
+    #[test]
+    fn el_lado_de_la_caja_va_con_la_matriz() {
+        let c = recien_colocado();
+        let normal = [0x1000, 0, 0];
+        assert_eq!(
+            rumbo_junto_a(&c, [100, 0, 0], normal),
+            ratan2(0x1000, 0) + 0x400
+        );
     }
 }

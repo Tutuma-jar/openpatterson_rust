@@ -3059,9 +3059,10 @@ pub fn tocado_con_pieza(
     if clase == parte::GASTADA || h_clase == parte::GASTADA {
         return false;
     }
-    let m = rot_yxz(en.c.rot.map(|r| r >> 16));
+    let m = rot_yxz(en.c.rot_matriz.map(|r| r >> 16));
     let z = [m[0][2], m[1][2], m[2][2]].map(i64::from);
-    // `Obj_FacesAlong`: MAC1 sin desplazar, con la resta en 16 bits.
+    // `Obj_FacesAlong` (obj_collide.c:594-596): el eje z de su matriz (`obj->m`) por el vector entre las piezas, MAC1
+    // sin desplazar, con la resta en 16 bits.
     let v: [i64; 3] = std::array::from_fn(|n| i64::from((pa[n] - pb[n]) as i16));
     let delante = (z[0] * v[0] + z[1] * v[1] + z[2] * v[2]) as i32 > 0;
     if es_golpe(clase) {
