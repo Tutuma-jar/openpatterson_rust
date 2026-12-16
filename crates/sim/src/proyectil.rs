@@ -2453,16 +2453,7 @@ impl Mundo {
             let blanco = crate::enemigo::blanco(&vista, self.enemigos[k].c.pos);
             let frente = crate::enemigo::frente(&vista, blanco);
             let en = &mut self.enemigos[k];
-            let herida = crate::enemigo::Herida {
-                pieza: g.pieza,
-                dano: g.dano,
-                tipo: g.tipo,
-                desde: Vec3Fx::de_unidades(g.origen.map(|c| c as i16)),
-                centro: g.centro,
-                frente,
-                de_actor: g.de_actor,
-                con_pieza: g.con_pieza.then_some(g.pos.y.0),
-            };
+            let herida = herida_de(&g, frente);
             let mut sonidos = Vec::new();
             let antes = en.c.vida;
             let murio = en.danar(&herida, esc, &mut self.rand, &mut sonidos);
@@ -2924,79 +2915,29 @@ impl Mundo {
         let pos_jugador = self.pos_jugador(i);
         let arma = self.jugadores[i].armas.arma(&esc.armas).map(|d| d.tipo);
         let en = &mut self.enemigos[k];
-        let h_clase = en.c.piezas.get(ib).map_or(0, |p| p[0]);
         let perro = en.clase == ClaseActor::Perro;
         let antes = en.c.vida;
-        let golpea = es_golpe(s.clase);
-        if s.clase != parte::GASTADA && h_clase != parte::GASTADA {
-            let m = rot_yxz(en.c.rot.map(|r| r >> 16));
-            let z = [m[0][2], m[1][2], m[2][2]].map(i64::from);
-            // `Obj_FacesAlong`: MAC1 sin desplazar, con la resta en 16 bits.
-            let v: [i64; 3] = std::array::from_fn(|n| i64::from((pa[n] - pb[n]) as i16));
-            let delante = (z[0] * v[0] + z[1] * v[1] + z[2] * v[2]) as i32 > 0;
-            if golpea {
-                use crate::anim::st;
-                en.anim.estado |= if delante {
-                    st::GOLPE_DELANTE
+        let h_clase = en.c.piezas.get(ib).map_or(0, |p| p[0]);
+        if tocado_con_pieza(en, s.clase, ib, pa, pb, pos_jugador.y) {
+            let a = &mut self.jugadores[i].armas;
+            a.anim.estado |= crate::anim::st::GOLPE_DADO;
+            for p in &mut a.piezas {
+                if es_golpe(p.clase) {
+                    p.clase = parte::GASTADA;
+                }
+            }
+            if s.dano != 0 {
+                // `Obj_Hurt`: el golpe de un jugador con el truco del daño, por cuatro.
+                let dano = if self.jugadores[i].truco_dano {
+                    s.dano.wrapping_mul(4)
                 } else {
-                    st::GOLPE_DETRAS
+                    s.dano
                 };
-                en.anim.estado |= match s.clase {
-                    9 => st::GOLPE_PIEZA9,
-                    6 => st::GOLPE_PIEZA6,
-                    _ => 0,
-                };
-                let dy = (en.c.pos.y.0 - pos_jugador.y.0) >> 16;
-                if dy > 0 {
-                    en.anim.estado |= st::GOLPE_ARRIBA;
-                } else if dy < 0 {
-                    en.anim.estado |= st::GOLPE_ABAJO;
-                }
-                let a = &mut self.jugadores[i].armas;
-                a.anim.estado |= st::GOLPE_DADO;
-                for p in &mut a.piezas {
-                    if es_golpe(p.clase) {
-                        p.clase = parte::GASTADA;
-                    }
-                }
-                if s.dano != 0 {
-                    // `Obj_Hurt`: el golpe de un jugador con el truco del daño, por cuatro.
-                    let dano = if self.jugadores[i].truco_dano {
-                        s.dano.wrapping_mul(4)
-                    } else {
-                        s.dano
-                    };
-                    self.danar_enemigo(
-                        esc,
-                        self.enemigos[k].entidad,
-                        Golpe {
-                            pieza: ib,
-                            clase: h_clase,
-                            dano,
-                            tipo: obj_tipo::JUGADOR,
-                            explosion: None,
-                            previo: pos_jugador,
-                            pos: pos_jugador,
-                            dir: [0; 3],
-                            origen: pa,
-                            centro: pb,
-                            con_pieza: false,
-                            arma,
-                            de_actor: false,
-                            carne: false,
-                            culatazo: false,
-                            cuerpo: true,
-                            contado: false,
-                            autor: Some(i as u8),
-                        },
-                    );
-                }
-            } else if !es_golpe(h_clase) {
-                en.anim.estado |= if delante {
-                    crate::anim::st::TOCADO_DELANTE
-                } else {
-                    crate::anim::st::TOCADO_DETRAS
-                };
+                self.danar_enemigo(
+                    esc,
+                    self.enemigos[k].entidad,
+                    golpe_con_pieza(ib, h_clase, dano, pos_jugador, pa, pb, arma, i),
+                );
             }
         }
         let en = &mut self.enemigos[k];
@@ -3098,6 +3039,119 @@ impl Mundo {
         {
             p[0] = parte::NORMAL;
         }
+    }
+}
+
+/// La parte del soldado o el perro `en` de `Obj_DefaultOnDamage` con la pieza de clase `clase` de un jugador en `pa`
+/// contra su pieza `ib` en `pb` (`y`, la altura del jugador): si la del jugador golpea, le da por delante o por
+/// detrás (`Obj_FacesAlong`: en la pasada de los choques su giro es el de su matriz), con la marca de su clase y por arriba o por abajo; si no golpea ninguna
+/// de las dos, solo queda tocado. Devuelve si la del jugador golpea (ninguna de las dos gastada).
+pub fn tocado_con_pieza(
+    en: &mut crate::enemigo::Enemigo,
+    clase: i32,
+    ib: usize,
+    pa: [i32; 3],
+    pb: [i32; 3],
+    y: Fx,
+) -> bool {
+    use crate::anim::st;
+    let h_clase = en.c.piezas.get(ib).map_or(0, |p| p[0]);
+    if clase == parte::GASTADA || h_clase == parte::GASTADA {
+        return false;
+    }
+    let m = rot_yxz(en.c.rot.map(|r| r >> 16));
+    let z = [m[0][2], m[1][2], m[2][2]].map(i64::from);
+    // `Obj_FacesAlong`: MAC1 sin desplazar, con la resta en 16 bits.
+    let v: [i64; 3] = std::array::from_fn(|n| i64::from((pa[n] - pb[n]) as i16));
+    let delante = (z[0] * v[0] + z[1] * v[1] + z[2] * v[2]) as i32 > 0;
+    if es_golpe(clase) {
+        en.anim.estado |= if delante {
+            st::GOLPE_DELANTE
+        } else {
+            st::GOLPE_DETRAS
+        };
+        en.anim.estado |= match clase {
+            9 => st::GOLPE_PIEZA9,
+            6 => st::GOLPE_PIEZA6,
+            _ => 0,
+        };
+        let dy = (en.c.pos.y.0 - y.0) >> 16;
+        if dy > 0 {
+            en.anim.estado |= st::GOLPE_ARRIBA;
+        } else if dy < 0 {
+            en.anim.estado |= st::GOLPE_ABAJO;
+        }
+        return true;
+    }
+    if !es_golpe(h_clase) {
+        en.anim.estado |= if delante {
+            st::TOCADO_DELANTE
+        } else {
+            st::TOCADO_DETRAS
+        };
+    }
+    false
+}
+
+/// El golpe que [`Mundo::danar_enemigo`] recibe de la pieza de un jugador (`i`, con el arma `arma`) en `pa` que golpea
+/// la pieza `ib` (de clase `clase`) en `pb` con `dano`.
+#[allow(clippy::too_many_arguments)]
+fn golpe_con_pieza(
+    ib: usize,
+    clase: i32,
+    dano: i32,
+    pos_jugador: Vec3Fx,
+    pa: [i32; 3],
+    pb: [i32; 3],
+    arma: Option<u8>,
+    i: usize,
+) -> Golpe {
+    Golpe {
+        pieza: ib,
+        clase,
+        dano,
+        tipo: crate::enemigo::tipo::JUGADOR,
+        explosion: None,
+        previo: pos_jugador,
+        pos: pos_jugador,
+        dir: [0; 3],
+        origen: pa,
+        centro: pb,
+        con_pieza: false,
+        arma,
+        de_actor: false,
+        carne: false,
+        culatazo: false,
+        cuerpo: true,
+        contado: false,
+        autor: Some(i as u8),
+    }
+}
+
+/// La herida de [`Mundo::danar_enemigo`] por el golpe de la pieza de un jugador en `pa` a la pieza `ib` en `pb`, con
+/// `frente` (hacia dónde sale el casco): para las pruebas frente al nativo.
+pub fn herida_con_pieza(
+    ib: usize,
+    dano: i32,
+    pa: [i32; 3],
+    pb: [i32; 3],
+    frente: [i32; 2],
+) -> crate::enemigo::Herida {
+    let g = golpe_con_pieza(ib, 0, dano, Vec3Fx::default(), pa, pb, None, 0);
+    herida_de(&g, frente)
+}
+
+/// La herida que [`Mundo::danar_enemigo`] hace al soldado o al perro con el golpe `g`.
+fn herida_de(g: &Golpe, frente: [i32; 2]) -> crate::enemigo::Herida {
+    crate::enemigo::Herida {
+        pieza: g.pieza,
+        dano: g.dano,
+        tipo: g.tipo,
+        desde: Vec3Fx::de_unidades(g.origen.map(|c| c as i16)),
+        centro: g.centro,
+        frente,
+        de_actor: g.de_actor,
+        con_pieza: g.con_pieza.then_some(g.pos.y.0),
     }
 }
 
