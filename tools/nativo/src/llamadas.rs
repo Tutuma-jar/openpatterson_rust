@@ -84,6 +84,10 @@ struct Estado {
 
 static mut ESTADO: Option<Estado> = None;
 
+/// `--vectores-ctl`: de cada `Obj` de los vectores, también su `ctl` (`*o.ctl.<campo>`) con el tipo que le toca
+/// ([`traza::tipo_ctl`]): el estado de los soldados (disparo, acoples) que no está en el `Obj`.
+pub static CTL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn estado() -> Option<&'static mut Estado> {
     unsafe { (&raw mut ESTADO).as_mut().and_then(Option::as_mut) }
 }
@@ -372,6 +376,25 @@ fn apuntada(cat: &Catalogo, objs: &Objetos, nombre: &str, tipo: &str, v: u32, ou
             }
         }
         animacion(cat, objs, nombre, v, out);
+        if CTL.load(std::sync::atomic::Ordering::Relaxed)
+            && let Some(t) = traza::tipo_ctl(cat, v)
+        {
+            let ctl = mem::r32(v + cat.campo("Obj", "ctl"));
+            if ctl != 0 && legible(ctl, cat.tipos[t].tam) {
+                for (n, c, off) in hojas_con_offsets(cat, t) {
+                    let val = tablas::texto(c.0, ctl + off, c.1, c.2, &fmt);
+                    let _ = writeln!(out, "  *{nombre}.ctl.{n}={val}");
+                    // El modelo de cada `RenderObj` del `ctl` (los acoples de los soldados): su `def.id`.
+                    if n.ends_with("render.def") {
+                        let def = mem::r32(ctl + off);
+                        if def != 0 && legible(def, cat.tipos[cat.tipo("ObjDef")].tam) {
+                            let id = mem::r32(def + cat.campo("ObjDef", "id")) as i32;
+                            let _ = writeln!(out, "  *{nombre}.ctl.{n}.id={id}");
+                        }
+                    }
+                }
+            }
+        }
     }
     if ti == cat.tipo("ObjDef") {
         programas(cat, nombre, v, out);

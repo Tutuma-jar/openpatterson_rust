@@ -159,6 +159,7 @@ fn opciones() -> Result<Opciones, String> {
             "--vectores" => o.vectores = Some(v()?.into()),
             "--vectores-max" => o.vectores_max = num(v()?)?,
             "--vectores-repetidas" => o.vectores_repetidas = true,
+            "--vectores-ctl" => llamadas::CTL.store(true, std::sync::atomic::Ordering::Relaxed),
             "--vectores-dir" => o.vectores_dir = Some(v()?.into()),
             "--ubsan" => o.ubsan = Some(v()?.into()),
             "--bajas" => o.bajas = Some(v()?.into()),

@@ -198,6 +198,10 @@ Lo que se añade para las funciones de animación (fase T4):
 - `Pose_Unpack`: `*src.w=` las palabras empaquetadas y, después, `*dst[i]=x,y,z,w`. `inl_Slerp*`, `Pose_SlerpQuarter`
   y `Pose_Blend`: `*pa[i]`, `*pb[i]` y, después, `*pd[i]`. `RenderObj_UnpackPose`: después, `*dst[i]`.
 - Si devuelve un puntero a una estructura conocida, sus campos (`*vuelve.campo=`).
+
+Con `--vectores-ctl` (fase T5), de cada `Obj` también su `ctl` (`*o.ctl.campo=`), con el tipo de la creadora de su
+`onUpdate` como en la traza (`Enemy_Update` -> `EnemyCtl`): el disparo, los acoples, el polvo y la sangre de los
+soldados.
 - Las órdenes `AnimCmd_*` que no reciben el objeto llevan el del canal en curso (`g_AnimChan`, `g_AnimChanIdx`) como
   `arg obj:p.Obj`, y `AnimCmd_Null49` también la orden (`arg op:p.AnimOp`).
 
