@@ -879,3 +879,77 @@ fn moon_draw() {
         assert!(n > 500, "{n}");
     }
 }
+
+/// `ObjDef_InitFromTSP` (desde `Compartment_LoadNow`): lo que lee del TSP del compartimento `slot` frente a lo que
+/// lee el port ([`assets::tsp::Tsp::parse`], en `game::nivel::Nivel::tsps`): cuántos vértices tiene y la zona de
+/// colisión que registra (`Zone_Register`: su rectángulo y cuántos nodos, índices, triángulos, vértices y normales).
+#[test]
+fn objdef_init_from_tsp() {
+    let (mut n, mut zonas) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "ObjDef_InitFromTSP");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(nivel) = cargar_nivel(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        for l in &ls {
+            let slot = num(l, "slot") as usize;
+            assert_eq!(
+                l.vuelve.as_ref().and_then(|v| v.numero()),
+                Some(1),
+                "{g} paso {}",
+                l.paso
+            );
+            let t = &nivel.tsps[slot];
+            assert_eq!(
+                despues(l, "def.numVerts"),
+                t.vertices.len() as i64,
+                "{g} slot {slot}"
+            );
+            let z = |c: &str| {
+                l.mem
+                    .iter()
+                    .find(|m| m.nombre == format!("g.g_Zones[{slot}].{c}"))
+                    .and_then(|m| m.despues.numero())
+            };
+            // La primera vez que se carga el compartimento (luego la zona ya tiene esos números y no cambia).
+            if let Some(x0) = z("x0") {
+                let zona = t.zone.as_ref().expect("sin zona");
+                let port = [
+                    zona.x0.into(),
+                    zona.z0.into(),
+                    zona.x1.into(),
+                    zona.z1.into(),
+                    zona.nodes.len() as i64,
+                    zona.indices.len() as i64,
+                    zona.tris.len() as i64,
+                    zona.vertices.len() as i64,
+                    zona.normals.len() as i64,
+                ];
+                let nativo = [
+                    x0,
+                    z("z0").unwrap(),
+                    z("x1").unwrap(),
+                    z("z1").unwrap(),
+                    z("numNodes").unwrap(),
+                    z("numIndices").unwrap(),
+                    z("numTris").unwrap(),
+                    z("numVerts").unwrap(),
+                    z("numNormals").unwrap(),
+                ];
+                assert_eq!(port, nativo, "{g} slot {slot}");
+                zonas += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("objdef_init_from_tsp: {n} llamadas, {zonas} zonas");
+    if std::env::var_os("ORACULO_VECTORES").is_some()
+        && std::env::var_os("OPENPATTERSON_DISC").is_some()
+    {
+        assert!(n > 100 && zonas > 80, "{n} {zonas}");
+    }
+}
