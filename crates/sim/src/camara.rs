@@ -12,7 +12,7 @@ use crate::anim::{Animador, Entorno, PideSonido};
 use crate::entidad::Entidad;
 use crate::escenario::{Escenario, ModeloCamara};
 use crate::fijo::{Fx, Vec3Fx};
-use crate::gte::{aplicar_giro, girar, rot_yxz};
+use crate::gte::{Matriz, aplicar_giro, girar, rot_yxz};
 use crate::jugador::Jugador;
 use crate::paredes::deslizar;
 use crate::rand::Rand;
@@ -89,6 +89,40 @@ pub fn matriz_vista(ojo: [i32; 3], mira: [i32; 3], lado: [i32; 3]) -> Vista {
     Vista { m, t }
 }
 
+/// `Camera_FromAnim`: las metas del ojo, la mirada y el punto de al lado (16.16, en el espacio de la cámara) en la
+/// articulación de cámara `j` de su modelo: el ojo en ella, y los dos puntos del modelo (`throwPoint`) en sus ejes.
+pub fn metas(modelo: &ModeloCamara, j: &crate::escenario::Junta) -> [[i32; 3]; 3] {
+    [
+        j.pos.map(|c| i32::from(c) << 16),
+        j.punto(modelo.puntos[0]).map(|c| c << 16),
+        j.punto(modelo.puntos[1]).map(|c| c << 16),
+    ]
+}
+
+/// `Camera_StepOffsets`: el desplazamiento `off` (16.16) se acerca a su meta un octavo de lo que le falta
+/// (`>> offShift`, 3 en la cámara de la muerte).
+pub fn acercar(off: &mut [i32; 3], meta: [i32; 3]) {
+    for k in 0..3 {
+        off[k] = off[k].wrapping_add(meta[k].wrapping_sub(off[k]) >> DESPLAZAMIENTO);
+    }
+}
+
+/// `Camera_UpdateLookAt` y `Camera_Follow` en `CAM_ANIM`: el ojo, la mirada y el punto de al lado (`offs`, 16.16
+/// en el espacio de la cámara) en el mundo, en unidades (`animEye`, `look`, `side`): girados y trasladados con la
+/// matriz del objeto cámara (`obj->m`: `m` y `t`, la del paso anterior); el ojo, sin bajar de 0x55 sobre su suelo
+/// (`floorY`, 16.16).
+pub fn vista_animada(m: &Matriz, t: [i32; 3], suelo_y: i32, offs: [[i32; 3]; 3]) -> [[i32; 3]; 3] {
+    let al_mundo = |v: [i32; 3]| {
+        let w = girar(m, v.map(|c| (c >> 16) as i16));
+        [t[0] + w[0], t[1] + w[1], t[2] + w[2]]
+    };
+    let mut ojo = al_mundo(offs[0]);
+    if (suelo_y >> 16) - ojo[1] < OJO_MIN {
+        ojo[1] = (suelo_y >> 16) - OJO_MIN;
+    }
+    [ojo, al_mundo(offs[1]), al_mundo(offs[2])]
+}
+
 /// La cámara de la muerte de un jugador.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CamaraMuerte {
@@ -126,6 +160,13 @@ pub struct CamaraMuerte {
     pub vista_lado: [i32; 3],
     /// Lo que ha pedido sonar su programa en este paso.
     pub sonidos: Vec<PideSonido>,
+    /// Si ya ha dado su primer paso: el de `Player_Die` aún se dibuja con la vista en primera persona, que la cámara
+    /// calculó antes que el jugador.
+    pub animada: bool,
+    /// La matriz del objeto cámara (`obj->m`) con que se pone la vista en su primer paso, la que le quedó antes de
+    /// `Player_Die`: girada con la cámara de la muerte anterior (sin girar en la primera) y en el ojo en primera
+    /// persona. Después, la de su giro y su sitio.
+    pub matriz_previa: Option<(Matriz, [i32; 3])>,
 }
 
 /// Lo que el programa de la cámara pide al mundo.
@@ -280,6 +321,11 @@ impl CamaraMuerte {
             vista_mira: [p[0], p[1] + (mira[1] >> 16), p[2] + 0xC8],
             vista_lado: [p[0] + 0xC8, p[1] - 0xF0, p[2]],
             sonidos: Vec::new(),
+            animada: false,
+            matriz_previa: Some((
+                rot_yxz(j.rot_camara.map(|r| r >> 16)),
+                [p[0], p[1] + j.ojo + i32::from(j.temblor), p[2]],
+            )),
         }
     }
 
@@ -310,9 +356,7 @@ impl CamaraMuerte {
         // `Camera_FromAnim`: las metas en su articulación de cámara, con la pose del último dibujo
         // (`Camera_PoseModel`), la de antes de avanzar.
         if let Some(j) = modelo.junta_en(&self.anim) {
-            self.meta_ojo = j.pos.map(|c| i32::from(c) << 16);
-            self.meta_mira = j.punto(modelo.puntos[0]).map(|c| c << 16);
-            self.meta_lado = j.punto(modelo.puntos[1]).map(|c| c << 16);
+            [self.meta_ojo, self.meta_mira, self.meta_lado] = metas(modelo, j);
         }
         self.anim.disparadores(m, &mut env, rand);
         self.anim.avanzar(m, &mut env, rand);
@@ -324,25 +368,16 @@ impl CamaraMuerte {
         self.en_suelo = env.en_suelo;
         self.sonidos.extend(env.sonidos);
         // `Camera_StepOffsets`.
-        for k in 0..3 {
-            self.ojo[k] += (self.meta_ojo[k] - self.ojo[k]) >> DESPLAZAMIENTO;
-            self.mira[k] += (self.meta_mira[k] - self.mira[k]) >> DESPLAZAMIENTO;
-            self.lado[k] += (self.meta_lado[k] - self.lado[k]) >> DESPLAZAMIENTO;
-        }
-        // `Camera_UpdateLookAt` y `Camera_Follow`: girados con la cámara, el ojo sin bajar de 0x55 sobre
-        // el suelo.
-        let mt = rot_yxz(self.rot.map(|r| r >> 16));
-        let p = [self.pos.x.0 >> 16, self.pos.y.0 >> 16, self.pos.z.0 >> 16];
-        let al_mundo = |v: [i32; 3]| {
-            let w = girar(&mt, v.map(|c| (c >> 16) as i16));
-            [p[0] + w[0], p[1] + w[1], p[2] + w[2]]
-        };
-        self.vista_ojo = al_mundo(self.ojo);
-        if (self.suelo_y >> 16) - self.vista_ojo[1] < OJO_MIN {
-            self.vista_ojo[1] = (self.suelo_y >> 16) - OJO_MIN;
-        }
-        self.vista_mira = al_mundo(self.mira);
-        self.vista_lado = al_mundo(self.lado);
+        acercar(&mut self.ojo, self.meta_ojo);
+        acercar(&mut self.mira, self.meta_mira);
+        acercar(&mut self.lado, self.meta_lado);
+        let (mt, t) = self.matriz_previa.take().unwrap_or_else(|| {
+            let p = [self.pos.x.0, self.pos.y.0, self.pos.z.0];
+            (rot_yxz(self.rot.map(|r| r >> 16)), p.map(|c| c >> 16))
+        });
+        [self.vista_ojo, self.vista_mira, self.vista_lado] =
+            vista_animada(&mt, t, self.suelo_y, [self.ojo, self.mira, self.lado]);
+        self.animada = true;
         self.mover(esc, modelo);
     }
 

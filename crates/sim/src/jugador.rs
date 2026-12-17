@@ -338,6 +338,10 @@ pub struct Jugador {
     pub causa: i32,
     /// La cámara de la muerte, mientras está muerto y el nivel la trae.
     pub camara: Option<Box<crate::camara::CamaraMuerte>>,
+    /// El giro (`Obj.rot`, 16.16) con que acabó la última cámara de la muerte: el objeto cámara lo guarda de una vida
+    /// a otra.
+    #[serde(default)]
+    pub rot_camara: [i32; 3],
     /// La animación de la cámara de la muerte creada con el nivel (`Camera_Create`), hasta que muere.
     pub camara_lista: Option<Box<crate::anim::Animador>>,
     /// Pasos desde que empezó el fundido a negro de la muerte (0, todavía no): al acabar la cámara de
@@ -452,6 +456,7 @@ impl Jugador {
             asomo: 0,
             causa: -1,
             camara: None,
+            rot_camara: [0; 3],
             camara_lista: None,
             fundido: 0,
             arma_caida: false,
@@ -557,6 +562,7 @@ impl Jugador {
             truco_dano: self.truco_dano,
             // Las bajas y los potenciadores siguen (`Player_Reset` los pone en orden aparte).
             partida: std::mem::take(&mut self.partida),
+            rot_camara: self.camara.as_ref().map_or(self.rot_camara, |c| c.rot),
             ..Self::new(self.entidad, self.inicio)
         };
         e.pos = self.inicio.pos;
@@ -622,7 +628,11 @@ impl Jugador {
                 self.arma_caida = true;
             }
             let empieza = if let (Some(c), Some(m)) = (&mut self.camara, &esc.camara) {
-                c.paso(esc, m, rand);
+                // La cámara actualiza antes que el jugador: en el paso de `Player_Die` ya lo había hecho, en
+                // primera persona.
+                if self.muerte > 1 {
+                    c.paso(esc, m, rand);
+                }
                 // `Player_UpdateDead`: el cuerpo sigue a la cámara.
                 e.pos = c.pos;
                 e.rot[1] = crate::fijo::Angulo(c.rot[1]);

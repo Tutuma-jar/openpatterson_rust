@@ -225,3 +225,90 @@ fn camara_de_la_muerte() {
         assert!(n > 1500, "{n}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// La cámara de la muerte: Camera_StepOffsets, Camera_UpdateLookAt, Camera_Follow y la sacudida de Camera_Update.
+
+/// Los pasos seguidos de la cámara de la muerte (`CAM_ANIM` en este paso y en el anterior), con el estado del nativo
+/// al final del paso anterior y de este.
+fn pasos_de_la_muerte(g: &str) -> Vec<(Linea, Linea)> {
+    let c = lineas(g, "camara.txt", "camara");
+    c.windows(2)
+        .filter(|w| {
+            w[1].paso == w[0].paso + 1
+                && w[0].n("ctl.mode") & CAM_ANIM != 0
+                && w[1].n("ctl.mode") & CAM_ANIM != 0
+        })
+        .map(|w| (w[0].clone(), w[1].clone()))
+        .collect()
+}
+
+/// `Camera_StepOffsets`: en cada paso de la cámara de la muerte del nativo, los desplazamientos del ojo, la mirada y
+/// el punto de al lado del paso anterior, acercados con `sim::camara::acercar` a las metas de este paso (las de
+/// `Camera_FromAnim`, que corre antes en el mismo `Camera_Update`), son los del nativo al final del paso.
+#[test]
+fn camera_step_offsets() {
+    let mut n = 0;
+    for g in grabaciones() {
+        for (a, b) in pasos_de_la_muerte(&g) {
+            for (off, meta) in [
+                ("eyeOff", "eyeGoal"),
+                ("lookOff", "lookGoal"),
+                ("sideOff", "sideGoal"),
+            ] {
+                let mut v = a.v3(&format!("ctl.{off}"));
+                sim::camara::acercar(&mut v, b.v3(&format!("ctl.{meta}")));
+                assert_eq!(v, b.v3(&format!("ctl.{off}")), "{g} paso {}: {off}", b.paso);
+            }
+            n += 1;
+        }
+    }
+    eprintln!("camera_step_offsets: {n} pasos");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(n > 1500, "{n}");
+    }
+}
+
+/// `Camera_UpdateLookAt` y `Camera_Follow` en `CAM_ANIM`: en cada paso de la cámara de la muerte del nativo, el ojo
+/// (`animEye`), la mirada (`look`) y el punto de al lado (`side`) que da `sim::camara::vista_animada` con los
+/// desplazamientos de este paso y el giro, el sitio y el suelo de la cámara al final del anterior (con los que se
+/// montó su matriz, `Obj.m`) son los del nativo. La mirada y el punto de al lado se comparan antes de la sacudida
+/// (`Camera_Update` les suma después la amplitud del paso anterior, si quedaban pasos), y el ojo, que no se sacude,
+/// tal cual. Antes, los desplazamientos pasan del 16.16 a unidades (`>> 16`) y el resultado vuelve a 16.16 (`<< 16`).
+#[test]
+fn camera_vista_animada() {
+    let mut n = 0;
+    for g in grabaciones() {
+        for (a, b) in pasos_de_la_muerte(&g) {
+            // La matriz del objeto cámara al final del paso anterior: en el primero tras `Player_Die`, la que le
+            // quedó de antes de morir.
+            let v = sim::camara::vista_animada(
+                &a.matriz("m"),
+                a.a3("m.t"),
+                a.n("floorY"),
+                [b.v3("ctl.eyeOff"), b.v3("ctl.lookOff"), b.v3("ctl.sideOff")],
+            );
+            let sacude = if a.n("ctl.shakeFrames") > 0 {
+                a.n("ctl.shakeAmp")
+            } else {
+                0
+            };
+            let quita = |v: [i32; 3]| [v[0] >> 16, (v[1] >> 16) - sacude, v[2] >> 16];
+            assert_eq!(
+                v,
+                [
+                    b.v3("ctl.animEye").map(|c| c >> 16),
+                    quita(b.v3("ctl.look")),
+                    quita(b.v3("ctl.side"))
+                ],
+                "{g} paso {}",
+                b.paso
+            );
+            n += 1;
+        }
+    }
+    eprintln!("camera_vista_animada: {n} pasos");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(n > 1500, "{n}");
+    }
+}

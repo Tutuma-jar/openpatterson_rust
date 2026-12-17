@@ -410,7 +410,8 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
     // La cámara de la muerte (`CAM_ANIM`): el ojo, lo que mira y el punto de al lado, que salen de
     // su animación (el temblor ya va en la mirada y el punto de al lado). Abajo en la pantalla queda
     // la mirada × la dirección al punto de al lado (`Camera_BuildMatrix`).
-    if let Some(c) = &j.camara {
+    // En el paso de `Player_Die`, la vista aún es la de primera persona.
+    if let Some(c) = j.camara.as_ref().filter(|c| c.animada) {
         return Some(camara_de_puntos(
             c.vista_ojo,
             c.vista_mira,

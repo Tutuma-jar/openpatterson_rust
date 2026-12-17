@@ -1151,6 +1151,16 @@ fn la_camara_de_la_muerte() {
         m.paso(&esc, &[Comando::default()]);
         assert_eq!(m.jugadores[0].armas.anim.programa(0), Some(0xF), "{causa}");
         assert!(!m.jugadores[0].arma_caida, "{causa}");
+        // En el paso de `Player_Die` la cámara ya actualizó en primera persona; en el siguiente pone la vista con
+        // la matriz que le quedó de antes: sin girar en la primera muerte, en el ojo en primera persona.
+        let c = m.jugadores[0].camara.as_ref().expect("la cámara");
+        assert!(!c.animada, "{causa}");
+        let previa = c.matriz_previa.expect("la matriz previa");
+        assert_eq!(previa.0, sim::gte::rot_yxz([0; 3]), "{causa}");
+        m.paso(&esc, &[Comando::default()]);
+        let c = m.jugadores[0].camara.as_ref().expect("la cámara");
+        assert!(c.animada && c.matriz_previa.is_none(), "{causa}");
+        assert_eq!(c.vista_ojo[0], previa.1[0], "{causa}");
         while !partida::toca_vida_nueva(&m) {
             m.paso(&esc, &[Comando::default()]);
             pasos += 1;

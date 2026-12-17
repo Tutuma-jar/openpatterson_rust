@@ -439,7 +439,8 @@ impl Mundo {
         for j in &mut self.jugadores {
             j.temblar();
             let t = j.temblor;
-            if let Some(c) = &mut j.camara {
+            // En el paso de `Player_Die` la sacudida ya fue al ojo en primera persona.
+            if let Some(c) = j.camara.as_mut().filter(|c| c.animada) {
                 c.temblar(t);
             }
         }
