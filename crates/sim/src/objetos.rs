@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::entidad::{Entidad, Handle};
 use crate::fijo::{Fx, Vec3Fx};
 use crate::gte::{Matriz, girar, punto, rot_yxz};
+use crate::jugador::Jugador;
 pub use crate::jugador::RADIO;
-use crate::jugador::{ALTURA_AGACHADO, Jugador};
 
 /// Radio de la esfera de límites del jugador (`boundRadius`, `Player_Init`).
 pub const RADIO_LIMITES: i32 = 200;
@@ -357,13 +357,11 @@ pub fn unidades(p: Vec3Fx) -> [i16; 3] {
     [p.x, p.y, p.z].map(|c| (c.0 >> 16) as i16)
 }
 
-/// El centro de la esfera de límites del jugador (`Obj_UpdateBounds`): sobre los pies de pie, en ellos
-/// agachado. Su giro no lo mueve: solo tiene altura.
+/// El centro de la esfera de límites del jugador (`Obj_UpdateBounds`): `boundLocal.vy` sobre los pies
+/// ([`Jugador::centro_limites`]). Su giro no lo mueve: solo tiene altura.
 pub fn limites(j: &Jugador, e: &Entidad) -> [i16; 3] {
     let mut c = unidades(e.pos);
-    if j.altura != ALTURA_AGACHADO {
-        c[1] = c[1].wrapping_add(CENTRO_DE_PIE as i16);
-    }
+    c[1] = c[1].wrapping_add(j.centro_limites);
     c
 }
 

@@ -245,8 +245,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   ya se han movido en ese paso. Aquí la mira (lo que frena el giro en el paso siguiente) se mira antes
   de mover a los soldados. Ponerla detrás no cambia ninguna de las primeras diferencias de las 23
   grabaciones del oráculo (T3).
-- **El vaivén del ojo agachado** mira si el jugador giró en el paso anterior, en vez de la velocidad de
-  giro (`spin.y`) del cuerpo, que aquí no existe.
+- **El vaivén del ojo agachado** mira si el jugador giró en el paso anterior (en los modos de tiro a tiro y
+  automática, los únicos en que `Player_UpdateAim` mueve `spin.y`), en vez de la velocidad de giro
+  (`spin.y`) del cuerpo, que aquí no existe.
 - **Escaleras de mano sin el sistema de volúmenes.** El original crea el objeto de la escalera cuando
   el jugador entra en la celda de su entidad (`Entity_OnPlayerEnter`) y lo borra al entrar en otra
   (`PendingEntity_Set`). Aquí la escalera se elige al entrar en su cilindro, con las mismas medidas.

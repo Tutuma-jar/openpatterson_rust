@@ -3,7 +3,7 @@ primera diferencia: paso 1 rand.semilla: nativo 699525189 port 4252610049
   g.g_LevelHitsTaken: desde el paso 363 (1300 pasos): paso 363 g.g_LevelHitsTaken: nativo 1 port 0
   jugador.ctl.knockFrames: desde el paso 363 (226 pasos): paso 363 jugador.ctl.knockFrames: nativo 8 port 0
   jugador.ctl.lastHitBy: desde el paso 363 (57 pasos): paso 363 jugador.ctl.lastHitBy: nativo 5108 port -1
-  jugador.ctl.yaw: desde el paso 37 (1763 pasos): paso 37 jugador.ctl.yaw: nativo 70221824 port 70909952
+  jugador.ctl.yaw: desde el paso 648 (1152 pasos): paso 648 jugador.ctl.yaw: nativo 63143936 port 63799296
   jugador.obj.health: desde el paso 363 (1300 pasos): paso 363 jugador.obj.health: nativo 7929856 port 8388608
   jugador.obj.pos.x: desde el paso 364 (1436 pasos): paso 364 jugador.obj.pos.x: nativo -900099616 port -899706880
   jugador.obj.pos.z: desde el paso 364 (1436 pasos): paso 364 jugador.obj.pos.z: nativo -477739776 port -477745152

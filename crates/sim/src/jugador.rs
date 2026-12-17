@@ -40,11 +40,13 @@ const GRAVEDAD_TRUCO: i32 = 0x2000;
 const CAIDA_MAX_TRUCO: i32 = 0x4_B000;
 /// Radio del jugador para las paredes (`Player_Reset`).
 pub const RADIO: i32 = 100;
-/// Altura de colisión de pie y agachado (`Player_Create`, `Player_Crouch`).
+/// Altura de colisión de pie y agachado (`Player_Create`, `Player_Crouch`; en los mapas de partida,
+/// `Player_SetCrouching` de LEVEL2P: 0x960000). La de agachado la da el escenario.
 pub const ALTURA: i32 = 240;
 pub const ALTURA_AGACHADO: i32 = 80;
+pub const ALTURA_AGACHADO_PARTIDA: i32 = 150;
 /// Altura del ojo de pie (`Camera_ResetOffsets`: eyeHeight −0xF0) y agachado (`Player_Update`: −0x50;
-/// −0x96 en la misión 5, nivel 4, que da el escenario).
+/// −0x96 en la misión 5, nivel 4, y en LEVEL2P, que da el escenario).
 pub const OJO: i32 = -0xF0;
 pub const OJO_AGACHADO: i32 = -0x50;
 /// Lo que se mueve el ojo por paso al agacharse o levantarse, y a qué distancia llega de golpe.
@@ -283,7 +285,8 @@ pub struct Jugador {
     pub ojo: i32,
     pub ojo_meta: i32,
     pub ejes: [EjeDigital; 4],
-    /// Si giró en el paso anterior (el `spin.y` que mira la altura del ojo).
+    /// Si giró en el paso anterior (el `spin.y` que mira la altura del ojo): solo en los modos de tiro a tiro y
+    /// automática (`Player_UpdateAim`).
     pub girando: bool,
     /// La escalera cuyo objeto existe: la última en cuyo cilindro ha entrado (índice en
     /// `Escenario::escaleras`).
@@ -361,6 +364,12 @@ pub struct Jugador {
     pub truco_salto: bool,
     /// El truco del daño (`PL_CHEAT_DAMAGE`): sus balas y sus golpes quitan cuatro veces más.
     pub truco_dano: bool,
+    /// El centro de la esfera de límites sobre los pies (`boundLocal.vy`): −100 de pie, 0 agachado
+    /// ([`crate::objetos::limites`]).
+    pub centro_limites: i16,
+    /// Acaba de reaparecer y aún no ha sacado el arma (`Player_Restart` acaba en `Player_SelectWeapon`, que le
+    /// pone la altura del modelo del arma; al empezar el nivel, no).
+    pub reaparecido: bool,
     /// Empujón del último golpe, que se suma al movimiento `empuje_pasos` pasos (`PlayerCtl.knock`).
     pub empuje: Vec3Fx,
     pub empuje_pasos: u8,
@@ -468,6 +477,8 @@ impl Jugador {
             vibracion: None,
             truco_salto: false,
             truco_dano: false,
+            centro_limites: crate::objetos::CENTRO_DE_PIE as i16,
+            reaparecido: false,
             empuje: Vec3Fx::CERO,
             empuje_pasos: 0,
             sacudida: 0,
@@ -590,6 +601,7 @@ impl Jugador {
             ..Self::new(self.entidad, self.inicio)
         };
         self.armas.culatazo = culatazo;
+        self.reaparecido = true;
         e.pos = self.inicio.pos;
         e.rot[1] = self.inicio.guinada;
         // `Player_UpdateDead`: al pedir la reaparición, la vibración se para.
@@ -681,6 +693,14 @@ impl Jugador {
         if !self.armas.armado(&esc.armas) {
             let s = self.armas.sistema(&esc.armas, false, self.agachado);
             self.armas.reiniciar(&esc.armas, &s, rand, &self.dotacion);
+            // Al reaparecer, la altura del modelo del arma (`Player_Restart`); al empezar el nivel se queda
+            // la de pie (`Player_Init`).
+            let alto = self.armas.alto_nuevo.take();
+            if std::mem::take(&mut self.reaparecido)
+                && let Some(h) = alto
+            {
+                self.altura = h;
+            }
             if self.municion_llena {
                 self.armas.municion.clone_from(&self.armas.municion_max);
             }
@@ -726,8 +746,12 @@ impl Jugador {
         if self.en_suelo && self.armas.anim.var(VAR_CHOQUE, &s) & 2 != 0 {
             self.armas.anim.estado |= crate::anim::st::CHOCO;
         }
+        // El modo de control se elige antes del cambio de arma (`Player_Update`): con el arma de antes y
+        // apuntando o no según este paso; `Player_Control` usa ese (`ctlMode`).
+        let modo = self.modo_con(esc, self.en_suelo && mandos.apuntar);
         self.armas
             .antes(&esc.armas, &mandos, self.en_suelo, &s, rand);
+        self.alto_del_arma(esc);
         // La escalera actualiza antes que el jugador: le deja su tope si está a su alcance.
         let escalera = self
             .escalera
@@ -737,7 +761,7 @@ impl Jugador {
         if escalera && self.agachado {
             self.levantarse();
         }
-        self.controlar(esc, e, c, escalera);
+        self.controlar(e, c, escalera, modo);
         if !escalera && self.ancla.is_none() {
             self.gravedad = true;
         }
@@ -757,6 +781,7 @@ impl Jugador {
             .armas
             .sistema(&esc.armas, mandos.disparar, self.agachado);
         self.armas.despues(&esc.armas, en_marcha, &s, rand);
+        self.alto_del_arma(esc);
         if escalera {
             self.en_escalera = true;
         } else if self.en_escalera {
@@ -818,19 +843,33 @@ impl Jugador {
             };
             self.ojo += d;
             if self.ojo == self.ojo_meta && self.agachado {
-                self.agacharse();
+                self.agacharse(esc.altura_agachado);
             }
         } else if self.agachado && !self.sobre {
-            self.altura = ALTURA_AGACHADO;
+            self.altura = esc.altura_agachado;
+            self.centro_limites = 0;
+        }
+    }
+
+    /// Al sacar un arma (`Player_SelectWeapon`), la altura de su modelo (`InitRenderObject`), o la de agachado
+    /// si lo está (aunque esté encima de un objeto).
+    fn alto_del_arma(&mut self, esc: &Escenario) {
+        if let Some(h) = self.armas.alto_nuevo.take() {
+            self.altura = if self.agachado {
+                esc.altura_agachado
+            } else {
+                h
+            };
         }
     }
 
     /// `Player_Crouch` (0x800798AC): altura de agachado (si no está encima de un objeto) y ejes de
-    /// andar y de lado a la cuarta parte.
-    fn agacharse(&mut self) {
+    /// andar y de lado a la cuarta parte. `altura` es la de agachado del escenario.
+    pub fn agacharse(&mut self, altura: i32) {
         self.agachado = true;
         if !self.sobre {
-            self.altura = ALTURA_AGACHADO;
+            self.altura = altura;
+            self.centro_limites = 0;
         }
         for k in [ANDAR, LATERAL] {
             self.ejes[k].max = BASE[k] >> 2;
@@ -838,11 +877,12 @@ impl Jugador {
     }
 
     /// `Player_Stand` (0x80079718): de pie al momento, sin mirar si cabe (como el original): la altura
-    /// de pie (`standHeight`), los ejes de andar y de lado a su escala y el ojo a −240. El centro de la
-    /// esfera de límites (`boundLocal.vy` −100) sale de la altura ([`crate::objetos::limites`]).
+    /// de pie (`standHeight`), el centro de la esfera de límites a −100 (`boundLocal.vy`), los ejes de andar
+    /// y de lado a su escala y el ojo a −240.
     pub fn levantarse(&mut self) {
         self.agachado = false;
         self.altura = ALTURA;
+        self.centro_limites = crate::objetos::CENTRO_DE_PIE as i16;
         for k in [ANDAR, LATERAL] {
             self.ejes[k].max = BASE[k];
         }
@@ -867,7 +907,7 @@ impl Jugador {
     /// otra vez su aceleración, como en el original) para andar.
     /// Apuntando, los pies se quedan en `aimAnchor`, sin gravedad ni suelo, y el eje de lado solo deja
     /// asomarse (al doble, suavizado); al dejar de apuntar vuelven al ancla.
-    fn controlar(&mut self, esc: &Escenario, e: &mut Entidad, c: &Comando, escalera: bool) {
+    fn controlar(&mut self, e: &mut Entidad, c: &Comando, escalera: bool, m: u8) {
         if self.armas.apuntando {
             let a = *self.ancla.get_or_insert(e.pos);
             self.gravedad = false;
@@ -901,7 +941,6 @@ impl Jugador {
             self.vel.x = Fx::CERO;
             self.avance = Fx::CERO;
         }
-        let m = self.modo(esc);
         let g = self.ejes[GUINADA].leer(c.girar, ACEL_GIRO);
         let mut p = self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
         // Sin cabeceo, el stick de andar también sube y baja la mira o la vista: con la mira móvil
@@ -923,14 +962,24 @@ impl Jugador {
             self.mira_fija(m, c, g, p)
         };
         self.girar(e, c, g, p);
+        // `spin.y` solo lo mueve `Player_UpdateAim`, en los modos de tiro a tiro y automática; en los demás
+        // `Player_Control` lo deja a 0 al cambiar de modo y el cuerpo sigue a la vista sin él.
+        if !matches!(m, modo::TIRO | modo::AUTOMATICA) {
+            self.girando = false;
+        }
         self.modo_previo = m;
     }
 
     /// El modo de control que toca (`Player_GetCtlMode`).
     pub fn modo(&self, esc: &Escenario) -> u8 {
+        self.modo_con(esc, self.armas.apuntando)
+    }
+
+    /// [`Jugador::modo`] apuntando o no (`PL_AIMING`).
+    fn modo_con(&self, esc: &Escenario, apuntando: bool) -> u8 {
         use armas::tipo::*;
         let t = self.armas.arma(&esc.armas).map(|d| d.tipo);
-        match (self.armas.apuntando, t) {
+        match (apuntando, t) {
             (true, Some(PISTOLA | ESCOPETA | COLT | SILENCIADA | GARAND)) => modo::APUNTAR_TIRO,
             (true, Some(SUBFUSIL | THOMPSON | BAR)) => modo::APUNTAR_AUTOMATICA,
             (true, Some(FRANCOTIRADOR)) => modo::APUNTAR_PRECISION,

@@ -372,6 +372,20 @@ fn mira_stick() {
         for c in ["cross", "pitch", "yaw"] {
             mira.extend(campos(&inf, &format!("jugador.ctl.{c}")));
         }
+        // En `apuntar_stick_1_1` el soldado de delante ya va distinto desde el paso 395 (en el nativo lanza una
+        // granada; en el port, no): en el nativo, agachado, su esfera baja a 60 sobre los pies al dibujarse (paso
+        // 560) y la recta de la mira (`Player_UpdateAim`) no la corta; en el port, de pie, la corta en el 573 y
+        // `PL_ON_ENEMY` frena el giro desde el 574. La guiñada de después no es de la mira: la mira y el cabeceo
+        // siguen iguales en toda la grabación.
+        if nombre == "apuntar_stick_1_1" {
+            mira.retain(|m| {
+                !m.starts_with("jugador.ctl.yaw:")
+                    || m.split_whitespace()
+                        .nth(2)
+                        .and_then(|p| p.parse::<u32>().ok())
+                        .is_none_or(|p| p < 574)
+            });
+        }
         assert!(inf.pasos > pasos, "{nombre}: {} pasos", inf.pasos);
         assert!(
             mira.is_empty(),

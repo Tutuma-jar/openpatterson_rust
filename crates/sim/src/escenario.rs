@@ -177,8 +177,12 @@ pub struct Escenario {
     pub cajas: Vec<Caja>,
     /// Los objetos del escenario (entidades de las clases 2 y 6), que crean los guiones.
     pub objetos: Vec<DefObjeto>,
-    /// La altura del ojo agachado: −80, o −150 en la misión 5, nivel 4 (`Player_Update`).
+    /// La altura del ojo agachado: −80, o −150 en la misión 5, nivel 4 (`Player_Update`) y en los mapas de
+    /// partida (LEVEL2P: `Player_Update`, `Player_SetCrouching`).
     pub ojo_agachado: i32,
+    /// La altura de colisión agachado: 80 (`Player_Crouch`), o 150 en los mapas de partida (LEVEL2P:
+    /// `Player_SetCrouching`, `Player_Update`).
+    pub altura_agachado: i32,
     /// Dónde aparece cada jugador que entra en la partida ya empezada, por su número.
     pub inicios: Vec<Inicio>,
     /// Las ranuras de arma del nivel (`g_SlotWeapons`): los modelos de arma de la escena, en su orden.
@@ -476,6 +480,7 @@ impl Default for Escenario {
             cajas: Vec::new(),
             objetos: Vec::new(),
             ojo_agachado: crate::jugador::OJO_AGACHADO,
+            altura_agachado: crate::jugador::ALTURA_AGACHADO,
             inicios: Vec::new(),
             armas: Vec::new(),
             golpes: Vec::new(),

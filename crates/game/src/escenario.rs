@@ -47,10 +47,15 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
                     })
             })
             .collect(),
-        ojo_agachado: if nivel.id == "5_4" {
+        ojo_agachado: if nivel.id == "5_4" || nivel.partida {
             -0x96
         } else {
             sim::jugador::OJO_AGACHADO
+        },
+        altura_agachado: if nivel.partida {
+            sim::jugador::ALTURA_AGACHADO_PARTIDA
+        } else {
+            sim::jugador::ALTURA_AGACHADO
         },
         inicios: (0..crate::partida::JUGADORES_MAX)
             .map(|j| crate::partida::inicio(nivel, j))
@@ -970,6 +975,7 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                 },
                 boca: punto_junta(bsd, d, d.throw_joint2, d.throw_point[1]),
                 cola: punto_junta(bsd, d, d.throw_joint, d.throw_point[0]),
+                alto: d.height >> 16,
             })
         })
         .collect()

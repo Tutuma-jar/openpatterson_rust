@@ -462,9 +462,11 @@ const CORTES: &[Corte] = &[
     },
     Corte {
         corrida: "7_1",
-        hasta: 859,
-        vida: Some((858, 899)),
-        motivo: "el jugador muere en el paso 858 en el nativo y en el 899 en el port (su salud difiere desde el 264)",
+        hasta: 517,
+        vida: None,
+        motivo: "el jugador va por otro sitio desde el paso 134 (la mira encuentra al soldado un paso antes que en el \
+                 nativo: su recta sale de la vista de la cámara, que el port no tiene exacta) y entra en el volumen de \
+                 las entidades 21 y 22 en el paso 519, no en el 517; después muere en el 858 en el nativo",
     },
     Corte {
         corrida: "7_2",

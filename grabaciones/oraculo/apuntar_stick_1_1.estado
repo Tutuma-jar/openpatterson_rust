@@ -1,10 +1,11 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
 primera diferencia: paso 1 rand.semilla: nativo 1687282666 port 3692236519
-  g.g_LevelHitsTaken: desde el paso 402 (796 pasos): paso 402 g.g_LevelHitsTaken: nativo 0 port 1
+  g.g_LevelHitsTaken: desde el paso 402 (830 pasos): paso 402 g.g_LevelHitsTaken: nativo 0 port 1
   jugador.ctl.knockFrames: desde el paso 402 (155 pasos): paso 402 jugador.ctl.knockFrames: nativo 0 port 8
   jugador.ctl.lastHitBy: desde el paso 402 (50 pasos): paso 402 jugador.ctl.lastHitBy: nativo -1 port 5108
+  jugador.ctl.yaw: desde el paso 574 (1226 pasos): paso 574 jugador.ctl.yaw: nativo 92635136 port 93372416
   jugador.obj.floorY: desde el paso 745 (684 pasos): paso 745 jugador.obj.floorY: nativo 29229056 port 29360128
-  jugador.obj.health: desde el paso 402 (796 pasos): paso 402 jugador.obj.health: nativo 8388608 port 7995392
+  jugador.obj.health: desde el paso 402 (830 pasos): paso 402 jugador.obj.health: nativo 8388608 port 7995392
   jugador.obj.pos.x: desde el paso 403 (1103 pasos): paso 403 jugador.obj.pos.x: nativo -720654336 port -720997248
   jugador.obj.pos.y: desde el paso 403 (732 pasos): paso 403 jugador.obj.pos.y: nativo 29229056 port 29323904
   jugador.obj.pos.z: desde el paso 403 (1103 pasos): paso 403 jugador.obj.pos.z: nativo 1071439872 port 1071607584
@@ -22,8 +23,8 @@ primera diferencia: paso 1 rand.semilla: nativo 1687282666 port 3692236519
   obj(1771).pos.x: desde el paso 6 (481 pasos): paso 6 obj[00070006].pos.x: nativo -785911808 port -786563072
   obj(1771).pos.z: desde el paso 6 (481 pasos): paso 6 obj[00070006].pos.z: nativo 863719424 port 862584832
   objetos de tipo 0031: desde el paso 402 (775 pasos): paso 402 objetos de tipo 0031: nativo 1 port 0
-  objetos de tipo 13F4: desde el paso 395 (71 pasos): paso 395 objetos de tipo 13F4: nativo 1 port 0
-  objetos de tipo 13F6: desde el paso 401 (32 pasos): paso 401 objetos de tipo 13F6: nativo 1 port 0
+  objetos de tipo 13F4: desde el paso 395 (69 pasos): paso 395 objetos de tipo 13F4: nativo 1 port 0
+  objetos de tipo 13F6: desde el paso 401 (4 pasos): paso 401 objetos de tipo 13F6: nativo 1 port 0
   objetos de tipo 1771: desde el paso 487 (4 pasos): paso 487 objetos de tipo 1771: nativo 0 port 1
   rand.semilla: desde el paso 1 (1798 pasos): paso 1 rand.semilla: nativo 1687282666 port 3692236519
   sin pareja nativo obj[00090008]: desde el paso 395 (1 pasos)
@@ -78,6 +79,6 @@ primera diferencia: paso 1 rand.semilla: nativo 1687282666 port 3692236519
   sin pareja nativo obj[00900008]: desde el paso 1600 (2 pasos)
   sin pareja nativo obj[00910008]: desde el paso 1705 (2 pasos)
   sin pareja nativo obj[00920008]: desde el paso 1785 (2 pasos)
-  sin pareja port obj[port:13F4:0]: desde el paso 400 (42 pasos)
-  sin pareja port obj[port:13F6:0]: desde el paso 1214 (30 pasos)
+  sin pareja port obj[port:13F4:0]: desde el paso 400 (40 pasos)
+  sin pareja port obj[port:13F6:0]: desde el paso 1214 (2 pasos)
   sin pareja port obj[port:1771:0]: desde el paso 487 (4 pasos)

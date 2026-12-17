@@ -247,7 +247,12 @@ fn powerup_init_potenciadores() {
             for l in &ls {
                 if l.args.is_empty() {
                     // `Powerup_InitSwapAmmo` y `Powerup_InitDrop`, vacías.
-                    assert!(l.mem.is_empty(), "{g} {f} llamada {}: escribe {:?}", l.n, l.mem);
+                    assert!(
+                        l.mem.is_empty(),
+                        "{g} {f} llamada {}: escribe {:?}",
+                        l.n,
+                        l.mem
+                    );
                     if let Some(p) = poder {
                         assert_eq!(p.duracion(), 0, "{g} {f}: lo que dura");
                     }
@@ -282,5 +287,467 @@ fn powerup_init_potenciadores() {
     eprintln!("powerup_init_potenciadores: {n} llamadas de {vistas:?}");
     if con_datos() {
         assert!(vistas.len() >= 10, "{vistas:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// A2. Agachado en la partida (`Player_SetCrouching`, `Player_SetStanding`).
+
+/// `Player_SetCrouching` (player.c:139): sin padre (`hParent` caducado), la altura de colisión pasa a 0x960000 (150)
+/// y el centro de la esfera de límites (`boundLocal.vy`) a los pies; la meta del ojo, que acaba de poner
+/// `Player_Update`, es −0x96. El port: [`sim::jugador::Jugador::agacharse`] con la altura de agachado del escenario
+/// del juego, el centro de [`sim::objetos::limites`] y la altura del ojo agachado del escenario.
+#[test]
+fn player_set_crouching() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_SetCrouching");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, esc, m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let mut j = m.jugadores[k].clone();
+            let e = m.entidad_jugador(k).unwrap().clone();
+            // La única entrada: si cuelga de otro objeto.
+            j.sobre = antes(l, "obj.hParent") != 0;
+            j.agacharse(esc.altura_agachado);
+            let centro = sim::objetos::limites(&j, &e)[1] - sim::objetos::unidades(e.pos)[1];
+            assert_eq!(
+                (j.altura << 16, i64::from(centro), esc.ojo_agachado),
+                (
+                    despues(l, "obj.height") as i32,
+                    despues(l, "obj.boundLocal.vy"),
+                    antes(l, "obj.ctl.eyeHeightGoal") as i32
+                ),
+                "{g} llamada {} paso {}",
+                l.n,
+                l.paso
+            );
+            n += 1;
+        }
+    }
+    eprintln!("player_set_crouching: {n} llamadas");
+    if con_datos() {
+        assert!(n >= 30, "{n}");
+    }
+}
+
+/// `Player_SetStanding` (player.c:95): la altura de pie (`standHeight`) y el centro de los límites a −100; con mando
+/// (`port` ≥ 0), la meta del ojo a −0xF0. Se comparan las llamadas con la altura de pie ya puesta (las de
+/// `Player_Reset` la ponen antes de que `Player_Init` la fije; el port la tiene desde que crea el jugador). El port:
+/// [`sim::jugador::Jugador::levantarse`] sobre el jugador agachado y [`sim::objetos::limites`].
+#[test]
+fn player_set_standing() {
+    let (mut n, mut sin_altura) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_SetStanding");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, esc, m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            if antes(l, "obj.ctl.standHeight") == 0 {
+                sin_altura += 1;
+                continue;
+            }
+            let k = jugador_de(l, "obj", &p0);
+            let mut j = m.jugadores[k].clone();
+            let e = m.entidad_jugador(k).unwrap().clone();
+            j.sobre = false;
+            j.agacharse(esc.altura_agachado);
+            j.levantarse();
+            let centro = sim::objetos::limites(&j, &e)[1] - sim::objetos::unidades(e.pos)[1];
+            assert_eq!(
+                (j.altura << 16, i64::from(centro)),
+                (
+                    despues(l, "obj.height") as i32,
+                    despues(l, "obj.boundLocal.vy")
+                ),
+                "{g} llamada {} paso {}",
+                l.n,
+                l.paso
+            );
+            if num(l, "port") >= 0 {
+                assert_eq!(
+                    sim::jugador::OJO,
+                    despues(l, "obj.ctl.eyeHeightGoal") as i32,
+                    "{g} llamada {}",
+                    l.n
+                );
+            }
+            n += 1;
+        }
+    }
+    eprintln!(
+        "player_set_standing: {n} llamadas ({sin_altura} sin altura de pie, de Player_Reset)"
+    );
+    if con_datos() {
+        assert!(n >= 50, "{n}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// A3. El culatazo de la partida (`Player_SelectWeapon`).
+
+/// `Player_SelectWeapon` (player.c:2554): la pieza 0 del arma (la del culatazo) queda con daño y daño base 0x80000.
+/// El port: [`sim::armas::Armas::reiniciar`] (que saca el arma con `seleccionar`) sobre las armas del jugador que crea
+/// el juego en el mapa de partida.
+#[test]
+fn player_select_weapon() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_SelectWeapon");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, esc, m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let mut j = m.jugadores[k].clone();
+            let s = j.armas.sistema(&esc.armas, false, false);
+            let mut rand = sim::rand::Rand::new(0);
+            j.armas
+                .reiniciar(&esc.armas, &s, &mut rand, &j.dotacion.clone());
+            let p = j.armas.piezas.first().expect("pieza del culatazo");
+            assert_eq!(
+                (p.dano, p.dano_base),
+                (
+                    despues(l, "obj.parts[0].damage") as i32,
+                    despues(l, "obj.parts[0].baseDamage") as i32
+                ),
+                "{g} llamada {} paso {}",
+                l.n,
+                l.paso
+            );
+            n += 1;
+        }
+    }
+    eprintln!("player_select_weapon: {n} llamadas");
+    if con_datos() {
+        assert!(n >= 50, "{n}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// La partida paso a paso: los dos jugadores.
+
+/// Las líneas `jugador paso=P k=K campo=valor …` de `jugadores.txt` (de la traza del nativo, `t9/jugadores.py`):
+/// los dos jugadores al final de cada paso (el 0 es `g_pPlayerObj`, el 1 `g_pPlayerObj2`).
+fn jugadores_nativos(
+    g: &str,
+) -> std::collections::HashMap<(u32, usize), std::collections::HashMap<String, i64>> {
+    let mut m = std::collections::HashMap::new();
+    let Ok(t) = std::fs::read_to_string(carpeta(g).join("jugadores.txt")) else {
+        return m;
+    };
+    for l in t.lines() {
+        let mut c: std::collections::HashMap<String, i64> = l
+            .split_whitespace()
+            .skip(1)
+            .filter_map(|kv| {
+                let (k, v) = kv.split_once('=')?;
+                Some((k.to_string(), v.parse().ok()?))
+            })
+            .collect();
+        let paso = c.remove("paso").unwrap() as u32;
+        let k = c.remove("k").unwrap() as usize;
+        m.insert((paso, k), c);
+    }
+    m
+}
+
+/// Hasta qué paso (sin él) van juntos el port y el nativo en una grabación (`acuerdo.txt`: el paso y el porqué de
+/// la primera diferencia, que no es de esta tanda).
+fn acuerdo(g: &str) -> u32 {
+    std::fs::read_to_string(carpeta(g).join("acuerdo.txt"))
+        .ok()
+        .and_then(|t| t.split_whitespace().next()?.parse().ok())
+        .unwrap_or(u32::MAX)
+}
+
+/// La partida paso a paso (`MainLoop`, `Level_Run`, `Player_Update` de los dos jugadores, `Player_Control`,
+/// `Player_UpdateDead`, `Player_StartDeath`, `Player_Respawn`, `Player_Restart`, `Player_AddKills`, los recogibles de
+/// la partida…): el juego juega las grabaciones sin sticks (`dig_*`, solo botones y cruceta, con CHEAT_DROPS) desde su
+/// arranque y, al final de cada paso, los dos jugadores tienen la posición, la guiñada, la salud, la salud llena, la
+/// altura, las bajas y la ranura del arma que tienen en el nativo (la guiñada, la de la vista), hasta el paso de `acuerdo.txt` (la primera
+/// diferencia, que viene de los choques con las paredes y el suelo, de otra tanda).
+#[test]
+fn partida_dos_jugadores() {
+    let mut n = 0u64;
+    for g in grabaciones() {
+        let nat = jugadores_nativos(&g);
+        if nat.is_empty() {
+            continue;
+        }
+        let Some((_, esc, mut m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let gr = grabacion(&g);
+        let hasta = acuerdo(&g);
+        for (i, c) in gr.comandos.iter().enumerate() {
+            m.paso(&esc, c);
+            let paso = i as u32 + 1;
+            if paso >= hasta {
+                break;
+            }
+            for k in 0..2 {
+                let Some(v) = nat.get(&(paso, k)) else {
+                    continue;
+                };
+                let j = &m.jugadores[k];
+                let e = m.entidad_jugador(k).unwrap();
+                let port = [
+                    ("pos.x", i64::from(e.pos.x.0)),
+                    ("pos.y", i64::from(e.pos.y.0)),
+                    ("pos.z", i64::from(e.pos.z.0)),
+                    // La guiñada de la vista (`ctl.yaw`; `obj.rot.y` es la del arma en los modos que la giran
+                    // hacia la mira, `Player_UpdateAim`), en la vuelta de 4096.
+                    ("ctl.yaw", i64::from(e.rot[1].0) & 0x0FFF_FFFF),
+                    ("health", i64::from(j.vida)),
+                    ("maxHealth", i64::from(j.vida_max)),
+                    ("height", i64::from(j.altura) << 16),
+                    ("ctl.kills", i64::from(j.partida.bajas)),
+                    ("ctl.slot", i64::from(j.armas.ranura)),
+                ];
+                for (campo, valor) in port {
+                    let nativo = v.get(campo).map(|&x| {
+                        if campo == "ctl.yaw" {
+                            x & 0x0FFF_FFFF
+                        } else {
+                            x
+                        }
+                    });
+                    assert_eq!(Some(valor), nativo, "{g} paso {paso} jugador {k}: {campo}");
+                }
+                n += 1;
+            }
+        }
+    }
+    eprintln!("partida_dos_jugadores: {n} pasos de jugador");
+    if con_datos() {
+        assert!(n > 5000, "{n}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Funciones puras de LEVEL2P frente al código del juego.
+
+/// La vuelta numérica de una llamada.
+fn vuelta(l: &Llamada) -> i64 {
+    l.vuelve
+        .as_ref()
+        .and_then(|v| v.numero())
+        .unwrap_or_else(|| panic!("paso {}: sin vuelta", l.paso))
+}
+
+/// `Obj_ApproxDistXZ` (objects.c:1977): la distancia aproximada en planta entre dos objetos, `dx + dz − min/2`. En
+/// LEVEL2P la llaman el radar (`Radar_DrawBlip`) y el rival más cercano. El port: [`sim::partida::distancia_xz`] con
+/// las posiciones de los dos objetos.
+#[test]
+fn obj_approx_dist_xz() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let pos = |c: &oraculo::vectores::Campos| {
+        let k = |e: &str| Fx(c.get(e).unwrap() as i32);
+        Vec3Fx::new(k("pos.x"), k("pos.y"), k("pos.z"))
+    };
+    let mut n = 0;
+    for g in grabaciones() {
+        for l in llamadas(&g, "Obj_ApproxDistXZ") {
+            let d = sim::partida::distancia_xz(
+                pos(&l.campos_antes("obj")),
+                pos(&l.campos_antes("other")),
+            );
+            assert_eq!(
+                i64::from(d),
+                vuelta(&l),
+                "{g} llamada {} (paso {})",
+                l.n,
+                l.paso
+            );
+            n += 1;
+        }
+    }
+    eprintln!("obj_approx_dist_xz: {n} llamadas");
+    if con_datos() {
+        assert!(n >= 1000, "{n}");
+    }
+}
+
+/// `Player_NextSlot` (player.c:903): la siguiente ranura con arma (munición distinta de −1) tras la actual, dando la
+/// vuelta; −1 si no hay. El port: [`sim::armas::Armas::siguiente`] con la munición y la ranura de la llamada en las
+/// armas del jugador del mundo que crea el juego tras su primer paso (con las ranuras de la partida).
+#[test]
+fn player_next_slot() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_NextSlot");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, esc, mut m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        // Las armas se ponen en el primer paso (`Player_Restart`).
+        m.paso(&esc, &[sim::Comando::default(); 2]);
+        for l in &ls {
+            let c = l.campos_antes("obj");
+            let mut a = m.jugadores[0].armas.clone();
+            for (k, x) in a.municion.iter_mut().enumerate() {
+                *x = c.get(&format!("ctl.ammo[{k}]")).unwrap() as i16;
+            }
+            a.ranura = c.get("ctl.slot").unwrap() as u8;
+            assert_eq!(
+                a.siguiente().map_or(-1, i64::from),
+                vuelta(l),
+                "{g} llamada {} (paso {}): munición {:?}, ranura {}",
+                l.n,
+                l.paso,
+                a.municion,
+                a.ranura
+            );
+            n += 1;
+        }
+    }
+    eprintln!("player_next_slot: {n} llamadas");
+    if con_datos() {
+        assert!(n >= 20, "{n}");
+    }
+}
+
+/// `Pickup_FindKind` (pickup.c:5): el índice de la clase de recogible del tipo `hash` en `g_PickupKinds` y su modelo.
+/// El port: [`sim::escenario::Escenario::clase_recogible`] en el escenario del juego, y el modelo de esa clase.
+#[test]
+fn pickup_find_kind() {
+    let palabra = |b: &[u8]| i64::from(i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Pickup_FindKind");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, esc, _)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        for l in &ls {
+            let tipo = num(l, "hash") as u32;
+            // Lo de después solo sale si cambió.
+            let despues = |k: &str| l.bytes_despues.get(k).unwrap_or(&l.bytes[k]);
+            let (idx, modelo) = (despues("outIdx"), despues("outModel"));
+            let k = esc.clase_recogible(tipo);
+            let donde = format!("{g} llamada {} (paso {}), tipo {tipo:#x}", l.n, l.paso);
+            match k {
+                Some(k) => {
+                    assert_eq!(i64::from(k), palabra(idx), "{donde}");
+                    let m = esc.recogibles[usize::from(k)].modelo.map_or(0, i64::from);
+                    assert_eq!(m as i32 as i64, palabra(modelo), "{donde}: el modelo");
+                }
+                None => assert_eq!(
+                    (&l.bytes["outIdx"], &l.bytes["outModel"]),
+                    (idx, modelo),
+                    "{donde}: no está y no los toca"
+                ),
+            }
+            n += 1;
+        }
+    }
+    eprintln!("pickup_find_kind: {n} llamadas");
+    if con_datos() {
+        assert!(n >= 100, "{n}");
+    }
+}
+
+/// `Match_ReadLimits` (main_loop.c:542): los límites de bajas y de tiempo de la opción de la shell (`g_MultLimit`),
+/// de las tablas del nivel. El port: [`sim::Mundo::configurar_partida`] con las opciones de la grabación y la opción
+/// con la que corrió el nativo (la 0 si el port no tiene límite: `oraculo::entrada::opciones_nativo`).
+#[test]
+fn match_read_limits() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Match_ReadLimits");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, esc, mut m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut o = grabacion(&g).arranque.partida;
+        o.limite = Some(o.limite.unwrap_or(0));
+        m.configurar_partida(&esc, &o);
+        for l in &ls {
+            let mem = |nombre: &str| {
+                l.mem
+                    .iter()
+                    .find(|x| x.nombre == nombre)
+                    .and_then(|x| x.despues.numero())
+                    .unwrap_or_else(|| panic!("{g}: no escribe {nombre}"))
+            };
+            assert_eq!(
+                (
+                    i64::from(m.partida.limite_bajas),
+                    i64::from(m.partida.limite_tiempo)
+                ),
+                (mem("g.g_MatchKillLimit"), mem("g.g_MatchTimeLimit")),
+                "{g} (opción {:?})",
+                o.limite
+            );
+            n += 1;
+        }
+    }
+    eprintln!("match_read_limits: {n} llamadas");
+    if con_datos() {
+        assert!(n >= 8, "{n}");
+    }
+}
+
+/// `inl_Rival` (radar.c:78): el rival de un jugador, el otro. El port: [`sim::Mundo::rival`] en el mundo que crea el
+/// juego (con dos jugadores, el más cercano en planta es el otro).
+#[test]
+fn inl_rival() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "inl_Rival");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, _, m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let p = primer_jugador(&g);
+        for l in &ls {
+            let i = jugador_de(l, "obj", &p);
+            let Some(oraculo::vectores::Valor::Puntero(r)) = &l.vuelve else {
+                panic!("{g} llamada {}: sin rival", l.n);
+            };
+            assert_eq!(
+                m.rival(i),
+                Some(usize::from(*r != p)),
+                "{g} llamada {}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    eprintln!("inl_rival: {n} llamadas");
+    if con_datos() {
+        assert!(n >= 1000, "{n}");
     }
 }

@@ -668,9 +668,10 @@ pub fn velocidad(d: [i32; 3], rapidez: i32) -> Vec3Fx {
 }
 
 /// La guiñada y el cabeceo (en unidades) de la recta del ojo por la mira (`Player_UpdateAim`): la mira
-/// en (`crossX`, `crossY`) de la pantalla, a la profundidad del zum, con las líneas a 64/25 y el
-/// centro bajado por el retroceso (recoil >> 16 líneas). Cada eje por su lado: una aproximación de la
-/// vista invertida del original.
+/// en (`crossX`, `crossY`) de la pantalla, a la profundidad del zum, con el centro bajado por el retroceso
+/// (recoil >> 16 líneas), desde el eje de la cámara ([`cabeceo_camara`]). La vista invertida tiene la fila de
+/// arriba a 5/8 de las otras (`Camera_BuildMatrix`) y la columna a 64/25: las líneas van a 8/5 del zum. Cada
+/// eje por su lado: una aproximación de la vista invertida del original.
 pub(crate) fn angulos_mira(j: &Jugador, e: &crate::entidad::Entidad) -> (i32, i32) {
     angulos_mira_con(j, e.rot[1], j.cabeceo)
 }
@@ -679,11 +680,21 @@ pub(crate) fn angulos_mira(j: &Jugador, e: &crate::entidad::Entidad) -> (i32, i3
 fn angulos_mira_con(j: &Jugador, guinada: Angulo, cabeceo: Angulo) -> (i32, i32) {
     let zoom = j.armas.zoom.max(1);
     // El centro de la pantalla: la línea 0x78, o la 0x3C en la pantalla de la partida a dos.
-    let alto = ((j.armas.retroceso >> 16) + 0x78 - j.subida_mira() - j.cruz[1]) * 64 / 25;
+    let alto = ((j.armas.retroceso >> 16) + 0x78 - j.subida_mira() - j.cruz[1]) * 8 / 5;
     (
         guinada.unidades() + ratan2(j.cruz[0] - 0x100, zoom),
-        cabeceo.unidades() + ratan2(alto, zoom),
+        cabeceo_camara(cabeceo) + ratan2(alto, zoom),
     )
+}
+
+/// El cabeceo del eje de la cámara del jugador con su cabeceo `cabeceo`: mira a `lookGoal`, 200 por delante
+/// (`lookOff.z`) y a la altura `−(200 · rsin / rcos) + lookHeight` (`Player_AimCamera`), con `lookHeight` 2 por
+/// debajo del ojo (−238 y −240: `Camera_Init`, y `Player_Update` los mueve juntos). Sin el suavizado con que
+/// `lookOff` va a `lookGoal` (`Camera_Update`).
+fn cabeceo_camara(cabeceo: Angulo) -> i32 {
+    let a = cabeceo.unidades();
+    let abajo = -(200 * rsin(a)) / rcos(a) + 2;
+    ratan2(-abajo, 200)
 }
 
 /// La vista de un jugador al empezar el paso: lo que ve la cámara ([`Mundo::mirar_enemigos`]).
@@ -693,6 +704,15 @@ pub(crate) struct VistaJugador {
     pub guinada: Angulo,
     pub cabeceo: Angulo,
     pub ojo: i32,
+}
+
+/// Lo que el punto lejano de la mira se aparta del ojo en un eje (16.16), con `c` el de la dirección (4.12)
+/// (`Player_UpdateAim`): la mira a la profundidad `zoom · 64` de la vista, pasada al mundo con la vista
+/// invertida (sus filas van al doble: `Camera_BuildMatrix`) y a la cuarta parte, es el ojo más `zoom · 32`
+/// por la dirección (`far`), y el punto lejano es el de en medio (`aim`): `zoom · 16`. En 32 bits, como el
+/// original.
+fn lejos_mira(c: i32, zoom: i32) -> i32 {
+    ((i64::from(c) * i64::from(zoom) * 16) << 4) as i32
 }
 
 /// `inl_DistVec`: el eje mayor más un cuarto de los otros dos.
@@ -1059,7 +1079,7 @@ impl Mundo {
             let ojo = mas(v.pos, [0, v.ojo << 16, 0]);
             let (g, c) = angulos_mira_con(j, v.guinada, v.cabeceo);
             let dir = direccion(g, c);
-            let lejos = mas(ojo, dir.map(|c| (c * j.armas.zoom * 8) << 4));
+            let lejos = mas(ojo, dir.map(|c| lejos_mira(c, j.armas.zoom)));
             let blanco =
                 rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
             let (_, marca) = self.mira_objetos(esc, i, ojo, blanco, antes);
@@ -1233,11 +1253,11 @@ impl Mundo {
         let ojo = mas(e.pos, [0, j.ojo << 16, 0]);
         let guinada = e.rot[1].unidades();
         let cabeceo = j.cabeceo.unidades();
-        // La recta del ojo por la mira y lo que hay en ella (el escenario, a `zoom · 8`).
+        // La recta del ojo por la mira y lo que hay en ella (el escenario, a `zoom · 16`).
         let (guinada_mira, cabeceo_mira) = angulos_mira(j, e);
         let lejos = mas(
             ojo,
-            direccion(guinada_mira, cabeceo_mira).map(|c| (c * j.armas.zoom * 8) << 4),
+            direccion(guinada_mira, cabeceo_mira).map(|c| lejos_mira(c, j.armas.zoom)),
         );
         let mira = rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
         // Y el objeto que la mira encuentra antes, que la acerca (`ctl->aim`).
@@ -3777,8 +3797,10 @@ mod tests {
         let mut m = Mundo::new(1);
         m.add_jugador(inicio(0, 0));
         let h = m.entidades.crear(Entidad {
-            // La mira va 11 líneas por debajo del centro: a 1200, unas 84 unidades más abajo.
-            pos: Vec3Fx::de_unidades([0, 84, 1200]),
+            // La mira va 11 líneas por debajo del centro (8/5 más en el mundo: la fila de arriba de la vista en
+            // `Player_UpdateAim`) a la profundidad del zum por 16: a 1200, la cabeza de un blanco con los pies
+            // unas 55 unidades más abajo (le da entre 40 y 70).
+            pos: Vec3Fx::de_unidades([0, 55, 1200]),
             rot: [Angulo(0); 3],
             modelo: Some(7),
             anim: Some(Anim {

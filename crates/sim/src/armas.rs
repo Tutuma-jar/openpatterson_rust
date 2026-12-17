@@ -132,6 +132,9 @@ pub struct DefArma {
     /// La cola del cañón: `throwPoint[0]` en los ejes de `throwJoint`; con la boca da el eje
     /// del arma (`Projectile_AimAngles` sin blanco).
     pub cola: Vec<Vec<[i16; 3]>>,
+    /// La altura de su modelo (`ObjDef.height`, en unidades): la que toma el jugador al sacarla
+    /// (`InitRenderObject` desde `Player_SelectWeapon`).
+    pub alto: i32,
 }
 
 /// Una pieza de golpe del jugador (`ObjPart` del modelo del arma): fija respecto a sus pies o a la
@@ -388,6 +391,10 @@ pub struct Armas {
     /// Ha sacado un arma en este paso: suena la de sacarla (`Player_SelectWeapon`).
     #[serde(skip)]
     pub sacada: bool,
+    /// La altura del modelo del arma que acaba de sacar (`Player_SelectWeapon`), que el jugador recoge en el
+    /// mismo paso ([`crate::jugador::Jugador`]).
+    #[serde(skip)]
+    pub alto_nuevo: Option<i32>,
     /// Ha empezado a guardar el arma (`Player_HolsterWeapon`) o a recargarla (`Player_Reload`) en este
     /// paso: suenan las de guardar y recargar.
     #[serde(skip)]
@@ -431,6 +438,7 @@ impl Default for Armas {
             cadencia: None,
             golpes: 0,
             sacada: false,
+            alto_nuevo: None,
             guardada: false,
             recargada: false,
             culatazo: DANO_CULATAZO,
@@ -591,7 +599,8 @@ impl Armas {
         let Some(d) = self.arma(defs) else {
             return;
         };
-        // Las piezas del modelo nuevo (`RenderObj_InitByType`).
+        // La altura y las piezas del modelo nuevo (`RenderObj_InitByType`).
+        self.alto_nuevo = Some(d.alto);
         self.piezas = d
             .partes
             .iter()
@@ -1030,6 +1039,7 @@ pub(crate) mod pruebas {
             boca: Vec::new(),
             cola: Vec::new(),
             centros: Vec::new(),
+            alto: crate::jugador::ALTURA,
             partes: vec![
                 ParteJugador {
                     clase: 7,
