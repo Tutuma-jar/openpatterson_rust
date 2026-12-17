@@ -1480,6 +1480,103 @@ fn smoke_update() {
     }
 }
 
+/// `Smoke_SetPos` en `Projectile_Update` (projectile.c:668-672): el emisor va a la posición del cohete antes de que
+/// `Obj_Move` lo mueva. Cada cohete de las grabaciones se pone, en un `Mundo` vacío, donde lo tiene el primer
+/// `Smoke_SetPos` del nativo, con la velocidad que hay entre los dos primeros (16.16, la del cohete; recto, sin
+/// gravedad). Luego el juego lo mueve con `paso_proyectiles`, paso a paso. En cada paso, el emisor y la semilla se
+/// ponen como los tiene el nativo antes de su `Smoke_Update`. Tiene que dejar las bocanadas, las que quedan, la espera
+/// y la semilla del nativo. Así se ve desde dónde emite el juego en los pasos en que suelta bocanadas.
+#[test]
+fn smoke_set_pos() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let esc = sim::Escenario::default();
+    let (mut vistas, mut sueltan) = (0, 0);
+    for g in grabaciones() {
+        let fijar = llamadas(&g, "Smoke_SetPos");
+        let actualizar = llamadas(&g, "Smoke_Update");
+        let emisor = |l: &Llamada| match l.arg("smoke").map(|a| a.valor.clone()) {
+            Some(Valor::Puntero(s)) => s,
+            _ => panic!("sin emisor"),
+        };
+        // Cada cohete: las llamadas seguidas (paso tras paso) al mismo emisor; el siguiente puede reutilizar el sitio.
+        let mut cohetes: Vec<Vec<&Llamada>> = Vec::new();
+        for l in &fijar {
+            match cohetes.last_mut() {
+                Some(c)
+                    if emisor(c[c.len() - 1]) == emisor(l) && c[c.len() - 1].paso + 1 == l.paso =>
+                {
+                    c.push(l)
+                }
+                _ => cohetes.push(vec![l]),
+            }
+        }
+        for pasos in cohetes {
+            let e = emisor(pasos[0]);
+            if pasos.len() < 2 {
+                continue;
+            }
+            let pos = |l: &Llamada| {
+                let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
+                Vec3Fx::new(Fx(n("posX")), Fx(n("posY")), Fx(n("posZ")))
+            };
+            let (p0, p1) = (pos(pasos[0]), pos(pasos[1]));
+            let mut m = sim::Mundo::new(0);
+            m.proyectiles.push(sim::proyectil::Proyectil {
+                clase: sim::proyectil::Clase::Cohete,
+                tirador: sim::proyectil::Tirador::Jugador(0),
+                arma: 0,
+                pos: p0,
+                previo: p0,
+                vel: Vec3Fx::new(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z),
+                vida: u16::MAX,
+                dano: 0,
+                sin_choque: 0,
+                espoleta: 0,
+                gravedad: 0,
+                rodando: false,
+                choco: false,
+                humo: None,
+                salida: None,
+                contado: false,
+                rebota: false,
+                granada: Default::default(),
+                quieto: false,
+            });
+            for f in &pasos {
+                let Some(u) = actualizar
+                    .iter()
+                    .find(|u| u.paso == f.paso && emisor(u) == e)
+                else {
+                    break;
+                };
+                let que = format!("{g} paso {}", f.paso);
+                let (h, _) = humo_nativo(&u.campos_antes("smoke"));
+                let (s0, s1) = semilla(u).unwrap_or((0x1234_5678, 0x1234_5678));
+                m.rand = sim::rand::Rand::new(s0);
+                m.proyectiles[0].humo = Some(Box::new(h));
+                m.paso_proyectiles(&esc);
+                assert_eq!(m.rand.estado(), s1, "{que}: semilla");
+                let vuelve = u.vuelve.as_ref().and_then(|v| v.numero()).unwrap();
+                assert_eq!(i64::from(!m.proyectiles.is_empty()), vuelve, "{que}: sigue");
+                if m.proyectiles.is_empty() {
+                    break;
+                }
+                let (nat, _) = humo_nativo(&u.campos_despues("smoke"));
+                let port = m.proyectiles[0].humo.as_deref().unwrap();
+                assert_eq!(humo_comparable(port), humo_comparable(&nat), "{que}");
+                if s0 != s1 {
+                    sueltan += 1;
+                }
+                vistas += 1;
+            }
+        }
+    }
+    eprintln!("smoke_set_pos: {vistas} pasos, {sueltan} sueltan bocanadas");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistas >= 40 && sueltan > 10, "{vistas} {sueltan}");
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Burst_Spawn y Burst_Create: las estelas de la explosión (app, `estallidos.rs`).
 
