@@ -768,3 +768,114 @@ fn sky_fill_gradient_alt() {
         );
     }
 }
+
+/// `Moon_Draw` (con `Moon_InitPrims`): la luna en la pantalla de 512 × 240 (`g_MoonPrims` del búfer: la esquina de
+/// arriba a la izquierda, `x0`/`y0`, el borde derecho, `x1`, y el de abajo, `y2`), con [`render::cielo::moon_mesh`] y
+/// la cámara del port ([`app::camara_de_puntos`]) desde el ojo, la mirada y el punto de al lado del nativo, y su
+/// proyección (`view_proj`). Solo las llamadas en que el nativo la escribe con otros números (si no se ve o no se
+/// mueve, no hay nada que comparar).
+#[test]
+fn moon_draw() {
+    use render::glam::{Vec3, Vec4};
+    let (mut n, mut peor, mut sin_camara) = (0, 0.0f32, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Moon_Draw");
+        if ls.iter().all(|l| mem_tabla(l, "g_MoonPrims").is_empty()) {
+            continue;
+        }
+        let Some(nivel) = cargar_nivel(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let (y, z) = (nivel.bsd.scene.moon_y, nivel.bsd.scene.moon_z);
+        let cam = lineas(&g, "camara.txt", "camara");
+        let mut prims: HashMap<usize, u32> = HashMap::new();
+        for l in &ls {
+            let cambios = mem_tabla(l, "g_MoonPrims");
+            if cambios.is_empty() {
+                continue;
+            }
+            prims.extend(cambios.iter().copied());
+            let base = num(l, "bufIdx") as usize * 0x28;
+            let xy = |off: usize| {
+                let w = prims[&(base + off)];
+                (
+                    f32::from(w as u16 as i16),
+                    f32::from((w >> 16) as u16 as i16),
+                )
+            };
+            let ((x0, y0), (x1, _), (_, y2)) = (xy(8), xy(0x10), xy(0x18));
+            // El estado de la cámara de ese paso (la traza no trae el del dibujo de después del último).
+            let Some(c) = cam.iter().find(|c| c.paso == l.paso) else {
+                sin_camara += 1;
+                continue;
+            };
+            // La matriz con que proyecta el nativo es la de la vista de ese paso.
+            let rot = l.gte.as_ref().unwrap().rot;
+            let m = c.matriz("ctl.xform.m");
+            assert_eq!(
+                rot,
+                std::array::from_fn(|i| m[i / 3][i % 3]),
+                "{g} paso {}",
+                l.paso
+            );
+            let largo = |k: usize| (0..3).map(|j| (m[k][j] as f32).powi(2)).sum::<f32>().sqrt();
+            let aniso = (largo(1) / (0.625 * largo(0)) - 1.0).abs();
+            let camara = app::camara_de_puntos(
+                c.a3("ctl.xform.eye"),
+                c.a3("ctl.xform.look"),
+                c.v3("ctl.side").map(|v| v >> 16),
+                render::TAN_HALF_FOV_Y,
+            );
+            let malla = render::cielo::moon_mesh(y, z, &camara)
+                .unwrap_or_else(|| panic!("{g} paso {}: el port no ve la luna", l.paso));
+            let vp = camara.view_proj(4.0 / 3.0);
+            let pantalla = |p: [i16; 3]| {
+                let w = camara.pos + Vec3::from_array(p.map(f32::from));
+                let s = vp * Vec4::new(w.x, w.y, w.z, 1.0);
+                (256.0 + s.x / s.w * 256.0, 120.0 - s.y / s.w * 120.0)
+            };
+            // El primer triángulo: arriba a la izquierda, arriba a la derecha y abajo a la izquierda.
+            let t: Vec<[i16; 3]> = malla
+                .vertices()
+                .take(3)
+                .map(|v| [v.pos[0], v.pos[1], v.pos[2]])
+                .collect();
+            let ((px0, py0), (px1, _), (_, py2)) = (pantalla(t[0]), pantalla(t[1]), pantalla(t[2]));
+            for (p, q, que) in [
+                (px0, x0, "x0"),
+                (py0, y0, "y0"),
+                (px1, x1, "x1"),
+                (py2, y2, "y2"),
+            ] {
+                // El píxel que trunca la GTE y un cuarto más por los enteros de en medio (`IR`, la división), más
+                // lo que mueve el redondeo de las filas enteras de la matriz lejos del centro.
+                // En vertical, también lo que la fila de abajo del nativo no mide 5/8 de la de la derecha (la mirada
+                // que normaliza `VectorNormal` no mide 4096 justos, hasta un 0,7 %): la cámara del port tiene una sola
+                // escala.
+                let (centro, desvio) = if que.starts_with('x') {
+                    (256.0, 0.0)
+                } else {
+                    (120.0, aniso)
+                };
+                let e = (p - q).abs() / (1.25 + (q - centro).abs() * (1.0 / 400.0 + desvio));
+                peor = peor.max(e);
+                assert!(
+                    e < 1.0,
+                    "{g} paso {}: {que}: port {p:.1}, nativo {q}",
+                    l.paso
+                );
+            }
+            n += 1;
+        }
+    }
+    eprintln!(
+        "moon_draw: {n} llamadas, el peor al {:.0} % del margen; {sin_camara} sin la cámara en la traza",
+        peor * 100.0
+    );
+    if std::env::var_os("ORACULO_VECTORES").is_some()
+        && std::env::var_os("OPENPATTERSON_DISC").is_some()
+    {
+        assert!(n > 500, "{n}");
+    }
+}

@@ -164,6 +164,11 @@ impl MeshData {
         &self.groups[0]
     }
 
+    /// Los vértices de todos los grupos, en orden (el opaco y los de mezcla 0–3).
+    pub fn vertices(&self) -> impl Iterator<Item = &Vertex> {
+        self.groups.iter().flatten()
+    }
+
     pub fn triangles(&self) -> usize {
         self.groups.iter().map(Vec::len).sum::<usize>() / 3
     }
