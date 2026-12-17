@@ -397,14 +397,18 @@ fn player_set_standing() {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// A3. El culatazo de la partida (`Player_SelectWeapon`).
+// A3 y A4. El culatazo de la partida y la altura del modelo del arma (`Player_SelectWeapon`).
 
-/// `Player_SelectWeapon` (player.c:2554): la pieza 0 del arma (la del culatazo) queda con daño y daño base 0x80000.
-/// El port: [`sim::armas::Armas::reiniciar`] (que saca el arma con `seleccionar`) sobre las armas del jugador que crea
-/// el juego en el mapa de partida.
+/// `Player_SelectWeapon` (player.c:2554): la pieza 0 del arma (la del culatazo) queda con daño y daño base 0x80000, y
+/// el jugador toma la altura del modelo del arma (`InitRenderObject`: `def->height`, 188 en todas), o la de agachado si
+/// lo está (player.c:2606). El port: [`sim::armas::Armas::reiniciar`] (que saca el arma con `seleccionar`) sobre las
+/// armas del jugador que crea el juego en el mapa de partida, y la altura que deja para el jugador
+/// ([`sim::armas::Armas::alto_nuevo`]) en las llamadas sin agachar (`PL_CROUCH`, 2, en `ctl.flags`); la de agachado
+/// la prueban `player_set_crouching` y `partida_dos_jugadores`.
 #[test]
 fn player_select_weapon() {
     let mut n = 0;
+    let mut altos = 0;
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_SelectWeapon");
         if ls.is_empty() {
@@ -433,12 +437,22 @@ fn player_select_weapon() {
                 l.n,
                 l.paso
             );
+            if antes(l, "obj.ctl.flags") & 2 == 0 {
+                assert_eq!(
+                    j.armas.alto_nuevo.map(|h| i64::from(h) << 16),
+                    Some(despues(l, "obj.height")),
+                    "{g} llamada {} paso {}: la altura",
+                    l.n,
+                    l.paso
+                );
+                altos += 1;
+            }
             n += 1;
         }
     }
-    eprintln!("player_select_weapon: {n} llamadas");
+    eprintln!("player_select_weapon: {n} llamadas ({altos} sin agachar, con la altura)");
     if con_datos() {
-        assert!(n >= 50, "{n}");
+        assert!(n >= 50 && altos >= 50, "{n} {altos}");
     }
 }
 
