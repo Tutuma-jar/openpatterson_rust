@@ -276,7 +276,7 @@ fn explosion_dano_y_temblor() {
 // ---------------------------------------------------------------------------------------------------------
 // Explosion_Create y Explosion_UpdateParts: las imágenes de fuego y de humo (app, `estallidos.rs`).
 
-use app::estallidos::{Estallidos, Grupo, Imagen, clase};
+use app::estallidos::{Estallidos, Grupo, Imagen, clase, largo_estelas};
 use oraculo::vectores::{Llamada, Valor, Vectores};
 
 /// Las llamadas de una función en la carpeta de una grabación (vacío si no hay archivo).
@@ -517,7 +517,9 @@ fn explosiones_nativas(g: &str) -> Vec<Suceso> {
 /// `Explosion_Create`: con la semilla del nativo, `Estallidos::crear` (la de `Estallidos::paso`) deja las mismas
 /// imágenes de fuego y de humo, con la escala y la gravedad de sus grupos, y gasta los mismos números (9 por fuego:
 /// el retardo que suma `rand() >> 15`, siempre 0, también gasta el suyo). Y `clase` da los mismos fuegos, humos y
-/// escala que los argumentos del nativo para la dispersión de cada caso.
+/// escala que los argumentos del nativo para la dispersión de cada caso, y `largo_estelas` (la de `Estallidos::paso`)
+/// el `var0`. Las grabaciones solo traen las dispersiones 0x3C, 0x55 y 0x82 (`var0` 0x1000); las de 0x320 y 0xF son
+/// las de `Entity_SpawnEffect` (event.c:157, 166), que no sale en ninguna.
 #[test]
 fn explosion_crear() {
     let mut vistas = 0;
@@ -543,6 +545,13 @@ fn explosion_crear() {
                     n("scale") as i32
                 ),
                 "{g} paso {}: clase de la dispersión {spread}",
+                l.paso
+            );
+            // El largo de las estelas (`var0`, el que lee `Burst_Spawn` con `Obj_GetVar(0, obj)`, explosion.c:219).
+            assert_eq!(
+                largo_estelas(spread),
+                n("var0") as i32,
+                "{g} paso {}: largo de las estelas de la dispersión {spread}",
                 l.paso
             );
             let mut e = Estallidos::new();

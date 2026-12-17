@@ -123,7 +123,7 @@ pub struct Dibujo {
 }
 
 /// El largo de las estelas de cada explosión (`var0` de `Explosion_Create`), por su dispersión.
-fn largo_estelas(dispersion: i32) -> i32 {
+pub fn largo_estelas(dispersion: i32) -> i32 {
     match dispersion {
         0x320 => 0x5000,
         0xF => 0x200,
