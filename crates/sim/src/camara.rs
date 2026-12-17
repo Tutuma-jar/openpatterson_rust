@@ -32,6 +32,63 @@ const DESPLAZAMIENTO: u32 = 3;
 /// La altura mínima del ojo sobre el suelo (`Camera_Follow`).
 const OJO_MIN: i32 = 0x55;
 
+/// La matriz de la vista (`CamXform.m`): filas derecha, «arriba» (hacia abajo en la pantalla) × 5/8 y
+/// adelante, al doble, en 4.12; y su traslación, el ojo girado y con el signo cambiado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Vista {
+    pub m: crate::gte::Matriz,
+    pub t: [i32; 3],
+}
+
+impl Vista {
+    /// Lo que encogen la derecha y la vertical respecto a la mirada: el largo de la fila de la derecha entre el de
+    /// la de adelante (1 si el punto de al lado queda perpendicular a la mirada; la mirada sale de
+    /// `VectorNormal`, a 4096 con su error). Es lo que se achica todo en la pantalla.
+    pub fn escala(&self) -> f32 {
+        let largo = |f: [i32; 3]| f.map(|c| c as f32 * c as f32).iter().sum::<f32>().sqrt();
+        let d = largo(self.m[2]);
+        if d == 0.0 { 0.0 } else { largo(self.m[0]) / d }
+    }
+}
+
+/// `OuterProduct12` de libgte: `a × b >> 12` por la orden `OP` de la GTE (`a` en la diagonal de la
+/// matriz de giro y `b` en IR, de 16 bits; el resultado de IR, saturado a 16 bits).
+fn exterior12(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
+    let (d, ir) = (
+        a.map(|c| i64::from(c as i16)),
+        b.map(|c| i64::from(c as i16)),
+    );
+    [
+        ir[2] * d[1] - ir[1] * d[2],
+        ir[0] * d[2] - ir[2] * d[0],
+        ir[1] * d[0] - ir[0] * d[1],
+    ]
+    .map(|x| (x >> 12).clamp(-0x8000, 0x7FFF) as i32)
+}
+
+/// `Camera_BuildMatrix` (camera.c:705): la matriz de la vista desde el ojo, el punto que mira y el de al
+/// lado (en unidades). La mirada y la dirección al punto de al lado se normalizan (`VectorNormal`); la
+/// vertical es su producto (`OuterProduct12`) y la derecha, el de la vertical y la mirada, y esas dos
+/// **no** se normalizan: si el punto de al lado no queda perpendicular a la mirada, encogen. Las filas
+/// van al doble y la vertical a 5/8 de eso (los píxeles de 512 × 240 son más altos que anchos), en los
+/// 16 bits de `MATRIX`.
+pub fn matriz_vista(ojo: [i32; 3], mira: [i32; 3], lado: [i32; 3]) -> Vista {
+    let d: [i32; 3] = std::array::from_fn(|k| mira[k].wrapping_sub(ojo[k]));
+    let e: [i32; 3] = std::array::from_fn(|k| lado[k].wrapping_sub(ojo[k]));
+    let en = crate::trig::vector_normal(e).0;
+    let dn = crate::trig::vector_normal(d).0;
+    let up = exterior12(dn, en);
+    let r = exterior12(up, dn);
+    let s16 = |x: i32| i32::from(x as i16);
+    let m = [
+        r.map(|c| s16(c * 2)),
+        up.map(|c| s16((c * 5 / 8) << 1)),
+        dn.map(|c| s16(c * 2)),
+    ];
+    let t = crate::gte::aplicar_lv(&m, ojo.map(i32::wrapping_neg));
+    Vista { m, t }
+}
+
 /// La cámara de la muerte de un jugador.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CamaraMuerte {

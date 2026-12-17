@@ -591,7 +591,9 @@ pub fn matriz_oyente(camara: &Camera) -> sim::gte::Matriz {
     let abajo = camara.down();
     let derecha = abajo.cross(f);
     let fila = |v: render::glam::Vec3| v.to_array().map(|c| (c * 4096.0).round() as i32);
-    let (r, u, d) = (fila(derecha), fila(abajo), fila(f));
+    // La derecha y la vertical, encogidas como en `Camera_BuildMatrix` (`Camera::escala`).
+    let e = camara.escala;
+    let (r, u, d) = (fila(derecha * e), fila(abajo * e), fila(f));
     [
         r.map(|c| c * 2),
         u.map(|c| (c * 5 / 8) << 1),

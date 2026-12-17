@@ -544,10 +544,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **El oyente es la cámara con que se dibuja.** `Sound_ToListener` mide la voz en los ejes de la vista
   (`cam->xform.m`: la derecha y la mirada al doble, abajo a 1,25), que el original saca en entero del
   ojo, la mirada y el punto de al lado (`Camera_BuildMatrix`); aquí salen de la cámara en `f32`
-  redondeados a 4.12, unitarios. El original no normaliza la derecha ni la vertical (el producto
-  vectorial de la mirada y la dirección del punto de al lado): según dónde quede ese punto encogen
-  (en las grabaciones del oráculo, la derecha hasta el 39 %), y lo que suena a un lado se oye más
-  centrado y más cerca que aquí. Con dos jugadores suena lo que oye el propio (un oyente, el de su
+  redondeados a 4.12. Como en el original, la derecha y la vertical no se normalizan: en la cámara de la
+  muerte encogen según dónde quede el punto de al lado (`Camera::escala`, de
+  `sim::camara::matriz_vista`; en las grabaciones del oráculo, hasta el 39 %), y en primera persona
+  quedan unitarias. Con dos jugadores suena lo que oye el propio (un oyente, el de su
   equipo en red); el original da cada canal según la distancia a un jugador, a mitad de volumen
   (`Sound_CalcVolume` de LEVEL2P).
 - **El volumen de cada lado** se recorta a 0x3FFF. En el original `Sound_CalcVolume` lo deja pasar

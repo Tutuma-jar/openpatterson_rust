@@ -2544,13 +2544,15 @@ fn text_update_textos_de_guion() {
     assert!(con_texto >= 100, "{con_texto}");
 }
 
-/// `Camera_BuildMatrix` (la matriz de la vista que usa `Sound_ToListener`): con la orientación de la vista del nativo
-/// (la mirada y abajo de sus filas, a guiñada, cabeceo y alabeo de `render::Camera`), `matriz_oyente` (la de
-/// `volumen_3d`) da filas con la misma dirección (a menos de una centésima), la mirada con el largo del nativo (el
-/// doble de 4.12, a menos del 1 %) y la fila de abajo a 5/8 de la derecha, como `(up · 5/8) << 1` frente a `r · 2`. El
-/// largo de la derecha y de abajo no se compara: el original no los normaliza (`OuterProduct12` de la mirada y el punto
-/// lateral, camera.c:725-726) y encogen según dónde esté ese punto; el port los da unitarios (divergencia «El oyente es
-/// la cámara con que se dibuja»).
+/// `Camera_BuildMatrix` (la matriz de la vista que usa `Sound_ToListener`): la cámara que monta el juego desde el ojo,
+/// la mirada y el punto de al lado del nativo (`app::camara_de_puntos`, la de la cámara de la muerte) da a
+/// `matriz_oyente` (la de `volumen_3d`) las filas del nativo con la misma dirección (a menos de una centésima) y el
+/// mismo largo (a menos del 1 %): la mirada al doble de 4.12, y la derecha y abajo encogidas como en el original, que
+/// no las normaliza (`OuterProduct12` de la mirada y el punto lateral, camera.c:725-726), con abajo a 5/8 de la
+/// derecha. Desde T8; antes no se comparaba el largo de la derecha y de abajo. En primera persona el port monta la
+/// cámara de otra forma (`camara`, con la guiñada y el cabeceo del jugador): su matriz la compara
+/// `t8_m07::camara_de_la_muerte` solo en la cámara de la muerte, y aquí se ve que en primera persona el nativo la da
+/// con los ejes unitarios (la derecha a menos del 1 %).
 #[test]
 fn matriz_de_la_vista() {
     use render::glam::Vec3;
@@ -2566,42 +2568,34 @@ fn matriz_de_la_vista() {
             if m == [[0; 3]; 3] || !vistas.insert(m) {
                 continue;
             }
+            let v3 = |k: &str| -> [i32; 3] {
+                std::array::from_fn(|i| c.get(&format!("ctl.xform.{k}[{i}]")).unwrap() as i32)
+            };
+            let lado: [i32; 3] =
+                ["x", "y", "z"].map(|k| (c.get(&format!("ctl.side.{k}")).unwrap() >> 16) as i32);
+            let cam = app::camara_de_puntos(v3("eye"), v3("look"), lado, render::TAN_HALF_FOV_Y);
+            let p = app::matriz_oyente(&cam);
             let fila = |m: &sim::gte::Matriz, k: usize| {
                 Vec3::new(m[k][0] as f32, m[k][1] as f32, m[k][2] as f32)
             };
-            let (f, abajo) = (fila(&m, 2).normalize(), fila(&m, 1).normalize());
-            let mut cam = render::Camera {
-                yaw: f.x.atan2(f.z),
-                pitch: (-f.y).clamp(-1.0, 1.0).asin(),
-                ..Default::default()
-            };
-            cam.roll = cam.roll_to(abajo);
-            let p = app::matriz_oyente(&cam);
             for k in 0..3 {
                 let d = (fila(&p, k).normalize() - fila(&m, k).normalize())
                     .abs()
                     .max_element();
+                let largo = (fila(&p, k).length() / fila(&m, k).length() - 1.0).abs();
                 assert!(
-                    d < 0.01,
+                    d < 0.01 && largo < 0.01,
                     "{g} paso {}: fila {k}: port {p:?}, nativo {m:?}",
                     l.paso
                 );
                 peor_dir = peor_dir.max(d);
+                peor_largo = peor_largo.max(largo);
             }
-            let proporcion = |m: &sim::gte::Matriz| fila(m, 1).length() / fila(m, 0).length();
-            let largo = (fila(&p, 2).length() / fila(&m, 2).length() - 1.0).abs();
-            let prop = (proporcion(&p) / proporcion(&m) - 1.0).abs();
-            assert!(
-                largo < 0.01 && prop < 0.01,
-                "{g} paso {}: port {p:?}, nativo {m:?}",
-                l.paso
-            );
-            peor_largo = peor_largo.max(largo.max(prop));
             menor = menor.min(fila(&m, 0).length() / 8192.0);
         }
     }
     eprintln!(
-        "matriz_de_la_vista: {} matrices distintas; dirección a {peor_dir:.4}, largo y proporción a {:.2} %; la derecha del nativo encoge hasta {:.0} %",
+        "matriz_de_la_vista: {} matrices distintas; dirección a {peor_dir:.4}, largo a {:.2} %; la derecha del nativo encoge hasta {:.0} %",
         vistas.len(),
         peor_largo * 100.0,
         menor * 100.0

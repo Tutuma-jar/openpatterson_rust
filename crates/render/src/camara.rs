@@ -9,6 +9,10 @@ use glam::{Mat4, Vec3, Vec4};
 /// 256 / 400 = 0,64, una relación 4:3; en pantallas más anchas se ve más a los lados.
 pub const TAN_HALF_FOV_Y: f32 = 0.48;
 
+/// Lo menos que se deja encoger la vista: con el punto de al lado en la línea de la mirada, el original no tiene
+/// derecha ni vertical y lo pone todo en el centro de la pantalla.
+const ESCALA_MIN: f32 = 1.0 / 4096.0;
+
 /// Plano cercano, en unidades del mundo.
 const NEAR: f32 = 8.0;
 
@@ -28,8 +32,13 @@ pub struct Camera {
     /// Alabeo alrededor de la mirada, en radianes: lo que gira la vertical de la pantalla desde la de
     /// la guiñada y el cabeceo (la cámara de la muerte, con su punto lateral, `Camera_BuildMatrix`).
     pub roll: f32,
-    /// Tangente de la mitad del campo de visión vertical.
+    /// Tangente de la mitad del campo de visión vertical: la de la distancia de proyección (el zum).
     pub tan_half_fov_y: f32,
+    /// Lo que encogen la derecha y la vertical de la matriz de la vista del original (`Camera_BuildMatrix` no las
+    /// normaliza): 1 en primera persona; en la cámara de la muerte, menos si el punto de al lado no queda
+    /// perpendicular a la mirada. Todo sale en la pantalla más pequeño, hacia el centro, como con un campo de visión
+    /// mayor ([`Camera::tan_pantalla`]).
+    pub escala: f32,
 }
 
 impl Default for Camera {
@@ -40,6 +49,7 @@ impl Default for Camera {
             pitch: 0.0,
             roll: 0.0,
             tan_half_fov_y: TAN_HALF_FOV_Y,
+            escala: 1.0,
         }
     }
 }
@@ -86,9 +96,15 @@ impl Camera {
         glam::camera::lh::view::look_to_mat4(eye, dir, up) * FLIP
     }
 
+    /// La tangente de la mitad del campo de visión vertical con que se ve la pantalla: la del zum, abierta por lo
+    /// que encoge la matriz de la vista ([`Camera::escala`]).
+    pub fn tan_pantalla(&self) -> f32 {
+        self.tan_half_fov_y / self.escala.max(ESCALA_MIN)
+    }
+
     /// Proyección con Z invertida (1 cerca, 0 en el infinito) para una relación de aspecto ancho / alto.
     pub fn projection(&self, aspect: f32) -> Mat4 {
-        let fov_y = 2.0 * self.tan_half_fov_y.atan();
+        let fov_y = 2.0 * self.tan_pantalla().atan();
         glam::camera::lh::proj::directx::perspective_infinite_reverse(fov_y, aspect, NEAR)
     }
 

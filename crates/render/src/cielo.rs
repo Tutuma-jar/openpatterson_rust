@@ -209,9 +209,12 @@ pub fn moon_mesh(y: i16, z: i16, camera: &crate::Camera) -> Option<MeshData> {
     let ver = |p: Vec3| {
         let hondo = p.dot(f);
         let (sx, sy) = (p.dot(derecha) / hondo, p.dot(abajo) / hondo);
-        // `SX`, `SY` en la pantalla de 512 × 240 (proyección 0x190, filas × 5/8 en vertical): la GTE
-        // los satura fuera de −1024..1023.
-        let (px, py) = (sx * 400.0, sy * 400.0 * 0.625);
+        // `SX`, `SY` en la pantalla de 512 × 240 (proyección 0x190, filas × 5/8 en vertical, la derecha y la
+        // vertical encogidas por `escala`): la GTE los satura fuera de −1024..1023.
+        let (px, py) = (
+            sx * 400.0 * camera.escala,
+            sy * 400.0 * 0.625 * camera.escala,
+        );
         (hondo > 0.0 && px.abs() < 1024.0 - 256.0 && py.abs() < 1024.0 - 120.0).then_some((sx, sy))
     };
     let p0 = Vec3::new(0.0, y as f32, z as f32);

@@ -428,6 +428,7 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
             pitch: (subida as f32).atan2(sim::arma_fija::MIRA_LEJOS as f32),
             tan_half_fov_y: fov,
             roll: 0.0,
+            escala: 1.0,
         });
     }
     let cabeceo = Angulo(
@@ -445,25 +446,28 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
         // El zum es la distancia de proyección (`SetGeomScreen(zoom)`, 0x190 sin apuntar).
         tan_half_fov_y: fov,
         roll: 0.0,
+        escala: 1.0,
     })
 }
 
 /// La cámara que mira desde `ojo` hacia `mira` con el punto `lado` al lado (en unidades), como la cámara de la
-/// muerte (`CAM_ANIM`): abajo en la pantalla queda la mirada × la dirección al punto de al lado
-/// (`Camera_BuildMatrix`).
+/// muerte (`CAM_ANIM`): abajo en la pantalla queda la mirada × la dirección al punto de al lado, y la derecha y la
+/// vertical encogen lo que en `Camera_BuildMatrix` ([`sim::camara::matriz_vista`]).
 pub fn camara_de_puntos(ojo: [i32; 3], mira: [i32; 3], lado: [i32; 3], fov: f32) -> Camera {
-    let ojo = Vec3::from_array(ojo.map(|v| v as f32));
-    let d = Vec3::from_array(mira.map(|v| v as f32)) - ojo;
-    let lado = Vec3::from_array(lado.map(|v| v as f32)) - ojo;
+    // La matriz del original: su mirada y su vertical dan la orientación, y lo que encogen la derecha y la
+    // vertical, la escala.
+    let vista = sim::camara::matriz_vista(ojo, mira, lado);
+    let fila = |k: usize| Vec3::from_array(vista.m[k].map(|c| c as f32)).normalize_or_zero();
+    let (d, abajo) = (fila(2), fila(1));
     let mut cam = Camera {
-        pos: ojo,
+        pos: Vec3::from_array(ojo.map(|v| v as f32)),
         yaw: d.x.atan2(d.z),
         pitch: (-d.y).atan2(d.x.hypot(d.z)),
         tan_half_fov_y: fov,
         roll: 0.0,
+        escala: vista.escala(),
     };
-    let abajo = d.normalize_or_zero().cross(lado.normalize_or_zero());
-    if abajo.length_squared() > 1e-6 {
+    if abajo != Vec3::ZERO {
         cam.roll = cam.roll_to(abajo);
     }
     cam

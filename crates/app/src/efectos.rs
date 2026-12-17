@@ -92,7 +92,7 @@ impl Vista {
             derecha,
             vertical: adelante.cross(derecha).normalize_or(Vec3::Y),
             adelante,
-            k: 120.0 / camara.tan_half_fov_y,
+            k: 120.0 / camara.tan_pantalla(),
         }
     }
 
@@ -484,7 +484,7 @@ impl Efectos {
                 continue;
             }
             // Un punto de la pantalla de 240 líneas a esa profundidad.
-            let w = r as f32 * z * camara.tan_half_fov_y / 120.0;
+            let w = r as f32 * z * camara.tan_pantalla() / 120.0;
             let (u, v) = (derecha * w, arriba * w);
             let gris = (b.vida * 2 + 10).clamp(0, 0xFF) as u8;
             cuadro(&mut m, p + v * 0.5, u, v * 0.5, [gris; 3], SUMA);
@@ -554,7 +554,7 @@ fn linea(m: &mut MeshData, camara: &Camera, a: Vec3, b: Vec3, color: [[u8; 3]; 2
         return;
     }
     // Medio punto: la pantalla de 240 líneas abarca 2 · tan · distancia.
-    let ancho = |p: Vec3| lado * (p - camara.pos).length() * camara.tan_half_fov_y / 240.0;
+    let ancho = |p: Vec3| lado * (p - camara.pos).length() * camara.tan_pantalla() / 240.0;
     let (wa, wb) = (ancho(a), ancho(b));
     let q = [a - wa, a + wa, b + wb, b - wb].map(a_i16);
     let [ca, cb] = color;
