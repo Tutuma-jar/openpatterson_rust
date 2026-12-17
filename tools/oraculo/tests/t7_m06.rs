@@ -83,6 +83,58 @@ fn recarga_del_principio() {
     }
 }
 
+/// `PlaySfx0`: su única llamada en las grabaciones es el sonido de entrada de 9_4 (`InitNewLife`), en el paso 0, que
+/// el comparador P no ve (la presentación empieza en el paso 1). Con el mundo que hace el port para nivel_9_4, el
+/// sonido que pide `sonar_entrada` lleva los argumentos de la llamada del nativo y suena desde el jugador.
+#[test]
+fn play_sfx0() {
+    let Some(mut d) = disco() else {
+        return;
+    };
+    let Some(l) = llamadas("nivel_9_4", "PlaySfx0").into_iter().next() else {
+        return;
+    };
+    let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
+    let gr =
+        sim::Grabacion::from_bytes(&std::fs::read(oraculo("nivel_9_4.opgrab")).unwrap()).unwrap();
+    let o = &gr.arranque.partida;
+    let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o.armas, o.personajes).unwrap();
+    let mundo = game::partida::crear(&nivel, &gr.arranque);
+    assert_eq!(l.paso, 0);
+    let jugador = mundo.jugadores[0].entidad;
+    let pedidos: Vec<_> = mundo
+        .sonidos
+        .iter()
+        .map(|s| {
+            (
+                s.banco as i32,
+                s.muestra as i32,
+                s.emisor == Some(jugador),
+                s.volumen,
+                s.volumen_azar,
+                s.tono,
+                s.tono_azar,
+                s.bucle as i32,
+                s.alcance as i32,
+                s.banderas as i32,
+            )
+        })
+        .collect();
+    let nativo = (
+        n("bank"),
+        n("snd"),
+        true,
+        n("vol"),
+        n("volRand"),
+        n("pitch"),
+        n("pitchRand"),
+        n("loop"),
+        n("range"),
+        n("flags"),
+    );
+    assert_eq!(pedidos, vec![nativo], "los sonidos del mundo recién hecho");
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Vectores del nativo.
 
