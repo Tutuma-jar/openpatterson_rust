@@ -1506,7 +1506,9 @@ fn jugador_en_vista(agachado: bool) -> sim::enemigo::Otro {
 /// `Enemy_SetRangeVars` es `EntornoDelPersonaje::alcances`: el alcance cercano común sale del primer soldado de la
 /// corrida (`g_EnemyNearRange`, un tercio de su `sightRange`) y vale para los demás; las variables 5, 6 y 7. Los
 /// vectores no dicen si el jugador estaba agachado: la llamada se compara de pie, y si el nativo no da eso, agachado
-/// (y se cuenta aparte).
+/// (y se cuenta aparte). En las corridas con `jugador_agachado.txt` (`agachado_1_1`, T6: el jugador se agacha en el paso
+/// 30 y no se levanta), el `PL_CROUCHED` del nativo al acabar el paso anterior (los soldados se mueven antes que el
+/// jugador) dice cuál se compara.
 #[test]
 fn enemy_set_range_vars() {
     let todas = vectores("Enemy_SetRangeVars");
@@ -1516,6 +1518,18 @@ fn enemy_set_range_vars() {
         let v = leer(dir, "Enemy_SetRangeVars");
         let niv = nivel(corrida);
         let mut cerca: Option<i32> = None;
+        let postura: Option<BTreeMap<u32, bool>> =
+            std::fs::read_to_string(dir.join("jugador_agachado.txt"))
+                .ok()
+                .map(|t| {
+                    t.lines()
+                        .filter(|l| !l.starts_with('#'))
+                        .filter_map(|l| {
+                            let (p, a) = l.split_once(' ')?;
+                            Some((p.parse().ok()?, a == "1"))
+                        })
+                        .collect()
+                });
         for l in &v.llamadas {
             let r = (|| -> Result<Vec<String>, &'static str> {
                 let q = quien(l, "obj").ok_or("sin modelo")?;
@@ -1558,7 +1572,14 @@ fn enemy_set_range_vars() {
                     dif(&mut d, "g_EnemyNearRange", Some(i64::from(n)), nat);
                     cerca = Some(n);
                 }
-                if port[0] != nat && port[1] == nat {
+                if let Some(post) = &postura {
+                    // La postura al acabar el último paso guardado antes de este.
+                    let a = post.range(..l.paso).next_back().is_some_and(|(_, &a)| a);
+                    if a {
+                        agachado += 1;
+                    }
+                    dif(&mut d, "vars[5..8]", port[usize::from(a)], nat);
+                } else if port[0] != nat && port[1] == nat {
                     agachado += 1;
                 } else {
                     dif(&mut d, "vars[5..8]", port[0], nat);
