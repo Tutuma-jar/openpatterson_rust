@@ -1104,3 +1104,69 @@ fn scene_update_anim_colors() {
 fn scene_update() {
     colores_animados("Scene_Update");
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// La ametralladora fija.
+
+/// `FixedGun_Update` subido al arma (`prop.c:327-357`): el cabeceo con la cruceta sin triángulo
+/// (`CtlDigitalUpdate(pad, AXIS_PITCH, 0)`, sin el botón que lo habilita) y, sin ella, el stick derecho y el
+/// izquierdo (`CtlAxisValueWith(pad, 0, 2, 0)`). La grabación `arma_cabeceo_9_4` (la de `arma_fija_9_4` con el
+/// jugador subido moviendo la vista con la cruceta y con el stick izquierdo) en el port, frente al cabeceo del arma
+/// (`obj->rot.x`) y la altura a la que mira la cámara (`CameraCtl.lookGoal.y`) del nativo después de cada llamada,
+/// desde que se sube (la primera `lookGoal.y` que escribe) hasta el final.
+#[test]
+fn fixed_gun_update_cabeceo() {
+    let corridas: Vec<_> = vectores("FixedGun_Update")
+        .into_iter()
+        .filter(|(c, _)| c == "arma_cabeceo_9_4")
+        .collect();
+    let mut c = Cuenta::default();
+    for (corrida, d) in &corridas {
+        // El nativo: por paso, el cabeceo del arma y la mirada (seguida con sus `mem`) desde la subida.
+        let mut llamadas = leer(d, "FixedGun_Update").llamadas;
+        llamadas.sort_by_key(|l| l.n);
+        let mut nat: BTreeMap<u32, (i32, i32)> = BTreeMap::new();
+        let mut mira = None;
+        for l in &llamadas {
+            let rot = num(l.despues.get("obj.rot.x").unwrap_or(&l.antes["obj.rot.x"])) as i32;
+            for m in &l.mem {
+                if m.nombre.ends_with(".ctl.lookGoal.y") {
+                    mira = Some(num(&m.despues) as i32);
+                }
+            }
+            if let Some(y) = mira {
+                nat.insert(l.paso, (rot, y));
+            }
+        }
+        // El port, después de cada paso.
+        let mut port: BTreeMap<u32, (i32, i32)> = BTreeMap::new();
+        correr_port(corrida, |m, esc, seguido| {
+            if seguido {
+                return;
+            }
+            let Some(o) = m.objetos.iter().find(|o| {
+                esc.objetos
+                    .get(usize::from(o.def))
+                    .is_some_and(|d| d.arma_fija.is_some())
+            }) else {
+                return;
+            };
+            let (Some(e), Some(j)) = (m.entidades.get(o.entidad), m.jugadores.first()) else {
+                return;
+            };
+            if let Some(mt) = j.montado.filter(|mt| mt.arma == Some(o.entidad)) {
+                port.insert(m.paso, (e.rot[0].0, mt.mira));
+            }
+        });
+        for (&paso, &n) in &nat {
+            c.hechas += 1;
+            let p = port.get(&paso).copied();
+            if p != Some(n) {
+                c.fallos.push(format!(
+                    "{corrida} paso {paso}: nativo (rot.x, lookGoal.y) {n:?} port {p:?}"
+                ));
+            }
+        }
+    }
+    c.cerrar("FixedGun_Update (cabeceo)", !corridas.is_empty());
+}

@@ -61,6 +61,12 @@ con el nativo en el bucle (`iterar.py`): cada 30 pasos planea el tramo siguiente
 jugador, para que los soldados (distintos desde el paso 1) no lo desvíen. Acaba antes de que el jugador muera
 subido al arma: ahí el nativo se cae. Compara el toque del arma (`lastHitBy` 0x1772) y la subida.
 
+`arma_cabeceo_9_4` (T6): la de `arma_fija_9_4` con el jugador subido moviendo la vista arriba y abajo sin
+triángulo: con la cruceta (pasos 242 a 261) y con el stick izquierdo al tope (262 a 279), que cabecean el arma
+(`FixedGun_Update`, `CtlDigitalUpdate(pad, AXIS_PITCH, 0)` y `CtlAxisValueWith(pad, 0, 2, 0)`). La hace el
+programa `cabeceo` de `oraculo_moh\t6\cabeceo`. La prueba `fixed_gun_update_cabeceo` de
+`tools/oraculo/tests/t6_m05.rs` compara el cabeceo del arma y la altura a la que mira la cámara con sus vectores.
+
 `apuntar_level2p_12_1`: la de `level2p_12_1` con el jugador 0 apuntando como en `apuntar_1_1` y, entre los pasos
 630 y 690, con el stick izquierdo al tope y triángulo (el stick mueve la mira con triángulo o sin él:
 `PlayerAxisWith`). La hace el mismo programa con `apuntar level2p_12_1.opgrab apuntar_level2p_12_1.opgrab andar`. En la partida a dos se compara

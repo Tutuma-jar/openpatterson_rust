@@ -358,7 +358,19 @@ impl crate::Mundo {
             rot[1] = Angulo(y);
             // El cabeceo mueve la altura a la que mira la cámara (el eje del original es negativo
             // hacia arriba; un octavo, hasta 3 por paso); el del ratón, lo que sube a esa distancia.
-            let eje = j.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
+            // La cruceta cabecea sin triángulo (`CtlDigitalUpdate(pad, AXIS_PITCH, 0)`: sin el botón
+            // que lo habilita), y en el comando sin triángulo es andar; sin ella, el stick derecho y,
+            // si no, el izquierdo (`CtlAxisValueWith(pad, 0, 2, 0)`).
+            let boton = |e: i8| e == 127 || e <= -127;
+            let e = if boton(c.mirar) || !boton(c.andar) {
+                c.mirar
+            } else {
+                c.andar
+            };
+            let mut eje = j.ejes[CABECEO].leer(e, ACEL_GIRO);
+            if eje == 0 && c.andar != 0 && !boton(c.andar) {
+                eje = j.ejes[CABECEO].stick(c.andar);
+            }
             let raton = -((i64::from(c.cabeceo) * 1257) >> 12) as i32;
             let paso = ((-eje) >> 3)
                 .clamp(-MIRA_PASO, MIRA_PASO)
@@ -367,8 +379,9 @@ impl crate::Mundo {
                 let (lo, hi) = ((base - MIRA_ARRIBA) << 16, (base + MIRA_ABAJO) << 16);
                 mira = mira.wrapping_add(paso).clamp(lo, hi);
             }
-            // El arma cabecea hacia ese punto.
-            rot[0] = Angulo(-ratan2((mira >> 16) - base, MIRA_LEJOS) << 16);
+            // El arma cabecea hacia ese punto, a la distancia en planta que da `SquareRoot0` del
+            // cuadrado de la de la cámara (`lookGoal` x y z: 0 y `MIRA_LEJOS`), que no es exacta.
+            rot[0] = Angulo(-ratan2((mira >> 16) - base, raiz0(MIRA_LEJOS * MIRA_LEJOS)) << 16);
             if let Some(m) = &mut j.montado {
                 m.mira = mira;
             }
