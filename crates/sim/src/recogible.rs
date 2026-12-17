@@ -546,8 +546,8 @@ impl Mundo {
 }
 
 /// El jugador toca un recogible (`HealthPickup_OnTouch`, `Pickup_OnTouch`, `MsgPickup_OnTouch`):
-/// devuelve si lo coge.
-fn coger(j: &mut Jugador, esc: &Escenario, clase: u8, efecto: Efecto, cantidad: u8) -> bool {
+/// devuelve si lo coge. Si lo coge, pone el aviso de lo cogido (`Text_RemoveById(2)` y `Text_AddFading`).
+pub fn coger(j: &mut Jugador, esc: &Escenario, clase: u8, efecto: Efecto, cantidad: u8) -> bool {
     match efecto {
         Efecto::Salud(s) => {
             // Con la salud llena no se coge.

@@ -2011,7 +2011,7 @@ fn textos(g: &str) -> std::collections::BTreeMap<u32, Vec<(i32, i32)>> {
 }
 
 /// El aviso de lo cogido (`Pickup_OnTouch`: `Text_RemoveById(2)` y `Text_AddFading(…, 40, 2, …)`, que `Text_Update`
-/// descuenta y quita): con un aviso nuevo en el paso de cada `Text_AddFading` del nativo (un jugador), el port lo
+/// descuenta y quita): con el aviso que pone `coger` en el paso de cada `Text_AddFading` del nativo (un jugador), el port lo
 /// deja de ver (`descontar_avisos`, al empezar el paso del jugador, antes de coger) el paso en que el nativo ya no
 /// tiene el texto 2; si coge otra cosa mientras, el aviso empieza de nuevo y queda uno solo.
 #[test]
@@ -2045,7 +2045,15 @@ fn aviso_de_lo_cogido() {
                 },
                 Default::default(),
             );
-            j.aviso = Some(sim::recogible::Aviso { clase: 0, pasos: 0 });
+            // Coge salud (`coger`, la de `Mundo::paso`): pone el aviso como `Text_AddFading`.
+            j.vida = 1;
+            assert!(sim::recogible::coger(
+                &mut j,
+                &Default::default(),
+                0,
+                sim::recogible::Efecto::Salud(1),
+                0
+            ));
             let mut q = p;
             loop {
                 assert!(n_en(q) <= 1, "{g} paso {q}: más de un aviso");
