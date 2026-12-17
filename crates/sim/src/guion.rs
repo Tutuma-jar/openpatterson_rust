@@ -165,6 +165,41 @@ pub struct Evento {
     pub msg: i32,
 }
 
+/// Quién es un objeto o una entidad en la [`Guiones::bitacora`]: un jugador, la entidad de la que nació (o la
+/// propia), o un objeto sin entidad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ident {
+    Jugador(usize),
+    Entidad(u16),
+    Objeto(Handle),
+}
+
+/// Un evento que corrió un guion (`Script_Run`), en la [`Guiones::bitacora`]: el paso, si fue directo
+/// (`Msg_SendMessageDirectly`) o de la cola, el mensaje, quién lo atiende (objeto y entidad, `hObj` y `pTrig`),
+/// quién lo manda (objeto y entidad) y el otro objeto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Corrido {
+    pub paso: u32,
+    pub directo: bool,
+    pub msg: i32,
+    pub obj: Option<Ident>,
+    pub ent: Option<u16>,
+    pub envia_obj: Option<Ident>,
+    pub envia_ent: Option<u16>,
+    pub otro: Option<Ident>,
+}
+
+thread_local! {
+    /// Si los guiones que se crean en este hilo llevan [`Guiones::bitacora`] ([`con_bitacora`]).
+    static BITACORA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Para las pruebas del oráculo: con `true`, los guiones que se creen después en este hilo apuntan en
+/// [`Guiones::bitacora`] cada evento que corren, desde los `MSG_INIT` del principio del nivel.
+pub fn con_bitacora(si: bool) {
+    BITACORA.with(|b| b.set(si));
+}
+
 /// Un objetivo de la misión.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Objetivo {
@@ -230,6 +265,10 @@ pub struct Guiones {
     /// El fotograma y el sentido de cada textura animada ([`Escenario::texturas`], en su orden;
     /// vacío hasta que un guion mueve una: todas en el 0 hacia delante).
     pub texturas: Vec<[i32; 2]>,
+    /// Para las pruebas del oráculo (`tools/oraculo`): con `Some`, cada evento que corre un guion se apunta aquí.
+    /// No cambia nada del juego y no se guarda.
+    #[serde(skip)]
+    pub bitacora: Option<Vec<Corrido>>,
 }
 
 /// Un valor de la pila (`ScriptVal`): tipo y contenido.
@@ -468,6 +507,7 @@ impl Guiones {
                     })
                 })
                 .collect(),
+            bitacora: BITACORA.with(std::cell::Cell::get).then(Vec::new),
             ..Self::default()
         }
     }
@@ -736,24 +776,25 @@ impl Mundo {
         let Some(&(_, pos)) = d.manejadores.iter().find(|h| i32::from(h.0) == m) else {
             return;
         };
-        self.correr(
-            esc,
-            Evento {
-                guion: g,
-                manejador: pos,
-                obj,
-                ent,
-                envia_obj: None,
-                envia_ent: None,
-                otro: None,
-                msg: m,
-            },
-        );
+        let ev = Evento {
+            guion: g,
+            manejador: pos,
+            obj,
+            ent,
+            envia_obj: None,
+            envia_ent: None,
+            otro: None,
+            msg: m,
+        };
+        self.apuntar(esc, &ev, true);
+        self.correr(esc, ev);
     }
 
     /// `Scene_InitEntityScripts`: el mensaje 0 a cada entidad con guion.
     pub fn arrancar_guiones(&mut self, esc: &Escenario) {
+        let bitacora = self.guiones.bitacora.take();
         self.guiones = Guiones::new(&esc.guion);
+        self.guiones.bitacora = bitacora.or(self.guiones.bitacora.take());
         for k in 0..esc.guion.entidades.len() {
             if esc.guion.entidades[k].clase != 0 {
                 self.mensaje_directo(esc, None, Some(k as u16), msg::INIT);
@@ -792,6 +833,7 @@ impl Mundo {
                 break;
             };
             if self.atiende(&ev) {
+                self.apuntar(esc, &ev, false);
                 self.correr(esc, ev);
             }
         }
@@ -1022,6 +1064,37 @@ impl Mundo {
             if en.clase == crate::escenario::ClaseActor::Soldado {
                 en.anim.peticion |= crate::enemigo::req::META;
             }
+        }
+    }
+
+    /// Quién es el objeto `h` para la [`Guiones::bitacora`].
+    fn ident(&self, esc: &Escenario, h: Handle) -> Ident {
+        if let Some(k) = self.jugadores.iter().position(|j| j.entidad == h) {
+            return Ident::Jugador(k);
+        }
+        match self.entidad_de(esc, h) {
+            Some(e) => Ident::Entidad(e),
+            None => Ident::Objeto(h),
+        }
+    }
+
+    /// Apunta `ev` en la [`Guiones::bitacora`], si la hay.
+    fn apuntar(&mut self, esc: &Escenario, ev: &Evento, directo: bool) {
+        if self.guiones.bitacora.is_none() {
+            return;
+        }
+        let c = Corrido {
+            paso: self.paso,
+            directo,
+            msg: ev.msg,
+            obj: ev.obj.map(|h| self.ident(esc, h)),
+            ent: ev.ent,
+            envia_obj: ev.envia_obj.map(|h| self.ident(esc, h)),
+            envia_ent: ev.envia_ent,
+            otro: ev.otro.map(|h| self.ident(esc, h)),
+        };
+        if let Some(b) = self.guiones.bitacora.as_mut() {
+            b.push(c);
         }
     }
 
