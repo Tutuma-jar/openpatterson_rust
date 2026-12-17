@@ -482,6 +482,14 @@ impl Guiones {
         });
     }
 
+    /// La parte de `Text_Update` de los textos de los guiones: cada uno se quita al acabar su tiempo.
+    pub fn descontar_textos(&mut self) {
+        for t in &mut self.textos {
+            t.pasos = t.pasos.saturating_sub(1);
+        }
+        self.textos.retain(|t| t.pasos > 0);
+    }
+
     /// El estado inicial de los guiones del escenario `d`.
     pub fn new(d: &Datos) -> Self {
         let n = d.entidades.len();
@@ -878,6 +886,10 @@ impl Mundo {
     /// Vacía la cola de eventos (`MsgSys_ProcessPendingMessages`, los que había al empezar), el
     /// `MSG_TICK` y los textos.
     pub(crate) fn paso_guiones(&mut self, esc: &Escenario) {
+        // `Text_Update` (tras los choques del paso): cada texto se quita al acabar su tiempo. Va antes que los
+        // guiones, que el original corre en la espera al VSync (`Frame_IdleStep`): el texto que muestran no se
+        // descuenta en su paso y se ve los 100.
+        self.guiones.descontar_textos();
         if self.paso % PASOS_TIC == 0 {
             self.mandar(esc, msg::TICK, None, None, None, None);
         }
@@ -891,11 +903,6 @@ impl Mundo {
                 self.correr(esc, ev);
             }
         }
-        // `Text_Update`: cada texto se quita al acabar su tiempo.
-        for t in &mut self.guiones.textos {
-            t.pasos = t.pasos.saturating_sub(1);
-        }
-        self.guiones.textos.retain(|t| t.pasos > 0);
     }
 
     /// `Entity_SpawnOnce` → `Entity_Spawn`: crea el objeto de una entidad que aún no existe.

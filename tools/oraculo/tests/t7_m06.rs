@@ -1897,3 +1897,153 @@ fn hit_indicator_show() {
         assert!(vistas > 200, "{vistas}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Text_AddFading, Text_RemoveById y Text_Update: el aviso de lo cogido (sim, `jugador.rs` y `recogible.rs`).
+
+/// Los textos en pantalla al final de cada paso en que cambian (`textos.txt`, de la traza): paso → (id, c).
+fn textos(g: &str) -> std::collections::BTreeMap<u32, Vec<(i32, i32)>> {
+    let Ok(t) = std::fs::read_to_string(carpeta(g).unwrap().join("textos.txt")) else {
+        return Default::default();
+    };
+    t.lines()
+        .filter_map(|l| {
+            let mut c = l.split_whitespace();
+            let p = c.next()?.parse().ok()?;
+            let v = c
+                .map(|x| {
+                    let (a, b) = x.split_once(':').unwrap();
+                    (a.parse().unwrap(), b.parse().unwrap())
+                })
+                .collect();
+            Some((p, v))
+        })
+        .collect()
+}
+
+/// El aviso de lo cogido (`Pickup_OnTouch`: `Text_RemoveById(2)` y `Text_AddFading(…, 40, 2, …)`, que `Text_Update`
+/// descuenta y quita): con un aviso nuevo en el paso de cada `Text_AddFading` del nativo (un jugador), el port lo
+/// deja de ver (`descontar_avisos`, al empezar el paso del jugador, antes de coger) el paso en que el nativo ya no
+/// tiene el texto 2; si coge otra cosa mientras, el aviso empieza de nuevo y queda uno solo.
+#[test]
+fn aviso_de_lo_cogido() {
+    use sim::entidad::Handle;
+    let (mut vistos, mut solapados) = (0, 0);
+    for g in grabaciones() {
+        if g.contains("level2p") {
+            continue;
+        }
+        let t = textos(&g);
+        let mut pasos: Vec<u32> = llamadas(&g, "Text_AddFading")
+            .iter()
+            .filter(|l| l.arg("tag").unwrap().valor.numero() == Some(2))
+            .map(|l| l.paso)
+            .collect();
+        pasos.dedup();
+        let fin = t.keys().copied().max().unwrap_or(0);
+        for (k, &p) in pasos.iter().enumerate() {
+            // Paso a paso, el número de textos 2 del nativo (el estado del último paso que cambió).
+            let n_en = |q: u32| {
+                t.range(..=q)
+                    .next_back()
+                    .map_or(0, |(_, v)| v.iter().filter(|e| e.0 == 2).count())
+            };
+            let siguiente = pasos.get(k + 1).copied().unwrap_or(u32::MAX);
+            let mut j = sim::jugador::Jugador::new(
+                Handle {
+                    indice: 0,
+                    generacion: 0,
+                },
+                Default::default(),
+            );
+            j.aviso = Some(sim::recogible::Aviso { clase: 0, pasos: 0 });
+            let mut q = p;
+            loop {
+                assert!(n_en(q) <= 1, "{g} paso {q}: más de un aviso");
+                if q >= siguiente {
+                    solapados += 1;
+                    break;
+                }
+                assert_eq!(
+                    j.aviso.is_some(),
+                    n_en(q) == 1,
+                    "{g}: cogido en el paso {p}, paso {q}"
+                );
+                if j.aviso.is_none() {
+                    vistos += 1;
+                    break;
+                }
+                q += 1;
+                if q > fin {
+                    break;
+                }
+                j.descontar_avisos();
+            }
+        }
+    }
+    eprintln!(
+        "aviso_de_lo_cogido: {vistos} avisos hasta que se quitan, {solapados} tapados por otro"
+    );
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistos >= 10, "{vistos}");
+    }
+}
+
+/// `Text_Update` con los textos de los guiones (`ShowScriptText`: 100 pasos): el port, corriendo la grabación
+/// nivel_3_2 (la única en que un guion muestra textos), lleva en cada paso los textos con los pasos que les quedan del
+/// nativo (los 255 con duración de `g_Texts`). Lee el nivel con el lector del disco del port (los textos y guiones no
+/// cambian lo que se compara: cuándo aparecen y cuánto duran).
+#[test]
+fn text_update_textos_de_guion() {
+    let Some(disco) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let Some(c) = carpeta("nivel_3_2") else {
+        return;
+    };
+    if !c.join("textos.txt").exists() {
+        return;
+    }
+    let t = textos("nivel_3_2");
+    let mut disco = disc::open_path(std::path::Path::new(&disco)).unwrap();
+    let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../grabaciones/oraculo/nivel_3_2.opgrab");
+    let g = sim::Grabacion::from_bytes(&std::fs::read(raiz).unwrap()).unwrap();
+    let nivel = game::nivel::cargar(&mut disco, &g.arranque.nivel).unwrap();
+    let esc = game::escenario::escenario(&nivel);
+    let mut m = game::partida::crear(&nivel, &g.arranque);
+    // La traza llega hasta el último paso del nativo; los textos, hasta su último cambio.
+    let fin = 1799;
+    let (mut pasos, mut con_texto) = (0, 0);
+    for (k, cmd) in g.comandos.iter().enumerate() {
+        let p = k as u32 + 1;
+        if p > fin {
+            break;
+        }
+        m.paso(&esc, cmd);
+        let mut nat: Vec<i32> = t
+            .range(..=p)
+            .next_back()
+            .map(|(_, v)| {
+                v.iter()
+                    .filter(|e| e.0 == 255 && e.1 > 0)
+                    .map(|e| e.1)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut port: Vec<i32> = m
+            .guiones
+            .textos
+            .iter()
+            .map(|x| i32::from(x.pasos))
+            .collect();
+        nat.sort_unstable();
+        port.sort_unstable();
+        assert_eq!(port, nat, "nivel_3_2 paso {p}");
+        pasos += 1;
+        con_texto += usize::from(!nat.is_empty());
+    }
+    eprintln!("text_update_textos_de_guion: {pasos} pasos, {con_texto} con textos de guion");
+    assert!(con_texto >= 100, "{con_texto}");
+}

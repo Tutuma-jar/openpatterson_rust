@@ -478,7 +478,7 @@ impl Jugador {
 
     /// Las flechas del indicador de golpes y el aviso de lo cogido se apagan con el tiempo (se
     /// descuentan al dibujarlos, también subido a la ametralladora fija).
-    pub(crate) fn descontar_avisos(&mut self) {
+    pub fn descontar_avisos(&mut self) {
         for g in &mut self.golpes {
             *g = g.saturating_sub(1);
         }
