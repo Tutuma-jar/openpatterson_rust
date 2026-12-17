@@ -139,7 +139,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   se mueve después. Los proyectiles de los jugadores (`Player_UseWeapon`) sí se crean después de los
   soldados, así que los números al azar del disparo salen en el mismo orden que en el original; cambia
   el de los que gastan la animación del arma y la cámara de la muerte, y el de un soldado frente a un
-  objeto del escenario más nuevo que él.
+  objeto del escenario más nuevo que él. Con la ametralladora fija, que en el original se mueve antes
+  que el jugador, el jugador subido se coloca con el giro y el cabeceo que tenía el arma al empezar el
+  paso (su posición y su `ctl.yaw` van un paso por detrás), y el arma se sabe llevada (`GVAR_MANNED`)
+  un paso antes.
 - **Borrado inmediato y huecos de la tabla.** El original marca el objeto borrado y vacía su hueco
   en el tiempo libre del fotograma (`Handle_MarkForDelete`, `Handle_DeleteMarked`); hasta entonces su
   handle aún da el objeto. Los huecos nuevos van al final hasta 0x100 y luego al primero libre, con
@@ -245,8 +248,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   (`PendingEntity_Set`). Aquí la escalera se elige al entrar en su cilindro, con las mismas medidas.
 - **Los objetos fijos están siempre.** El original crea los objetos al verlos y los borra al cabo de
   unos fotogramas fuera de la vista (`OBJ_DELETE_OFFSCREEN`); aquí sus cajas de choque existen desde
-  el principio. Un `TYPE_PROP` a menos de 55 del suelo se pone en él desde el principio (el original
-  lo hace en la entidad, así que vale desde que se vuelve a crear).
+  el principio. Un `TYPE_PROP` a menos de 55 del suelo se pone en él desde el principio, como en el
+  original, que lo escribe en la entidad (`Prop_Create`) y lo coloca después donde dice ella
+  (`Obj_PlaceAtEntity`).
 - **Entre jugadores se apartan como en la pantalla partida.** LEVEL no tiene más que un jugador; aquí
   se usa el `Player_OnTouch` de LEVEL2P: cuando sus esferas de límites se tocan, a menos de 300 en
   planta (la distancia aproximada de `inl_ApproxLen2`) los dos se separan por igual, más cuanto más
