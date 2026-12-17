@@ -4,7 +4,7 @@
 //
 // Uso: `nativo_level --disco <imagen.cue> [--mision 1] [--nivel 1] [--dificultad 1] [--semilla 0] [--pasos 10000]
 //       [--entrada <archivo>] [--volcado <archivo>] [--registro <archivo>]`
-//      `nativo_level2p ... [--escenario 0-6] [--personaje1 1] [--personaje2 0] [--limite 0] [--armas 0]`
+//      `nativo_level2p ... [--escenario 0-6] [--personaje1 1] [--personaje2 0] [--limite 0] [--armas 0] [--trucos 0]`
 //      `nativo_shell ... [--semilla 0] [--pasos 10000]` (sin misión ni nivel: arranca la shell vacía)
 
 /// Qué overlay lleva el programa.
@@ -97,6 +97,9 @@ struct Opciones {
     personaje2: u32,
     limite: u32,
     armas: u32,
+    /// LEVEL2P: `g_GameOpts.cheatsOn` (`CHEAT_*`, `level.h`), los trucos encendidos (`CHEAT_DROPS` 0x1: lo que suelta
+    /// el que muere es un potenciador al azar).
+    trucos: u32,
 }
 
 fn opciones() -> Result<Opciones, String> {
@@ -131,6 +134,7 @@ fn opciones() -> Result<Opciones, String> {
         personaje2: 0,
         limite: 0,
         armas: 0,
+        trucos: 0,
     };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
@@ -195,6 +199,7 @@ fn opciones() -> Result<Opciones, String> {
             "--personaje2" if PROGRAMA == Programa::Level2p => o.personaje2 = num(v()?)?,
             "--limite" if PROGRAMA == Programa::Level2p => o.limite = num(v()?)?,
             "--armas" if PROGRAMA == Programa::Level2p => o.armas = num(v()?)?,
+            "--trucos" if PROGRAMA == Programa::Level2p => o.trucos = num(v()?)?,
             "--sdk-prueba" => {
                 let x = v()?;
                 let (n, f) = x.split_once(':').ok_or("--sdk-prueba N:ARCHIVO")?;
@@ -276,9 +281,17 @@ fn main() {
                     "mision={} nivel={} dificultad={} semilla={}",
                     o.mision, o.nivel, o.dificultad, o.semilla
                 ),
+                // Los trucos solo si hay alguno: la cabecera de las trazas de antes no cambia.
                 Programa::Level2p => format!(
-                    "programa=level2p escenario={} personaje1={} personaje2={} limite={} armas={} dificultad={} semilla={}",
-                    o.escenario, o.personaje1, o.personaje2, o.limite, o.armas, o.dificultad, o.semilla
+                    "programa=level2p escenario={} personaje1={} personaje2={} limite={} armas={}{} dificultad={} semilla={}",
+                    o.escenario,
+                    o.personaje1,
+                    o.personaje2,
+                    o.limite,
+                    o.armas,
+                    if o.trucos != 0 { format!(" trucos={:#x}", o.trucos) } else { String::new() },
+                    o.dificultad,
+                    o.semilla
                 ),
                 Programa::Shell => format!("programa=shell semilla={}", o.semilla),
             },
@@ -350,6 +363,8 @@ mod arranque {
     const G_MULT_STAGE: u32 = 0x8003_9C74;
     const G_MULT_CHAR1: u32 = 0x8003_9C78;
     const G_MULT_CHAR2: u32 = 0x8003_9C7C;
+    /// `g_GameOpts.cheatsOn` (`GameOpts` de `level.h`: 0xD8 desde `g_GameOpts`, 0x800385CC).
+    const G_CHEATS_ON: u32 = 0x8003_85CC + 0xD8;
     const AREA_OVERLAY: u32 = 0x8003_9D90;
     const G_OVERLAYS: u32 = 0x8003_85A8;
     const BSS: (u32, u32) = (0x800C_A2A0, 0x800D_17E8);
@@ -452,6 +467,7 @@ mod arranque {
                     mem::w32(G_MULT_STAGE, o.escenario);
                     mem::w32(G_MULT_CHAR1, o.personaje1);
                     mem::w32(G_MULT_CHAR2, o.personaje2);
+                    mem::w32(G_CHEATS_ON, o.trucos);
                 }
                 Programa::Shell => {}
             }

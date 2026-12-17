@@ -127,7 +127,7 @@ copia se salta.
 | Programa | Overlay (`g_Overlays`) | Paso del arnés (`nat_tick`) | Arranque |
 |---|---|---|---|
 | `nativo_level` | 1, LEVEL.BIN, datos 0x80090DE4-0x800CA2A0 | `g_TickCount` | `g_GameOpts` de una partida nueva en `--mision`/`--nivel` (`c/level/arranque.c`) |
-| `nativo_level2p` | 2, LEVEL2P.BIN, datos 0x8008D0B4-0x800B63B0 | `g_TickCount` | lo mismo con la misión 11 y el nivel del escenario (`--escenario`, la tabla de `main`: 0→3, 1→1, 2→2, 3→5, 4→4, 5→0, 6→6), y `g_MultStage`, `g_MultChar1/2`, `g_MultLimit` y `g_MultWeapons` del SLUS (`--escenario`, `--personaje1` 1, `--personaje2` 0, `--limite` 0, `--armas` 0, los de la shell por defecto). Los dos mandos van siempre conectados: con uno solo, `Pause_Update` pausa la partida (mando desconectado) |
+| `nativo_level2p` | 2, LEVEL2P.BIN, datos 0x8008D0B4-0x800B63B0 | `g_TickCount` | lo mismo con la misión 11 y el nivel del escenario (`--escenario`, la tabla de `main`: 0→3, 1→1, 2→2, 3→5, 4→4, 5→0, 6→6), y `g_MultStage`, `g_MultChar1/2`, `g_MultLimit` y `g_MultWeapons` del SLUS (`--escenario`, `--personaje1` 1, `--personaje2` 0, `--limite` 0, `--armas` 0, los de la shell por defecto), y `g_GameOpts.cheatsOn` (`--trucos`, 0 por defecto: 1 es `CHEAT_DROPS`, que al morir suelta un potenciador al azar). Los dos mandos van siempre conectados: con uno solo, `Pause_Update` pausa la partida (mando desconectado) |
 | `nativo_shell` | 0, SHELL.BIN, datos 0x8007A210-0x8008FC38 | `g_ShellFrame` (un fotograma de la shell) | el SLUS tal cual, `g_GameOpts` a cero; corre `shell_entry` hasta que vuelve (`g_ShellDone`, al lanzar una partida) |
 
 El volcado de LEVEL2P añade la posición y la salud del jugador 2; el de la shell es el estado de los menús

@@ -177,7 +177,7 @@ pub fn opciones_nativo(g: &Grabacion) -> Result<Vec<String>, String> {
             ));
         }
         // Sin límite en el port (`docs/divergencias.md`), la opción 0 en el nativo, que siempre tiene una.
-        return Ok(vec![
+        let mut v: Vec<String> = vec![
             "--escenario".into(),
             e.to_string(),
             "--personaje1".into(),
@@ -190,7 +190,13 @@ pub fn opciones_nativo(g: &Grabacion) -> Result<Vec<String>, String> {
             o.armas.to_string(),
             "--semilla".into(),
             a.semilla.to_string(),
-        ]);
+        ];
+        // Los trucos de la partida (`sim::grabacion::truco`) son los bits de `g_GameOpts.cheatsOn`
+        // (`SOLTAR` es `CHEAT_DROPS`); sin ninguno, la línea de órdenes de siempre.
+        if o.trucos != 0 {
+            v.extend(["--trucos".into(), format!("{:#x}", o.trucos)]);
+        }
+        return Ok(v);
     }
     let (m, l) = crate::nivel::nativo(&a.nivel)
         .ok_or_else(|| format!("nivel {}: no es de la campaña de un jugador", a.nivel))?;
