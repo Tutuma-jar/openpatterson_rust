@@ -951,9 +951,14 @@ fn comparar_grupo(
 /// comparadas.
 type Creados = Vec<(u32, u32, GrupoRestos)>;
 
-fn restos_creados(g: &str) -> (Creados, usize, usize, usize) {
+/// Los restos que crea cada `Debris_Create` del nativo: paso, objeto, semilla (la de antes de los números de quien
+/// llama), clase y posición.
+type Objetos = Vec<(u32, String, u32, sim::proyectil::Restos, [i32; 3])>;
+
+fn restos_creados(g: &str) -> (Creados, Objetos, usize, usize, usize) {
     let (mut vistas, mut rechazadas, mut palabras) = (0, 0, 0);
     let mut creados = Creados::new();
+    let mut objetos = Objetos::new();
     {
         let dos = g.contains("level2p");
         // El bloque de cada objeto de restos, del `*obj.ctl` que lee `Debris_Update`.
@@ -1016,6 +1021,7 @@ fn restos_creados(g: &str) -> (Creados, usize, usize, usize) {
             };
             assert_eq!(e.semilla(), s1, "{g} paso {}: semilla", l.paso);
             let o = obj.unwrap();
+            objetos.push((l.paso, o.clone(), s, clase, pos));
             let bloque = match mem(&l, &format!("{o}.ctl")).map(|m| m.despues.clone()) {
                 Some(Valor::Puntero(c)) => ram(&c).unwrap(),
                 _ => {
@@ -1075,7 +1081,7 @@ fn restos_creados(g: &str) -> (Creados, usize, usize, usize) {
             vistas += 1;
         }
     }
-    (creados, vistas, rechazadas, palabras)
+    (creados, objetos, vistas, rechazadas, palabras)
 }
 
 /// `Debris_Create`: con la semilla del nativo de antes de que quien llama saque el número de trozos (y de nubes),
@@ -1086,7 +1092,7 @@ fn restos_creados(g: &str) -> (Creados, usize, usize, usize) {
 fn debris_crear() {
     let (mut vistas, mut rechazadas, mut palabras) = (0, 0, 0);
     for g in grabaciones() {
-        let (_, v, r, p) = restos_creados(&g);
+        let (_, _, v, r, p) = restos_creados(&g);
         (vistas, rechazadas, palabras) = (vistas + v, rechazadas + r, palabras + p);
     }
     eprintln!("debris_crear: {vistas} llamadas, {rechazadas} sin crear, {palabras} palabras");
@@ -1103,7 +1109,7 @@ fn debris_crear() {
 fn debris_actualizar() {
     let (mut vistas, mut palabras) = (0, 0);
     for g in grabaciones() {
-        let (creados, _, _, _) = restos_creados(&g);
+        let (creados, _, _, _, _) = restos_creados(&g);
         // Las llamadas del paso van antes que las creaciones del mismo paso (`Obj_UpdateAll` y luego
         // `Obj_CollideAll`; los que crea un suceso se meten detrás de la cámara, que ya ha pasado).
         let mut sucesos: Vec<(u32, u8, usize)> = creados
@@ -1174,7 +1180,7 @@ fn debris_actualizar() {
 fn debris_empiezan_el_paso_siguiente() {
     let mut vistos = 0;
     for g in grabaciones() {
-        let (creados, _, _, _) = restos_creados(&g);
+        let (creados, _, _, _, _) = restos_creados(&g);
         let act = llamadas(&g, "Debris_UpdateParts");
         for (paso, base, _) in &creados {
             let primera = act
@@ -1626,5 +1632,50 @@ fn sound_calc_volume() {
     );
     if std::env::var_os("ORACULO_VECTORES").is_some() {
         assert!(vistas > 500, "{vistas}");
+    }
+}
+
+/// `Debris_Update`: los restos se borran en el paso en que empiezan con sus dos grupos acabados (`Obj_Delete`). Con la
+/// semilla, la clase y la posición de cada `Debris_Create` del nativo (un jugador), `Estallidos::paso` los quita en el
+/// paso de la última `Debris_Update` de su objeto.
+#[test]
+fn debris_se_borran() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let mut vistos = 0;
+    for g in grabaciones() {
+        if g.contains("level2p") {
+            continue;
+        }
+        let (_, objetos, _, _, _) = restos_creados(&g);
+        let mut ultima: std::collections::HashMap<String, u32> = Default::default();
+        for l in llamadas(&g, "Debris_Update") {
+            if let Some(Valor::Puntero(o)) = l.arg("obj").map(|a| a.valor.clone()) {
+                ultima.insert(o, l.paso);
+            }
+        }
+        // La última llamada de la grabación puede no ser la que lo borra.
+        let fin = ultima.values().copied().max().unwrap_or(0);
+        for (paso, obj, semilla, clase, pos) in objetos {
+            let Some(&u) = ultima.get(&obj) else { continue };
+            if u + 2 > fin {
+                continue;
+            }
+            let mut e = Estallidos::new();
+            e.sembrar(semilla);
+            let p = Vec3Fx::new(Fx(pos[0]), Fx(pos[1]), Fx(pos[2]));
+            e.paso(&[], &[(p, clase)], false);
+            let mut q = paso;
+            while !e.restos().is_empty() {
+                e.paso(&[], &[], false);
+                q += 1;
+                assert!(q < paso + 200, "{g} paso {paso}: no se acaban");
+            }
+            assert_eq!(q, u, "{g} paso {paso}: restos {obj}");
+            vistos += 1;
+        }
+    }
+    eprintln!("debris_se_borran: {vistos} restos");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistos > 100, "{vistos}");
     }
 }
