@@ -63,7 +63,7 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   sin pareja port obj[port:1778:0]: desde el paso 453 (1347 pasos)
   sin pareja port obj[port:1778:1]: desde el paso 420 (1380 pasos)
 comparador P
-1799 pasos; sonidos: 1509 iguales; 206 pedidos en el nativo, 252 en el port
+1799 pasos; sonidos: 1510 iguales; 206 pedidos en el nativo, 252 en el port
 primera diferencia de sonidos: paso 272
   solo nativo: banco=5 muestra=5 vol=131072 vol_azar=0 tono=65536 tono_azar=6553 bucle=0 alcance=0 banderas=0
 nativo (sin pareja en el port): ot F3:746 F4:28768 FT4:3641 GT3:874049 MODO:1798 TILE:3596; 2D 0; encendidos de la SPU 208
