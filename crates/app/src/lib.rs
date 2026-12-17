@@ -411,21 +411,12 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
     // su animación (el temblor ya va en la mirada y el punto de al lado). Abajo en la pantalla queda
     // la mirada × la dirección al punto de al lado (`Camera_BuildMatrix`).
     if let Some(c) = &j.camara {
-        let ojo = Vec3::from_array(c.vista_ojo.map(|v| v as f32));
-        let d = Vec3::from_array(c.vista_mira.map(|v| v as f32)) - ojo;
-        let lado = Vec3::from_array(c.vista_lado.map(|v| v as f32)) - ojo;
-        let mut cam = Camera {
-            pos: ojo,
-            yaw: d.x.atan2(d.z),
-            pitch: (-d.y).atan2(d.x.hypot(d.z)),
-            tan_half_fov_y: fov,
-            roll: 0.0,
-        };
-        let abajo = d.normalize_or_zero().cross(lado.normalize_or_zero());
-        if abajo.length_squared() > 1e-6 {
-            cam.roll = cam.roll_to(abajo);
-        }
-        return Some(cam);
+        return Some(camara_de_puntos(
+            c.vista_ojo,
+            c.vista_mira,
+            c.vista_lado,
+            fov,
+        ));
     }
     let [x, y, z] = e.pos.to_f32();
     // En una ametralladora fija, el ojo a su altura y mirando a la altura que mueve el cabeceo, a 200
@@ -455,6 +446,27 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
         tan_half_fov_y: fov,
         roll: 0.0,
     })
+}
+
+/// La cámara que mira desde `ojo` hacia `mira` con el punto `lado` al lado (en unidades), como la cámara de la
+/// muerte (`CAM_ANIM`): abajo en la pantalla queda la mirada × la dirección al punto de al lado
+/// (`Camera_BuildMatrix`).
+pub fn camara_de_puntos(ojo: [i32; 3], mira: [i32; 3], lado: [i32; 3], fov: f32) -> Camera {
+    let ojo = Vec3::from_array(ojo.map(|v| v as f32));
+    let d = Vec3::from_array(mira.map(|v| v as f32)) - ojo;
+    let lado = Vec3::from_array(lado.map(|v| v as f32)) - ojo;
+    let mut cam = Camera {
+        pos: ojo,
+        yaw: d.x.atan2(d.z),
+        pitch: (-d.y).atan2(d.x.hypot(d.z)),
+        tan_half_fov_y: fov,
+        roll: 0.0,
+    };
+    let abajo = d.normalize_or_zero().cross(lado.normalize_or_zero());
+    if abajo.length_squared() > 1e-6 {
+        cam.roll = cam.roll_to(abajo);
+    }
+    cam
 }
 
 /// `g_TspNearZ` con el jugador `j`: 250 de pie y 300 agachado (en la misión 5, nivel 4, no cambia), y
