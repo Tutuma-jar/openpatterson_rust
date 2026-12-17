@@ -25,6 +25,7 @@
 //! de cada paso, de todos los jugadores, llegan de él (`net`); la cámara va en el jugador propio y los
 //! demás se dibujan con el modelo de un enemigo del nivel.
 
+pub mod chispas;
 mod cielo;
 mod efectos;
 pub mod estallidos;

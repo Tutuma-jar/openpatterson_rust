@@ -1578,6 +1578,138 @@ fn smoke_set_pos() {
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Sparks_Spawn, Sparks_Create y Sparks_Update: las chispas de los impactos (app, `chispas.rs`).
+
+use app::chispas::{
+    COLOR_CHISPA, Chispa, ESCALA_CHISPAS, GrupoChispas, avanzar_chispas, crear_chispas,
+};
+
+/// Los grupos de chispas del nativo al final de cada paso (`chispas.txt`, de la traza): (paso, objeto) → el grupo, o
+/// `None` en el paso en que se borra.
+fn chispas_nativas(g: &str) -> std::collections::HashMap<(u32, String), Option<GrupoChispas>> {
+    let Ok(t) = std::fs::read_to_string(carpeta(g).unwrap().join("chispas.txt")) else {
+        return Default::default();
+    };
+    t.lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let mut partes = l.split(" | ");
+            let cab: Vec<&str> = partes.next().unwrap().split_whitespace().collect();
+            let clave = (cab[0].parse().unwrap(), cab[1].to_string());
+            if cab[2] == "borrado" {
+                return (clave, None);
+            }
+            let chispas = partes
+                .map(|c| {
+                    let v: Vec<i64> = c.split_whitespace().map(|x| x.parse().unwrap()).collect();
+                    let col0 = [v[6], v[7], v[8]].map(|k| k as u8);
+                    // Las dos puntas llevan el mismo color (`Sparks_Create`, `Sparks_Update`).
+                    assert_eq!(col0, [v[9], v[10], v[11]].map(|k| k as u8), "{g} {l}");
+                    Chispa {
+                        desde: [v[0], v[1], v[2]].map(|k| k as i32),
+                        hasta: [v[3], v[4], v[5]].map(|k| k as i32),
+                        color: col0,
+                    }
+                })
+                .collect();
+            (
+                clave,
+                Some(GrupoChispas {
+                    chispas,
+                    vida: cab[2].parse().unwrap(),
+                }),
+            )
+        })
+        .collect()
+}
+
+/// `Sparks_Spawn` y `Sparks_Create` (`Projectile_Sparks`): con la posición y la normal de cada impacto del nativo y su
+/// semilla, `crear_chispas` (la de `Efectos::paso`) da las 8 chispas que tiene el nativo al final de ese paso (de la
+/// traza: base, punta, color y vida) y gasta los mismos números. Luego `avanzar_chispas` (`Sparks_Update`) las lleva
+/// paso a paso como el nativo hasta el paso en que se borran (los que borra la vida nueva no cuentan). La escala y el
+/// color de `Projectile_Sparks` son los de la llamada del nativo.
+#[test]
+fn chispas_de_los_impactos() {
+    let (mut grupos, mut pasos, mut reiniciados) = (0, 0, 0);
+    for g in grabaciones() {
+        let nat = chispas_nativas(&g);
+        let creadas = llamadas(&g, "Sparks_Create");
+        let lanzadas = llamadas(&g, "Sparks_Spawn");
+        assert_eq!(creadas.len(), lanzadas.len(), "{g}");
+        // Los `Sparks_Update` de cada paso, por objeto: un grupo que desaparece sin el suyo lo ha borrado otro (la
+        // vida nueva, `InitNewLife`, borra todos los objetos; en el port, `Efectos::reiniciar`).
+        let actualizados: std::collections::HashSet<(u32, String)> = llamadas(&g, "Sparks_Update")
+            .iter()
+            .filter_map(|u| match u.arg("obj").map(|a| a.valor.clone()) {
+                Some(Valor::Puntero(o)) => Some((
+                    u.paso,
+                    o.trim_start_matches("obj[")
+                        .trim_end_matches(']')
+                        .to_string(),
+                )),
+                _ => None,
+            })
+            .collect();
+        for (l, c) in lanzadas.iter().zip(&creadas) {
+            let que = format!("{g} paso {}", l.paso);
+            assert_eq!(l.paso, c.paso, "{que}");
+            assert_eq!(
+                l.arg("scale").unwrap().valor.numero(),
+                Some(i64::from(ESCALA_CHISPAS)),
+                "{que}"
+            );
+            assert_eq!(l.bytes["color1"][..3], COLOR_CHISPA, "{que}: color");
+            let b = &l.bytes["pos"];
+            let pos: [i32; 3] = std::array::from_fn(|k| {
+                i32::from_le_bytes([b[4 * k], b[4 * k + 1], b[4 * k + 2], b[4 * k + 3]])
+            });
+            let normal = s16s::<3>(&l.bytes["normal"]).map(|k| k as i16);
+            let (s0, s1) = semilla(c).expect("Sparks_Create sin rand");
+            let mut r = sim::rand::Rand::new(s0);
+            let mut port = vec![crear_chispas(pos, normal, &mut r)];
+            assert_eq!(r.estado(), s1, "{que}: semilla");
+            let Some(Valor::Puntero(h)) = l.vuelve.clone() else {
+                panic!("{que}: sin objeto")
+            };
+            let h = h
+                .trim_start_matches("obj[")
+                .trim_end_matches(']')
+                .to_string();
+            let mut p = l.paso;
+            loop {
+                let Some(n) = nat.get(&(p, h.clone())) else {
+                    panic!("{que}: el grupo {h} no está en la traza en el paso {p}")
+                };
+                match n {
+                    Some(n) => assert_eq!(port.first(), Some(n), "{que}: grupo {h}, paso {p}"),
+                    None if !actualizados.contains(&(p, h.clone())) => {
+                        reiniciados += 1;
+                        break;
+                    }
+                    None => {
+                        assert!(
+                            port.is_empty(),
+                            "{que}: el nativo borra el grupo {h} en el paso {p}"
+                        );
+                        break;
+                    }
+                }
+                p += 1;
+                pasos += 1;
+                avanzar_chispas(&mut port);
+            }
+            grupos += 1;
+        }
+    }
+    eprintln!(
+        "chispas_de_los_impactos: {grupos} grupos, {pasos} pasos, {reiniciados} borrados por la vida nueva"
+    );
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(grupos > 700, "{grupos}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Burst_Spawn y Burst_Create: las estelas de la explosión (app, `estallidos.rs`).
 
 /// Los `n` `s16` de los bytes volcados de un puntero.

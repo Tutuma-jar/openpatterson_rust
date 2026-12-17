@@ -3,7 +3,7 @@
 //! bala en el escenario, en el espacio del mundo (con profundidad) y, salvo los restos y las marcas,
 //! semitransparentes como en la PS1: el fuego, el humo y los fogonazos suman.
 
-use render::glam::{EulerRot, Mat3, Vec3};
+use render::glam::Vec3;
 use render::{Camera, Draw, Gpu, MeshData, MeshId, Tri, TriTex};
 use sim::Mundo;
 use sim::proyectil::Clase;
@@ -47,19 +47,8 @@ const POLVO_MEDIO: f32 = 30.0;
 /// Gris del fogonazo con un fotograma por delante (0x80 − 0x20).
 const FOGONAZO_GRIS: u8 = 0x60;
 
-/// Una chispa de un impacto (`Spark`): un triángulo de la base a la punta.
-struct Chispa {
-    base: Vec3,
-    punta: Vec3,
-    color: [u8; 3],
-    /// Su vida (`life`): se ve con 4 a 0 y se borra en el paso que la encuentra en 0.
-    vida: u8,
-}
+use crate::chispas::{GrupoChispas, avanzar_chispas, crear_chispas};
 
-/// Chispas por impacto, su vida y su color (`Projectile_Sparks`, `Sparks_Spawn`, `Sparks_Create`).
-const CHISPAS: usize = 8;
-const VIDA_CHISPA: u8 = 4;
-const COLOR_CHISPA: [u8; 3] = [0xF0, 0x48, 0];
 /// La imagen de las chispas (`Sparks_Create`): el téxel (0xFC, 0) de la página x 0x3C0 en 4 bits, con
 /// la CLUT de (0x3E0, 0xFD), y su página con la mezcla B + F/4.
 const CHISPA_UV: [u8; 2] = [0xFC, 0];
@@ -210,11 +199,11 @@ fn dibujos_v2(mundo: &Mundo, alpha: f32) -> Vec<crate::estallidos::Dibujo> {
 
 pub struct Efectos {
     mesh: MeshId,
-    chispas: Vec<Chispa>,
+    chispas: Vec<GrupoChispas>,
     estallidos: crate::estallidos::Estallidos,
     /// Generador de lo que es solo para verse (las chispas salen al azar en el original), aparte del
     /// de la simulación.
-    azar: u32,
+    azar: sim::rand::Rand,
 }
 
 impl Efectos {
@@ -223,14 +212,8 @@ impl Efectos {
             mesh: gpu.create_mesh(&MeshData::new()),
             chispas: Vec::new(),
             estallidos: crate::estallidos::Estallidos::new(),
-            azar: 1,
+            azar: sim::rand::Rand::new(1),
         }
-    }
-
-    /// `rand()` aparte: 0–0x7FFF.
-    fn rand(&mut self) -> i32 {
-        self.azar = self.azar.wrapping_mul(0x41C6_4E6D).wrapping_add(12345);
-        ((self.azar >> 16) & 0x7FFF) as i32
     }
 
     /// Un paso de los efectos que viven más de un paso: las explosiones y los restos nuevos, la luz y
@@ -239,39 +222,11 @@ impl Efectos {
         self.estallidos
             .paso(&mundo.estallidos, &mundo.restos, mundo.jugadores.len() > 1);
         self.estallidos.seguir_luz(mundo);
-        // `Sparks_Update`: la que llega a 0 se borra; al bajar de 3, el color baja a la mitad.
-        self.chispas.retain_mut(|c| {
-            if c.vida == 0 {
-                return false;
-            }
-            c.vida -= 1;
-            if c.vida < 3 {
-                c.color = c.color.map(|k| k >> 1);
-            }
-            true
-        });
+        avanzar_chispas(&mut self.chispas);
         for &(punto, normal) in &mundo.impactos {
-            let n = Vec3::from(normal.map(f32::from)).normalize_or_zero() * 0.75;
-            let p = Vec3::from(punto.map(f32::from));
-            for _ in 0..CHISPAS {
-                // Sale de ±8 del punto, hacia la normal desviada hasta 45° por eje y de 16 a 0x5B de
-                // 4096 de largo (× 0xC00 de la normal).
-                let r = self.rand();
-                let jitter = |k: i32| ((r >> k) & 0xF) as f32 - 8.0;
-                let base = p + Vec3::new(jitter(0), jitter(4), jitter(8));
-                let largo = ((self.rand() & 0x4B) + 0x10) as f32;
-                let r = self.rand();
-                let giro = |k: i32| (((r >> k) & 0x1F) - 0x10) as f32 * 32.0 * TAU_4096;
-                // `RotMatrix` de libgte: Rx · Ry · Rz.
-                let rot = Mat3::from_euler(EulerRot::XYZ, giro(0), giro(5), giro(10));
-                let dir = rot * n * largo;
-                self.chispas.push(Chispa {
-                    base,
-                    punta: base + dir,
-                    color: COLOR_CHISPA,
-                    vida: VIDA_CHISPA,
-                });
-            }
+            let pos = punto.map(|c| i32::from(c) << 16);
+            self.chispas
+                .push(crear_chispas(pos, normal, &mut self.azar));
         }
     }
 
@@ -470,15 +425,17 @@ impl Efectos {
         }
         // Las chispas (`Sparks_Draw`): un triángulo de la base a la punta, abierto en la base un
         // dieciseisavo de su largo en la pantalla a cada lado, con el téxel de su imagen.
-        for c in &self.chispas {
-            let z = vista.sz(c.punta) - ADELANTO_CHISPA;
+        for c in self.chispas.iter().flat_map(|g| &g.chispas) {
+            let a_vec = |p: [i32; 3]| Vec3::from(p.map(|k| k as f32 / 65536.0));
+            let (base, punta) = (a_vec(c.desde), a_vec(c.hasta));
+            let z = vista.sz(punta) - ADELANTO_CHISPA;
             if z < 0 || (z >> 4) >= 0x200 {
                 continue;
             }
-            let Some((lado, _)) = vista.abrir(c.base, c.punta, 4) else {
+            let Some((lado, _)) = vista.abrir(base, punta, 4) else {
                 continue;
             };
-            let t = [c.base + lado, c.base - lado, c.punta].map(a_i16);
+            let t = [base + lado, base - lado, punta].map(a_i16);
             for pos in [t, [t[2], t[1], t[0]]] {
                 m.push(&Tri {
                     pos,
@@ -676,6 +633,7 @@ fn cuadro(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, color: [u8; 3], blend: u8
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chispas::{CHISPAS, VIDA_CHISPA};
     use sim::fijo::Vec3Fx;
     use sim::proyectil::{Proyectil, Tirador};
 
@@ -754,7 +712,7 @@ mod tests {
         gpu.upload_vram(0x3E0, 0xFD, 16, 1, &clut);
         let mut efectos = Efectos::new(&mut gpu);
         efectos.paso(&m);
-        assert_eq!(efectos.chispas.len(), CHISPAS);
+        assert_eq!(efectos.chispas[0].chispas.len(), CHISPAS);
         let camara = Camera::default();
         efectos.actualizar(&mut gpu, &m, &[], &[], &camara, 0.0);
         let img = gpu.capture(
@@ -777,7 +735,7 @@ mod tests {
         for _ in 0..VIDA_CHISPA {
             efectos.paso(&m);
         }
-        assert_eq!(efectos.chispas.len(), CHISPAS);
+        assert_eq!(efectos.chispas.len(), 1);
         efectos.paso(&m);
         assert!(efectos.chispas.is_empty());
         gpu.free_mesh(efectos.mesh());

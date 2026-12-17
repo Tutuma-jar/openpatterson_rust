@@ -132,7 +132,7 @@ pub fn largo_estelas(dispersion: i32) -> i32 {
 }
 
 /// `gpf12` de la GTE con `IR0 = s`: cada componente por `s` / 4096, en los IR de 16 bits (saturados).
-fn gpf12(s: i32, v: [i32; 3]) -> [i32; 3] {
+pub fn gpf12(s: i32, v: [i32; 3]) -> [i32; 3] {
     let s = i64::from(s as i16);
     v.map(|c| ((s * i64::from(c as i16)) >> 12).clamp(-0x8000, 0x7FFF) as i32)
 }
