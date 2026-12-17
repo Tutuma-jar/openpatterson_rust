@@ -43,6 +43,7 @@ pub use hud::cifras;
 /// La pose de un fotograma y la mezcla al cambiar de animación (`RenderObj_UnpackPose`, `Obj_PoseSkeleton`), para
 /// las pruebas del oráculo; la esfera de límites de un modelo rígido por su caja (`Obj_SetBoundsFromBox`), también.
 pub use personajes::{Postura, limites_caja, mezcla, postura};
+pub use sonido::volumen_distancia;
 
 use std::f32::consts::{PI, TAU};
 

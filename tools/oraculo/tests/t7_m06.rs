@@ -688,9 +688,9 @@ fn explosion_luz_y_estelas() {
             let mut con_luz = true;
             for q in paso..paso + 60 {
                 if q == paso {
-                    e.paso(std::slice::from_ref(&nueva), &[]);
+                    e.paso(std::slice::from_ref(&nueva), &[], false);
                 } else {
-                    e.paso(&[], &[]);
+                    e.paso(&[], &[], false);
                 }
                 let (_, dueno, color, radio) = luz_en(q);
                 if con_luz && dueno == obj {
@@ -721,5 +721,500 @@ fn explosion_luz_y_estelas() {
     eprintln!("explosion_luz_y_estelas: {luces} pasos de luz, {estelas} de estelas");
     if std::env::var_os("ORACULO_VECTORES").is_some() {
         assert!(luces > 200 && estelas > 50, "{luces} {estelas}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// inl_DistAbs e inl_SetHitNormal.
+
+/// `inl_DistAbs` es `sim::proyectil::distancia_aprox` (la que usa `Mundo::sacudir_cerca`): el eje mayor más un cuarto
+/// de los otros dos, con el vector de 16 bits del nativo.
+#[test]
+fn inl_dist_abs() {
+    let mut vistas = 0;
+    for g in grabaciones() {
+        for l in llamadas(&g, "inl_DistAbs") {
+            let b = &l.bytes["d"];
+            let v: [i32; 3] =
+                std::array::from_fn(|k| i32::from(i16::from_le_bytes([b[2 * k], b[2 * k + 1]])));
+            let vuelve = l.vuelve.as_ref().and_then(|v| v.numero()).unwrap() as i32;
+            assert_eq!(
+                sim::proyectil::distancia_aprox(v),
+                vuelve,
+                "{g} paso {}: {v:?}",
+                l.paso
+            );
+            vistas += 1;
+        }
+    }
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert_eq!(vistas, 13);
+    }
+}
+
+/// `inl_SetHitNormal` es `sim::proyectil::normal_hacia` (la normal del estallido de la explosión): con el ángulo del
+/// nativo, la misma normal de 0x28.
+#[test]
+fn inl_set_hit_normal() {
+    let mut vistas = 0;
+    for g in grabaciones() {
+        for l in llamadas(&g, "inl_SetHitNormal") {
+            let ang = l.arg("ang").unwrap().valor.numero().unwrap() as i32;
+            let c = l.campos_despues("obj");
+            let nat =
+                ["hitNormal.vx", "hitNormal.vy", "hitNormal.vz"].map(|k| c.get(k).unwrap() as i32);
+            assert_eq!(
+                sim::proyectil::normal_hacia(ang),
+                nat,
+                "{g} paso {}: ángulo {ang}",
+                l.paso
+            );
+            vistas += 1;
+        }
+    }
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert_eq!(vistas, 13);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Sonido.
+
+/// `SoundBank_TonePitch`: el tono de cada onda de cada banco que carga el nivel (`Sound_LoadBank`, 256 por banco) es
+/// el de `Vab::tone_pitch` (el que usa `Sonidos::nivel`) con el banco que el port lee del disco y la tabla de notas
+/// del nivel. Los bancos del disco no traen programas (`ps` 0): el original da siempre 0x800 y el port también.
+#[test]
+fn sound_bank_tone_pitch() {
+    let Some(mut d) = disco() else {
+        return;
+    };
+    let mut vistas = 0;
+    let mut niveles = std::collections::HashMap::new();
+    for g in grabaciones() {
+        let bancos = llamadas(&g, "Sound_LoadBank");
+        if bancos.is_empty() {
+            continue;
+        }
+        let gr =
+            sim::Grabacion::from_bytes(&std::fs::read(oraculo(&format!("{g}.opgrab"))).unwrap())
+                .unwrap();
+        let id = gr.arranque.nivel.clone();
+        let nivel = niveles
+            .entry(id.clone())
+            .or_insert_with(|| game::nivel::cargar(&mut d, &id).expect("cargar el nivel"));
+        // La dirección de cada VAB cargado, con su banco.
+        let banco: std::collections::HashMap<String, usize> = bancos
+            .iter()
+            .map(|l| {
+                let Valor::Puntero(p) = &l.arg("vabv").unwrap().valor else {
+                    panic!("vabv")
+                };
+                (
+                    p.clone(),
+                    l.arg("k").unwrap().valor.numero().unwrap() as usize,
+                )
+            })
+            .collect();
+        // Los mismos bancos: los que el nativo no carga (el 3 en LEVEL2P) están vacíos en el port.
+        for (k, b) in nivel.bancos.iter().enumerate() {
+            assert_eq!(
+                banco.values().any(|&n| n == k),
+                !b.vags.is_empty(),
+                "{g}: banco {k} del nivel {id}"
+            );
+        }
+        for l in llamadas(&g, "SoundBank_TonePitch") {
+            let Valor::Puntero(p) = &l.arg("base").unwrap().valor else {
+                panic!("base")
+            };
+            let k = banco[p];
+            let vag = l.arg("vag").unwrap().valor.numero().unwrap() as usize;
+            let vuelve = l.vuelve.as_ref().and_then(|v| v.numero()).unwrap() as u16;
+            assert_eq!(
+                nivel.bancos[k].tone_pitch(vag, &nivel.tablas.vab_pitch),
+                vuelve,
+                "{g}: banco {k}, onda {vag}"
+            );
+            vistas += 1;
+        }
+    }
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert_eq!(vistas, 36352);
+    }
+}
+
+/// `Sound_DistVolume` es `app::volumen_distancia` (la de `volumen_3d`): con la distancia y la curva del nativo, el
+/// mismo volumen (con el volumen de efectos de las opciones por defecto, el del nativo).
+#[test]
+fn sound_dist_volume() {
+    let mut vistas = 0;
+    for g in grabaciones() {
+        for l in llamadas(&g, "Sound_DistVolume") {
+            let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
+            let vuelve = l.vuelve.as_ref().and_then(|v| v.numero()).unwrap() as i32;
+            assert_eq!(
+                app::volumen_distancia(n("dist"), n("range") as u8),
+                vuelve,
+                "{g} paso {}: distancia {}, curva {}",
+                l.paso,
+                n("dist"),
+                n("range")
+            );
+            vistas += 1;
+        }
+    }
+    eprintln!("sound_dist_volume: {vistas} llamadas");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistas > 10_000);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Debris_Create, Debris_UpdateParts y Debris_Update: los restos (app, `estallidos.rs`).
+
+use app::estallidos::{GrupoRestos, RESTOS_2P, Trozo, avanzar_restos};
+
+/// Un paso atrás del `rand()` del original (la LCG de la PS1): la semilla de antes de sacar un número.
+fn semilla_anterior(s: u32) -> u32 {
+    // El inverso de 0x41C64E6D módulo 2^32.
+    let mut inv: u32 = 1;
+    for _ in 0..5 {
+        inv = inv.wrapping_mul(2u32.wrapping_sub(0x41C6_4E6Du32.wrapping_mul(inv)));
+    }
+    s.wrapping_sub(12345).wrapping_mul(inv)
+}
+
+/// La clase de restos del port para los argumentos de `Debris_Create` de cada caso, y los números que saca quien la
+/// llama antes (el de trozos y, con las esquirlas, el de nubes).
+fn clase_restos(l: &Llamada) -> (sim::proyectil::Restos, u32) {
+    use sim::proyectil::Restos;
+    let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
+    match (n("spread"), n("col"), n("smoke")) {
+        (5, 0x50, 0) => (Restos::Explosion { escala: n("scale") }, 1),
+        (1, 0xF, 1) => (Restos::Esquirlas, 2),
+        (5, 0xF, 0) => (Restos::Trozos, 1),
+        c => panic!("paso {}: restos sin clase {c:?}", l.paso),
+    }
+}
+
+/// Las 13 palabras de un trozo (`DebrisPart`, 0x34 bytes) como las deja el original, con la máscara de lo que se
+/// compara (sin los rellenos `pad22`, `pad2A` y `pad2F`).
+fn palabras_trozo(t: &Trozo, giro: [i32; 3]) -> [(u32, u32); 13] {
+    let h = |a: i32, b: i32| (a as u32 & 0xFFFF) | ((b as u32 & 0xFFFF) << 16);
+    let flags = if t.muerto { 2 } else { 1 };
+    let w0 = flags
+        | ((t.espera as u32 & 0xFF) << 8)
+        | ((t.vida as u32 & 0xFF) << 16)
+        | (u32::from(t.tri) << 24);
+    let g = u32::from(t.gris);
+    let completa = u32::MAX;
+    [
+        (w0, completa),
+        (t.pos[0] as u32, completa),
+        (t.pos[1] as u32, completa),
+        (t.pos[2] as u32, completa),
+        (t.vel[0] as u32, completa),
+        (t.vel[1] as u32, completa),
+        (t.vel[2] as u32, completa),
+        (h(t.ang[0], t.ang[1]), completa),
+        (h(t.ang[2], 0), 0xFFFF),
+        (h(giro[0], giro[1]), completa),
+        (h(giro[2], 0), 0xFFFF),
+        (g | (g << 8) | (g << 16), 0xFF_FFFF),
+        (h(t.ancho, t.alto), completa),
+    ]
+}
+
+/// Compara las palabras del grupo `gr` con las de la memoria del nativo desde `base` que el nativo ha escrito en la
+/// llamada (las demás no están en el vector); devuelve cuántas ha comparado.
+fn comparar_grupo(
+    memoria: &std::collections::HashMap<u32, u32>,
+    base: u32,
+    gr: &GrupoRestos,
+    que: &str,
+) -> usize {
+    let mut vistas = 0;
+    for (i, t) in gr.trozos.iter().enumerate() {
+        for (k, (v, m)) in palabras_trozo(t, gr.giro).into_iter().enumerate() {
+            let a = base + 0x34 * i as u32 + 4 * k as u32;
+            if let Some(&n) = memoria.get(&a) {
+                assert_eq!(v & m, n & m, "{que}, trozo {i}, palabra {k}: {t:?}");
+                vistas += 1;
+            }
+        }
+    }
+    vistas
+}
+
+/// Los grupos de restos que crea el port en cada `Debris_Create` del nativo de la grabación `g`, comprobados contra
+/// él: (paso, dirección de sus partículas en el nativo, grupo); y las llamadas, las que no crean y las palabras
+/// comparadas.
+type Creados = Vec<(u32, u32, GrupoRestos)>;
+
+fn restos_creados(g: &str) -> (Creados, usize, usize, usize) {
+    let (mut vistas, mut rechazadas, mut palabras) = (0, 0, 0);
+    let mut creados = Creados::new();
+    {
+        let dos = g.contains("level2p");
+        // El bloque de cada objeto de restos, del `*obj.ctl` que lee `Debris_Update`.
+        let actualizaciones: Vec<(u32, String, u32)> = llamadas(g, "Debris_Update")
+            .iter()
+            .filter_map(|l| {
+                match (
+                    l.arg("obj").map(|a| a.valor.clone()),
+                    l.antes.get("obj.ctl"),
+                ) {
+                    (Some(Valor::Puntero(o)), Some(Valor::Puntero(c))) => {
+                        Some((l.paso, o, ram(c).unwrap()))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        for l in llamadas(g, "Debris_Create") {
+            let (clase, antes) = clase_restos(&l);
+            let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
+            // Sin crear, `Debris_Create` no saca números: la semilla de después de los de quien llama es cualquiera.
+            let (s0, s1) = semilla(&l).unwrap_or((0x1234_5678, 0x1234_5678));
+            let mut s = s0;
+            for _ in 0..antes {
+                s = semilla_anterior(s);
+            }
+            let creada = l.vuelve.as_ref().and_then(|v| v.numero()) != Some(0);
+            let vivos = mem(&l, "g_NumDebris (ram:8009A064)")
+                .map_or(RESTOS_2P, |m| palabra(&m.antes) as usize);
+            let mut e = Estallidos::new();
+            if dos {
+                let pos = sim::fijo::Vec3Fx::de_unidades([0, 0, 0]);
+                e.paso(
+                    &[],
+                    &vec![(pos, sim::proyectil::Restos::Trozos); vivos],
+                    false,
+                );
+            }
+            // El objeto, por lo que la llamada le escribe en su bloque; su bloque, por su `ctl` (que no se escribe si
+            // el objeto reutiliza el sitio de otros restos con el mismo bloque: entonces, el de entonces).
+            let obj = l.mem.iter().find_map(|m| {
+                let (o, resto) = m.nombre.split_once('.')?;
+                (o.starts_with("obj[") && (resto == "ctl" || resto.starts_with("ctl.")))
+                    .then(|| o.to_string())
+            });
+            let pos = ["at.x", "at.y", "at.z"].map(|c| l.antes[c].numero().unwrap() as i32);
+            e.sembrar(s);
+            let r = e.crear_restos(pos, clase, dos);
+            assert_eq!(
+                r.is_some(),
+                creada,
+                "{g} paso {}: crea con {vivos} vivos",
+                l.paso
+            );
+            let Some(r) = r else {
+                assert_eq!(e.semilla(), s0, "{g} paso {}: semilla sin crear", l.paso);
+                rechazadas += 1;
+                vistas += 1;
+                continue;
+            };
+            assert_eq!(e.semilla(), s1, "{g} paso {}: semilla", l.paso);
+            let o = obj.unwrap();
+            let bloque = match mem(&l, &format!("{o}.ctl")).map(|m| m.despues.clone()) {
+                Some(Valor::Puntero(c)) => ram(&c).unwrap(),
+                _ => {
+                    actualizaciones
+                        .iter()
+                        .find(|(p, ob, _)| *p > l.paso && *ob == o)
+                        .unwrap_or_else(|| panic!("{g} paso {}: bloque de {o}", l.paso))
+                        .2
+                }
+            };
+            let base = bloque + 0x64;
+            let (nt, nh) = (
+                n("count") as usize,
+                if n("smoke") != 0 {
+                    n("numSmoke") as usize
+                } else {
+                    0
+                },
+            );
+            let rango = base..base + 0x34 * (nt + nh) as u32;
+            let mut memoria = std::collections::HashMap::new();
+            for m in &l.mem {
+                if m.nombre.starts_with("ram:")
+                    && let Some(a) = ram(&m.nombre)
+                    && rango.contains(&a)
+                {
+                    memoria.insert(a, palabra(&m.despues));
+                }
+            }
+            let campo =
+                |c: &str| mem(&l, &format!("{o}.ctl.{c}")).map(|m| palabra(&m.despues) as i32);
+            let grupos: Vec<(&GrupoRestos, u32, usize, &str)> =
+                std::iter::once((&r.trozos, base, nt, "chunks"))
+                    .chain(
+                        r.humo
+                            .as_ref()
+                            .map(|h| (h, base + 0x34 * nt as u32, nh, "smoke")),
+                    )
+                    .collect();
+            assert_eq!(r.humo.is_some(), nh > 0, "{g} paso {}: humo", l.paso);
+            for (gr, b, cuantos, nombre) in grupos {
+                assert_eq!(gr.trozos.len(), cuantos, "{g} paso {}: {nombre}", l.paso);
+                for (c, v) in [
+                    ("scale", gr.escala),
+                    ("drag", gr.roce),
+                    ("gravity", gr.gravedad),
+                    ("maxFall", gr.caida_max),
+                ] {
+                    if let Some(x) = campo(&format!("{nombre}.{c}")) {
+                        assert_eq!(v, x, "{g} paso {}: {nombre}.{c}", l.paso);
+                    }
+                }
+                palabras +=
+                    comparar_grupo(&memoria, b, gr, &format!("{g} paso {}: {nombre}", l.paso));
+                creados.push((l.paso, b, gr.clone()));
+            }
+            vistas += 1;
+        }
+    }
+    (creados, vistas, rechazadas, palabras)
+}
+
+/// `Debris_Create`: con la semilla del nativo de antes de que quien llama saque el número de trozos (y de nubes),
+/// `Estallidos::crear_restos` (la de `Estallidos::paso`) da los mismos trozos y nubes, con lo de sus grupos, y deja
+/// la semilla del nativo. Con dos jugadores y los restos vivos del nativo (`g_NumDebris`; 5 si no crea), crea o no
+/// como el nativo y, si no, gasta solo los números de quien llama.
+#[test]
+fn debris_crear() {
+    let (mut vistas, mut rechazadas, mut palabras) = (0, 0, 0);
+    for g in grabaciones() {
+        let (_, v, r, p) = restos_creados(&g);
+        (vistas, rechazadas, palabras) = (vistas + v, rechazadas + r, palabras + p);
+    }
+    eprintln!("debris_crear: {vistas} llamadas, {rechazadas} sin crear, {palabras} palabras");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert_eq!((vistas, rechazadas), (417, 34));
+    }
+}
+
+/// `Debris_UpdateParts`: cada grupo de restos, desde como lo crea el port (comprobado en [`debris_crear`]), avanza con
+/// `avanzar_restos` (la de `Estallidos::paso`) y deja en la memoria las mismas palabras que el nativo en cada llamada.
+/// Antes de cada una, las palabras que el nativo cambia valían lo que el grupo del port, y el grupo sigue vivo o
+/// acaba (`state` 2) como él.
+#[test]
+fn debris_actualizar() {
+    let (mut vistas, mut palabras) = (0, 0);
+    for g in grabaciones() {
+        let (creados, _, _, _) = restos_creados(&g);
+        // Las llamadas del paso van antes que las creaciones del mismo paso (`Obj_UpdateAll` y luego
+        // `Obj_CollideAll`; los que crea un suceso se meten detrás de la cámara, que ya ha pasado).
+        let mut sucesos: Vec<(u32, u8, usize)> = creados
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.0, 1, i))
+            .collect();
+        let act = llamadas(&g, "Debris_UpdateParts");
+        sucesos.extend(act.iter().enumerate().map(|(i, l)| (l.paso, 0, i)));
+        sucesos.sort();
+        let mut vivos: std::collections::HashMap<u32, GrupoRestos> =
+            std::collections::HashMap::new();
+        for (_, clase, i) in sucesos {
+            if clase == 1 {
+                vivos.insert(creados[i].1, creados[i].2.clone());
+                continue;
+            }
+            let l = &act[i];
+            let Some(Valor::Puntero(p)) = l.antes.get("debris.parts") else {
+                panic!("{g} paso {}: sin partículas", l.paso);
+            };
+            let base = ram(p).unwrap();
+            let gr = vivos
+                .get_mut(&base)
+                .unwrap_or_else(|| panic!("{g} paso {}: grupo {base:X} sin crear", l.paso));
+            let que = format!("{g} paso {}: grupo {base:X}", l.paso);
+            assert!(gr.vivo, "{que}: el nativo lo avanza acabado");
+            let rango = base..base + 0x34 * gr.trozos.len() as u32;
+            let (mut antes, mut despues) = (
+                std::collections::HashMap::new(),
+                std::collections::HashMap::new(),
+            );
+            for m in &l.mem {
+                if m.nombre.starts_with("ram:")
+                    && let Some(a) = ram(&m.nombre)
+                    && rango.contains(&a)
+                {
+                    antes.insert(a, palabra(&m.antes));
+                    despues.insert(a, palabra(&m.despues));
+                }
+            }
+            palabras += comparar_grupo(&antes, base, gr, &format!("{que}, antes"));
+            avanzar_restos(gr);
+            palabras += comparar_grupo(&despues, base, gr, &format!("{que}, después"));
+            let estado = l
+                .antes
+                .get("debris.state")
+                .and_then(|v| v.numero())
+                .unwrap();
+            assert_eq!(estado, 1, "{que}: estado");
+            // El estado de después: 2 si el nativo lo cambia en esta llamada.
+            let acaba = l.despues.get("debris.state").and_then(|v| v.numero()) == Some(2);
+            assert_eq!(!gr.vivo, acaba, "{que}: acaba");
+            vistas += 1;
+        }
+    }
+    eprintln!("debris_actualizar: {vistas} llamadas, {palabras} palabras");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistas > 20_000, "{vistas}");
+    }
+}
+
+/// Los restos avanzan por primera vez en el paso siguiente al de crearlos (`Debris_Create` los mete en la lista de
+/// objetos detrás de la cámara, ya pasada, o en `Obj_CollideAll`, después de `Obj_UpdateAll`): en el nativo, la primera
+/// `Debris_UpdateParts` de cada grupo es la del paso siguiente al de su `Debris_Create`, y en `Estallidos::paso` los
+/// que llegan quedan como los crea `crear_restos`, sin avanzar.
+#[test]
+fn debris_empiezan_el_paso_siguiente() {
+    let mut vistos = 0;
+    for g in grabaciones() {
+        let (creados, _, _, _) = restos_creados(&g);
+        let act = llamadas(&g, "Debris_UpdateParts");
+        for (paso, base, _) in &creados {
+            let primera = act
+                .iter()
+                .filter(|l| l.paso > *paso)
+                .find(|l| matches!(l.antes.get("debris.parts"), Some(Valor::Puntero(p)) if ram(p) == Some(*base)))
+                .map(|l| l.paso);
+            // Los que el fin de la grabación corta antes de avanzar no dicen nada.
+            let Some(primera) = primera else { continue };
+            assert_eq!(primera, paso + 1, "{g} paso {paso}: grupo {base:X}");
+            vistos += 1;
+        }
+    }
+    // En el port: los que llegan en un paso están como los crea `crear_restos` (con la misma semilla) y avanzan en el
+    // siguiente.
+    use sim::proyectil::Restos;
+    for clase in [
+        Restos::Esquirlas,
+        Restos::Trozos,
+        Restos::Explosion { escala: 0x1_7FFF },
+    ] {
+        let (mut e, mut f) = (Estallidos::new(), Estallidos::new());
+        let pos = sim::fijo::Vec3Fx::de_unidades([1, 2, 3]);
+        e.sembrar(1);
+        f.sembrar(1);
+        e.paso(&[], &[(pos, clase)], false);
+        let mut creado = f
+            .crear_restos([pos.x.0, pos.y.0, pos.z.0], clase, false)
+            .unwrap();
+        assert_eq!(e.restos()[0].trozos, creado.trozos, "{clase:?}");
+        e.paso(&[], &[], false);
+        avanzar_restos(&mut creado.trozos);
+        assert_eq!(
+            e.restos()[0].trozos,
+            creado.trozos,
+            "{clase:?}, al paso siguiente"
+        );
+    }
+    eprintln!("debris_empiezan_el_paso_siguiente: {vistos} grupos");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistos > 500, "{vistos}");
     }
 }

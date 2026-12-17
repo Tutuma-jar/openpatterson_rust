@@ -177,42 +177,45 @@ pub fn clase(dispersion: i32) -> (usize, usize, i32) {
 }
 
 /// Un trozo o una nube de unos restos (`DebrisPart`).
-#[derive(Debug, Clone)]
-struct Trozo {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trozo {
     /// Posición y velocidad, 16.16; giro en los tres ejes, de 4096 por vuelta.
-    pos: [i32; 3],
-    vel: [i32; 3],
-    ang: [i32; 3],
-    vida: i32,
-    espera: i32,
-    muerto: bool,
-    gris: u8,
+    pub pos: [i32; 3],
+    pub vel: [i32; 3],
+    pub ang: [i32; 3],
+    pub vida: i32,
+    pub espera: i32,
+    pub muerto: bool,
+    pub gris: u8,
     /// Un triángulo (las tres primeras esquinas) en vez de un cuadrado.
-    tri: bool,
+    pub tri: bool,
     /// Medio ancho y medio alto.
-    ancho: i32,
-    alto: i32,
+    pub ancho: i32,
+    pub alto: i32,
 }
 
 /// Unos trozos o unas nubes (`DebrisGroup`).
-#[derive(Debug, Clone)]
-struct GrupoRestos {
-    trozos: Vec<Trozo>,
-    escala: i32,
-    roce: i32,
-    gravedad: i32,
-    caida_max: i32,
-    giro: [i32; 3],
-    textura: Textura,
-    vivo: bool,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrupoRestos {
+    pub trozos: Vec<Trozo>,
+    pub escala: i32,
+    pub roce: i32,
+    pub gravedad: i32,
+    pub caida_max: i32,
+    pub giro: [i32; 3],
+    pub textura: Textura,
+    pub vivo: bool,
 }
 
 /// Unos restos: los trozos y, con las esquirlas, su humo.
 #[derive(Debug, Clone)]
-struct Restos3 {
-    trozos: GrupoRestos,
-    humo: Option<GrupoRestos>,
+pub struct Restos3 {
+    pub trozos: GrupoRestos,
+    pub humo: Option<GrupoRestos>,
 }
+
+/// Restos a la vez como mucho con dos jugadores (`g_NumDebris`, LEVEL2P).
+pub const RESTOS_2P: usize = 5;
 
 /// Un trozo para dibujar: sus esquinas (tres o cuatro) en el mundo, su gris y su textura.
 #[derive(Debug, Clone, PartialEq)]
@@ -300,24 +303,36 @@ impl Estallidos {
     /// explosiones de antes (`Explosion_Update`: la primera vez echa sus estelas) y crea las de las
     /// explosiones nuevas de la simulación (cada `Explosion_Create` es un objeto aparte), que empiezan a
     /// avanzar en el paso siguiente, como su luz.
-    pub fn paso(&mut self, nuevas: &[sim::proyectil::Estallido], restos: &[(Vec3Fx, Restos)]) {
-        for &(pos, r) in restos {
-            let r = self.crear_restos([pos.x.0, pos.y.0, pos.z.0], r);
-            self.restos.push(r);
-        }
+    pub fn paso(
+        &mut self,
+        nuevas: &[sim::proyectil::Estallido],
+        restos: &[(Vec3Fx, Restos)],
+        dos_jugadores: bool,
+    ) {
+        // Los restos de antes (`Debris_Update`): cada grupo avanza mientras le quede algo; los que
+        // empiezan el paso con los dos grupos acabados se borran.
         let mut lista = std::mem::take(&mut self.restos);
-        for r in &mut lista {
+        lista.retain_mut(|r| {
+            let mut sigue = false;
             if r.trozos.vivo {
                 avanzar_restos(&mut r.trozos);
+                sigue = true;
             }
             if let Some(h) = &mut r.humo
                 && h.vivo
             {
                 avanzar_restos(h);
+                sigue = true;
+            }
+            sigue
+        });
+        self.restos = lista;
+        // Los nuevos, que empiezan a avanzar en el paso siguiente.
+        for &(pos, r) in restos {
+            if let Some(r) = self.crear_restos([pos.x.0, pos.y.0, pos.z.0], r, dos_jugadores) {
+                self.restos.push(r);
             }
         }
-        lista.retain(|r| r.trozos.vivo || r.humo.as_ref().is_some_and(|h| h.vivo));
-        self.restos = lista;
         for r in &mut self.rafagas {
             r.vida -= 1;
         }
@@ -445,11 +460,22 @@ impl Estallidos {
         })
     }
 
+    /// Los restos que hay ahora, en el orden en que se crearon.
+    pub fn restos(&self) -> &[Restos3] {
+        &self.restos
+    }
+
     /// `Debris_Create` con los argumentos de cada caso: los trozos salen de ±`spread` con velocidad de
     /// −`speed` a −`speed` + 2 · `speedRnd` en cada eje (casi siempre hacia −x, arriba y −z, así en el
     /// original), viven de 25 a 34 pasos y casi la mitad son triángulos; las esquirlas echan además de
-    /// 6 a 9 nubecillas, una por paso, que suben.
-    fn crear_restos(&mut self, pos: [i32; 3], clase: Restos) -> Restos3 {
+    /// 6 a 9 nubecillas, una por paso, que suben. Con dos jugadores, si ya hay [`RESTOS_2P`] no se
+    /// crean (después de sacar el número de trozos y de nubes, que saca quien los pide).
+    pub fn crear_restos(
+        &mut self,
+        pos: [i32; 3],
+        clase: Restos,
+        dos_jugadores: bool,
+    ) -> Option<Restos3> {
         // (spread, cuántos, speed, speedRnd, gris, su azar, textura, escala, nubes)
         let (spread, n, speed, azar_v, gris, azar_gris, textura, escala, nubes) = match clase {
             Restos::Explosion { escala } => {
@@ -476,6 +502,9 @@ impl Estallidos {
                 (5, n, 0x28, 0x19, 0xF, 0x64, TEXTURA_ESQUIRLA, 0x1_7FFF, 0)
             }
         };
+        if dos_jugadores && self.restos.len() >= RESTOS_2P {
+            return None;
+        }
         let mut trozos = Vec::with_capacity(n as usize);
         for _ in 0..n {
             let vida = ((self.rand() * 10) >> 15) + 0x19;
@@ -531,7 +560,7 @@ impl Estallidos {
                 vivo: true,
             }
         });
-        Restos3 {
+        Some(Restos3 {
             trozos: GrupoRestos {
                 trozos,
                 escala,
@@ -543,7 +572,7 @@ impl Estallidos {
                 vivo: true,
             },
             humo,
-        }
+        })
     }
 
     /// `Burst_Spawn` y `Burst_Create` con 5 de cada imagen: cada estela sale de ±8 del centro y va a lo
@@ -885,7 +914,7 @@ fn avanzar_luz(l: &mut Luz, fuego_acabado: bool) -> bool {
 
 /// `Debris_UpdateParts`: cuenta la vida de cada trozo, y los que ya salieron caen (hasta su tope),
 /// frenan en el plano y giran.
-fn avanzar_restos(g: &mut GrupoRestos) {
+pub fn avanzar_restos(g: &mut GrupoRestos) {
     let mut vivo = false;
     for t in &mut g.trozos {
         if t.muerto {
@@ -932,9 +961,9 @@ mod tests {
     #[test]
     fn el_fuego_crece_se_apaga_y_luego_el_humo() {
         let mut e = Estallidos::new();
-        e.paso(&[explosion([0, -100, 500], 0x4B)], &[]);
+        e.paso(&[explosion([0, -100, 500], 0x4B)], &[], false);
         assert_eq!(e.lista.len(), 1);
-        e.paso(&[], &[]);
+        e.paso(&[], &[], false);
         assert_eq!(e.lista.len(), 1);
         // El fuego sale enseguida; el humo, a partir del paso 8.
         let fuego = e
@@ -948,7 +977,7 @@ mod tests {
         let mut humo_visto = false;
         let mut rojo = false;
         while !e.lista.is_empty() {
-            e.paso(&[], &[]);
+            e.paso(&[], &[], false);
             pasos += 1;
             let d = e.dibujos(0.0);
             humo_visto |= d.iter().any(|d| d.textura == TEXTURA_HUMO);
@@ -967,8 +996,8 @@ mod tests {
     fn la_misma_explosion_dos_veces_se_ve_dos_veces() {
         let mut e = Estallidos::new();
         let ex = [explosion([0, 0, 0], 0x55)];
-        e.paso(&ex, &[]);
-        e.paso(&ex, &[]);
+        e.paso(&ex, &[], false);
+        e.paso(&ex, &[], false);
         assert_eq!(e.lista.len(), 2);
     }
 
@@ -977,24 +1006,24 @@ mod tests {
         let mut e = Estallidos::new();
         let pos = Vec3Fx::de_unidades([0, 0, 0]);
         let hondo = |_: Vec3| 100.0;
-        e.paso(&[], &[(pos, Restos::Explosion { escala: 0x1_7FFF })]);
+        e.paso(&[], &[(pos, Restos::Explosion { escala: 0x1_7FFF })], false);
         let n = e.trozos(hondo).len();
         assert!((15..=19).contains(&n), "{n}");
         assert!(e.trozos(hondo).iter().all(|t| t.textura == TEXTURA_TROZO));
         // Lejos (o detrás) no se ven.
         assert!(e.trozos(|_| 4096.0).is_empty());
         assert!(e.trozos(|_| -1.0).is_empty());
-        // Las esquirlas echan humo, una nube más por paso (ya han dado uno).
-        e.paso(&[], &[(pos, Restos::Esquirlas)]);
+        // Las esquirlas echan humo, una nube más por paso desde el siguiente al de crearlas.
+        e.paso(&[], &[(pos, Restos::Esquirlas)], false);
         let humo = |e: &Estallidos| {
             e.dibujos(0.0)
                 .iter()
                 .filter(|d| d.textura == TEXTURA_HUMO)
                 .count()
         };
+        assert_eq!(humo(&e), 1);
+        e.paso(&[], &[], false);
         assert_eq!(humo(&e), 2);
-        e.paso(&[], &[]);
-        assert_eq!(humo(&e), 3);
         // Al principio suben; luego caen.
         let alto = |e: &Estallidos| {
             e.trozos(hondo)
@@ -1005,31 +1034,42 @@ mod tests {
         };
         let antes = alto(&e);
         for _ in 0..25 {
-            e.paso(&[], &[]);
+            e.paso(&[], &[], false);
         }
         assert!(alto(&e) > antes);
         for _ in 0..20 {
-            e.paso(&[], &[]);
+            e.paso(&[], &[], false);
         }
         assert!(e.restos.is_empty());
+    }
+
+    /// Con dos jugadores, como mucho 5 restos a la vez (`g_NumDebris`).
+    #[test]
+    fn con_dos_jugadores_como_mucho_cinco_restos() {
+        let mut e = Estallidos::new();
+        let pos = Vec3Fx::de_unidades([0, 0, 0]);
+        e.paso(&[], &[(pos, Restos::Esquirlas); 7], true);
+        assert_eq!(e.restos.len(), RESTOS_2P);
+        e.paso(&[], &[(pos, Restos::Esquirlas); 7], false);
+        assert_eq!(e.restos.len(), RESTOS_2P + 7);
     }
 
     #[test]
     fn el_estallido_echa_diez_estelas_por_tres_pasos() {
         let mut e = Estallidos::new();
         // Las echa en su primera actualización, la del paso siguiente.
-        e.paso(&[explosion([0, 0, 0], 0x55)], &[]);
+        e.paso(&[explosion([0, 0, 0], 0x55)], &[], false);
         assert_eq!(e.estelas().count(), 0);
-        e.paso(&[], &[]);
+        e.paso(&[], &[], false);
         assert_eq!(e.estelas().count(), 10);
         for t in e.estelas() {
             let l = (t.hasta - t.desde).length();
             assert!((120.0..1160.0).contains(&l), "{l}");
         }
-        e.paso(&[], &[]);
-        e.paso(&[], &[]);
+        e.paso(&[], &[], false);
+        e.paso(&[], &[], false);
         assert_eq!(e.estelas().count(), 10);
-        e.paso(&[], &[]);
+        e.paso(&[], &[], false);
         assert_eq!(e.estelas().count(), 0);
     }
 
@@ -1037,10 +1077,10 @@ mod tests {
     fn la_explosion_grande_destella() {
         let mut e = Estallidos::new();
         let mut grises = Vec::new();
-        e.paso(&[explosion([0, 0, 0], 0x320)], &[]);
+        e.paso(&[explosion([0, 0, 0], 0x320)], &[], false);
         grises.push(e.destello());
         for _ in 0..7 {
-            e.paso(&[], &[]);
+            e.paso(&[], &[], false);
             grises.push(e.destello());
         }
         assert_eq!(
@@ -1064,24 +1104,24 @@ mod tests {
     fn la_explosion_ilumina_y_se_apaga() {
         let mut e = Estallidos::new();
         let m = sim::Mundo::new(1);
-        e.paso(&[explosion([10, 20, 30], 0x55)], &[]);
+        e.paso(&[explosion([10, 20, 30], 0x55)], &[], false);
         let l = e.luz(&m).expect("luz");
         assert_eq!(l.pos, [10.0, 20.0, 30.0]);
         assert_eq!(l.color, [0x50, 0x28, 0xA]);
         assert_eq!(l.radio2, (0x96 * 0x96) as f32);
-        e.paso(&[], &[]);
+        e.paso(&[], &[], false);
         let l = e.luz(&m).expect("luz");
         assert_eq!(l.color, [0x58, 0x2B, 0xB]);
         assert_eq!(l.radio2, ((0x96 + 0xAF) * (0x96 + 0xAF)) as f32);
         for _ in 0..7 {
-            e.paso(&[], &[]);
+            e.paso(&[], &[], false);
         }
         let l = e.luz(&m).expect("luz");
         assert_eq!(l.color, [0x90, 0x40, 0x12]);
         assert_eq!(l.radio2, (0x60E * 0x60E) as f32);
         let mut pasos = 0;
         while e.luz(&m).is_some() {
-            e.paso(&[], &[]);
+            e.paso(&[], &[], false);
             pasos += 1;
             assert!(pasos < 100);
         }

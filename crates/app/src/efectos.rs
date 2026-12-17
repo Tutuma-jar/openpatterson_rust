@@ -236,7 +236,8 @@ impl Efectos {
     /// Un paso de los efectos que viven más de un paso: las explosiones y los restos nuevos, la luz y
     /// las chispas de los impactos de este paso.
     pub fn paso(&mut self, mundo: &Mundo) {
-        self.estallidos.paso(&mundo.estallidos, &mundo.restos);
+        self.estallidos
+            .paso(&mundo.estallidos, &mundo.restos, mundo.jugadores.len() > 1);
         self.estallidos.seguir_luz(mundo);
         // `Sparks_Update`: la que llega a 0 se borra; al bajar de 3, el color baja a la mitad.
         self.chispas.retain_mut(|c| {

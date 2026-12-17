@@ -407,7 +407,7 @@ pub struct Estallido {
 }
 
 /// `inl_SetHitNormal`: la normal de 0x28 de largo hacia el ángulo `ang` (de 4096 por vuelta).
-pub(crate) fn normal_hacia(ang: i32) -> [i32; 3] {
+pub fn normal_hacia(ang: i32) -> [i32; 3] {
     let x = (((crate::trig::rsin(ang) << 16) / 4096) * 0x28) >> 16;
     let z = (((crate::trig::rcos(ang) << 16) / 4096) * 0x28) >> 16;
     [x, 0, z]
