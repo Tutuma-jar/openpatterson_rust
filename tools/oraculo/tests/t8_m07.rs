@@ -953,3 +953,35 @@ fn objdef_init_from_tsp() {
         assert!(n > 100 && zonas > 80, "{n} {zonas}");
     }
 }
+
+/// `Camera_Init` (al crear la cámara y en cada vida nueva): la distancia de visión que deja (`viewDist`) con
+/// [`app::distancia_vision`] desde la de la escena; sus desplazamientos los compara `camera_reset_offsets`.
+#[test]
+fn camera_init() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Camera_Init");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(nivel) = cargar_nivel(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        for l in &ls {
+            assert_eq!(
+                despues(l, "obj.ctl.viewDist"),
+                i64::from(app::distancia_vision(nivel.bsd.scene.view_dist)),
+                "{g} paso {}",
+                l.paso
+            );
+            n += 1;
+        }
+    }
+    eprintln!("camera_init: {n} llamadas");
+    if std::env::var_os("ORACULO_VECTORES").is_some()
+        && std::env::var_os("OPENPATTERSON_DISC").is_some()
+    {
+        assert!(n > 70, "{n}");
+    }
+}

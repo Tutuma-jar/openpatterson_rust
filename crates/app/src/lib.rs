@@ -485,12 +485,18 @@ fn tsp_near_z(j: &sim::jugador::Jugador, esc: &Escenario) -> u16 {
     (base + (j.armas.zoom - sim::armas::ZOOM_NORMAL).max(0)).clamp(0, 0xFFFF) as u16
 }
 
+/// La distancia de visión de la cámara (`Camera_Init`: `CameraCtl.viewDist`): la de la escena (`SceneDef.viewDist`),
+/// o 4500 si no la da.
+pub fn distancia_vision(view_dist: i32) -> i32 {
+    if view_dist <= 0 { 0x1194 } else { view_dist }
+}
+
 /// Si una esfera de límites (centro en el mundo y radio) puede verse por distancia
 /// (`Obj_BoundsInView`): la esquina más cercana de su caja no pasa de la distancia de visión de la
 /// escena (`SceneDef.viewDist`, 4500 si no la da) en la profundidad SZ del GTE, que es el doble de la
 /// distancia a lo largo de la mirada. Los bordes de la pantalla y el plano cercano los recorta la GPU.
 fn vista_lejos(camera: &Camera, view_dist: i32) -> impl Fn(Vec3, f32) -> bool + use<> {
-    let lejos = if view_dist <= 0 { 0x1194 } else { view_dist } as f32;
+    let lejos = distancia_vision(view_dist) as f32;
     let (eye, f) = (camera.pos, camera.forward());
     let ancho = f.abs().element_sum();
     move |centro: Vec3, radio: f32| 2.0 * ((centro - eye).dot(f) - radio * ancho) <= lejos
