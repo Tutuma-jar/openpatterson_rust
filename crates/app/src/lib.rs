@@ -27,7 +27,7 @@
 
 mod cielo;
 mod efectos;
-mod estallidos;
+pub mod estallidos;
 mod fija;
 mod hud;
 mod pausa;
