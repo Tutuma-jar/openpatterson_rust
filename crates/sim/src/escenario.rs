@@ -228,11 +228,16 @@ pub struct ModeloCamara {
 }
 
 impl ModeloCamara {
+    /// La articulación del ojo en la pose del fotograma `fotograma` de la animación `anim`.
+    pub fn junta(&self, anim: i16, fotograma: i16) -> Option<&Junta> {
+        self.juntas
+            .get(usize::try_from(anim).ok()?)?
+            .get(usize::try_from(fotograma).ok()?)
+    }
+
     /// La articulación del ojo en la pose del animador `a`.
     pub fn junta_en(&self, a: &crate::anim::Animador) -> Option<&Junta> {
-        self.juntas
-            .get(usize::try_from(a.pose.anim).ok()?)?
-            .get(usize::try_from(a.pose.fotograma).ok()?)
+        self.junta(a.pose.anim, a.pose.fotograma)
     }
 }
 

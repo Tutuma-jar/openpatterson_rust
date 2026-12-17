@@ -386,11 +386,10 @@ fn mem_tabla(l: &Llamada, tabla: &str) -> Vec<(usize, u32)> {
 
 /// `Camera_FromAnim`: las metas del ojo, la mirada y el punto de al lado desde la articulación de cámara (su
 /// posición, `jointPos`, y su giro, la matriz de su cuaternión que queda en el GTE) y los dos puntos del modelo
-/// (`throwPoint`), con [`sim::camara::metas`]; y esa articulación es una de las de la tabla del port
-/// (`ModeloCamara::juntas`, las de cada fotograma de cada animación).
+/// (`throwPoint`), con [`sim::camara::metas`]. Qué articulación toma la compara [`camera_pose_model`].
 #[test]
 fn camera_from_anim() {
-    let (mut n, mut primeras) = (0, 0);
+    let mut n = 0;
     for g in grabaciones() {
         let ls = llamadas(&g, "Camera_FromAnim");
         if ls.is_empty() {
@@ -417,24 +416,10 @@ fn camera_from_anim() {
                 l.n,
                 l.paso
             );
-            // La primera llamada de cada grabación (la primera muerte del nivel) es antes de que la cámara se haya
-            // posado nunca (`mdl->pose` nulo): lee el cuaternión suelto de la articulación en el fotograma 0 de la
-            // animación 0 (`prevPose`, sin el esqueleto encima) y `jointPos`, que nadie ha escrito (un `malloc` sin
-            // poner a cero). El port toma su articulación ya posada; no entra en la tabla.
-            if l.n == 1 {
-                primeras += 1;
-            } else {
-                assert!(
-                    modelo.juntas.iter().flatten().any(|t| *t == j),
-                    "{g} llamada {} paso {}: {j:?} no está en la tabla",
-                    l.n,
-                    l.paso
-                );
-            }
             n += 1;
         }
     }
-    eprintln!("camera_from_anim: {n} llamadas, {primeras} primeras sin pose");
+    eprintln!("camera_from_anim: {n} llamadas");
     if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
         assert!(n > 1500, "{n}");
     }
@@ -782,7 +767,7 @@ fn sky_fill_gradient_alt() {
 
 /// Lo cerca que deja el nativo la luna del borde del alcance de la GTE en `Moon_Draw`, con su matriz `rot` (sin
 /// traslación, H = 0x190 y el centro de la pantalla en (256, 120)) y los tres puntos de `Moon_InitPrims` para la luna
-/// en (0, `y`, `z`): de los límites de `rtpt` (`IR1` e `IR2` en 16 bits, `SZ` entre 0x100 y 0xFFFF con la división,
+/// en (0, `y`, `z`): de los límites de `rtpt` (`IR1` e `IR2` en 16 bits, `SZ` en 0..0xFFFF y por encima de H/2 para dividir,
 /// `SX` y `SY` en −1024..1023), la menor distancia relativa de un punto a uno de ellos.
 fn borde_luna(rot: &[i32; 9], y: i16, z: i16) -> f64 {
     let d = (i32::from(z) << 5) / 200;
@@ -791,7 +776,10 @@ fn borde_luna(rot: &[i32; 9], y: i16, z: i16) -> f64 {
     let mut menor = f64::MAX;
     for p in [[0, y, z], [w, y, z], [0, y + d, z]] {
         let ir: [f64; 3] = std::array::from_fn(|i| {
-            ((0..3).map(|j| i64::from(rot[i * 3 + j]) * i64::from(p[j])).sum::<i64>() >> 12) as f64
+            ((0..3)
+                .map(|j| i64::from(rot[i * 3 + j]) * i64::from(p[j]))
+                .sum::<i64>()
+                >> 12) as f64
         });
         let cerca = |v: f64, lim: f64| ((v.abs() - lim) / lim).abs();
         menor = menor.min(cerca(ir[0], 32768.0)).min(cerca(ir[1], 32768.0));
@@ -832,7 +820,10 @@ fn moon_draw() {
         let mut prims: HashMap<usize, u32> = HashMap::new();
         for l in &ls {
             prims.extend(mem_tabla(l, "g_MoonPrims"));
-            let dibuja = l.mem.iter().any(|m| m.nombre.starts_with("g.g_DrawCtx.ots["));
+            let dibuja = l
+                .mem
+                .iter()
+                .any(|m| m.nombre.starts_with("g.g_DrawCtx.ots["));
             // El estado de la cámara de ese paso (la traza no trae el del dibujo de después del último).
             let Some(c) = cam.iter().find(|c| c.paso == l.paso) else {
                 sin_camara += 1;
@@ -859,11 +850,16 @@ fn moon_draw() {
                 continue;
             }
             if !dibuja {
-                assert!(malla.is_none(), "{g} paso {}: el port ve la luna y el nativo no", l.paso);
+                assert!(
+                    malla.is_none(),
+                    "{g} paso {}: el port ve la luna y el nativo no",
+                    l.paso
+                );
                 no += 1;
                 continue;
             }
-            let malla = malla.unwrap_or_else(|| panic!("{g} paso {}: el port no ve la luna", l.paso));
+            let malla =
+                malla.unwrap_or_else(|| panic!("{g} paso {}: el port no ve la luna", l.paso));
             let base = num(l, "bufIdx") as usize * 0x28;
             let xy = |off: usize| {
                 let w = prims[&(base + off)];
@@ -1112,5 +1108,413 @@ fn decal_init_prim() {
     eprintln!("decal_init_prim: {n} primitivas");
     if con_datos() {
         assert!(n > 500, "{n}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// La cámara de la muerte del juego, paso a paso: Player_Die y Camera_Update en CAM_ANIM.
+
+/// `PL_CROUCHED` de `PlayerCtl.flags`.
+const PL_CROUCHED: i32 = 0x2;
+
+/// La amplitud de la sacudida que `Camera_Update` aplica en el paso siguiente a la fila `c` (la que quedaba, si
+/// quedaban pasos).
+fn sacudida(c: &Linea) -> i32 {
+    if c.n("ctl.shakeFrames") > 0 {
+        c.n("ctl.shakeAmp")
+    } else {
+        0
+    }
+}
+
+/// Un vector de 16.16 del nativo en una posición del port.
+fn fx3(v: [i32; 3]) -> sim::fijo::Vec3Fx {
+    sim::fijo::Vec3Fx {
+        x: sim::fijo::Fx(v[0]),
+        y: sim::fijo::Fx(v[1]),
+        z: sim::fijo::Fx(v[2]),
+    }
+}
+
+/// La pose que tiene el objeto cámara del nativo, de la que `Camera_FromAnim` saca las metas: la que calculó
+/// `Obj_PoseSkeleton` en el último `Camera_PoseModel` que posó, por lo que había en el objeto al llamarlo:
+/// - `SinPose`: ninguna (`render.pose` nulo al llamar a `Camera_FromAnim`: la primera muerte del nivel, antes de que la
+///   cámara se haya posado nunca; lee `prevPose` y `jointPos` sin escribir);
+/// - `Mezclada`: quedaban fotogramas de mezcla (`render.blend` > 0) con una pose anterior (`sel[0].shownAnim` ≥ 0,
+///   `render.pose` no nulo): está entre la guardada al cambiar de animación y la nueva;
+/// - `Fotograma(anim, frame)`: la de ese fotograma (`sel[0]`).
+///
+/// Sin animación (`sel[0].anim` < 0) o con el mismo fotograma sin mezcla, no posa y la pose sigue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PoseNativa {
+    SinPose,
+    Mezclada,
+    Fotograma(i16, i16),
+}
+
+/// El objeto de una llamada (`obj[H]`), como texto.
+fn objeto(l: &Llamada) -> String {
+    match &l.arg("obj").unwrap().valor {
+        oraculo::vectores::Valor::Puntero(t) => t.clone(),
+        v => panic!("obj: {v:?}"),
+    }
+}
+
+fn pose_nula(l: &Llamada) -> bool {
+    l.antes.get("obj.render.pose") == Some(&oraculo::vectores::Valor::Numero(0))
+}
+
+/// La pose del objeto cámara del nativo al acabar el dibujo de cada paso, por paso y objeto, siguiendo las llamadas de
+/// `Camera_PoseModel` de la grabación ([`PoseNativa`]).
+fn poses_dibujadas(g: &str) -> HashMap<(u32, String), PoseNativa> {
+    let mut actual: HashMap<String, PoseNativa> = HashMap::new();
+    let mut out = HashMap::new();
+    for d in llamadas(g, "Camera_PoseModel") {
+        let o = objeto(&d);
+        let c = d.campos_antes("obj");
+        let v = |k: &str| c.get(k).unwrap();
+        let (anim, frame) = (v("render.sel[0].anim"), v("render.sel[0].frame"));
+        let (blend, visto) = (v("render.blend"), v("render.sel[0].shownAnim"));
+        let p = actual.entry(o.clone()).or_insert(PoseNativa::SinPose);
+        if anim < 0 || (blend == 0 && anim == visto && frame == v("render.sel[0].shownFrame")) {
+            // No posa.
+        } else if blend > 0 && visto != -1 && !pose_nula(&d) {
+            *p = PoseNativa::Mezclada;
+        } else {
+            *p = PoseNativa::Fotograma(anim as i16, frame as i16);
+        }
+        out.insert((d.paso, o), *p);
+    }
+    out
+}
+
+/// La pose de la que saca las metas la llamada `fa` de `Camera_FromAnim`: la del dibujo del paso anterior.
+fn pose_nativa(fa: &Llamada, poses: &HashMap<(u32, String), PoseNativa>) -> PoseNativa {
+    if pose_nula(fa) {
+        return PoseNativa::SinPose;
+    }
+    *poses
+        .get(&(fa.paso - 1, objeto(fa)))
+        .unwrap_or_else(|| panic!("paso {}: sin el dibujo del paso anterior", fa.paso))
+}
+
+/// `Camera_PoseModel`: la articulación de cámara de la que `Camera_FromAnim` saca las metas es la que da
+/// [`sim::escenario::ModeloCamara::junta`] para la animación y el fotograma que posó el nativo en el último dibujo
+/// ([`pose_nativa`]): su sitio (`jointPos[throwJoint]`, el `eyeGoal` que deja) y su giro (la matriz de la GTE al
+/// volver). Se saltan, por lo que había en el objeto, las que no toman la pose de un fotograma: sin pose, y con la pose
+/// mezclada (divergencia declarada «La simulación coloca con la pose sin mezclar»).
+#[test]
+fn camera_pose_model() {
+    let (mut n, mut sin_pose, mut mezcla) = (0, 0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Camera_FromAnim");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(esc) = escenario(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let modelo = esc.camara.as_ref().expect("MODEL_CAMERA");
+        let ps = poses_dibujadas(&g);
+        for l in &ls {
+            let (anim, foto) = match pose_nativa(l, &ps) {
+                PoseNativa::SinPose => {
+                    sin_pose += 1;
+                    continue;
+                }
+                PoseNativa::Mezclada => {
+                    mezcla += 1;
+                    continue;
+                }
+                PoseNativa::Fotograma(a, f) => (a, f),
+            };
+            let rot = l.gte_despues.as_ref().unwrap().rot;
+            let nativa = sim::escenario::Junta {
+                pos: ["x", "y", "z"]
+                    .map(|c| (despues(l, &format!("obj.ctl.eyeGoal.{c}")) >> 16) as i16),
+                m: std::array::from_fn(|i| std::array::from_fn(|k| rot[i * 3 + k] as i16)),
+            };
+            assert_eq!(
+                modelo.junta(anim, foto),
+                Some(&nativa),
+                "{g} llamada {} paso {}: animación {anim}, fotograma {foto}",
+                l.n,
+                l.paso
+            );
+            n += 1;
+        }
+    }
+    eprintln!(
+        "camera_pose_model: {n} llamadas; saltadas {sin_pose} sin pose y {mezcla} con la pose mezclada"
+    );
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
+        assert!(n > 1500, "{n}");
+    }
+}
+
+/// La cámara de la muerte del juego (`sim::camara::CamaraMuerte`) frente al objeto cámara del nativo en cada muerte de
+/// las grabaciones (las de `agachado_*`, agachado):
+/// - `Player_Die` ([`CamaraMuerte::new`]): con el jugador del paso anterior (la altura del ojo, si va agachado, la
+///   sacudida que queda) y el giro que tenía el objeto cámara, los desplazamientos y las metas del ojo, la mirada y el
+///   punto de al lado, la animación de muerte si va agachado (la 30), y la matriz del objeto (`obj->m`) que deja la
+///   primera persona en ese paso (`Camera_Update` corre antes que `Player_Update`), con la que se pone la vista en el
+///   primer paso animado. La animación de muerte que sale al azar o por la causa (que no está en la traza) se toma del
+///   nativo.
+/// - cada paso siguiente en `CAM_ANIM` ([`CamaraMuerte::paso`], con la sacudida que le queda al objeto cámara): la
+///   animación y el fotograma que deja (`sel[0]`, que posa `Camera_PoseModel` al
+///   dibujar), las metas (`Camera_FromAnim`, con la pose de antes de avanzar), los desplazamientos
+///   (`Camera_StepOffsets`) y el ojo, la mirada y el punto de al lado en el mundo (`Camera_UpdateLookAt`,
+///   `Camera_Follow`), y su sitio y su giro (`Obj_Move`).
+///
+/// En los pasos en que el nativo no saca las metas de la pose de un fotograma ([`pose_nativa`]) las metas, los
+/// desplazamientos y la vista no se comparan, y la cámara del juego sigue con los del nativo. Al acabar, la animación y
+/// el giro siguen a la muerte siguiente (`Camera_Create` va una vez por nivel), y el giro se compara con el que tiene el
+/// objeto cámara del nativo antes de ella.
+#[test]
+fn camera_update_muerte() {
+    use sim::camara::{CamaraMuerte, VAR_MUERTE};
+    let (mut muertes, mut agachado, mut pasos, mut metas, mut saltados, mut poses, mut paradas) =
+        (0, 0, 0, 0, 0, 0, 0);
+    for g in grabaciones() {
+        let cam = lineas(&g, "camara.txt", "camara");
+        let inicios: Vec<usize> = (1..cam.len())
+            .filter(|&i| {
+                cam[i].n("ctl.mode") & CAM_ANIM != 0 && cam[i - 1].n("ctl.mode") & CAM_ANIM == 0
+            })
+            .collect();
+        if inicios.is_empty() {
+            continue;
+        }
+        let Some(esc) = escenario(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let modelo = esc.camara.as_ref().expect("MODEL_CAMERA");
+        let js = lineas(&g, "jugador.txt", "jugador");
+        let fa: HashMap<u32, Llamada> = llamadas(&g, "Camera_FromAnim")
+            .into_iter()
+            .map(|l| (l.paso, l))
+            .collect();
+        let ps = poses_dibujadas(&g);
+        // Los pasos en que la cámara se posa en el suelo y se para (`Obj_StopOnHit`, desde `Obj_Move`).
+        let para: std::collections::HashSet<u32> = llamadas(&g, "Obj_StopOnHit")
+            .iter()
+            .map(|l| l.paso)
+            .collect();
+        let dibujos: HashMap<u32, Llamada> = llamadas(&g, "Camera_PoseModel")
+            .into_iter()
+            .map(|l| (l.paso, l))
+            .collect();
+        let mut rand = sim::rand::Rand::new(1);
+        let mut anterior: Option<CamaraMuerte> = None;
+        for &i in &inicios {
+            let (q, r) = (&cam[i - 1], &cam[i]);
+            let ctx = format!("{g} paso {}", r.paso);
+            assert_eq!(q.n("handle"), r.n("handle"), "{ctx}: una sola cámara");
+            if let Some(c) = &anterior {
+                assert_eq!(
+                    c.rot,
+                    q.v3("rot"),
+                    "{ctx}: el giro que le quedó a la cámara"
+                );
+            }
+            let jq = jugador_en(&js, q.paso);
+            let mut j = sim::jugador::Jugador::new(
+                sim::entidad::Handle {
+                    indice: 0,
+                    generacion: 0,
+                },
+                Default::default(),
+            );
+            j.ojo = q.n("ctl.eyeHeight");
+            j.temblor = sacudida(q) as i16;
+            j.rot_camara = q.v3("rot");
+            j.pose_camara = anterior.as_ref().and_then(|c| c.posada);
+            j.altura = jq.n("obj.height") >> 16;
+            j.agachado = jq.n("ctl.flags") & PL_CROUCHED != 0;
+            j.en_suelo = r.n("onGround") != 0;
+            let e = sim::entidad::Entidad {
+                pos: fx3(r.v3("pos")),
+                rot: [0, r.n("rot.y"), 0].map(sim::fijo::Angulo),
+                modelo: None,
+                anim: None,
+                blanco: None,
+            };
+            let anim = anterior
+                .take()
+                .map_or_else(|| CamaraMuerte::preparar(modelo, &mut rand), |c| c.anim);
+            let mut c = CamaraMuerte::new(anim, &j, &e, &mut rand);
+            let n_nativo = r.n("vars[2]");
+            if j.agachado {
+                assert_eq!(c.anim.vars[VAR_MUERTE], 30, "{ctx}: agachado");
+                agachado += 1;
+            }
+            c.anim.vars[VAR_MUERTE] = n_nativo;
+            let offs = |l: &Linea| [l.v3("ctl.eyeOff"), l.v3("ctl.lookOff"), l.v3("ctl.sideOff")];
+            let goals = |l: &Linea| {
+                [
+                    l.v3("ctl.eyeGoal"),
+                    l.v3("ctl.lookGoal"),
+                    l.v3("ctl.sideGoal"),
+                ]
+            };
+            assert_eq!([c.ojo, c.mira, c.lado], offs(r), "{ctx}: desplazamientos");
+            assert_eq!(
+                [c.meta_ojo, c.meta_mira, c.meta_lado],
+                goals(r),
+                "{ctx}: metas"
+            );
+            assert_eq!(
+                c.matriz_previa,
+                Some((r.matriz("m"), r.a3("m.t"))),
+                "{ctx}: matriz del objeto"
+            );
+            muertes += 1;
+            let mut a = r;
+            for b in cam[i + 1..].iter() {
+                if b.paso != a.paso + 1 || b.n("ctl.mode") & CAM_ANIM == 0 {
+                    break;
+                }
+                let ctx = format!("{g} paso {}", b.paso);
+                c.paso(&esc, modelo, sacudida(a) as i16, &mut rand);
+                // La pose que deja el programa en este paso es la que posa el nativo al dibujarlo (`sel[0]`).
+                if let Some(d) = dibujos.get(&b.paso) {
+                    let k = d.campos_antes("obj");
+                    assert_eq!(
+                        (
+                            i64::from(c.anim.pose.anim),
+                            i64::from(c.anim.pose.fotograma)
+                        ),
+                        (
+                            k.get("render.sel[0].anim").unwrap(),
+                            k.get("render.sel[0].frame").unwrap()
+                        ),
+                        "{ctx}: pose"
+                    );
+                    poses += 1;
+                }
+                match fa.get(&b.paso).map(|l| pose_nativa(l, &ps)) {
+                    Some(PoseNativa::Fotograma(..)) => {
+                        assert_eq!(
+                            [c.meta_ojo, c.meta_mira, c.meta_lado],
+                            goals(b),
+                            "{ctx}: metas"
+                        );
+                        assert_eq!([c.ojo, c.mira, c.lado], offs(b), "{ctx}: desplazamientos");
+                        assert_eq!(
+                            [c.vista_ojo, c.vista_mira, c.vista_lado],
+                            [
+                                b.v3("ctl.animEye").map(|v| v >> 16),
+                                b.v3("ctl.look").map(|v| v >> 16),
+                                b.v3("ctl.side").map(|v| v >> 16)
+                            ],
+                            "{ctx}: vista"
+                        );
+                        metas += 1;
+                    }
+                    _ => {
+                        [c.meta_ojo, c.meta_mira, c.meta_lado] = goals(b);
+                        [c.ojo, c.mira, c.lado] = offs(b);
+                        saltados += 1;
+                    }
+                }
+                assert_eq!(
+                    (c.pos, c.rot),
+                    (fx3(b.v3("pos")), b.v3("rot")),
+                    "{ctx}: sitio y giro"
+                );
+                paradas += usize::from(para.contains(&b.paso));
+                pasos += 1;
+                a = b;
+            }
+            anterior = Some(c);
+        }
+    }
+    eprintln!(
+        "camera_update_muerte: {muertes} muertes ({agachado} agachado), {pasos} pasos: {metas} con las metas de la pose \
+         de un fotograma, {saltados} sin ella; {poses} poses; {paradas} con Obj_StopOnHit"
+    );
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
+        assert!(
+            muertes >= 17 && agachado >= 4 && metas > 1500 && paradas >= 10,
+            "{muertes} {agachado} {metas} {paradas}"
+        );
+    }
+}
+
+/// En qué paso da la cámara de la muerte su primer paso: en el nativo, `Camera_Update` corre antes que
+/// `Player_Update`, así que en el paso de `Player_Die` (la primera fila de `camara.txt` en `CAM_ANIM`) la cámara aún
+/// actualizó en primera persona, y el primer `Camera_FromAnim` es el paso siguiente: la distancia es 1 en todas las
+/// muertes de las grabaciones. El juego, jugando la grabación de `grabaciones/oraculo` hasta su primera muerte (el
+/// port se separa del nativo y muere en otro paso): en el paso en que crea su cámara de la muerte (`Player_Die`) esta
+/// aún no ha dado ningún paso (la vista es la de la primera persona), y en el siguiente sí.
+#[test]
+fn camera_update_primer_paso() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo");
+    let (mut nativas, mut port) = (0, 0);
+    for g in grabaciones() {
+        let cam = lineas(&g, "camara.txt", "camara");
+        let fa: Vec<u32> = llamadas(&g, "Camera_FromAnim")
+            .iter()
+            .map(|l| l.paso)
+            .collect();
+        let muertes: Vec<u32> = cam
+            .windows(2)
+            .filter(|w| w[1].n("ctl.mode") & CAM_ANIM != 0 && w[0].n("ctl.mode") & CAM_ANIM == 0)
+            .map(|w| w[1].paso)
+            .collect();
+        for &r in &muertes {
+            let primero = fa.iter().copied().find(|&p| p > r - 1);
+            assert_eq!(primero, Some(r + 1), "{g}: Player_Die en el paso {r}");
+            nativas += 1;
+        }
+        let archivo = repo.join(format!("{g}.opgrab"));
+        if muertes.is_empty() || !archivo.exists() {
+            continue;
+        }
+        let gr = sim::Grabacion::from_bytes(&std::fs::read(&archivo).unwrap()).unwrap();
+        let mut d = disc::open_path(Path::new(&path)).expect("abrir la imagen");
+        let o = &gr.arranque.partida;
+        let nivel =
+            game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o.armas, o.personajes).unwrap();
+        let esc = game::escenario::escenario(&nivel);
+        if esc.camara.is_none() {
+            continue;
+        }
+        let mut m = game::partida::crear(&nivel, &gr.arranque);
+        let mut creada = None;
+        for (paso, cs) in gr.comandos.iter().enumerate() {
+            m.paso(&esc, cs);
+            let c = m.jugadores[0].camara.as_ref();
+            match (creada, c) {
+                (None, Some(c)) => {
+                    assert!(
+                        !c.animada,
+                        "{g}: el port, en su Player_Die (paso {})",
+                        paso + 1
+                    );
+                    creada = Some(paso);
+                }
+                (Some(_), Some(c)) => {
+                    assert!(
+                        c.animada,
+                        "{g}: el port, el paso después de su Player_Die (paso {})",
+                        paso + 1
+                    );
+                    port += 1;
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    eprintln!("camera_update_primer_paso: {nativas} muertes del nativo, {port} del port");
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
+        assert!(nativas >= 17 && port >= 1, "{nativas} {port}");
     }
 }

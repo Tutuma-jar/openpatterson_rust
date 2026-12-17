@@ -370,6 +370,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   colocarlo, con la traslación a 0); aquí ve desde la cabeza. En los vectores del nativo de T4 (`Ai_CanSee`, 1260 llamadas de 21 niveles) esto
   cambia lo que ve el soldado en 10: 5 con la pose mezclada y 5 sin dibujar (prueba `ai_can_see` de
   `tools/oraculo/tests/t4_m04.rs`).
+  Lo mismo la cámara de la muerte: `Camera_FromAnim` toma las metas de su articulación de cámara en la
+  pose del último dibujo (`Camera_PoseModel`); aquí, en la del fotograma que posó entonces, sin la mezcla.
+  Antes de haberse posado nunca (el primer paso de la primera muerte), el original lee la pose a 0 y aquí
+  se quedan los desplazamientos de la primera persona. En las 17 muertes de las grabaciones del nativo
+  de T8 (2047 pasos) son los 13 primeros pasos de la primera muerte de cada una, sin posar (prueba
+  `camera_update_muerte` de `tools/oraculo/tests/t8_m07.rs`); con la pose mezclada hay 8, en la segunda muerte de una
+  grabación más larga del nativo (la de `agachado_5_3` entera, con la misma prueba).
 - **Los mensajes, la alarma y las peticiones de un programa** (órdenes 63, 64, 72 y 73:
   `AnimCmd_RequestTo`, `AnimCmd_StateTo`, `Msg_SendMessageDirectly` de `AnimCmd_SendMsg`,
   `AnimCmd_Alarm`) se atienden al acabar el paso del soldado o el perro que los manda, no a media

@@ -342,6 +342,10 @@ pub struct Jugador {
     /// a otra.
     #[serde(default)]
     pub rot_camara: [i32; 3],
+    /// La última pose que posó la cámara de la muerte ([`crate::camara::CamaraMuerte::posada`]): también la guarda el
+    /// objeto cámara de una vida a otra.
+    #[serde(default)]
+    pub pose_camara: Option<(i16, i16)>,
     /// La animación de la cámara de la muerte creada con el nivel (`Camera_Create`), hasta que muere.
     pub camara_lista: Option<Box<crate::anim::Animador>>,
     /// Pasos desde que empezó el fundido a negro de la muerte (0, todavía no): al acabar la cámara de
@@ -457,6 +461,7 @@ impl Jugador {
             causa: -1,
             camara: None,
             rot_camara: [0; 3],
+            pose_camara: None,
             camara_lista: None,
             fundido: 0,
             arma_caida: false,
@@ -539,12 +544,19 @@ impl Jugador {
     /// El temblor de este paso, al final de él (`Camera_Update`): el ojo se mueve la amplitud, que pasa
     /// a la mitad y de signo contrario.
     pub fn temblar(&mut self) {
+        self.temblor = self.amplitud();
         if self.sacudida_pasos > 0 {
-            self.temblor = self.sacudida;
             self.sacudida = -(self.sacudida >> 1);
             self.sacudida_pasos -= 1;
+        }
+    }
+
+    /// La amplitud de la sacudida que se aplica en este paso: la que queda, si quedan pasos.
+    pub fn amplitud(&self) -> i16 {
+        if self.sacudida_pasos > 0 {
+            self.sacudida
         } else {
-            self.temblor = 0;
+            0
         }
     }
 
@@ -563,6 +575,7 @@ impl Jugador {
             // Las bajas y los potenciadores siguen (`Player_Reset` los pone en orden aparte).
             partida: std::mem::take(&mut self.partida),
             rot_camara: self.camara.as_ref().map_or(self.rot_camara, |c| c.rot),
+            pose_camara: self.camara.as_ref().map_or(self.pose_camara, |c| c.posada),
             ..Self::new(self.entidad, self.inicio)
         };
         e.pos = self.inicio.pos;
@@ -627,11 +640,12 @@ impl Jugador {
                 // `Player_UpdateDead`: acabada la animación del arma, deja de dibujarse.
                 self.arma_caida = true;
             }
+            let amplitud = self.amplitud();
             let empieza = if let (Some(c), Some(m)) = (&mut self.camara, &esc.camara) {
                 // La cámara actualiza antes que el jugador: en el paso de `Player_Die` ya lo había hecho, en
                 // primera persona.
                 if self.muerte > 1 {
-                    c.paso(esc, m, rand);
+                    c.paso(esc, m, amplitud, rand);
                 }
                 // `Player_UpdateDead`: el cuerpo sigue a la cámara.
                 e.pos = c.pos;

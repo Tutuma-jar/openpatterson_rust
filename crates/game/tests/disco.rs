@@ -1190,12 +1190,15 @@ fn la_camara_de_la_muerte() {
         );
         // La vida nueva no vuelve a crear la cámara (`Camera_Create`, que gasta azar): sigue con su animación, y en la muerte
         // siguiente pone la vista con el giro que le quedó.
-        let (anim, giro) = (c.anim.clone(), c.rot);
+        let (anim, giro, posada) = (c.anim.clone(), c.rot, c.posada);
+        assert!(posada.is_some(), "{causa}");
         let mut m = partida::vida_nueva(&nivel, &esc, &a, &m);
         m.paso(&esc, &[Comando::default()]);
         let j = &m.jugadores[0];
         assert_eq!(j.camara_lista.as_deref(), Some(&anim), "{causa}");
         assert_eq!(j.rot_camara, giro, "{causa}");
+        // Y la pose que posó, de la que saca las metas de su primer paso (`Camera_FromAnim`, con la del último dibujo).
+        assert_eq!(j.pose_camara, posada, "{causa}");
         m.jugadores[0].herir(i32::MAX);
         m.paso(&esc, &[Comando::default()]);
         let c = m.jugadores[0].camara.as_ref().expect("la cámara");

@@ -292,8 +292,9 @@ pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -
         j.dotacion.clone_from(&k.dotacion);
         // El objeto cámara sobrevive a `InitNewLife` (`Camera_Create` va solo con el nivel; la vida nueva hace
         // `Camera_Init`): su animación sigue donde la dejó la cámara de la muerte, sin volver a crearse (ni gastar el
-        // azar de su primer paso), y su giro, el último.
+        // azar de su primer paso), y su giro y su pose, los últimos.
         j.rot_camara = k.camara.as_ref().map_or(k.rot_camara, |c| c.rot);
+        j.pose_camara = k.camara.as_ref().map_or(k.pose_camara, |c| c.posada);
         j.camara_lista = k
             .camara
             .as_ref()

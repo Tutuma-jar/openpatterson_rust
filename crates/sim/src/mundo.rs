@@ -436,13 +436,9 @@ impl Mundo {
             c.paso();
         }
         self.paso_guiones(esc);
+        // La cámara de la muerte ya se sacudió en su paso (`CamaraMuerte::paso`).
         for j in &mut self.jugadores {
             j.temblar();
-            let t = j.temblor;
-            // En el paso de `Player_Die` la sacudida ya fue al ojo en primera persona.
-            if let Some(c) = j.camara.as_mut().filter(|c| c.animada) {
-                c.temblar(t);
-            }
         }
         // LEVEL2P no cuenta las estadísticas del nivel: `ResetLevelStats` las pone a cero y nada las
         // suma (su `Player_CountMelee` no toca `g_LevelMelee`, su `Player_AddKills` lleva solo las bajas
@@ -1431,7 +1427,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x7A95_6FF6_961C_3DD4);
+        assert_eq!(m.huella(), 0xF4B6_F014_8772_4942);
     }
 
     #[test]

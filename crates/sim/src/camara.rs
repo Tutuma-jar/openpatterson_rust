@@ -193,6 +193,11 @@ pub struct CamaraMuerte {
     /// `Player_Die`: girada con la cámara de la muerte anterior (sin girar en la primera) y en el ojo en primera
     /// persona. Después, la de su giro y su sitio.
     pub matriz_previa: Option<(Matriz, [i32; 3])>,
+    /// La última pose que posó al dibujarse (`Obj_PoseSkeleton` en `Camera_PoseModel`): animación y fotograma. Sin
+    /// animación no posa y la pose sigue, también de una muerte a la siguiente (el objeto cámara sobrevive a la vida
+    /// nueva); `None`, nunca se ha posado.
+    #[serde(default)]
+    pub posada: Option<(i16, i16)>,
 }
 
 /// Lo que el programa de la cámara pide al mundo.
@@ -349,6 +354,7 @@ impl CamaraMuerte {
                 rot_yxz(j.rot_camara.map(|r| r >> 16)),
                 [p[0], p[1] + j.ojo + i32::from(j.temblor), p[2]],
             )),
+            posada: j.pose_camara,
         }
     }
 
@@ -358,8 +364,9 @@ impl CamaraMuerte {
     }
 
     /// Un paso (`Camera_Update` y `Obj_Move` de la cámara): su programa, el ojo y la mirada desde su
-    /// articulación de cámara y su movimiento.
-    pub fn paso(&mut self, esc: &Escenario, modelo: &ModeloCamara, rand: &mut Rand) {
+    /// articulación de cámara, la sacudida de amplitud `sacudida` (la que queda al empezar el paso: 0 si ya no
+    /// quedan pasos) y su movimiento.
+    pub fn paso(&mut self, esc: &Escenario, modelo: &ModeloCamara, sacudida: i16, rand: &mut Rand) {
         let m = &modelo.actor.anim;
         let mut env = EntornoCamara {
             s: crate::anim::Sistema {
@@ -378,13 +385,17 @@ impl CamaraMuerte {
         };
         // `Camera_FromAnim`: las metas en su articulación de cámara, con la pose del último dibujo
         // (`Camera_PoseModel`), la de antes de avanzar.
-        if let Some(j) = modelo.junta_en(&self.anim) {
+        if let Some(j) = self.posada.and_then(|(a, f)| modelo.junta(a, f)) {
             [self.meta_ojo, self.meta_mira, self.meta_lado] = metas(modelo, j);
         }
         self.anim.disparadores(m, &mut env, rand);
         self.anim.avanzar(m, &mut env, rand);
         self.anim.estado = 0;
         self.anim.peticion = 0;
+        // `Camera_PoseModel` al dibujarla: posa el fotograma en que queda, si tiene animación.
+        if self.anim.pose.anim >= 0 {
+            self.posada = Some((self.anim.pose.anim, self.anim.pose.fotograma));
+        }
         self.mov = env.mov;
         self.vel = env.vel;
         self.rapidez = env.rapidez;
@@ -401,12 +412,14 @@ impl CamaraMuerte {
         [self.vista_ojo, self.vista_mira, self.vista_lado] =
             vista_animada(&mt, t, self.suelo_y, [self.ojo, self.mira, self.lado]);
         self.animada = true;
+        // La sacudida, al acabar `Camera_Update`: antes de que `Obj_Move` mueva la cámara (y la pose en el suelo).
+        self.temblar(sacudida);
         self.mover(esc, modelo);
     }
 
     /// La sacudida de la cámara en este paso (`Camera_Update` en `CAM_ANIM`): sube o baja la cámara
-    /// (el objeto que cae, para siempre), lo que mira y el punto de al lado; el ojo no.
-    pub fn temblar(&mut self, t: i16) {
+    /// (el objeto que cae, antes de moverse), lo que mira y el punto de al lado; el ojo no.
+    fn temblar(&mut self, t: i16) {
         let t = i32::from(t);
         self.pos.y = Fx(self.pos.y.0.wrapping_add(t << 16));
         self.vista_mira[1] += t;
@@ -494,13 +507,14 @@ impl CamaraMuerte {
             (self.pos.z.0 >> 16) - (self.segura.z.0 >> 16),
         ]
         .map(|x| i32::from(x as i16));
+        // Con el radio y la altura del jugador al morir (`Player_Die` copia `radius` y `height`): agachado, la baja.
         let r = deslizar(
             esc,
             &mut self.pos,
             self.segura,
             dv,
             crate::jugador::RADIO,
-            crate::jugador::ALTURA,
+            self.altura,
         );
         if r.planos > 0 {
             if dv[1] > 0x800 && mv[1] < 0 && self.vel[1] > 0 {
