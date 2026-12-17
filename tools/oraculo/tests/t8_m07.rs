@@ -495,3 +495,46 @@ fn camera_shake() {
         assert!(n > 300 && pasos > 2000, "{n} {pasos}");
     }
 }
+
+/// `Camera_ResetOffsets`: los desplazamientos y las metas que deja ([`sim::camara::desplazamientos_iniciales`]); y
+/// son los que tiene la cámara en el paso de cada `Player_Die`, con los que empieza la cámara de la muerte.
+#[test]
+fn camera_reset_offsets() {
+    let ini = sim::camara::desplazamientos_iniciales();
+    let (mut n, mut muertes) = (0, 0);
+    for g in grabaciones() {
+        for l in llamadas(&g, "Camera_ResetOffsets") {
+            let v = |k: &str| ["x", "y", "z"].map(|c| despues(&l, &format!("cam.{k}.{c}")) as i32);
+            assert_eq!(
+                [v("eyeOff"), v("lookOff"), v("sideOff")],
+                ini,
+                "{g} paso {}",
+                l.paso
+            );
+            assert_eq!(
+                [v("eyeGoal"), v("lookGoal"), v("sideGoal")],
+                ini,
+                "{g} paso {}",
+                l.paso
+            );
+            n += 1;
+        }
+        let cam = lineas(&g, "camara.txt", "camara");
+        for w in cam.windows(2) {
+            if w[1].n("ctl.mode") & CAM_ANIM != 0 && w[0].n("ctl.mode") & CAM_ANIM == 0 {
+                let c = &w[1];
+                assert_eq!(
+                    [c.v3("ctl.eyeOff"), c.v3("ctl.lookOff"), c.v3("ctl.sideOff")],
+                    ini,
+                    "{g} paso {}",
+                    c.paso
+                );
+                muertes += 1;
+            }
+        }
+    }
+    eprintln!("camera_reset_offsets: {n} llamadas, {muertes} muertes");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(n > 70 && muertes > 10, "{n} {muertes}");
+    }
+}

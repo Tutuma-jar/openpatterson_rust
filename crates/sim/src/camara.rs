@@ -99,6 +99,18 @@ pub fn metas(modelo: &ModeloCamara, j: &crate::escenario::Junta) -> [[i32; 3]; 3
     ]
 }
 
+/// `Camera_ResetOffsets`: los desplazamientos (16.16) del ojo, a la altura de partida (−0xF0), de la mirada, 200
+/// por delante a −0xEE, y del punto de al lado, 200 a la derecha a la altura del ojo.
+pub fn desplazamientos_iniciales() -> [[i32; 3]; 3] {
+    const OJO: i32 = -0xF0;
+    const MIRA: i32 = -0xEE;
+    [
+        [0, OJO << 16, 0],
+        [0, MIRA << 16, 0xC8 << 16],
+        [0xC8 << 16, OJO << 16, 0],
+    ]
+}
+
 /// `Camera_StepOffsets`: el desplazamiento `off` (16.16) se acerca a su meta un octavo de lo que le falta
 /// (`>> offShift`, 3 en la cámara de la muerte).
 pub fn acercar(off: &mut [i32; 3], meta: [i32; 3]) {
@@ -290,11 +302,9 @@ impl CamaraMuerte {
             *v = n;
         }
         let p = [pos.x.0 >> 16, pos.y.0 >> 16, pos.z.0 >> 16];
-        // `Camera_ResetOffsets`, con el ojo a la altura del jugador; el punto de al lado, 200 a la
-        // derecha a la altura de partida del ojo.
-        let ojo = [0, j.ojo << 16, 0];
-        let mira = [0, ((ojo[1] >> 16) + 2) << 16, 0xC8 << 16];
-        let lado = [0xC8 << 16, -0xF0 << 16, 0];
+        // Los desplazamientos que le dejó `Camera_ResetOffsets` (al crearla y en cada vida nueva): `Player_Die` no
+        // los toca, y en primera persona no cambian.
+        let [ojo, mira, lado] = desplazamientos_iniciales();
         let centro = crate::objetos::limites(j, e);
         Self {
             anim,

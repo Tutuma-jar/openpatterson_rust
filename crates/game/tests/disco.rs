@@ -1928,3 +1928,46 @@ fn arreglos_de_la_shell_m12() {
         tono: 0x10000
     }));
 }
+
+/// La cámara de la muerte de un jugador agachado empieza con los desplazamientos de `Camera_ResetOffsets` (el ojo a
+/// −0xF0), no con la altura de su ojo: `Player_Die` no los toca.
+#[test]
+fn la_camara_de_la_muerte_agachado() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 3,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        municion_llena: false,
+        partida: Default::default(),
+    };
+    let mut m = partida::crear(&nivel, &a);
+    m.paso(&esc, &[Comando::default()]);
+    m.paso(
+        &esc,
+        &[Comando {
+            acciones: accion::AGACHARSE,
+            ..Default::default()
+        }],
+    );
+    for _ in 0..30 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    assert!(m.jugadores[0].agachado);
+    assert_ne!(m.jugadores[0].ojo, -0xF0);
+    m.jugadores[0].herir(i32::MAX);
+    m.paso(&esc, &[Comando::default()]);
+    let c = m.jugadores[0].camara.as_ref().expect("la cámara");
+    assert_eq!(
+        [c.ojo, c.mira, c.lado],
+        sim::camara::desplazamientos_iniciales()
+    );
+}
