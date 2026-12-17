@@ -84,15 +84,17 @@ pub const MARCAS: usize = 100;
 const CERCA_MARCA: i32 = 16;
 
 /// `HitIndicator_Show`: la flecha del indicador de golpes (0 delante, 1 detrás, 2 izquierda, 3 derecha) que enciende
-/// un golpe del que venía de `pos` desde `previo` a quien mira con los ángulos `rot` (enteros): su movimiento al revés,
-/// restado en 16.16 y luego en enteros, en 16 bits (`SVECTOR`), girado al revés que la vista (`RotMatrixYXZ` de los
-/// ángulos cambiados de signo) y leído de los MAC (`stlvnl`); manda el eje mayor. Ninguna si el eje mayor es 0.
+/// un golpe del que venía de `pos` desde `previo` a quien mira con los ángulos `rot` (enteros): su movimiento al revés
+/// en enteros y 16 bits (`SVECTOR`), girado al revés que la vista (`RotMatrixYXZ` de los ángulos cambiados de signo) y
+/// leído de los MAC (`stlvnl`); manda el eje mayor. Ninguna si el eje mayor es 0. El original resta en 16.16 y luego
+/// pasa a enteros (`(prevPos − pos) >> 16`); aquí se pasa antes, lo que puede cambiar en uno cada eje: ninguna
+/// llamada del nativo los distingue.
 pub fn flecha_golpe(rot: [i32; 3], previo: Vec3Fx, pos: Vec3Fx) -> Option<usize> {
     let m = rot_yxz(rot.map(|a| i32::from(a.wrapping_neg() as i16)));
     let (p, q) = ([previo.x, previo.y, previo.z], [pos.x, pos.y, pos.z]);
     let d = girar(
         &m,
-        std::array::from_fn(|k| (p[k].0.wrapping_sub(q[k].0) >> 16) as i16),
+        std::array::from_fn(|k| ((p[k].0 >> 16) as i16).wrapping_sub((q[k].0 >> 16) as i16)),
     );
     let (x, z) = (d[0], d[2]);
     if z.abs() < x.abs() {
