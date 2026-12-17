@@ -217,7 +217,7 @@ fn explosion_dano_y_temblor() {
         }
     }
     if std::env::var_os("ORACULO_VECTORES").is_some() {
-        assert_eq!((vistas, temblores), (13, 9));
+        assert_eq!((vistas, temblores), (14, 9));
     }
 }
 
@@ -529,7 +529,7 @@ fn explosion_crear() {
         }
     }
     if std::env::var_os("ORACULO_VECTORES").is_some() {
-        assert_eq!(vistas, 13);
+        assert_eq!(vistas, 14);
     }
 }
 
@@ -603,7 +603,7 @@ fn explosion_actualizar_imagenes() {
         }
     }
     if std::env::var_os("ORACULO_VECTORES").is_some() {
-        assert_eq!(vistas, 1479);
+        assert_eq!(vistas, 1594);
     }
 }
 
@@ -748,7 +748,7 @@ fn inl_dist_abs() {
         }
     }
     if std::env::var_os("ORACULO_VECTORES").is_some() {
-        assert_eq!(vistas, 13);
+        assert_eq!(vistas, 14);
     }
 }
 
@@ -1091,7 +1091,7 @@ fn debris_crear() {
     }
     eprintln!("debris_crear: {vistas} llamadas, {rechazadas} sin crear, {palabras} palabras");
     if std::env::var_os("ORACULO_VECTORES").is_some() {
-        assert_eq!((vistas, rechazadas), (417, 34));
+        assert_eq!((vistas, rechazadas), (418, 34));
     }
 }
 
@@ -1216,5 +1216,171 @@ fn debris_empiezan_el_paso_siguiente() {
     eprintln!("debris_empiezan_el_paso_siguiente: {vistos} grupos");
     if std::env::var_os("ORACULO_VECTORES").is_some() {
         assert!(vistos > 500, "{vistos}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Smoke_Init, Smoke_SetPos y Smoke_Update: la estela del cohete (sim, `proyectil::Humo`). Solo los corre el cohete:
+// la grabación cohete_7_1 (fuera del repo, `oraculo_moh\t7\cohete_7_1.opgrab`) dispara los dos del bazuca de 7_1.
+
+use sim::proyectil::{BOCANADAS, Bocanada, Humo};
+
+/// El emisor del port con los campos de un `SmokeEmitter` del nativo (`smoke.*` de `c`).
+fn humo_nativo(c: &oraculo::vectores::Campos) -> (Humo, [i32; 3]) {
+    use sim::fijo::{Fx, Vec3Fx};
+    let n = |k: &str| c.get(k).unwrap_or_else(|e| panic!("{k}: {e}")) as i32;
+    let mut h = Humo::nuevo(Vec3Fx::CERO);
+    h.vel = [n("vel.x"), n("vel.y"), n("vel.z")];
+    h.quedan = n("remaining");
+    h.espera = n("emitTimer") as i16;
+    for (i, b) in h.bocanadas.iter_mut().enumerate() {
+        let p = |k: &str| n(&format!("puffs[{i}].{k}"));
+        *b = Bocanada {
+            pos: Vec3Fx::new(Fx(p("pos.x")), Fx(p("pos.y")), Fx(p("pos.z"))),
+            vel: [p("vel.x"), p("vel.y"), p("vel.z")],
+            vida: p("life") as i16,
+            viva: p("flags") & 1 != 0,
+        };
+    }
+    (h, [n("pos.x"), n("pos.y"), n("pos.z")])
+}
+
+/// Lo que se compara de un emisor: lo de las bocanadas libres (que el original deja como estaba) no cuenta.
+fn humo_comparable(h: &Humo) -> (Vec<(usize, Bocanada)>, [i32; 3], i32, i16) {
+    (
+        h.bocanadas
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, b)| b.viva)
+            .collect(),
+        h.vel,
+        h.quedan,
+        h.espera,
+    )
+}
+
+/// `Smoke_Init` (`Rocket_Create`): `Humo::nuevo` con la velocidad del cohete da la velocidad de salida del nativo
+/// (`vel.y` 0x19 más arriba, en 16 bits), las 100 bocanadas por soltar, la espera a 0 y ninguna viva. Los demás
+/// argumentos del nativo son los que el port lleva fijos en `Humo::paso` (la prueba de `Smoke_Update` los usa).
+#[test]
+fn smoke_init() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let mut vistas = 0;
+    for g in grabaciones() {
+        for l in llamadas(&g, "Smoke_Init") {
+            let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
+            // La velocidad del cohete que da esos argumentos (`vel >> 16`).
+            let vel = Vec3Fx::new(
+                Fx(n("velX") << 16),
+                Fx((n("velY") + 0x19) << 16),
+                Fx(n("velZ") << 16),
+            );
+            let h = Humo::nuevo(vel);
+            assert_eq!(
+                h.vel,
+                [n("velX"), n("velY"), n("velZ")],
+                "{g} paso {}",
+                l.paso
+            );
+            assert_eq!(h.quedan, n("remaining"), "{g} paso {}", l.paso);
+            assert_eq!(h.espera, 0);
+            assert!(h.bocanadas.iter().all(|b| !b.viva));
+            assert_eq!(h.bocanadas.len(), BOCANADAS);
+            // Los fijos del port: 2 (`SMOKE_PER_PUFF`), cada 1 paso, 3 más 3 al azar, dispersión 5, azar de la
+            // velocidad (0xC, 0x14, 0xC), rapidez 5 más 0x19, vida 6 más 8, subida −0x2000, freno 0x50000, tope 0x230000.
+            let fijos = [
+                ("flags", 2),
+                ("emitDelay", 1),
+                ("emitDelayRand", 0),
+                ("burstCount", 3),
+                ("burstCountRand", 3),
+                ("velRandX", 0xC),
+                ("velRandY", 0x14),
+                ("velRandZ", 0xC),
+                ("spreadX", 5),
+                ("spreadY", 5),
+                ("spreadZ", 5),
+                ("speed", 5 << 16),
+                ("speedRand", 0x19 << 16),
+                ("life", 6),
+                ("lifeRand", 8),
+                ("accelX", 0),
+                ("accelY", -0x2000),
+                ("accelZ", 0),
+                ("drag", 0x5_0000),
+                ("maxSpeed", 0x23_0000),
+                ("puffExtraRand", 0),
+            ];
+            for (a, v) in fijos {
+                assert_eq!(n(a), v, "{g} paso {}: {a}", l.paso);
+            }
+            vistas += 1;
+        }
+    }
+    eprintln!("smoke_init: {vistas} llamadas");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert_eq!(vistas, 2);
+    }
+}
+
+/// `Smoke_SetPos` y `Smoke_Update` (`Projectile_Update`): con el emisor del nativo antes de `Smoke_Update` (las
+/// bocanadas, la velocidad de salida, las que quedan y la espera) y su semilla, `Humo::paso` desde la posición que
+/// le ha dado `Smoke_SetPos` en el mismo paso deja las mismas bocanadas vivas (posición, velocidad, vida), las que
+/// quedan, la espera, la semilla y lo que devuelve.
+#[test]
+fn smoke_update() {
+    let (mut vistas, mut con_azar) = (0, 0);
+    for g in grabaciones() {
+        let pos_de: std::collections::HashMap<(u32, String), [i32; 3]> =
+            llamadas(&g, "Smoke_SetPos")
+                .iter()
+                .map(|l| {
+                    let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
+                    let Some(Valor::Puntero(s)) = l.arg("smoke").map(|a| a.valor.clone()) else {
+                        panic!("Smoke_SetPos sin emisor")
+                    };
+                    ((l.paso, s), [n("posX"), n("posY"), n("posZ")])
+                })
+                .collect();
+        for l in llamadas(&g, "Smoke_Update") {
+            let Some(Valor::Puntero(s)) = l.arg("smoke").map(|a| a.valor.clone()) else {
+                panic!("Smoke_Update sin emisor")
+            };
+            let (mut h, pos) = humo_nativo(&l.campos_antes("smoke"));
+            // La posición es la que acaba de poner `Smoke_SetPos`.
+            assert_eq!(
+                Some(&pos),
+                pos_de.get(&(l.paso, s)),
+                "{g} paso {}: Smoke_SetPos",
+                l.paso
+            );
+            let (s0, s1) = semilla(&l).unwrap_or((0x1234_5678, 0x1234_5678));
+            let mut r = sim::rand::Rand::new(s0);
+            let p = sim::fijo::Vec3Fx::new(
+                sim::fijo::Fx(pos[0]),
+                sim::fijo::Fx(pos[1]),
+                sim::fijo::Fx(pos[2]),
+            );
+            let sigue = h.paso(p, &mut r);
+            let que = format!("{g} paso {}", l.paso);
+            assert_eq!(r.estado(), s1, "{que}: semilla");
+            assert_eq!(
+                i64::from(sigue),
+                l.vuelve.as_ref().and_then(|v| v.numero()).unwrap(),
+                "{que}: vuelve"
+            );
+            let (nat, _) = humo_nativo(&l.campos_despues("smoke"));
+            assert_eq!(humo_comparable(&h), humo_comparable(&nat), "{que}");
+            if s0 != s1 {
+                con_azar += 1;
+            }
+            vistas += 1;
+        }
+    }
+    eprintln!("smoke_update: {vistas} llamadas, {con_azar} sueltan bocanadas");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert_eq!(vistas, 45);
+        assert!(con_azar > 10, "{con_azar}");
     }
 }

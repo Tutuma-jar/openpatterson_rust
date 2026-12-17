@@ -266,9 +266,11 @@ pub const BOCANADAS: usize = 20;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Humo {
     /// La velocidad de salida (la del cohete al crearlo, un poco hacia arriba), en unidades.
-    vel: [i32; 3],
-    quedan: i32,
-    espera: i16,
+    pub vel: [i32; 3],
+    /// Las bocanadas que le quedan por soltar (`remaining`).
+    pub quedan: i32,
+    /// Pasos que faltan para la tanda siguiente (`emitTimer`).
+    pub espera: i16,
     pub bocanadas: [Bocanada; BOCANADAS],
 }
 
@@ -276,7 +278,7 @@ impl Humo {
     /// `Smoke_Init(…, 2, 100, 1, 0, 3, 3, vel, 0xC, 0x14, 0xC, 5, 5, 5, 5, 0x19, 6, 8, 0, −0x2000, 0,
     /// 0x50000, 0x230000, …)`: una por bocanada (`SMOKE_PER_PUFF`), sin aceleración en planta ni freno
     /// a lo largo de la velocidad.
-    fn nuevo(vel: Vec3Fx) -> Self {
+    pub fn nuevo(vel: Vec3Fx) -> Self {
         let u = |c: Fx| i32::from((c.0 >> 16) as i16);
         Self {
             vel: [
@@ -292,7 +294,7 @@ impl Humo {
 
     /// `Smoke_SetPos` y `Smoke_Update`: mueve las bocanadas y suelta las nuevas desde `pos`. Devuelve si
     /// queda alguna o le quedan por soltar.
-    fn paso(&mut self, pos: Vec3Fx, rand: &mut crate::rand::Rand) -> bool {
+    pub fn paso(&mut self, pos: Vec3Fx, rand: &mut crate::rand::Rand) -> bool {
         const SUBIDA: i32 = -0x2000;
         const FRENO: i32 = 0x5_0000;
         const TOPE: i32 = 0x23_0000;
@@ -346,7 +348,8 @@ impl Humo {
                 self.vel[1] + rand.hasta(0x14),
                 self.vel[2] + rand.hasta(0xC),
             ];
-            let n = unitario(v).map(i32::from);
+            // `VectorNormalS`: la de la tabla de `1/√` de libgte (4095 en un eje), no la división exacta.
+            let n = crate::trig::vector_normal(v).0;
             let rapidez = ((5 + rand.hasta(0x19)) << 16) >> 12;
             let vida = 6 + rand.hasta(8);
             self.bocanadas[k] = Bocanada {
