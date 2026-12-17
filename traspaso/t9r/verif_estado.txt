@@ -1,0 +1,7 @@
+fmt 0
+clippy 0
+clippy_wasm 0
+test 0
+test_t1_m13_vectores_t1 0
+test_t2_m02_vectores_t2 0
+test_t3_m01_vectores_t3 0
