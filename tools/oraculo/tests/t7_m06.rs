@@ -2197,16 +2197,24 @@ fn delayed_sound_create() {
 
 /// `DelayedSound_Update`: cada paso descuenta uno; al llegar a 0, con la semilla del nativo, `paso_sonidos` lo quita y
 /// pide el sonido del `Sound_Play` que hace el nativo (muestra, volumen, tono y su variación) y deja la semilla igual.
+/// El tono que se le da es el que le dio al objeto su `DelayedSound_Create` en el nativo.
 #[test]
 fn delayed_sound_update() {
     use sim::fijo::{Fx, Vec3Fx};
     let esc = escenario_con_sonidos();
-    let (mut cuentan, mut suenan) = (0, 0);
+    let (mut cuentan, mut suenan, mut sin_tono) = (0, 0, 0);
     for g in grabaciones() {
         let suena = llamadas(&g, "Sound_Play");
         if suena.is_empty() {
             continue;
         }
+        let creados: Vec<(u32, Valor, i32)> = llamadas(&g, "DelayedSound_Create")
+            .iter()
+            .filter_map(|c| {
+                let t = c.arg("pitch")?.valor.numero()? as i32;
+                Some((c.paso, c.vuelve.clone()?, t))
+            })
+            .collect();
         for l in llamadas(&g, "DelayedSound_Update") {
             let Some(Valor::Puntero(o)) = l.arg("obj").map(|a| a.valor.clone()) else {
                 continue;
@@ -2249,11 +2257,20 @@ fn delayed_sound_update() {
                 continue;
             }
             assert!(m.casquillos.is_empty(), "{g} paso {}", l.paso);
-            let _ = tono;
             let sp = sp.unwrap();
             let n = |a: &str| sp.arg(a).unwrap().valor.numero().unwrap() as i32;
+            // El tono del casquillo, el que le dio el `DelayedSound_Create` del nativo que creó ese objeto (no el del
+            // `Sound_Play`, que es lo que se compara).
+            let Some(&(_, _, tono)) = creados
+                .iter()
+                .rev()
+                .find(|(p, v, _)| *p <= l.paso && *v == Valor::Puntero(o.clone()))
+            else {
+                sin_tono += 1;
+                continue;
+            };
             let mut m = sim::Mundo::new(s0);
-            m.casquillos = vec![(1, pos, n("pitch"))];
+            m.casquillos = vec![(1, pos, tono)];
             m.paso_sonidos(&esc);
             let [s] = m.sonidos.as_slice() else {
                 panic!("{g} paso {}: {:?}", l.paso, m.sonidos)
@@ -2282,7 +2299,9 @@ fn delayed_sound_update() {
             suenan += 1;
         }
     }
-    eprintln!("delayed_sound_update: {cuentan} descuentan, {suenan} suenan");
+    eprintln!(
+        "delayed_sound_update: {cuentan} descuentan, {suenan} suenan, {sin_tono} sin su DelayedSound_Create"
+    );
     if std::env::var_os("ORACULO_VECTORES").is_some() {
         assert!(suenan > 100, "{suenan}");
     }
