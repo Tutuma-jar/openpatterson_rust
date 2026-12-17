@@ -872,7 +872,7 @@ fn sound_dist_volume() {
 // ---------------------------------------------------------------------------------------------------------
 // Debris_Create, Debris_UpdateParts y Debris_Update: los restos (app, `estallidos.rs`).
 
-use app::estallidos::{GrupoRestos, RESTOS_2P, Trozo, avanzar_restos};
+use app::estallidos::{GrupoRestos, Trozo, avanzar_restos};
 
 /// Un paso atrás del `rand()` del original (la LCG de la PS1): la semilla de antes de sacar un número.
 fn semilla_anterior(s: u32) -> u32 {
@@ -956,7 +956,7 @@ type Creados = Vec<(u32, u32, GrupoRestos)>;
 type Objetos = Vec<(u32, String, u32, sim::proyectil::Restos, [i32; 3])>;
 
 fn restos_creados(g: &str) -> (Creados, Objetos, usize, usize, usize) {
-    let (mut vistas, mut rechazadas, mut palabras) = (0, 0, 0);
+    let (mut vistas, mut rechazadas, mut palabras, mut ambiguas) = (0, 0, 0, 0);
     let mut creados = Creados::new();
     let mut objetos = Objetos::new();
     {
@@ -976,7 +976,18 @@ fn restos_creados(g: &str) -> (Creados, Objetos, usize, usize, usize) {
                 }
             })
             .collect();
-        for l in llamadas(g, "Debris_Create") {
+        // Los cambios de `g_NumDebris` (los restos vivos) en las creaciones y los borrados: paso → valores después.
+        let creaciones = llamadas(g, "Debris_Create");
+        let mut cuenta: std::collections::BTreeMap<u32, Vec<usize>> = Default::default();
+        for l in llamadas(g, "Debris_Update").iter().chain(&creaciones) {
+            if let Some(m) = mem(l, "g_NumDebris (ram:8009A064)") {
+                cuenta
+                    .entry(l.paso)
+                    .or_default()
+                    .push(palabra(&m.despues) as usize);
+            }
+        }
+        for l in creaciones {
             let (clase, antes) = clase_restos(&l);
             let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
             // Sin crear, `Debris_Create` no saca números: la semilla de después de los de quien llama es cualquiera.
@@ -986,8 +997,20 @@ fn restos_creados(g: &str) -> (Creados, Objetos, usize, usize, usize) {
                 s = semilla_anterior(s);
             }
             let creada = l.vuelve.as_ref().and_then(|v| v.numero()) != Some(0);
-            let vivos = mem(&l, "g_NumDebris (ram:8009A064)")
-                .map_or(RESTOS_2P, |m| palabra(&m.antes) as usize);
+            // Sin crear, la cuenta no cambia: la del último cambio de un paso anterior, si en su paso no cambia.
+            let vivos = match mem(&l, "g_NumDebris (ram:8009A064)") {
+                Some(m) => palabra(&m.antes) as usize,
+                None if !dos => 0,
+                None if cuenta.contains_key(&l.paso) => {
+                    ambiguas += 1;
+                    continue;
+                }
+                None => cuenta
+                    .range(..l.paso)
+                    .next_back()
+                    .and_then(|(_, v)| v.last().copied())
+                    .unwrap_or(0),
+            };
             let mut e = Estallidos::new();
             if dos {
                 let pos = sim::fijo::Vec3Fx::de_unidades([0, 0, 0]);
@@ -1080,6 +1103,11 @@ fn restos_creados(g: &str) -> (Creados, Objetos, usize, usize, usize) {
             }
             vistas += 1;
         }
+    }
+    if ambiguas > 0 {
+        eprintln!(
+            "{g}: {ambiguas} sin crear en un paso en que cambia la cuenta de restos: no se comparan"
+        );
     }
     (creados, objetos, vistas, rechazadas, palabras)
 }
