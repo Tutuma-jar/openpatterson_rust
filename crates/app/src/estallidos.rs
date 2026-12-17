@@ -131,6 +131,19 @@ fn largo_estelas(dispersion: i32) -> i32 {
     }
 }
 
+/// `gpf12` de la GTE con `IR0 = s`: cada componente por `s` / 4096, en los IR de 16 bits (saturados).
+fn gpf12(s: i32, v: [i32; 3]) -> [i32; 3] {
+    let s = i64::from(s as i16);
+    v.map(|c| ((s * i64::from(c as i16)) >> 12).clamp(-0x8000, 0x7FFF) as i32)
+}
+
+/// La dirección de las estelas de `Burst_Spawn`: la normal de la explosión (16 bits) a 4096 con
+/// `VectorNormalSS` (la tabla de `1/√` de libgte) y llevada a `largo` / 4096 con `gpf12`.
+pub fn direccion_rafaga(normal: [i32; 3], largo: i32) -> [i32; 3] {
+    let n = sim::trig::vector_normal(normal.map(|c| i32::from(c as i16))).0;
+    gpf12(largo, n)
+}
+
 /// Las dos imágenes de las estelas de `Burst_Create`: 31×31 en (0x3F0, 0x20) y (0x3F0, 0x40), CLUT en
 /// (0x3F0, 0xFC) y (0x3F0, 0xFD). Suman.
 pub const TEXTURA_ESTELA: [Textura; 2] = [
@@ -577,40 +590,58 @@ impl Estallidos {
 
     /// `Burst_Spawn` y `Burst_Create` con 5 de cada imagen: cada estela sale de ±8 del centro y va a lo
     /// largo de la normal de la explosión (`inl_SetHitNormal`, de 0x28: la de su giro o la del choque)
-    /// llevada a `largo` (`VectorNormalSS` y por `largo` / 4096), girada al azar en los tres ejes y
-    /// multiplicada por 0x80 a 0x47C / 4096.
+    /// llevada a `largo` ([`direccion_rafaga`]), girada al azar en los tres ejes y multiplicada por 0x80 a
+    /// 0x47C / 4096 ([`Estallidos::estelas_rafaga`]).
     fn crear_rafaga(&mut self, pos: [i32; 3], normal: [i32; 3], largo: i32) -> Rafaga {
-        let centro = Vec3::from(pos.map(|c| (c >> 16) as f32));
-        let n = Vec3::from(normal.map(|c| c as f32)).normalize_or(Vec3::Z) * largo as f32;
-        let mut a = Vec::with_capacity(5);
-        let mut b = Vec::with_capacity(5);
-        for _ in 0..5 {
-            for (k, v) in [(0, &mut a), (1, &mut b)] {
+        let dir = direccion_rafaga(normal, largo);
+        let unidades = |p: [i32; 3]| Vec3::from(p.map(|c| c as f32 / 65536.0));
+        let estelas = self
+            .estelas_rafaga(pos, dir, 5)
+            .into_iter()
+            .map(|(tanda, desde, hasta)| Estela {
+                desde: unidades(desde),
+                hasta: unidades(hasta),
+                textura: TEXTURA_ESTELA[tanda],
+            })
+            .collect();
+        Rafaga { estelas, vida: 3 }
+    }
+
+    /// Las `2 · n` estelas de `Burst_Create` en `pos` (16.16) con la dirección `dir` (la de
+    /// [`direccion_rafaga`]), en su orden: las `n` de la tanda 0 y luego las de la 1, sacadas a la vez
+    /// (`INIT_BURST_SPRITE(i, 1)` e `INIT_BURST_SPRITE(j, 2)`). Cada una sale de `pos` ± 8 y llega a
+    /// `dir` girada con `RotMatrix` (de 0 a 0xF80 en cada eje, de un `rand`) por `ApplyMatrixSV` y llevada
+    /// a `s` / 4096 con `gpf12` (`s` de 0x80 a 0x47C): (tanda, desde, hasta) en 16.16.
+    pub fn estelas_rafaga(
+        &mut self,
+        pos: [i32; 3],
+        dir: [i32; 3],
+        n: usize,
+    ) -> Vec<(usize, [i32; 3], [i32; 3])> {
+        let dir = dir.map(|c| c as i16);
+        let mut tandas = [Vec::with_capacity(n), Vec::with_capacity(n)];
+        for _ in 0..n {
+            for t in &mut tandas {
                 let r = self.rand();
-                let desde = centro
-                    + Vec3::new(
-                        ((r & 0xF) - 8) as f32,
-                        (((r >> 4) & 0xF) - 8) as f32,
-                        (((r >> 8) & 0xF) - 8) as f32,
-                    );
+                let desde = [
+                    pos[0].wrapping_add(((r & 0xF) - 8) << 16),
+                    pos[1].wrapping_add((((r >> 4) & 0xF) - 8) << 16),
+                    pos[2].wrapping_add((((r >> 8) & 0xF) - 8) << 16),
+                ];
                 let s = ((self.rand() & 0xFF) + 0x20) << 2;
                 let r = self.rand();
-                let giro = [(r & 0x1F) << 7, (r << 2) & 0xF80, (r >> 3) & 0xF80]
-                    .map(|g| g as f32 * std::f32::consts::TAU / 4096.0);
-                let m = Mat3::from_euler(EulerRot::XYZ, giro[0], giro[1], giro[2]);
-                let d = m * n * (s as f32 / 4096.0);
-                v.push(Estela {
-                    desde,
-                    hasta: desde + d,
-                    textura: TEXTURA_ESTELA[k],
-                });
+                let giro = [(r & 0x1F) << 7, (r << 2) & 0xF80, (r >> 3) & 0xF80];
+                let a = sim::gte::aplicar_giro(&sim::gte::rot_xyz(giro), dir);
+                let a = gpf12(s, a);
+                let hasta = std::array::from_fn(|k| desde[k].wrapping_add(a[k] << 16));
+                t.push((desde, hasta));
             }
         }
-        a.extend(b);
-        Rafaga {
-            estelas: a,
-            vida: 3,
-        }
+        let [a, b] = tandas;
+        a.into_iter()
+            .map(|(d, h)| (0, d, h))
+            .chain(b.into_iter().map(|(d, h)| (1, d, h)))
+            .collect()
     }
 
     /// El gris del destello de pantalla, que suma (`ScreenFlash_Create(1, 1, 2, 2, 0xC0…, 0x80…)`):

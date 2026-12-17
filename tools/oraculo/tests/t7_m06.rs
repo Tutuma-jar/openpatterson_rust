@@ -1384,3 +1384,104 @@ fn smoke_update() {
         assert!(con_azar > 10, "{con_azar}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Burst_Spawn y Burst_Create: las estelas de la explosión (app, `estallidos.rs`).
+
+/// Los `n` `s16` de los bytes volcados de un puntero.
+fn s16s<const N: usize>(b: &[u8]) -> [i32; N] {
+    std::array::from_fn(|k| i32::from(i16::from_le_bytes([b[2 * k], b[2 * k + 1]])))
+}
+
+/// `Burst_Spawn` (`Explosion_Update`): con la normal y la escala del nativo, `direccion_rafaga` da la dirección que
+/// el nativo pasa a su `Burst_Create` (en el mismo paso, en el mismo orden), con la posición y los colores (gris 0x40
+/// en la base y 0x20 en la punta), 5 por tanda, 3 pasos de vida y grosor `>> 2`.
+#[test]
+fn burst_spawn() {
+    let mut vistas = 0;
+    for g in grabaciones() {
+        let creadas = llamadas(&g, "Burst_Create");
+        let lanzadas = llamadas(&g, "Burst_Spawn");
+        assert_eq!(creadas.len(), lanzadas.len(), "{g}");
+        for (l, c) in lanzadas.iter().zip(&creadas) {
+            assert_eq!(l.paso, c.paso, "{g}");
+            let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
+            let nc = |a: &str| c.arg(a).unwrap().valor.numero().unwrap() as i32;
+            let normal = s16s::<3>(&l.bytes["normal"]);
+            let dir = s16s::<3>(&c.bytes["dir"]);
+            let que = format!("{g} paso {}", l.paso);
+            assert_eq!(
+                app::estallidos::direccion_rafaga(normal, n("scale")),
+                dir,
+                "{que}: normal {normal:?}"
+            );
+            let pos: [i32; 3] = std::array::from_fn(|k| {
+                i32::from_le_bytes(l.bytes["pos"][4 * k..4 * k + 4].try_into().unwrap())
+            });
+            assert_eq!(pos, [nc("x"), nc("y"), nc("z")], "{que}: posición");
+            let col = |b: &[u8]| [b[0], b[1], b[2]].map(i32::from);
+            assert_eq!(col(&l.bytes["color1"]), [0x40; 3], "{que}");
+            assert_eq!(col(&l.bytes["color2"]), [0x20; 3], "{que}");
+            assert_eq!((n("count"), n("life"), n("widthShift")), (5, 3, 2), "{que}");
+            vistas += 1;
+        }
+    }
+    eprintln!("burst_spawn: {vistas} llamadas");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert_eq!(vistas, 14);
+    }
+}
+
+/// `Burst_Create`: con la posición, la dirección y la semilla del nativo, `Estallidos::estelas_rafaga` (la de
+/// `crear_rafaga`) da las diez estelas del nativo (tanda, `from` y `to` de cada `Spark`) y su semilla.
+#[test]
+fn burst_create() {
+    let (mut vistas, mut palabras) = (0, 0);
+    for g in grabaciones() {
+        for l in llamadas(&g, "Burst_Create") {
+            let n = |a: &str| l.arg(a).unwrap().valor.numero().unwrap() as i32;
+            let que = format!("{g} paso {}", l.paso);
+            let dir = s16s::<3>(&l.bytes["dir"]);
+            let (s0, s1) = semilla(&l).expect("Burst_Create sin rand");
+            let mut e = Estallidos::new();
+            e.sembrar(s0);
+            let estelas = e.estelas_rafaga([n("x"), n("y"), n("z")], dir, n("n") as usize);
+            assert_eq!(e.semilla(), s1, "{que}: semilla");
+            assert_eq!(estelas.len(), 2 * n("n") as usize);
+            let Some(Valor::Puntero(ctl)) = l.antes.get("vuelve.ctl") else {
+                panic!("{que}: sin bloque")
+            };
+            let base = ram(ctl).unwrap() + 0x30;
+            let memoria: std::collections::HashMap<u32, u32> = l
+                .mem
+                .iter()
+                .filter(|m| m.nombre.starts_with("ram:"))
+                .filter_map(|m| Some((ram(&m.nombre)?, palabra(&m.despues))))
+                .collect();
+            for (i, (tanda, desde, hasta)) in estelas.iter().enumerate() {
+                let b = base + 0x24 * i as u32;
+                let esperadas = [
+                    (*tanda + 1) as i32,
+                    desde[0],
+                    desde[1],
+                    desde[2],
+                    hasta[0],
+                    hasta[1],
+                    hasta[2],
+                ];
+                for (k, v) in esperadas.into_iter().enumerate() {
+                    if let Some(&x) = memoria.get(&(b + 4 * k as u32)) {
+                        assert_eq!(v, x as i32, "{que}: estela {i}, palabra {k}");
+                        palabras += 1;
+                    }
+                }
+            }
+            vistas += 1;
+        }
+    }
+    eprintln!("burst_create: {vistas} llamadas, {palabras} palabras");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert_eq!(vistas, 14);
+        assert!(palabras > 14 * 40, "{palabras}");
+    }
+}
