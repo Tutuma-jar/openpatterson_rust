@@ -1710,6 +1710,148 @@ fn chispas_de_los_impactos() {
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// ScreenFade_Create y ScreenFade_Update: los fundidos de pantalla (app, `fundido.rs`; sim, `jugador.rs`).
+
+/// Un fundido del nativo, de la traza (`fundidos.txt`): los pasos en que está al final del paso, con si se dibuja y
+/// el rojo de su primitiva, y el paso en que se borra.
+struct FundidoNativo {
+    pasos: Vec<(u32, bool, u8)>,
+    borrado: Option<u32>,
+}
+
+fn fundidos_nativos(g: &str) -> Vec<(String, FundidoNativo)> {
+    let Ok(t) = std::fs::read_to_string(carpeta(g).unwrap().join("fundidos.txt")) else {
+        return Vec::new();
+    };
+    let mut v: Vec<(String, FundidoNativo)> = Vec::new();
+    for l in t.lines().filter(|l| !l.is_empty()) {
+        let c: Vec<&str> = l.split_whitespace().collect();
+        let paso: u32 = c[0].parse().unwrap();
+        // El último fundido con ese objeto que sigue vivo (los sitios se reutilizan).
+        let i = match v
+            .iter()
+            .rposition(|(h, f)| h == c[1] && f.borrado.is_none())
+        {
+            Some(i) => i,
+            None => {
+                v.push((
+                    c[1].to_string(),
+                    FundidoNativo {
+                        pasos: Vec::new(),
+                        borrado: None,
+                    },
+                ));
+                v.len() - 1
+            }
+        };
+        if c[2] == "borrado" {
+            v[i].1.borrado = Some(paso);
+        } else {
+            v[i].1
+                .pasos
+                .push((paso, c[2] == "1", c[3].parse().unwrap()));
+        }
+    }
+    v
+}
+
+/// `ScreenFade_Create` y `ScreenFade_Update`: los fundidos de las grabaciones, de la traza del nativo (al final de cada
+/// paso: si sigue, si se dibuja y el color de su primitiva, que en LEVEL no cambia hasta el último paso).
+/// - El de `InitNewLife` (`FADE_ON, 0, 0xF, 0`, de 0xFF a 0), al empezar y tras cada vida: `FundidoVida` (el de la app)
+///   se ve con 0xFF mientras el nativo lo dibuja con 0xFF y se borra en el mismo paso, el 16 tras crearlo. Se crea en
+///   la carga (paso 0) o en el paso en que se borra el de la muerte (`LVL_RESPAWN`).
+/// - El de la muerte con cámara (`Player_UpdateDead`: `FADE_ON, 0x32, 0xF, 0`, de 0 a 0xFF): con `Jugador::fundido` a
+///   2 en el paso en que se crea (el primero en la traza) y uno más por paso, `negro_de_la_muerte` no tapa nada (el
+///   nativo lo dibuja con 0, que no resta) y `fin_fundido_muerte` da el paso en que el nativo lo borra.
+/// - Con dos jugadores, ninguno: el `InitNewLife` de LEVEL2P no lo crea (no hay `ScreenFade_Create` en la grabación),
+///   y `FundidoVida::al_empezar` tampoco.
+#[test]
+fn fundidos_de_pantalla() {
+    use sim::jugador::{fin_fundido_muerte, negro_de_la_muerte};
+    let (mut vida, mut muerte, mut pasos, mut dos) = (0, 0, 0, 0);
+    for g in grabaciones() {
+        // Con dos jugadores (LEVEL2P) el nativo no crea ningún fundido: `ScreenFade_Find` no encuentra ninguno en
+        // toda la grabación.
+        if g.contains("level2p") {
+            assert!(fundidos_nativos(&g).is_empty(), "{g}");
+            assert!(
+                !app::fundido::FundidoVida::al_empezar(2).vivo(),
+                "{g}: el port empieza con el fundido"
+            );
+            dos += 1;
+            continue;
+        }
+        let mut borrado_muerte: Option<u32> = None;
+        for (h, f) in fundidos_nativos(&g) {
+            let que = format!("{g}: fundido {h}");
+            let &(a, dibuja, r0) = f.pasos.first().unwrap();
+            let Some(d) = f.borrado else {
+                // Sigue al acabar la grabación.
+                continue;
+            };
+            match (dibuja, r0) {
+                (true, 0xFF) => {
+                    let (c, mut port) = if a <= 1 {
+                        (0, app::fundido::FundidoVida::al_empezar(1))
+                    } else {
+                        let c = borrado_muerte
+                            .take()
+                            .expect("una vida nueva sin el fundido de la muerte");
+                        (c, app::fundido::FundidoVida::nuevo())
+                    };
+                    let mut vistos = f.pasos.iter().peekable();
+                    for s in c + 1..=d {
+                        port.paso();
+                        if s == d {
+                            assert_eq!(port.color(), None, "{que}: se borra en el paso {d}");
+                        } else if let Some(&&(p, dib, r)) = vistos.peek().filter(|x| x.0 == s) {
+                            assert_eq!(port.color(), dib.then_some(r), "{que}, paso {p}");
+                            vistos.next();
+                            pasos += 1;
+                        } else {
+                            assert!(port.vivo(), "{que}, paso {s}");
+                        }
+                    }
+                    vida += 1;
+                }
+                (false, 0) => {
+                    for &(s, dib, r) in &f.pasos {
+                        let k = (s - a + 2) as u16;
+                        assert!(
+                            k < fin_fundido_muerte(true),
+                            "{que}: el port lo borra antes del paso {s}"
+                        );
+                        assert_eq!(
+                            negro_de_la_muerte(true, k),
+                            dib && r != 0,
+                            "{que}, paso {s}"
+                        );
+                        pasos += 1;
+                    }
+                    assert_eq!(
+                        (d - a + 2) as u16,
+                        fin_fundido_muerte(true),
+                        "{que}: se borra en el paso {d}"
+                    );
+                    borrado_muerte = Some(d);
+                    muerte += 1;
+                }
+                x => panic!("{que}: un fundido que no se esperaba: {x:?}"),
+            }
+        }
+    }
+    eprintln!(
+        "fundidos_de_pantalla: {vida} de InitNewLife, {muerte} de la muerte, {pasos} pasos; {dos} grabaciones LEVEL2P sin fundidos"
+    );
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(
+            vida >= 30 && muerte >= 9 && dos >= 2,
+            "{vida} {muerte} {dos}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Burst_Spawn y Burst_Create: las estelas de la explosión (app, `estallidos.rs`).
 
 /// Los `n` `s16` de los bytes volcados de un puntero.

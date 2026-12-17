@@ -30,6 +30,7 @@ mod cielo;
 mod efectos;
 pub mod estallidos;
 mod fija;
+pub mod fundido;
 mod hud;
 mod pausa;
 mod personajes;
@@ -103,10 +104,8 @@ struct Escena {
     /// Los relámpagos de la misión 2, nivel 3.
     tormenta: Option<cielo::Tormenta>,
     efectos: efectos::Efectos,
-    /// Pasos que le quedan al fundido a negro de `InitNewLife` (`ScreenFade_Create(FADE_ON, 0, 0xF, 0,
-    /// 0xFF…)`), al empezar el nivel y cada vida: en LEVEL se ve negro hasta que se borra en su paso
-    /// 16 ([`NEGRO_VIDA`]).
-    negro: u8,
+    /// El fundido a negro de `InitNewLife`, al empezar el nivel y cada vida.
+    negro: fundido::FundidoVida,
     /// Con varios jugadores, pasos desde que el propio reapareció, mientras duran sus fundidos
     /// ([`hud::fundidos_reaparicion`]).
     reaparicion: Option<u8>,
@@ -220,10 +219,6 @@ enum Tras {
 
 /// Pasos que se ve la imagen de fin de nivel (en el original, lo que tarda en cargarse el siguiente).
 const PASOS_FIN: u16 = 90;
-
-/// Pasos del fundido de `InitNewLife` hasta que se borra (`ScreenFade_Create(FADE_ON, 0, 0xF, 0, …)`:
-/// 15 pasos de color y el que lo borra).
-const NEGRO_VIDA: u8 = 0xF + 1;
 
 /// VSync (dos por paso) que dura `Screen_FadeOut(0x200, 0xF0, 5, 1, 0, 0)`: dos quieta y luego la
 /// imagen baja de 0x80 a 0 de 5 en 5, hasta el negro.
@@ -715,6 +710,7 @@ impl Visor {
         self.camera = camara(&mundo, self.yo, (0, 0)).unwrap_or_default();
         self.prev = self.camera;
         let tormenta = cielo::Tormenta::new(escenario.mision, escenario.nivel);
+        let negro = fundido::FundidoVida::al_empezar(mundo.jugadores.len());
         self.escena = Some(Escena {
             nivel,
             mundo,
@@ -731,7 +727,7 @@ impl Visor {
             sky,
             tormenta,
             efectos,
-            negro: NEGRO_VIDA,
+            negro,
             reaparicion: None,
             texturas: Vec::new(),
             nombres,
@@ -902,7 +898,7 @@ impl Visor {
             .find_map(|(_, e)| e.anim.as_ref().map(|a| a.actual));
         let muerto = e.mundo.jugadores.get(self.yo).is_some_and(|j| j.muerte > 0);
         e.mundo.paso(&e.escenario, c);
-        e.negro = e.negro.saturating_sub(1);
+        e.negro.paso();
         // El marcador del propio: la simulación lo enseña al morir y lo quita al volver o al acabar.
         let sim = e
             .mundo
@@ -1118,7 +1114,7 @@ impl Visor {
         e.objetos_antes.clear();
         self.sonidos.callar();
         e.efectos.reiniciar();
-        e.negro = NEGRO_VIDA;
+        e.negro = fundido::FundidoVida::nuevo();
         e.reaparicion = None;
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
@@ -1313,7 +1309,7 @@ impl Visor {
                 self.yo,
                 self.pausa.as_ref(),
                 hud::Pantalla {
-                    negro: e.negro > 0
+                    negro: e.negro.color().is_some()
                         || (e.mundo.jugadores.len() == 1
                             && e.mundo.jugadores.first().is_some_and(|j| j.negro_muerte())),
                     destello: e.efectos.destello(),
@@ -1353,7 +1349,7 @@ impl Visor {
     /// (`Pause_Update`).
     fn fundiendo(&self) -> bool {
         self.escena.as_ref().is_some_and(|e| {
-            e.negro > 0
+            e.negro.vivo()
                 || e.reaparicion.is_some()
                 || (e.mundo.jugadores.len() == 1
                     && e.mundo.jugadores.first().is_some_and(|j| j.fundido > 0))

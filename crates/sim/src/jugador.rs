@@ -66,6 +66,23 @@ pub const PASOS_MUERTE: u16 = FUNDIDO + 3;
 /// 0x32, 0xF, 0x78, …)`): con `hold` 0x78 el color sí llega a la pantalla, y el fundido se borra
 /// 0x78 pasos más tarde.
 pub const NEGRO_SIN_CAMARA: u16 = 0x78;
+/// Lo que vale [`Jugador::fundido`] cuando el fundido de la muerte se borra: [`PASOS_MUERTE`] con la
+/// cámara de la muerte (`hold` 0) y [`NEGRO_SIN_CAMARA`] más sin ella.
+pub const fn fin_fundido_muerte(con_camara: bool) -> u16 {
+    if con_camara {
+        PASOS_MUERTE
+    } else {
+        PASOS_MUERTE + NEGRO_SIN_CAMARA
+    }
+}
+
+/// El fundido de la muerte tapa la pantalla de negro con [`Jugador::fundido`] en `fundido`: en LEVEL la
+/// primitiva tiene el color inicial (0, que no resta nada) hasta que acaban los pasos; solo el de sin
+/// cámara, con su `hold`, llega a dibujarse con el final (fade.c:12-52), hasta que se borra.
+pub fn negro_de_la_muerte(con_camara: bool, fundido: u16) -> bool {
+    !con_camara && (PASOS_MUERTE..fin_fundido_muerte(con_camara)).contains(&fundido)
+}
+
 /// La animación del arma al morir (`PANIM_DEATH`, `Player_Die`).
 const ANIM_MUERTE: i32 = 0xF;
 /// La variable del arma cuyo bit 2 marca `ST_BUMPED` al aterrizar o estando en el suelo
@@ -344,17 +361,12 @@ impl Jugador {
     /// Lo que vale [`Jugador::fundido`] cuando el fundido de la muerte se borra: [`PASOS_MUERTE`]
     /// con la cámara de la muerte y [`NEGRO_SIN_CAMARA`] más sin ella.
     pub fn fin_fundido(&self) -> u16 {
-        if self.camara.is_some() {
-            PASOS_MUERTE
-        } else {
-            PASOS_MUERTE + NEGRO_SIN_CAMARA
-        }
+        fin_fundido_muerte(self.camara.is_some())
     }
 
-    /// El fundido de la muerte tapa la pantalla de negro en este paso: solo el de sin cámara, desde
-    /// que acaba sus pasos hasta que se borra.
+    /// El fundido de la muerte tapa la pantalla de negro en este paso ([`negro_de_la_muerte`]).
     pub fn negro_muerte(&self) -> bool {
-        self.camara.is_none() && (PASOS_MUERTE..self.fin_fundido()).contains(&self.fundido)
+        negro_de_la_muerte(self.camara.is_some(), self.fundido)
     }
 
     /// Con varios jugadores, el muerto vuelve antes de [`ESPERA_REAPARECER`] si mantiene un botón que
