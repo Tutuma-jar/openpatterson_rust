@@ -40,7 +40,7 @@ mod vibracion;
 mod video;
 
 /// `FormatNumber`, para las pruebas del oráculo.
-pub use efectos::{TRAZADORA, con_trazadora};
+pub use efectos::{TRAZADORA, con_trazadora, primitiva_marca};
 pub use hud::cifras;
 /// La pose de un fotograma y la mezcla al cambiar de animación (`RenderObj_UnpackPose`, `Obj_PoseSkeleton`), para
 /// las pruebas del oráculo; la esfera de límites de un modelo rígido por su caja (`Obj_SetBoundsFromBox`), también.

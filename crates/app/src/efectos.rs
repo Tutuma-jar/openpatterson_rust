@@ -18,6 +18,20 @@ const MARCA_UV: [u8; 2] = [((0x3E0u16 & 0x3F) << 2) as u8, 0xC0];
 const MARCA_LADO: [u8; 2] = [7 << 2, 0x1F];
 const MARCA_CLUT: u16 = (0x3E0 >> 4) | (0xFC << 6);
 const MARCA_GRIS: u8 = 0x50;
+
+/// La primitiva de una marca (`Decal_InitPrim`, con lo que le pasa `Decals_Draw` de `Decal_Add`): las UV de sus
+/// cuatro esquinas (arriba a la izquierda, arriba a la derecha, abajo a la izquierda, abajo a la derecha), la CLUT, la
+/// página (x 0x3C0, y 0, 4 bits, sin mezcla) y el gris.
+pub fn primitiva_marca() -> ([[u8; 2]; 4], u16, u16, u8) {
+    let [u0, v0] = MARCA_UV;
+    let (u1, v1) = (u0 + MARCA_LADO[0], v0 + MARCA_LADO[1]);
+    (
+        [[u0, v0], [u1, v0], [u0, v1], [u1, v1]],
+        MARCA_CLUT,
+        0x3C0 >> 6,
+        MARCA_GRIS,
+    )
+}
 /// Colores de la trazadora en la punta y en la cola (`Bullet_Create`, `Pellet_Create`:
 /// `Projectile_SetTracer`).
 pub const TRAZADORA: [[u8; 3]; 2] = [[0xE6, 0xB4, 0x46], [0x28, 0x14, 0x0A]];
@@ -507,9 +521,7 @@ impl Efectos {
                 continue;
             }
             let q = esquinas.map(|c| a_i16(c + n * 1.5));
-            let [u0, v0] = MARCA_UV;
-            let (u1, v1) = (u0 + MARCA_LADO[0], v0 + MARCA_LADO[1]);
-            let uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
+            let (uv, clut, tpage, gris) = primitiva_marca();
             // De una cara (`inl_TriVisible`: NCLIP > 0): el giro que, mirado de frente, va como las
             // agujas del reloj en la pantalla (su normal geométrica se aleja de quien mira). Sin
             // niebla (`Decals_Draw` no la pone).
@@ -523,11 +535,11 @@ impl Efectos {
                 m.push_flags(
                     &Tri {
                         pos: c.map(|i| q[i]),
-                        color: [[MARCA_GRIS; 3]; 3],
+                        color: [[gris; 3]; 3],
                         tex: Some(TriTex {
                             uv: c.map(|i| uv[i]),
-                            clut: MARCA_CLUT,
-                            tpage: 0x3C0 >> 6,
+                            clut,
+                            tpage,
                         }),
                         blend: None,
                     },

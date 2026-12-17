@@ -1033,3 +1033,37 @@ fn flash_init() {
         assert!(n > 30, "{n}");
     }
 }
+
+/// `Decal_InitPrim` (tsp.c:228): la primitiva de una marca que rehace `Decals_Draw` (su código, el gris, las UV de las
+/// cuatro esquinas, la CLUT y la página) es la que pone el port en las marcas (`app::primitiva_marca`).
+#[test]
+fn decal_init_prim() {
+    let (uv, clut, tpage, gris) = app::primitiva_marca();
+    let mut n = 0;
+    for g in grabaciones() {
+        for l in llamadas(&g, "Decal_InitPrim") {
+            let p = |c: &str| despues(&l, &format!("prim.{c}"));
+            let que = format!("{g} paso {}", l.paso);
+            // `setPolyFT4`: 9 palabras, código 0x2C (con textura, opaca, sin modular).
+            assert_eq!((p("tag") >> 24, p("code")), (9, 0x2C), "{que}");
+            assert_eq!(
+                [p("r0"), p("g0"), p("b0")],
+                [i64::from(gris); 3],
+                "{que}: gris"
+            );
+            let nativas: [[u8; 2]; 4] =
+                std::array::from_fn(|k| [p(&format!("u{k}")) as u8, p(&format!("v{k}")) as u8]);
+            assert_eq!(nativas, uv, "{que}: UV");
+            assert_eq!(
+                (p("clut"), p("tpage")),
+                (i64::from(clut), i64::from(tpage)),
+                "{que}"
+            );
+            n += 1;
+        }
+    }
+    eprintln!("decal_init_prim: {n} primitivas");
+    if con_datos() {
+        assert!(n > 500, "{n}");
+    }
+}
