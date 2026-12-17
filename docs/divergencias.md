@@ -389,6 +389,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   De las banderas que el programa del arma pone al jugador cuentan `OBJ_BROKEN` (al morir),
   `OBJ2_CROUCHED` y `OBJ2_SEMITRANS`. La gravedad y el choque (`OBJ_GRAVITY`, `OBJ_COLLIDES`) los
   lleva el jugador por su cuenta.
+- **La vida nueva no manda `MSG_REMOVED`** a los guiones de los objetos que borra. En el original,
+  `InitNewLife` borra los objetos (`Obj_Delete`) con los mensajes aún en marcha, y sus guiones corren
+  `MSG_REMOVED`; pero todo lo que hacen esos manejadores en los 24 niveles es mandar mensajes a la
+  cola, borrar registros o preguntar (órdenes 1, 2, 7 y 12), y `MsgSys_Shutdown` lo vacía justo
+  después. Aquí el mundo de la vida nueva se crea sin ellos: no cambia nada.
 - **Los objetos rotos cuentan como muertos** (`ENT_DEAD`) para la alarma y los puntos de cobertura
   desde que se rompen: en el original cuentan al borrarse, y aquí sus programas no los borran.
 - **Las explosiones de los guiones** (`Entity_SpawnEffect`) no hacen daño: se ven, suenan, sueltan sus

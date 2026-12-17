@@ -633,6 +633,22 @@ impl Guiones {
 }
 
 /// Si el filtro de un registro casa con el que se da (`RegisterMessage`, `UnregisterMessage`).
+/// `EntityDef.type` del punto de inicio de un jugador (`ETYPE_START`).
+const TIPO_INICIO: u32 = 0x8877_B646;
+
+/// La entidad del jugador `k` (`obj->entity`): la de inicio con `var5` igual a su número
+/// (`FindPlayerStart`), o la del jugador 0 si la suya no existe (como el sitio donde aparece).
+fn inicio_de(esc: &Escenario, k: usize) -> Option<u16> {
+    let d = &esc.guion.entidades;
+    let busca = |n: usize| {
+        d.iter()
+            .position(|e| e.tipo == TIPO_INICIO && usize::try_from(e.var5).ok() == Some(n))
+    };
+    busca(k)
+        .or_else(|| busca(0))
+        .and_then(|i| u16::try_from(i).ok())
+}
+
 fn casa(
     x: &Registro,
     filtro: i32,
@@ -658,6 +674,9 @@ fn casa(
 impl Mundo {
     /// La entidad de la que nació un objeto (`Obj.entity`): la de un soldado o perro.
     pub fn entidad_de(&self, esc: &Escenario, h: Handle) -> Option<u16> {
+        if let Some(k) = self.jugadores.iter().position(|j| j.entidad == h) {
+            return inicio_de(esc, k);
+        }
         if let Some(en) = self.enemigos.iter().find(|e| e.entidad == h) {
             return Some(esc.soldados.get(usize::from(en.def))?.entidad);
         }
@@ -790,15 +809,50 @@ impl Mundo {
         self.correr(esc, ev);
     }
 
-    /// `Scene_InitEntityScripts`: el mensaje 0 a cada entidad con guion.
-    pub fn arrancar_guiones(&mut self, esc: &Escenario) {
-        let bitacora = self.guiones.bitacora.take();
+    /// Los guiones al empezar el nivel (`nivel_nuevo`) o una vida nueva: `MsgSys_Init` y el mensaje 0
+    /// a los jugadores y a cada entidad con guion (`Scene_InitEntityScripts`), en el orden del
+    /// original.
+    ///
+    /// El jugador es un objeto de su entidad de inicio (`SpawnEntity(1, FindPlayerStart(n))`), así
+    /// que corre el guion de esa entidad. Al empezar el nivel, `SpawnEntity` le manda el primero
+    /// (`CreateCameraAndPlayer`) y la vida nueva que sigue a `InitLevel` vacía los registros y se lo
+    /// vuelve a mandar. En LEVEL los jugadores van antes que las entidades (`InitNewLife`); en
+    /// LEVEL2P, después, dos veces cada uno (`Player_NewLife` y luego `Msg_Initialize`). Sus
+    /// banderas del guion (`obj->scriptBytes`) siguen, como su objeto, aunque se vacíen los registros.
+    pub fn arrancar_guiones(&mut self, esc: &Escenario, nivel_nuevo: bool) {
+        let jugadores: Vec<Handle> = self.jugadores.iter().map(|j| j.entidad).collect();
+        let a_jugadores = |m: &mut Self| {
+            for &h in &jugadores {
+                m.mensaje_directo(esc, Some(h), None, msg::INIT);
+            }
+        };
+        let mut suyas = std::mem::take(&mut self.guiones.banderas_obj);
+        suyas.retain(|(h, _)| jugadores.contains(h));
+        let mut bitacora = self.guiones.bitacora.take();
+        if nivel_nuevo {
+            self.guiones = Guiones::new(&esc.guion);
+            self.guiones.banderas_obj = suyas;
+            self.guiones.bitacora = bitacora.or(self.guiones.bitacora.take());
+            a_jugadores(self);
+            suyas = std::mem::take(&mut self.guiones.banderas_obj);
+            suyas.retain(|(h, _)| jugadores.contains(h));
+            bitacora = self.guiones.bitacora.take();
+        }
         self.guiones = Guiones::new(&esc.guion);
+        self.guiones.banderas_obj = suyas;
         self.guiones.bitacora = bitacora.or(self.guiones.bitacora.take());
+        let dos = esc.partida.activa;
+        if !dos {
+            a_jugadores(self);
+        }
         for k in 0..esc.guion.entidades.len() {
             if esc.guion.entidades[k].clase != 0 {
                 self.mensaje_directo(esc, None, Some(k as u16), msg::INIT);
             }
+        }
+        if dos {
+            a_jugadores(self);
+            a_jugadores(self);
         }
     }
 
@@ -2050,7 +2104,7 @@ mod tests {
             ..Escenario::default()
         };
         let mut m = Mundo::new(1);
-        m.arrancar_guiones(&esc);
+        m.arrancar_guiones(&esc, true);
         assert!(m.guiones.ganado);
     }
 
@@ -2081,7 +2135,7 @@ mod tests {
             ..Escenario::default()
         };
         let mut m = Mundo::new(1);
-        m.arrancar_guiones(&esc);
+        m.arrancar_guiones(&esc, true);
         assert_eq!(m.guiones.registros[5].len(), 1);
         m.mandar(&esc, 5, None, None, None, None);
         m.paso_guiones(&esc);

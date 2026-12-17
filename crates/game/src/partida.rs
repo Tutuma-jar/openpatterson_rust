@@ -26,12 +26,20 @@ pub fn crear(nivel: &Nivel, a: &Arranque) -> Mundo {
 
 /// [`crear`] con el escenario ya hecho.
 pub fn crear_con(nivel: &Nivel, esc: &Escenario, a: &Arranque) -> Mundo {
-    crear_seguido(nivel, esc, a, Rand::new(a.semilla))
+    crear_seguido(nivel, esc, a, Rand::new(a.semilla), None)
 }
 
 /// [`crear_con`] con el generador `rand` en el estado en que lo dejó el mundo anterior: el original
 /// siembra una sola vez (`srand` en `Shell_Init`) y el estado sigue corriendo entre vidas y niveles.
-fn crear_seguido(nivel: &Nivel, esc: &Escenario, a: &Arranque, rand: Rand) -> Mundo {
+/// Con `vida`, el mundo que se acaba en una vida nueva (`InitNewLife`): los jugadores siguen siendo
+/// los mismos objetos, con las banderas de su guion (`obj->scriptBytes`).
+fn crear_seguido(
+    nivel: &Nivel,
+    esc: &Escenario,
+    a: &Arranque,
+    rand: Rand,
+    vida: Option<&Mundo>,
+) -> Mundo {
     let mut m = Mundo::new(a.semilla);
     m.rand = rand;
     m.configurar_partida(esc, &a.partida);
@@ -149,7 +157,20 @@ fn crear_seguido(nivel: &Nivel, esc: &Escenario, a: &Arranque, rand: Rand) -> Mu
     }
     m.colores = colores(&nivel.bsd.scene);
     if guiones {
-        m.arrancar_guiones(esc);
+        if let Some(antes) = vida {
+            m.paso = antes.paso;
+            for (j, k) in m.jugadores.iter().zip(&antes.jugadores) {
+                if let Some(&(_, b)) = antes
+                    .guiones
+                    .banderas_obj
+                    .iter()
+                    .find(|(h, _)| *h == k.entidad)
+                {
+                    m.guiones.banderas_obj.push((j.entidad, b));
+                }
+            }
+        }
+        m.arrancar_guiones(esc, vida.is_none());
     }
     m.sonar_entrada(esc);
     // `InitMoon` → `Stars_Init`, después de los guiones y del sonido de entrada, en todos los niveles:
@@ -238,7 +259,7 @@ pub fn pasar(
         ..a.clone()
     };
     let esc = crate::escenario::escenario(nivel);
-    let mut m = crear_seguido(nivel, &esc, &a, antes.rand.clone());
+    let mut m = crear_seguido(nivel, &esc, &a, antes.rand.clone(), None);
     for (j, d) in m.jugadores.iter_mut().zip(dotaciones) {
         j.dotacion = d;
     }
@@ -266,7 +287,7 @@ pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -
         vista: None,
         ..a.clone()
     };
-    let mut m = crear_seguido(nivel, esc, &a, antes.rand.clone());
+    let mut m = crear_seguido(nivel, esc, &a, antes.rand.clone(), Some(antes));
     for (j, k) in m.jugadores.iter_mut().zip(&antes.jugadores) {
         j.dotacion.clone_from(&k.dotacion);
     }
