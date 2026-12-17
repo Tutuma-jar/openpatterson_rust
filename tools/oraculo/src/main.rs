@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
-//! oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--vectores-repetidas 1] [--vectores-ctl 1] [--vectores-jugador 1] [--vectores-pasos A-B] [--presentacion 1] [--registro 1]
+//! oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--vectores-repetidas 1] [--vectores-ctl 1] [--vectores-jugador 1] [--vectores-pasos A-B] [--vectores-mem N] [--presentacion 1] [--registro 1]
 //! oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
 //! oraculo filtrar <traza del nativo> <salida>
 //! oraculo cobertura <lista de funciones> <cobertura.txt>...
@@ -18,7 +18,8 @@
 //!   vectores de las funciones de la lista (en `<carpeta>/vectores`, hasta `--vectores-max` llamadas
 //!   distintas por función, 20 si no se da; con `--vectores-repetidas 1`, las primeras aunque se
 //!   repitan; con `--vectores-ctl 1`, también el `ctl` de cada `Obj`; con `--vectores-jugador 1`, el `Obj` del
-//!   jugador en cada llamada; con `--vectores-pasos A-B`, solo las llamadas de esos pasos); con `--registro 1`, el registro del
+//!   jugador en cada llamada; con `--vectores-pasos A-B`, solo las llamadas de esos pasos; con `--vectores-mem N`, hasta N líneas `mem` por
+//!   llamada); con `--registro 1`, el registro del
 //!   nativo (`printf` del juego y lo que apunta el arnés).
 //! - `comparar` reproduce la grabación en el port y la compara paso a paso con la traza del nativo:
 //!   primera diferencia, primera de cada campo, objetos sin pareja y, con `--llamadas`, qué corrió en
@@ -61,7 +62,7 @@ mod cli {
 
     const USO: &str = "uso:
   oraculo entrada <grabación.opgrab> <salida.txt> [--jugador 0]
-  oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--vectores-repetidas 1] [--vectores-ctl 1] [--vectores-jugador 1] [--vectores-pasos A-B] [--presentacion 1] [--registro 1]
+  oraculo nativo <imagen> <grabación.opgrab> <carpeta> [--vectores LISTA] [--vectores-max N] [--vectores-repetidas 1] [--vectores-ctl 1] [--vectores-jugador 1] [--vectores-pasos A-B] [--vectores-mem N] [--presentacion 1] [--registro 1]
   oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
   oraculo filtrar <traza del nativo> <salida>
   oraculo port <imagen> <grabación.opgrab> <salida>
@@ -184,6 +185,9 @@ mod cli {
                     }
                     if let Some(p) = opcion(&opciones, "vectores-pasos") {
                         extra.extend(["--vectores-pasos".into(), p.into()]);
+                    }
+                    if let Some(n) = opcion(&opciones, "vectores-mem") {
+                        extra.extend(["--vectores-mem".into(), n.into()]);
                     }
                 }
                 let s = correr::nativo(

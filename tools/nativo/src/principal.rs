@@ -169,6 +169,10 @@ fn opciones() -> Result<Opciones, String> {
                 llamadas::DESDE.store(num(a.into())? as i32, std::sync::atomic::Ordering::Relaxed);
                 llamadas::HASTA.store(num(b.into())? as i32, std::sync::atomic::Ordering::Relaxed);
             }
+            "--vectores-mem" => llamadas::MEM_MAX.store(
+                num(v()?)? as usize,
+                std::sync::atomic::Ordering::Relaxed,
+            ),
             "--vectores-dir" => o.vectores_dir = Some(v()?.into()),
             "--ubsan" => o.ubsan = Some(v()?.into()),
             "--bajas" => o.bajas = Some(v()?.into()),

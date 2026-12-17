@@ -45,6 +45,7 @@ nativo_level --mision 1 --nivel 1 --pasos 10000 --volcado volcado.txt --registro
 | `--vectores-ctl` | de cada `Obj` de los vectores, también su `ctl` (`*o.ctl.<campo>`, con el tipo de la creadora de su `onUpdate`): el estado de los soldados que no está en el `Obj` | sin `ctl` |
 | `--vectores-jugador` | en cada llamada de los vectores, antes, también los campos del `Obj` del jugador (`*g_pPlayerObj.<campo>`, sin piezas, animación ni `ctl`): lo que leen sin argumento las órdenes de los soldados | sin jugador |
 | `--vectores-pasos A-B` | los vectores son solo de las llamadas de los pasos A a B, para llegar a las que se dan tarde sin gastar antes `--vectores-max` | todos los pasos |
+| `--vectores-mem N` | cuántas líneas `mem` se escriben como mucho por llamada, para las funciones de carga que reubican tablas enteras | 300 |
 | `--bajas` | accesos a la memoria baja por función e instrucción | — |
 | `--presentacion` | por paso: la tabla de ordenación dibujada, los encendidos de voces de la SPU y cada `Sound_Play` (`FORMATO.md`; el comparador P de `tools/oraculo`) | — |
 | `--traza-tras-espera` | la traza se vuelca a la salida de `Frame_Sync`, tras los mensajes de guion y la cola de aparición que se atienden mientras se espera al VSync (`parches/n3_tras_espera.txt`) | a la entrada |

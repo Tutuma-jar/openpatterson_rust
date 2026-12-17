@@ -98,6 +98,10 @@ pub static JUGADOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 pub static DESDE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(i32::MIN);
 pub static HASTA: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(i32::MAX);
 
+/// `--vectores-mem N`: cuántas líneas `mem` se escriben como mucho por llamada (300 si no se da), para las funciones
+/// de carga que reubican tablas enteras (fase T6).
+pub static MEM_MAX: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(300);
+
 /// El paso de ahora cae en `--vectores-pasos`.
 fn en_los_pasos() -> bool {
     let t = unsafe { nat_tick() };
@@ -1189,14 +1193,14 @@ fn diferencias(cat: &Catalogo, objs: &Objetos, p: &Pendiente, t: &mut String) {
             lineas.push(format!("  mem {nombre}: {antes} -> {ahora}"));
         }
     }
-    const MAX: usize = 300;
+    let max = MEM_MAX.load(std::sync::atomic::Ordering::Relaxed);
     let total = lineas.len();
-    for l in lineas.into_iter().take(MAX) {
+    for l in lineas.into_iter().take(max) {
         t.push_str(&l);
         t.push('\n');
     }
-    if total > MAX {
-        let _ = writeln!(t, "  mem ... ({} cambios más)", total - MAX);
+    if total > max {
+        let _ = writeln!(t, "  mem ... ({} cambios más)", total - max);
     }
 }
 
