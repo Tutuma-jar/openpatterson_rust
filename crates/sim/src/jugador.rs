@@ -538,7 +538,7 @@ impl Jugador {
 
     /// El temblor de este paso, al final de él (`Camera_Update`): el ojo se mueve la amplitud, que pasa
     /// a la mitad y de signo contrario.
-    pub(crate) fn temblar(&mut self) {
+    pub fn temblar(&mut self) {
         if self.sacudida_pasos > 0 {
             self.temblor = self.sacudida;
             self.sacudida = -(self.sacudida >> 1);

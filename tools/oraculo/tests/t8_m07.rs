@@ -312,3 +312,186 @@ fn camera_vista_animada() {
         assert!(n > 1500, "{n}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Vectores de funciones.
+
+use oraculo::vectores::{Llamada, Vectores};
+
+/// Las llamadas de una función en la carpeta de una grabación (vacío si no hay archivo).
+fn llamadas(g: &str, funcion: &str) -> Vec<Llamada> {
+    let c = carpeta(g);
+    if !c.join(format!("{funcion}.txt")).exists() {
+        return Vec::new();
+    }
+    Vectores::de_carpeta(&c, funcion).unwrap().llamadas
+}
+
+/// Un campo numérico de un argumento después de la llamada (el de antes si no cambió).
+fn despues(l: &Llamada, campo: &str) -> i64 {
+    let (a, c) = campo.split_once('.').unwrap();
+    l.campos_despues(a).get(c).unwrap()
+}
+
+/// El nivel de una grabación, por su nombre (`nivel_1_3`, `arma_fija_9_4`…: los dos últimos números).
+fn nivel_de(g: &str) -> String {
+    let v: Vec<&str> = g.rsplitn(3, '_').collect();
+    format!("{}_{}", v[1], v[0])
+}
+
+/// El escenario de un nivel, desde la imagen de `OPENPATTERSON_DISC` (None sin ella).
+fn escenario(nivel: &str) -> Option<sim::escenario::Escenario> {
+    let p = std::env::var_os("OPENPATTERSON_DISC")?;
+    let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
+    let n = game::nivel::cargar(&mut d, nivel).expect("cargar el nivel");
+    Some(game::escenario::escenario(&n))
+}
+
+/// `Camera_FromAnim`: las metas del ojo, la mirada y el punto de al lado desde la articulación de cámara (su
+/// posición, `jointPos`, y su giro, la matriz de su cuaternión que queda en el GTE) y los dos puntos del modelo
+/// (`throwPoint`), con [`sim::camara::metas`]; y esa articulación es una de las de la tabla del port
+/// (`ModeloCamara::juntas`, las de cada fotograma de cada animación).
+#[test]
+fn camera_from_anim() {
+    let (mut n, mut primeras) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Camera_FromAnim");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(esc) = escenario(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let modelo = esc.camara.as_ref().expect("MODEL_CAMERA");
+        for l in &ls {
+            let meta = |k: &str| {
+                ["x", "y", "z"].map(|c| despues(l, &format!("obj.ctl.{k}Goal.{c}")) as i32)
+            };
+            let rot = l.gte_despues.as_ref().unwrap().rot;
+            let j = sim::escenario::Junta {
+                pos: meta("eye").map(|c| (c >> 16) as i16),
+                m: std::array::from_fn(|i| std::array::from_fn(|k| rot[i * 3 + k] as i16)),
+            };
+            assert_eq!(
+                sim::camara::metas(modelo, &j),
+                [meta("eye"), meta("look"), meta("side")],
+                "{g} llamada {} paso {}",
+                l.n,
+                l.paso
+            );
+            // La primera llamada de cada grabación (la primera muerte del nivel) es antes de que la cámara se haya
+            // posado nunca (`mdl->pose` nulo): lee el cuaternión suelto de la articulación en el fotograma 0 de la
+            // animación 0 (`prevPose`, sin el esqueleto encima) y `jointPos`, que nadie ha escrito (un `malloc` sin
+            // poner a cero). El port toma su articulación ya posada; no entra en la tabla.
+            if l.n == 1 {
+                primeras += 1;
+            } else {
+                assert!(
+                    modelo.juntas.iter().flatten().any(|t| *t == j),
+                    "{g} llamada {} paso {}: {j:?} no está en la tabla",
+                    l.n,
+                    l.paso
+                );
+            }
+            n += 1;
+        }
+    }
+    eprintln!("camera_from_anim: {n} llamadas, {primeras} primeras sin pose");
+    if std::env::var_os("ORACULO_VECTORES").is_some()
+        && std::env::var_os("OPENPATTERSON_DISC").is_some()
+    {
+        assert!(n > 1500, "{n}");
+    }
+}
+
+/// El handle de un argumento `obj[H]`, leído como en `camara.txt` (las cifras del handle como número decimal).
+fn handle(l: &Llamada, arg: &str) -> i64 {
+    let oraculo::vectores::Valor::Puntero(t) = &l.arg(arg).unwrap().valor else {
+        panic!("{arg} no es un objeto");
+    };
+    t.trim_start_matches("obj[")
+        .trim_end_matches(']')
+        .parse()
+        .unwrap()
+}
+
+/// Un número de un argumento.
+fn num(l: &Llamada, arg: &str) -> i64 {
+    l.arg(arg).unwrap().valor.numero().unwrap()
+}
+
+/// `Camera_Shake` y la sacudida de `Camera_Update`: tras cada sacudida que pide el nativo (su amplitud y sus pasos,
+/// con [`sim::jugador::Jugador::sacudir`]), la amplitud que queda y los pasos que faltan al final de cada paso
+/// siguiente, con [`sim::jugador::Jugador::temblar`] (la amplitud que se aplica, `temblor`, es la que había), hasta
+/// que acaba o llega otra. La de `Player_OnDamage` es [`sim::proyectil::SACUDIDA`].
+#[test]
+fn camera_shake() {
+    let (mut n, mut pasos) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Camera_Shake");
+        if ls.is_empty() {
+            continue;
+        }
+        let cam = lineas(&g, "camara.txt", "camara");
+        let estado = |h: i64, paso: u32| {
+            cam.iter()
+                .find(|c| c.paso == paso && i64::from(c.n("handle")) == h)
+                .map(|c| (c.n("ctl.shakeAmp"), c.n("ctl.shakeFrames")))
+        };
+        for (i, l) in ls.iter().enumerate() {
+            let (h, amp, cuantos) = (handle(l, "obj"), num(l, "shakeAmp"), num(l, "shakeFrames"));
+            if l.desde.as_deref() == Some("Player_OnDamage") {
+                assert_eq!(
+                    (amp, cuantos),
+                    (
+                        i64::from(sim::proyectil::SACUDIDA.0),
+                        i64::from(sim::proyectil::SACUDIDA.1)
+                    )
+                );
+            }
+            let sigue = ls
+                .get(i + 1)
+                .filter(|s| handle(s, "obj") == h)
+                .map(|s| s.paso);
+            // Otra en el mismo paso la pisa.
+            if sigue == Some(l.paso) {
+                n += 1;
+                continue;
+            }
+            let mut j = sim::jugador::Jugador::new(
+                sim::entidad::Handle {
+                    indice: 0,
+                    generacion: 0,
+                },
+                Default::default(),
+            );
+            j.sacudir(amp as i16, cuantos as u8);
+            assert_eq!(
+                estado(h, l.paso),
+                Some((amp as i32, cuantos as i32)),
+                "{g} paso {}",
+                l.paso
+            );
+            let mut paso = l.paso;
+            while j.sacudida_pasos > 0 && sigue != Some(paso + 1) {
+                paso += 1;
+                let Some((a, f)) = estado(h, paso) else { break };
+                let antes = j.sacudida;
+                j.temblar();
+                assert_eq!(
+                    (j.sacudida, i32::from(j.sacudida_pasos), j.temblor),
+                    (a as i16, f, antes),
+                    "{g} sacudida del paso {}, en el paso {paso}",
+                    l.paso
+                );
+                pasos += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("camera_shake: {n} sacudidas, {pasos} pasos");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(n > 300 && pasos > 2000, "{n} {pasos}");
+    }
+}
