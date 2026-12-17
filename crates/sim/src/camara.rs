@@ -99,16 +99,30 @@ pub fn metas(modelo: &ModeloCamara, j: &crate::escenario::Junta) -> [[i32; 3]; 3
     ]
 }
 
+/// La altura del ojo con que la deja `Camera_ResetOffsets` (`eyeHeight`); la de la mirada, 2 más abajo.
+const OJO_INICIAL: i32 = -0xF0;
+
 /// `Camera_ResetOffsets`: los desplazamientos (16.16) del ojo, a la altura de partida (−0xF0), de la mirada, 200
 /// por delante a −0xEE, y del punto de al lado, 200 a la derecha a la altura del ojo.
 pub fn desplazamientos_iniciales() -> [[i32; 3]; 3] {
-    const OJO: i32 = -0xF0;
-    const MIRA: i32 = -0xEE;
+    const MIRA: i32 = OJO_INICIAL + 2;
     [
-        [0, OJO << 16, 0],
+        [0, OJO_INICIAL << 16, 0],
         [0, MIRA << 16, 0xC8 << 16],
-        [0xC8 << 16, OJO << 16, 0],
+        [0xC8 << 16, OJO_INICIAL << 16, 0],
     ]
+}
+
+/// Los desplazamientos que tiene la cámara en primera persona con el ojo a la altura `ojo` (`eyeHeight`), los de
+/// `Camera_ResetOffsets` (al crearla, en cada vida nueva y al bajarse del arma fija) movidos por `Player_Update`
+/// (player.c:685-701): en cada cambio de la altura del ojo, el ojo pasa a esa altura (`eyeOff.y = eyeHeight << 16`) y
+/// la mirada sube o baja lo mismo (`lookOff.y += d << 16`); el punto de al lado no se mueve. `Player_Die` no los toca:
+/// agachado, la cámara de la muerte empieza a la altura del ojo agachado.
+pub fn desplazamientos_al_morir(ojo: i32) -> [[i32; 3]; 3] {
+    let [mut o, mut m, l] = desplazamientos_iniciales();
+    o[1] = ojo << 16;
+    m[1] = m[1].wrapping_add(ojo.wrapping_sub(OJO_INICIAL) << 16);
+    [o, m, l]
 }
 
 /// `Camera_StepOffsets`: el desplazamiento `off` (16.16) se acerca a su meta un octavo de lo que le falta
@@ -302,9 +316,8 @@ impl CamaraMuerte {
             *v = n;
         }
         let p = [pos.x.0 >> 16, pos.y.0 >> 16, pos.z.0 >> 16];
-        // Los desplazamientos que le dejó `Camera_ResetOffsets` (al crearla y en cada vida nueva): `Player_Die` no
-        // los toca, y en primera persona no cambian.
-        let [ojo, mira, lado] = desplazamientos_iniciales();
+        // Los desplazamientos de la primera persona, con el ojo a su altura: `Player_Die` no los toca.
+        let [ojo, mira, lado] = desplazamientos_al_morir(j.ojo);
         let centro = crate::objetos::limites(j, e);
         Self {
             anim,

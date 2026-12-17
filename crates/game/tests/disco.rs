@@ -1945,8 +1945,8 @@ fn arreglos_de_la_shell_m12() {
     }));
 }
 
-/// La cámara de la muerte de un jugador agachado empieza con los desplazamientos de `Camera_ResetOffsets` (el ojo a
-/// −0xF0), no con la altura de su ojo: `Player_Die` no los toca.
+/// La cámara de la muerte de un jugador agachado empieza con el ojo y la mirada a la altura de su ojo agachado:
+/// `Player_Update` los mueve con la altura del ojo (player.c:698-701) y `Player_Die` no los toca.
 #[test]
 fn la_camara_de_la_muerte_agachado() {
     let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
@@ -1978,12 +1978,18 @@ fn la_camara_de_la_muerte_agachado() {
         m.paso(&esc, &[Comando::default()]);
     }
     assert!(m.jugadores[0].agachado);
-    assert_ne!(m.jugadores[0].ojo, -0xF0);
+    let ojo = m.jugadores[0].ojo;
+    assert_ne!(ojo, -0xF0);
     m.jugadores[0].herir(i32::MAX);
     m.paso(&esc, &[Comando::default()]);
     let c = m.jugadores[0].camara.as_ref().expect("la cámara");
+    // El ojo y la mirada, a la altura del ojo agachado (la mirada, 2 más abajo); el punto de al lado, a la de partida.
     assert_eq!(
         [c.ojo, c.mira, c.lado],
-        sim::camara::desplazamientos_iniciales()
+        [
+            [0, ojo << 16, 0],
+            [0, (ojo + 2) << 16, 0xC8 << 16],
+            [0xC8 << 16, -0xF0 << 16, 0]
+        ]
     );
 }
