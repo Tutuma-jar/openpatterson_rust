@@ -46,6 +46,9 @@ pub mod banderas {
 
 /// Salud llena del jugador, 128 en 16.16 (`Player_NewLife`).
 pub const VIDA_MAX: i32 = 0x80_0000;
+/// Salud llena del jugador en los mapas de partida, 32 en 16.16 (LEVEL2P: `Player_Init`, el tope de
+/// `Powerup_OnTouchHealth`).
+pub const VIDA_PARTIDA: i32 = 0x20_0000;
 /// Disparadores por canal del objeto del jugador (`Player_Create`).
 pub const DISPARADORES: usize = 0x14;
 /// Dónde está la mira en la pantalla de 512×240 (`crossX`, `crossY` de `Player_Init`): 11 líneas por
@@ -72,6 +75,8 @@ const CARGA_LARGA: u8 = 0xC;
 /// Daño de la pieza 0 del arma en la mano, la del culatazo (`Player_SelectWeapon`: `damage` y
 /// `baseDamage`), 16.16.
 pub const DANO_CULATAZO: i32 = 0x5_0000;
+/// El del culatazo en los mapas de partida (LEVEL2P: `Player_SelectWeapon`).
+pub const DANO_CULATAZO_PARTIDA: i32 = 0x8_0000;
 /// Pasos que quedan gastadas las piezas tras empezar una animación de golpe (`spentTimer`).
 const PASOS_GASTADO: u8 = 4;
 /// La clase de animación de los golpes (`AnimDef.classes & 8`), que gasta las piezas.
@@ -389,6 +394,9 @@ pub struct Armas {
     pub guardada: bool,
     #[serde(skip)]
     pub recargada: bool,
+    /// El daño de la pieza del culatazo al sacar un arma: [`DANO_CULATAZO`], o
+    /// [`DANO_CULATAZO_PARTIDA`] en los mapas de partida.
+    pub culatazo: i32,
 }
 
 impl Default for Armas {
@@ -425,6 +433,7 @@ impl Default for Armas {
             sacada: false,
             guardada: false,
             recargada: false,
+            culatazo: DANO_CULATAZO,
         }
     }
 }
@@ -605,8 +614,8 @@ impl Armas {
         self.sacada = true;
         // El daño de la pieza del culatazo.
         if let Some(p) = self.piezas.first_mut() {
-            p.dano = DANO_CULATAZO;
-            p.dano_base = DANO_CULATAZO;
+            p.dano = self.culatazo;
+            p.dano_base = self.culatazo;
         }
     }
 

@@ -190,11 +190,11 @@ pub fn primitivas(
     if let Some(p) = pausa {
         out.extend(p.panel());
     } else if partida.is_some() {
-        radar(&mut out, mundo, yo, j.vida);
+        radar(&mut out, mundo, yo, j.vida, j.vida_max);
     } else {
         aguja(&mut out, tablas, e.rot[1].unidades());
         flechas(&mut out, &j.golpes);
-        anillo(&mut out, j.vida, RADIO_FUERA, RADIO_DENTRO);
+        anillo(&mut out, j.vida, j.vida_max, RADIO_FUERA, RADIO_DENTRO);
     }
     tapar(&mut out);
     let mut textos: Vec<([i16; 2], String, [u8; 3], bool)> = Vec::new();
@@ -308,8 +308,8 @@ fn textos_partida(
 /// una cruz por cada otro jugador (`Radar_DrawBlip`, que en LEVEL2P es el rival) en su sitio en planta
 /// visto desde `yo`, a 1:256 en X y 1:512 en Y hasta 5120 (más lejos, en el borde). Su color dice la
 /// altura: más rojo si está por encima, más verde si está por debajo.
-fn radar(out: &mut Vec<Prim2d>, mundo: &Mundo, yo: usize, vida: i32) {
-    anillo(out, vida, RADAR_FUERA, RADAR_DENTRO);
+fn radar(out: &mut Vec<Prim2d>, mundo: &Mundo, yo: usize, vida: i32, vida_max: i32) {
+    anillo(out, vida, vida_max, RADAR_FUERA, RADAR_DENTRO);
     let Some(o) = mundo.entidad_jugador(yo) else {
         return;
     };
@@ -533,9 +533,10 @@ fn flechas(out: &mut Vec<Prim2d>, golpes: &[u8; 4]) {
 
 /// El anillo de salud (`HealthRing_Init`, `HitIndicator_Draw`; en LEVEL2P, `Radar_InitRing` y
 /// `Radar_Draw`, más pequeño): 32 segmentos entre los radios `fuera` y `dentro`, uno casi negro por cada
-/// 4 de salud perdidos y el resto en degradado de verde a rojo.
-fn anillo(out: &mut Vec<Prim2d>, vida: i32, fuera: i32, dentro: i32) {
-    let quedan = ((vida.max(0) >> 16) >> 2) as usize;
+/// 32ª parte de la salud llena `vida_max` perdida (4 de 128 en LEVEL, 1 de 32 en la partida) y el resto en
+/// degradado de verde a rojo.
+fn anillo(out: &mut Vec<Prim2d>, vida: i32, vida_max: i32, fuera: i32, dentro: i32) {
+    let quedan = ((vida.max(0) >> 16) * 32 / (vida_max >> 16).max(1)) as usize;
     let (mut r, mut g) = (0i8, 0x40i8);
     let mut segmentos = Vec::with_capacity(32);
     for i in 0..32usize {
@@ -656,7 +657,7 @@ mod tests {
     #[test]
     fn anillo_lleno_y_vacio() {
         let mut v = Vec::new();
-        anillo(&mut v, 0x80_0000, RADIO_FUERA, RADIO_DENTRO);
+        anillo(&mut v, 0x80_0000, 0x80_0000, RADIO_FUERA, RADIO_DENTRO);
         assert_eq!(v.len(), 32);
         assert!(v.iter().all(|p| !matches!(
             p,
@@ -666,7 +667,7 @@ mod tests {
             }
         )));
         v.clear();
-        anillo(&mut v, 0x40_0000, RADIO_FUERA, RADIO_DENTRO);
+        anillo(&mut v, 0x40_0000, 0x80_0000, RADIO_FUERA, RADIO_DENTRO);
         let negros = v
             .iter()
             .filter(|p| {

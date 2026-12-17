@@ -351,7 +351,7 @@ fn recogibles_partida(nivel: &Nivel) -> Vec<ClaseRecogible> {
             let efecto = match k.class {
                 clase::SUELTA => Efecto::Suelta,
                 clase::SALUD => {
-                    Efecto::Salud(sim::armas::VIDA_MAX >> (8 - u32::from(k.param.min(8))))
+                    Efecto::Salud(sim::armas::VIDA_PARTIDA >> (8 - u32::from(k.param.min(8))))
                 }
                 clase::MUNICION => Efecto::Municion(k.param as u8),
                 clase::MUNICION_INICIAL => Efecto::MunicionInicial,

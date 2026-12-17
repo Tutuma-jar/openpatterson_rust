@@ -193,6 +193,11 @@ impl Mundo {
             blanco: None,
         });
         self.jugadores.push(Jugador::new(entidad, inicio));
+        if self.partida.activa {
+            if let Some(j) = self.jugadores.last_mut() {
+                j.reglas_partida();
+            }
+        }
         // Con dos jugadores, la mira de LEVEL2P: su margen, su centro y su escala.
         if self.jugadores.len() > 1 {
             for j in &mut self.jugadores {
@@ -1427,7 +1432,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0xF4B6_F014_8772_4942);
+        assert_eq!(m.huella(), 0x6B95_BCA1_BB9C_F550);
     }
 
     #[test]

@@ -466,13 +466,13 @@ impl Mundo {
         let truco = self.partida.trucos & crate::partida::truco::SOLTAR != 0;
         let muerto = |m: &Self, a: usize| m.jugadores.get(a).is_none_or(|j| j.muerte > 0);
         match c.efecto {
-            // Hasta la salud llena; llena, no se coge.
+            // Hasta la salud llena (32, el tope de `Powerup_OnTouchHealth`); llena, no se coge.
             Efecto::Salud(s) => {
                 let j = &mut self.jugadores[i];
                 if j.vida == j.vida_max {
                     return true;
                 }
-                j.vida = j.vida.saturating_add(s).min(VIDA_MAX);
+                j.vida = j.vida.saturating_add(s).min(j.vida_max);
                 self.anunciar(esc, i, clase, false);
             }
             // A la ranura de su arma, aunque esté llena.

@@ -560,11 +560,22 @@ impl Jugador {
         }
     }
 
-    /// Vuelve al punto de inicio, de pie y parado.
+    /// Las de un mapa de partida (LEVEL2P): la salud llena es 32 (`Player_Init`) y el culatazo quita 8
+    /// (`Player_SelectWeapon`).
+    pub fn reglas_partida(&mut self) {
+        self.vida = armas::VIDA_PARTIDA;
+        self.vida_max = armas::VIDA_PARTIDA;
+        self.armas.culatazo = armas::DANO_CULATAZO_PARTIDA;
+    }
+
+    /// Vuelve al punto de inicio, de pie y parado, con la salud llena.
     pub fn reaparecer(&mut self, e: &mut Entidad) {
         let vuelo = self.vuelo;
         let dotacion = std::mem::take(&mut self.dotacion);
+        let culatazo = self.armas.culatazo;
         *self = Self {
+            vida: self.vida_max,
+            vida_max: self.vida_max,
             previo: self.previo,
             vuelo,
             municion_llena: self.municion_llena,
@@ -578,6 +589,7 @@ impl Jugador {
             pose_camara: self.camara.as_ref().map_or(self.pose_camara, |c| c.posada),
             ..Self::new(self.entidad, self.inicio)
         };
+        self.armas.culatazo = culatazo;
         e.pos = self.inicio.pos;
         e.rot[1] = self.inicio.guinada;
         // `Player_UpdateDead`: al pedir la reaparición, la vibración se para.

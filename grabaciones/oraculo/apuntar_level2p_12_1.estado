@@ -1,8 +1,6 @@
 1798 pasos comparados (nativo hasta el 1799, port hasta el 1800)
-primera diferencia: paso 1 jugador.obj.health: nativo 2097152 port 8388608
+primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 1559050216
   jugador.obj.floorY: desde el paso 703 (971 pasos): paso 703 jugador.obj.floorY: nativo 10420224 port 10485760
-  jugador.obj.health: desde el paso 1 (1798 pasos): paso 1 jugador.obj.health: nativo 2097152 port 8388608
-  jugador.obj.maxHealth: desde el paso 1 (1798 pasos): paso 1 jugador.obj.maxHealth: nativo 2097152 port 8388608
   jugador.obj.pos.x: desde el paso 701 (1099 pasos): paso 701 jugador.obj.pos.x: nativo -166381459 port -166157017
   jugador.obj.pos.y: desde el paso 724 (951 pasos): paso 724 jugador.obj.pos.y: nativo 10354688 port 10420224
   jugador.obj.pos.z: desde el paso 701 (1099 pasos): paso 701 jugador.obj.pos.z: nativo 95034135 port 95018263

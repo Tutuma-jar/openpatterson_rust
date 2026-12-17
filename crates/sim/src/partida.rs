@@ -356,6 +356,9 @@ pub struct Partida {
     pub locutor: Locutor,
     /// Ya ha anunciado el comienzo.
     pub empezada: bool,
+    /// Es un mapa de partida (LEVEL2P): los jugadores tienen su salud y su culatazo
+    /// ([`crate::jugador::Jugador::reglas_partida`]).
+    pub activa: bool,
 }
 
 impl Default for Partida {
@@ -369,6 +372,7 @@ impl Default for Partida {
             empuje: 0,
             locutor: Locutor::default(),
             empezada: false,
+            activa: false,
         }
     }
 }
@@ -386,6 +390,7 @@ impl Mundo {
     pub fn configurar_partida(&mut self, esc: &Escenario, o: &crate::OpcionesPartida) {
         let p = &mut self.partida;
         p.trucos = o.trucos;
+        p.activa = esc.partida.activa;
         (p.limite_bajas, p.limite_tiempo) = match o.limite.map(usize::from) {
             Some(k) if k < 8 => (esc.partida.limites_bajas[k], esc.partida.limites_tiempo[k]),
             _ => (-1, -1),

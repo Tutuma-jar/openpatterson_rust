@@ -578,8 +578,9 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 - **Los demás jugadores se ven con el modelo del primer enemigo del nivel**, en su primera pose y sin
   animar. El juego no tiene modelo del protagonista, que nunca se ve.
 - **Fuego y golpes entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida)
-  deja que los jugadores se disparen y se golpeen; aquí se usa la vida, las armas y el daño de LEVEL
-  (el culatazo quita 0x50000, no 0x80000), las piezas de golpe del modelo del arma que llevan y la
+  deja que los jugadores se disparen y se golpeen; fuera de los mapas de partida aquí se usa la vida,
+  las armas y el daño de LEVEL (salud 128, el culatazo quita 0x50000; en los mapas de partida, como en
+  LEVEL2P, salud 32 y culatazo 0x80000), las piezas de golpe del modelo del arma que llevan y la
   regla de que los propios proyectiles no dañan a quien los dispara (sus explosiones, sí). El golpe
   cuerpo a cuerpo es el de `Player_OnDamage` de LEVEL2P: gasta las piezas que golpean de quien lo da
   y, si quita salud, la que dio vuelve a ser normal y suena el culatazo; los quejidos son los de LEVEL.
@@ -611,9 +612,6 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   4 y 5: cada jugador lleva la del personaje de su paridad, el grito al morir es solo de los dos
   primeros y el anuncio del líder compara las bajas de los dos primeros. El marcador lista las bajas de
   todos y el radar pone una cruz por cada otro jugador.
-- **La salud de la partida es la de LEVEL.** En LEVEL2P la salud llena es 32; aquí es la de LEVEL (128),
-  así que la salud que da un recogible es la misma parte de la llena (`0x200000 >> (8 − param)` de 32
-  pasa a `VIDA_MAX >> (8 − param)`) y el anillo del radar apaga un segmento cada 4, como el de LEVEL.
 - **El talón de Aquiles no tiene talón.** Con ese potenciador cada golpe quita 1, salvo en las piezas
   de la zona 0x200 con lo que no es una explosión, que quitan el doble. Las piezas del jugador son las
   del modelo de su arma (no las de su cuerpo, que en red no hay), y ninguna tiene esa zona: siempre 1.
