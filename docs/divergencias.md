@@ -235,7 +235,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   y `pitch`) es la que mueve el mando y la que mueve al jugador. Aquí el jugador solo tiene la vista: su
   `rot.y` es la guiñada de la vista, y la boca del arma de la que salen las balas se saca con ella. El
   oráculo compara la vista (`PlayerCtl.yaw` módulo una vuelta: el original la acumula sin dar la
-  vuelta) y no el `rot.y` del cuerpo.
+  vuelta) y no el `rot.y` del cuerpo. Lo que los soldados leen de la matriz del jugador (hacia dónde
+  saltan los cascos, `Ai_InSightsOf`, el lado del golpe) sale también de la vista. Muerto, el original
+  copia en el cuerpo el giro entero de la cámara de la muerte (`Player_UpdateDead`, `obj->rot =
+  cameraObj->rot`); aquí el cuerpo sigue su posición y su guiñada, y los soldados ven el cabeceo de la
+  última vista: solo cambia hacia dónde salta un casco al que le da una bala del jugador ya muerto.
 - **La mira ve a los soldados de antes de su paso.** En el original el jugador va el último en la lista
   de objetos y `Player_UpdateAim` corre al final de su `Player_Control`, cuando los soldados y los perros
   ya se han movido en ese paso. Aquí la mira (lo que frena el giro en el paso siguiente) se mira antes
