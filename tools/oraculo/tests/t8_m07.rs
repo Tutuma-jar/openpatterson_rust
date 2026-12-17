@@ -780,18 +780,47 @@ fn sky_fill_gradient_alt() {
     }
 }
 
-/// `Moon_Draw` (con `Moon_InitPrims`): la luna en la pantalla de 512 × 240 (`g_MoonPrims` del búfer: la esquina de
-/// arriba a la izquierda, `x0`/`y0`, el borde derecho, `x1`, y el de abajo, `y2`), con [`render::cielo::moon_mesh`] y
-/// la cámara del port ([`app::camara_de_puntos`]) desde el ojo, la mirada y el punto de al lado del nativo, y su
-/// proyección (`view_proj`). Solo las llamadas en que el nativo la escribe con otros números (si no se ve o no se
-/// mueve, no hay nada que comparar).
+/// Lo cerca que deja el nativo la luna del borde del alcance de la GTE en `Moon_Draw`, con su matriz `rot` (sin
+/// traslación, H = 0x190 y el centro de la pantalla en (256, 120)) y los tres puntos de `Moon_InitPrims` para la luna
+/// en (0, `y`, `z`): de los límites de `rtpt` (`IR1` e `IR2` en 16 bits, `SZ` entre 0x100 y 0xFFFF con la división,
+/// `SX` y `SY` en −1024..1023), la menor distancia relativa de un punto a uno de ellos.
+fn borde_luna(rot: &[i32; 9], y: i16, z: i16) -> f64 {
+    let d = (i32::from(z) << 5) / 200;
+    let w = (d * 0xAAB) >> 12;
+    let (y, z) = (i32::from(y), i32::from(z));
+    let mut menor = f64::MAX;
+    for p in [[0, y, z], [w, y, z], [0, y + d, z]] {
+        let ir: [f64; 3] = std::array::from_fn(|i| {
+            ((0..3).map(|j| i64::from(rot[i * 3 + j]) * i64::from(p[j])).sum::<i64>() >> 12) as f64
+        });
+        let cerca = |v: f64, lim: f64| ((v.abs() - lim) / lim).abs();
+        menor = menor.min(cerca(ir[0], 32768.0)).min(cerca(ir[1], 32768.0));
+        menor = menor.min(cerca(ir[2], 201.0)).min(cerca(ir[2], 65536.0));
+        if ir[2] > 0.0 {
+            let (sx, sy) = (256.0 + 400.0 * ir[0] / ir[2], 120.0 + 400.0 * ir[1] / ir[2]);
+            menor = menor.min(cerca(sx, 1024.0)).min(cerca(sy, 1024.0));
+        }
+    }
+    menor
+}
+
+/// `Moon_Draw` (con `Moon_InitPrims`): en cada llamada de las grabaciones, si la luna se dibuja y dónde, con
+/// [`render::cielo::moon_mesh`] y la cámara del port ([`app::camara_de_puntos`]) desde el ojo, la mirada y el punto de
+/// al lado del nativo en ese paso, y su proyección (`view_proj`):
+/// - el nativo la dibuja (la enlaza al fondo de la tabla de ordenación: cambia `g_DrawCtx.ots[][510]`): el port la ve, y
+///   en la pantalla de 512 × 240 la esquina de arriba a la izquierda (`x0`/`y0` de `g_MoonPrims` del búfer), el borde
+///   derecho (`x1`) y el de abajo (`y2`) son los del nativo;
+/// - no la dibuja (la GTE da error al proyectarla: `flag` < 0): el port tampoco la ve.
+///
+/// Si el nativo queda a menos del 1 % del borde del alcance de la GTE ([`borde_luna`]), el port, con su cámara en
+/// `f32`, puede caer al otro lado: esas no se exigen y se cuentan.
 #[test]
 fn moon_draw() {
     use render::glam::{Vec3, Vec4};
-    let (mut n, mut peor, mut sin_camara) = (0, 0.0f32, 0);
+    let (mut n, mut no, mut peor, mut sin_camara, mut en_borde) = (0, 0, 0.0f32, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Moon_Draw");
-        if ls.iter().all(|l| mem_tabla(l, "g_MoonPrims").is_empty()) {
+        if ls.is_empty() {
             continue;
         }
         let Some(nivel) = cargar_nivel(&nivel_de(&g)) else {
@@ -802,20 +831,8 @@ fn moon_draw() {
         let cam = lineas(&g, "camara.txt", "camara");
         let mut prims: HashMap<usize, u32> = HashMap::new();
         for l in &ls {
-            let cambios = mem_tabla(l, "g_MoonPrims");
-            if cambios.is_empty() {
-                continue;
-            }
-            prims.extend(cambios.iter().copied());
-            let base = num(l, "bufIdx") as usize * 0x28;
-            let xy = |off: usize| {
-                let w = prims[&(base + off)];
-                (
-                    f32::from(w as u16 as i16),
-                    f32::from((w >> 16) as u16 as i16),
-                )
-            };
-            let ((x0, y0), (x1, _), (_, y2)) = (xy(8), xy(0x10), xy(0x18));
+            prims.extend(mem_tabla(l, "g_MoonPrims"));
+            let dibuja = l.mem.iter().any(|m| m.nombre.starts_with("g.g_DrawCtx.ots["));
             // El estado de la cámara de ese paso (la traza no trae el del dibujo de después del último).
             let Some(c) = cam.iter().find(|c| c.paso == l.paso) else {
                 sin_camara += 1;
@@ -830,16 +847,34 @@ fn moon_draw() {
                 "{g} paso {}",
                 l.paso
             );
-            let largo = |k: usize| (0..3).map(|j| (m[k][j] as f32).powi(2)).sum::<f32>().sqrt();
-            let aniso = (largo(1) / (0.625 * largo(0)) - 1.0).abs();
             let camara = app::camara_de_puntos(
                 c.a3("ctl.xform.eye"),
                 c.a3("ctl.xform.look"),
                 c.v3("ctl.side").map(|v| v >> 16),
                 render::TAN_HALF_FOV_Y,
             );
-            let malla = render::cielo::moon_mesh(y, z, &camara)
-                .unwrap_or_else(|| panic!("{g} paso {}: el port no ve la luna", l.paso));
+            let malla = render::cielo::moon_mesh(y, z, &camara);
+            if malla.is_some() != dibuja && borde_luna(&rot, y, z) < 0.01 {
+                en_borde += 1;
+                continue;
+            }
+            if !dibuja {
+                assert!(malla.is_none(), "{g} paso {}: el port ve la luna y el nativo no", l.paso);
+                no += 1;
+                continue;
+            }
+            let malla = malla.unwrap_or_else(|| panic!("{g} paso {}: el port no ve la luna", l.paso));
+            let base = num(l, "bufIdx") as usize * 0x28;
+            let xy = |off: usize| {
+                let w = prims[&(base + off)];
+                (
+                    f32::from(w as u16 as i16),
+                    f32::from((w >> 16) as u16 as i16),
+                )
+            };
+            let ((x0, y0), (x1, _), (_, y2)) = (xy(8), xy(0x10), xy(0x18));
+            let largo = |k: usize| (0..3).map(|j| (m[k][j] as f32).powi(2)).sum::<f32>().sqrt();
+            let aniso = (largo(1) / (0.625 * largo(0)) - 1.0).abs();
             let vp = camara.view_proj(4.0 / 3.0);
             let pantalla = |p: [i16; 3]| {
                 let w = camara.pos + Vec3::from_array(p.map(f32::from));
@@ -881,11 +916,12 @@ fn moon_draw() {
         }
     }
     eprintln!(
-        "moon_draw: {n} llamadas, el peor al {:.0} % del margen; {sin_camara} sin la cámara en la traza",
+        "moon_draw: {n} llamadas con la luna dibujada (el peor al {:.0} % del margen) y {no} sin ella; {en_borde} en el \
+         borde; {sin_camara} sin la cámara en la traza",
         peor * 100.0
     );
     if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
-        assert!(n > 500, "{n}");
+        assert!(n > 500 && no > 10_000, "{n} {no}");
     }
 }
 

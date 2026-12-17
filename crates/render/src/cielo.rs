@@ -197,7 +197,8 @@ pub fn stars_mesh(stars: &Stars, rng: &mut Rand) -> MeshData {
 /// se proyectan ese punto, el de su derecha (2/3 de su alto más allá en x) y el de abajo (z · 32 / 200
 /// más abajo), y el cuadro es el rectángulo de la pantalla de esquina el primero y lados hasta la x del
 /// segundo y la y del tercero, con su textura de la VRAM. Aquí, ese rectángulo puesto en el mundo a la
-/// profundidad de la luna. `None` si alguno de los tres queda detrás o fuera del alcance de la GTE.
+/// profundidad de la luna. `None` si al proyectar alguno de los tres la GTE da error (`flag` < 0): detrás o demasiado
+/// cerca para dividir, o fuera de su alcance en el espacio de la vista o en la pantalla.
 pub fn moon_mesh(y: i16, z: i16, camera: &crate::Camera) -> Option<MeshData> {
     let d = (i32::from(z) << 5) / 200;
     let w = (d * 0xAAB) >> 12;
@@ -208,17 +209,24 @@ pub fn moon_mesh(y: i16, z: i16, camera: &crate::Camera) -> Option<MeshData> {
     // Coordenadas de la pantalla, normalizadas a la profundidad 1.
     let ver = |p: Vec3| {
         let hondo = p.dot(f);
-        let (sx, sy) = (p.dot(derecha) / hondo, p.dot(abajo) / hondo);
-        // `SX`, `SY` en la pantalla de 512 × 240 (proyección 0x190, filas × 5/8 en vertical, la derecha y la
-        // vertical encogidas por `escala`): la GTE los satura fuera de −1024..1023 ya con el centro de la pantalla
-        // (256, 120) sumado, y entonces no la dibuja.
-        let (px, py) = (
-            sx * 400.0 * camera.escala,
-            sy * 400.0 * 0.625 * camera.escala,
+        // El punto en el espacio de la vista de la GTE (`IR1`..`IR3`: las filas de la matriz de la vista van al doble,
+        // la vertical a 5/8, y la derecha y la vertical encogidas por `escala`), que trunca hacia abajo: da error si
+        // `IR1` o `IR2` no caben en 16 bits, si `SZ` no cabe en 0..0xFFFF o si no se puede dividir (`SZ` · 2 ≤ H, con
+        // H = 0x190).
+        let (ir1, ir2, sz) = (
+            2.0 * camera.escala * p.dot(derecha),
+            2.0 * 0.625 * camera.escala * p.dot(abajo),
+            2.0 * hondo,
         );
-        let dentro = (-1024.0 - 256.0..=1023.0 - 256.0).contains(&px)
-            && (-1024.0 - 120.0..=1023.0 - 120.0).contains(&py);
-        (hondo > 0.0 && dentro).then_some((sx, sy))
+        let i16 = -32768.0..32768.0;
+        let cabe = i16.contains(&ir1) && i16.contains(&ir2) && (201.0..65536.0).contains(&sz);
+        let (sx, sy) = (p.dot(derecha) / hondo, p.dot(abajo) / hondo);
+        // `SX`, `SY` en la pantalla de 512 × 240 (proyección 0x190): la GTE los satura fuera de −1024..1023 ya con el
+        // centro de la pantalla (256, 120) sumado.
+        let (px, py) = (400.0 * ir1 / sz, 400.0 * ir2 / sz);
+        let dentro = (-1024.0 - 256.0..1024.0 - 256.0).contains(&px)
+            && (-1024.0 - 120.0..1024.0 - 120.0).contains(&py);
+        (cabe && dentro).then_some((sx, sy))
     };
     let p0 = Vec3::new(0.0, y as f32, z as f32);
     let (x0, y0) = ver(p0)?;
