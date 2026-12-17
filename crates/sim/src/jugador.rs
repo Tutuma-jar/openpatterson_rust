@@ -76,11 +76,34 @@ pub const fn fin_fundido_muerte(con_camara: bool) -> u16 {
     }
 }
 
-/// El fundido de la muerte tapa la pantalla de negro con [`Jugador::fundido`] en `fundido`: en LEVEL la
-/// primitiva tiene el color inicial (0, que no resta nada) hasta que acaban los pasos; solo el de sin
-/// cámara, con su `hold`, llega a dibujarse con el final (fade.c:12-52), hasta que se borra.
+/// Un paso de [`Jugador::fundido`] mientras está muerto: con `empieza` (acabada la cámara de la muerte,
+/// o sin ella) y aún sin fundido, se crea (`ScreenFade_Create` en `Player_UpdateDead` o `Player_Die`),
+/// y desde ahí sube uno por paso, ya en el mismo en que se crea (vale 2).
+pub fn avanzar_fundido_muerte(fundido: u16, empieza: bool) -> u16 {
+    let f = if fundido == 0 && empieza { 1 } else { fundido };
+    if f > 0 { f.saturating_add(1) } else { 0 }
+}
+
+/// El color con que se dibuja el fundido de la muerte con [`Jugador::fundido`] en `fundido`, si se
+/// dibuja (`ScreenFade_Update`, fade.c:12-52). Se crea sin `onDraw` y empieza a dibujarse al acabar
+/// los 0x32 pasos de espera; en LEVEL la primitiva tiene el color inicial (0, que no resta nada) hasta
+/// el último paso de color, en el que recibe el final (0xFF): con `hold` 0 (con cámara) se borra en esa
+/// misma pasada; sin cámara, con `hold` 0x78, se ve con 0xFF hasta que se borra.
+pub fn color_fundido_muerte(con_camara: bool, fundido: u16) -> Option<u8> {
+    const DIBUJA: u16 = 2 + 0x32;
+    if fundido < DIBUJA || fundido >= fin_fundido_muerte(con_camara) {
+        None
+    } else if fundido < PASOS_MUERTE {
+        Some(0)
+    } else {
+        Some(0xFF)
+    }
+}
+
+/// El fundido de la muerte tapa la pantalla de negro: el color final, 0xFF, que solo llega a verse sin
+/// la cámara de la muerte ([`color_fundido_muerte`]).
 pub fn negro_de_la_muerte(con_camara: bool, fundido: u16) -> bool {
-    !con_camara && (PASOS_MUERTE..fin_fundido_muerte(con_camara)).contains(&fundido)
+    color_fundido_muerte(con_camara, fundido) == Some(0xFF)
 }
 
 /// La animación del arma al morir (`PANIM_DEATH`, `Player_Die`).
@@ -598,20 +621,16 @@ impl Jugador {
                 // `Player_UpdateDead`: acabada la animación del arma, deja de dibujarse.
                 self.arma_caida = true;
             }
-            if let (Some(c), Some(m)) = (&mut self.camara, &esc.camara) {
+            let empieza = if let (Some(c), Some(m)) = (&mut self.camara, &esc.camara) {
                 c.paso(esc, m, rand);
                 // `Player_UpdateDead`: el cuerpo sigue a la cámara.
                 e.pos = c.pos;
                 e.rot[1] = crate::fijo::Angulo(c.rot[1]);
-                if self.fundido == 0 && (c.acabada() || self.muerte >= MUERTE_MAX) {
-                    self.fundido = 1;
-                }
-            } else if self.fundido == 0 {
-                self.fundido = 1;
-            }
-            if self.fundido > 0 {
-                self.fundido = self.fundido.saturating_add(1);
-            }
+                c.acabada() || self.muerte >= MUERTE_MAX
+            } else {
+                true
+            };
+            self.fundido = avanzar_fundido_muerte(self.fundido, empieza);
             // La animación del arma sigue (`Player_UpdateDead`).
             let s = self.armas.sistema(&esc.armas, false, self.agachado);
             self.armas.animar(&esc.armas, &s, rand);

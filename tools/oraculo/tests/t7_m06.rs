@@ -1760,14 +1760,15 @@ fn fundidos_nativos(g: &str) -> Vec<(String, FundidoNativo)> {
 /// - El de `InitNewLife` (`FADE_ON, 0, 0xF, 0`, de 0xFF a 0), al empezar y tras cada vida: `FundidoVida` (el de la app)
 ///   se ve con 0xFF mientras el nativo lo dibuja con 0xFF y se borra en el mismo paso, el 16 tras crearlo. Se crea en
 ///   la carga (paso 0) o en el paso en que se borra el de la muerte (`LVL_RESPAWN`).
-/// - El de la muerte con cámara (`Player_UpdateDead`: `FADE_ON, 0x32, 0xF, 0`, de 0 a 0xFF): con `Jugador::fundido` a
-///   2 en el paso en que se crea (el primero en la traza) y uno más por paso, `negro_de_la_muerte` no tapa nada (el
-///   nativo lo dibuja con 0, que no resta) y `fin_fundido_muerte` da el paso en que el nativo lo borra.
+/// - El de la muerte con cámara (`Player_UpdateDead`: `FADE_ON, 0x32, 0xF, 0`, de 0 a 0xFF): `Jugador::fundido`, que
+///   el juego crea y avanza con `avanzar_fundido_muerte`, se crea en el paso en que el nativo crea el fundido; en cada
+///   paso `color_fundido_muerte` da lo que dibuja el nativo (nada durante la espera, luego 0) y el contador llega a
+///   `fin_fundido_muerte` en el paso en que el nativo lo borra.
 /// - Con dos jugadores, ninguno: el `InitNewLife` de LEVEL2P no lo crea (no hay `ScreenFade_Create` en la grabación),
 ///   y `FundidoVida::al_empezar` tampoco.
 #[test]
 fn fundidos_de_pantalla() {
-    use sim::jugador::{fin_fundido_muerte, negro_de_la_muerte};
+    use sim::jugador::{avanzar_fundido_muerte, color_fundido_muerte, fin_fundido_muerte};
     let (mut vida, mut muerte, mut pasos, mut dos) = (0, 0, 0, 0);
     for g in grabaciones() {
         // Con dos jugadores (LEVEL2P) el nativo no crea ningún fundido: `ScreenFade_Find` no encuentra ninguno en
@@ -1815,24 +1816,32 @@ fn fundidos_de_pantalla() {
                     vida += 1;
                 }
                 (false, 0) => {
-                    for &(s, dib, r) in &f.pasos {
-                        let k = (s - a + 2) as u16;
+                    // El contador del juego: se crea en el paso en que el nativo crea el fundido y desde ahí avanza
+                    // como en `Player_UpdateDead`.
+                    let mut fundido = avanzar_fundido_muerte(0, true);
+                    let mut vistos = f.pasos.iter().peekable();
+                    for s in a..d {
+                        if let Some(&&(_, dib, r)) = vistos.peek().filter(|x| x.0 == s) {
+                            assert_eq!(
+                                color_fundido_muerte(true, fundido),
+                                dib.then_some(r),
+                                "{que}, paso {s} (fundido {fundido})"
+                            );
+                            vistos.next();
+                            pasos += 1;
+                        }
                         assert!(
-                            k < fin_fundido_muerte(true),
+                            fundido < fin_fundido_muerte(true),
                             "{que}: el port lo borra antes del paso {s}"
                         );
-                        assert_eq!(
-                            negro_de_la_muerte(true, k),
-                            dib && r != 0,
-                            "{que}, paso {s}"
-                        );
-                        pasos += 1;
+                        fundido = avanzar_fundido_muerte(fundido, true);
                     }
                     assert_eq!(
-                        (d - a + 2) as u16,
+                        fundido,
                         fin_fundido_muerte(true),
                         "{que}: se borra en el paso {d}"
                     );
+                    assert_eq!(color_fundido_muerte(true, fundido), None, "{que}, paso {d}");
                     borrado_muerte = Some(d);
                     muerte += 1;
                 }
