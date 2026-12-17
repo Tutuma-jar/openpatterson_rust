@@ -1485,3 +1485,146 @@ fn burst_create() {
         assert!(palabras > 14 * 40, "{palabras}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Sound_ToListener y Sound_CalcVolume (app, `sonido.rs`).
+
+/// El oyente de una llamada a `Sound_ToListener`: la matriz de la vista de la cámara (`obj.ctl.xform.m`), la
+/// posición de la voz (`vec`, 16 bits) y los pies del blanco de la cámara si es el jugador 0 (`g_pPlayerObj`) o, sin
+/// blanco, los de la cámara; `None` con otro blanco (la cámara del jugador 2, LEVEL2P).
+type Oyente = (sim::gte::Matriz, [i32; 3], [i32; 3]);
+
+fn oyente_nativo(l: &Llamada) -> Option<Oyente> {
+    let c = l.campos_antes("obj");
+    let n = |k: &str| c.get(k).unwrap_or_else(|e| panic!("{k}: {e}")) as i32;
+    let m =
+        std::array::from_fn(|i| std::array::from_fn(|j| n(&format!("ctl.xform.m.m[{i}][{j}]"))));
+    let pos = s16s::<3>(&l.bytes["vec"]);
+    let blanco = n("ctl.hTarget");
+    let jugador = l.campos_antes("g_pPlayerObj");
+    let pies = if blanco == 0 {
+        ["pos.x", "pos.y", "pos.z"].map(|k| n(k) >> 16)
+    } else if i64::from(blanco) == jugador.get("handle").ok()? {
+        ["pos.x", "pos.y", "pos.z"].map(|k| (jugador.get(k).unwrap() as i32) >> 16)
+    } else {
+        return None;
+    };
+    Some((m, pos, pies))
+}
+
+/// `Sound_ToListener`: con la matriz de la vista del nativo, la posición de la voz y los pies del blanco de la cámara,
+/// `al_oyente` (la de `volumen_3d`) da la posición en los ejes de la vista del nativo (`vec2`).
+#[test]
+fn sound_to_listener() {
+    let (mut vistas, mut otro_blanco) = (0, 0);
+    for g in grabaciones() {
+        for l in llamadas(&g, "Sound_ToListener") {
+            let Some((m, pos, pies)) = oyente_nativo(&l) else {
+                otro_blanco += 1;
+                continue;
+            };
+            // Los bytes de después solo salen si cambian.
+            let nat = s16s::<3>(l.bytes_despues.get("vec2").unwrap_or(&l.bytes["vec2"]));
+            assert_eq!(
+                app::al_oyente(&m, pos, pies),
+                nat,
+                "{g} paso {}: {m:?} {pos:?} {pies:?}",
+                l.paso
+            );
+            vistas += 1;
+        }
+    }
+    eprintln!("sound_to_listener: {vistas} llamadas, {otro_blanco} de la cámara del jugador 2");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistas > 1000, "{vistas}");
+    }
+}
+
+/// El volumen de cada voz al final de cada paso (`voces.txt`, de la traza del nativo): (paso, voz) → volumen.
+fn volumenes(g: &str) -> std::collections::BTreeMap<(usize, u32), i32> {
+    let Ok(t) = std::fs::read_to_string(carpeta(g).unwrap().join("voces.txt")) else {
+        return Default::default();
+    };
+    t.lines()
+        .filter_map(|l| {
+            let v: Vec<i64> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            (v.len() == 3).then(|| ((v[1] as usize, v[0] as u32), v[2] as i32))
+        })
+        .collect()
+}
+
+/// `Sound_CalcVolume` (un jugador, desde `Sound_Update`): con el oyente de su `Sound_ToListener` (la llamada del mismo
+/// número en el mismo paso), la curva de la voz y su volumen (el de la traza, si no cambia en ese paso),
+/// `volumen_voz(al_oyente(…))` (la de `volumen_3d`, antes del recorte a 0x3FFF) da los volúmenes izquierdo y derecho
+/// del nativo.
+#[test]
+fn sound_calc_volume() {
+    let (mut vistas, mut sin_volumen, mut sin_oyente) = (0, 0, 0);
+    for g in grabaciones() {
+        if g.contains("level2p") {
+            continue;
+        }
+        let calc = llamadas(&g, "Sound_CalcVolume");
+        let oye = llamadas(&g, "Sound_ToListener");
+        if calc.is_empty() {
+            continue;
+        }
+        let vol = volumenes(&g);
+        let vol_en = |voz: usize, paso: u32| {
+            vol.range((voz, 0)..=(voz, paso))
+                .next_back()
+                .map(|(_, &v)| v)
+        };
+        // Las de `Sound_ToListener` por paso y voz (`&g_Voices[idx].x`, 0x8009115C + 0x34 · idx + 0x2C); los
+        // vectores guardan las llamadas distintas, así que solo casan las que están una vez.
+        let mut por_voz: std::collections::HashMap<(u32, u32), Vec<&Llamada>> = Default::default();
+        for o in &oye {
+            if let Some(Valor::Puntero(p)) = o.arg("vec").map(|a| a.valor.clone())
+                && let Some(a) = ram(&p)
+            {
+                por_voz.entry((o.paso, a)).or_default().push(o);
+            }
+        }
+        for c in &calc {
+            if c.desde.as_deref() != Some("Sound_Update") {
+                continue;
+            }
+            let n = |a: &str| c.arg(a).unwrap().valor.numero().unwrap() as i32;
+            let voz = n("idx") as usize;
+            let (Some(a), Some(b)) = (vol_en(voz, c.paso.saturating_sub(1)), vol_en(voz, c.paso))
+            else {
+                sin_volumen += 1;
+                continue;
+            };
+            if a != b {
+                sin_volumen += 1;
+                continue;
+            }
+            let dir = 0x8009_115C + 0x34 * voz as u32 + 0x2C;
+            let Some([o]) = por_voz.get(&(c.paso, dir)).map(Vec::as_slice) else {
+                sin_oyente += 1;
+                continue;
+            };
+            let (m, pos, pies) = oyente_nativo(o).expect("un jugador");
+            let v = app::al_oyente(&m, pos, pies);
+            let [l, r] = app::volumen_voz(v, n("range") as u8, a);
+            let nat = |k: &str| {
+                let b = c.bytes_despues.get(k).unwrap_or(&c.bytes[k]);
+                i32::from(i16::from_le_bytes([b[0], b[1]]))
+            };
+            assert_eq!(
+                [l, r],
+                [nat("outL"), nat("outR")],
+                "{g} paso {}: voz {voz}, volumen {a:#X}, {v:?}",
+                c.paso
+            );
+            vistas += 1;
+        }
+    }
+    eprintln!(
+        "sound_calc_volume: {vistas} llamadas, {sin_volumen} con el volumen de la voz cambiando, {sin_oyente} sin su Sound_ToListener"
+    );
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistas > 500, "{vistas}");
+    }
+}

@@ -541,6 +541,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La interpolación de las muestras** es lineal entre dos muestras; la SPU usa un filtro gaussiano de
   cuatro (del hardware, no está en el decomp). Cambia algo los agudos de las muestras que suenan a
   tono bajo.
+- **El oyente es la cámara con que se dibuja.** `Sound_ToListener` mide la voz en los ejes de la vista
+  (`cam->xform.m`: la derecha y la mirada al doble, abajo a 1,25), que el original saca en entero del
+  ojo, la mirada y el punto de al lado (`Camera_BuildMatrix`); aquí salen de la cámara en `f32`
+  redondeados a 4.12, así que una entrada de la matriz puede variar en una unidad. Con dos jugadores
+  suena lo que oye el propio (un oyente, el de su equipo en red); el original da cada canal según la
+  distancia a un jugador, a mitad de volumen (`Sound_CalcVolume` de LEVEL2P).
 - **El volumen de cada lado** se recorta a 0x3FFF. En el original `Sound_CalcVolume` lo deja pasar
   (hasta 0x5380 con una fuente cercana a un lado y el volumen al máximo) y lo que hace la SPU con eso
   depende de `SpuSetVoiceVolume`, de libspu, sin decompilar.

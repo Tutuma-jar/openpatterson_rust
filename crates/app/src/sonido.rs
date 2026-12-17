@@ -583,20 +583,38 @@ fn distancia_aprox(v: [i32; 3]) -> i32 {
     e[2] + ((e[0] + e[1]) >> 2)
 }
 
-/// `Sound_CalcVolume`: el volumen izquierdo y derecho (0–0x3FFF) de una voz con posición vista
-/// desde `oyente` mirando como `camara`.
-fn volumen_3d(voz: &Voz, oyente: [i32; 3], camara: &Camera) -> [i32; 2] {
-    let d: [f32; 3] = std::array::from_fn(|k| (voz.pos[k] - oyente[k]) as f32);
+/// La matriz de la vista que usa `Sound_ToListener` (`cam->xform.m`, `Camera_BuildMatrix`): la derecha, abajo y
+/// adelante de la cámara en 4.12, las filas al doble y la de abajo a 5/8 de eso. El original la saca en entero del
+/// ojo, la mirada y el punto de al lado; aquí sale de la cámara con que se dibuja.
+pub fn matriz_oyente(camara: &Camera) -> sim::gte::Matriz {
     let f = camara.forward();
-    let derecha = camara.right();
-    let arriba = f.cross(derecha);
-    let mut x = (d[0] * derecha.x + d[2] * derecha.z) as i32;
-    let y = (d[0] * arriba.x + d[1] * arriba.y + d[2] * arriba.z) as i32;
-    let z = (d[0] * f.x + d[1] * f.y + d[2] * f.z) as i32;
-    let dist = distancia_aprox([x, y, z]);
-    let vol = volumen_distancia(dist, voz.alcance);
-    if z > 400 {
-        x /= z.abs() - 400;
+    let abajo = camara.down();
+    let derecha = abajo.cross(f);
+    let fila = |v: render::glam::Vec3| v.to_array().map(|c| (c * 4096.0).round() as i32);
+    let (r, u, d) = (fila(derecha), fila(abajo), fila(f));
+    [
+        r.map(|c| c * 2),
+        u.map(|c| (c * 5 / 8) << 1),
+        d.map(|c| c * 2),
+    ]
+}
+
+/// `Sound_ToListener`: la posición `pos` de una voz en los ejes de la vista `m` ([`matriz_oyente`]) desde
+/// `oyente` (los pies del blanco de la cámara): la diferencia en 16 bits (`SVECTOR`) por `rtv0`, leída de los
+/// IR (16 bits, saturados). Las distancias salen al doble (y a 1,25 en vertical) de las del mundo.
+pub fn al_oyente(m: &sim::gte::Matriz, pos: [i32; 3], oyente: [i32; 3]) -> [i32; 3] {
+    let d = std::array::from_fn(|k| pos[k].wrapping_sub(oyente[k]) as i16);
+    sim::gte::aplicar_giro(m, d)
+}
+
+/// `Sound_CalcVolume` de un jugador, tras `Sound_ToListener` (`v`): el volumen por la distancia y su curva
+/// (`alcance`); el reparto entre los dos lados, por la x dividida por la profundidad pasados 400; y por el volumen
+/// de la voz (`volumen`, 8.16 · 128): izquierdo y derecho, sin recortar.
+pub fn volumen_voz(v: [i32; 3], alcance: u8, volumen: i32) -> [i32; 2] {
+    let vol = volumen_distancia(distancia_aprox(v).wrapping_abs(), alcance);
+    let mut x = v[0];
+    if v[2] > 400 {
+        x /= v[2].abs() - 400;
     }
     let a = x.abs();
     let (l, r) = if a > 0x400 {
@@ -606,8 +624,15 @@ fn volumen_3d(voz: &Voz, oyente: [i32; 3], camara: &Camera) -> [i32; 2] {
         let menos = ((0x800 - a * 2) * vol) / 4096;
         if x >= 0 { (menos, mas) } else { (mas, menos) }
     };
-    let s = voz.volumen >> 16;
-    [((l * s) / 4096) << 6, ((r * s) / 4096) << 6].map(|v| v.min(0x3FFF))
+    let s = volumen >> 16;
+    [((l * s) / 4096) << 6, ((r * s) / 4096) << 6]
+}
+
+/// El volumen izquierdo y derecho (0–0x3FFF) de una voz con posición vista desde `oyente` mirando como
+/// `camara` ([`al_oyente`] y [`volumen_voz`]), recortado a 0x3FFF (divergencia «El volumen de cada lado»).
+fn volumen_3d(voz: &Voz, oyente: [i32; 3], camara: &Camera) -> [i32; 2] {
+    let v = al_oyente(&matriz_oyente(camara), voz.pos, oyente);
+    volumen_voz(v, voz.alcance, voz.volumen).map(|c| c.min(0x3FFF))
 }
 
 /// El audio del CD en mono (`Snd_SetCdMix(0x7F, 1)`, `DsMix`): cada lado lleva los dos canales a
