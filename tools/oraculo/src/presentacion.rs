@@ -220,8 +220,13 @@ fn resta(a: &[SonidoP], b: &[SonidoP]) -> Vec<SonidoP> {
 }
 
 /// Compara la presentación del nativo con los sonidos del port (índice `i` = paso `i + 1`).
+///
+/// Un paso del nativo que salta números (tras la carga, `g_TickCount` pasa de 1 a 3 y ese fotograma corre dos
+/// pasos de lógica: `Obj_UpdateAll` dos veces) se compara con todos los pasos del port desde el anterior del
+/// nativo: los sonidos de los dos pasos de lógica caen en el mismo paso del nativo.
 pub fn comparar(nativo: &[PasoP], port: &[Vec<SonidoP>]) -> InformeP {
     let mut inf = InformeP::default();
+    let mut anterior = 0usize;
     for n in nativo {
         for (k, v) in &n.ot {
             *inf.ot.entry(k.clone()).or_default() += u64::from(*v);
@@ -231,9 +236,13 @@ pub fn comparar(nativo: &[PasoP], port: &[Vec<SonidoP>]) -> InformeP {
         if n.paso == 0 {
             continue;
         }
-        let Some(p) = port.get(n.paso as usize - 1) else {
+        let paso = n.paso as usize;
+        let desde = std::mem::replace(&mut anterior, paso);
+        if port.get(paso - 1).is_none() {
             continue;
-        };
+        }
+        let p: Vec<SonidoP> = port[desde.min(paso - 1)..paso].concat();
+        let p = &p;
         inf.pasos += 1;
         inf.sonidos_nativo += n.sonidos.len();
         inf.sonidos_port += p.len();
