@@ -36,6 +36,14 @@ fn grabaciones() -> Vec<String> {
     v
 }
 
+/// Si `ORACULO_VECTORES` es la carpeta de los datos de T8 (sus grabaciones traen `camara.txt`): solo entonces se
+/// exige un mínimo de comparaciones (con la carpeta de otra tanda las pruebas no encuentran nada y no fallan).
+fn con_datos() -> bool {
+    grabaciones()
+        .iter()
+        .any(|g| carpeta(g).join("camara.txt").exists())
+}
+
 /// Una línea `clase clave=valor …` con sus campos numéricos (los punteros y las funciones, fuera).
 #[derive(Debug, Clone)]
 struct Linea {
@@ -128,7 +136,7 @@ fn camera_build_matrix() {
         "camera_build_matrix: {n} matrices ({anim} de la cámara de la muerte); la derecha encoge hasta {:.0} %",
         menor * 100.0
     );
-    if std::env::var_os("ORACULO_VECTORES").is_some() {
+    if con_datos() {
         assert!(n > 50_000 && anim > 1500, "{n} {anim}");
     }
 }
@@ -221,7 +229,7 @@ fn camara_de_la_muerte() {
         "camara_de_la_muerte: {n} pasos de la cámara de la muerte, {puntos} puntos, el peor al {:.0} % del margen",
         peor * 100.0
     );
-    if std::env::var_os("ORACULO_VECTORES").is_some() {
+    if con_datos() {
         assert!(n > 1500, "{n}");
     }
 }
@@ -264,7 +272,7 @@ fn camera_step_offsets() {
         }
     }
     eprintln!("camera_step_offsets: {n} pasos");
-    if std::env::var_os("ORACULO_VECTORES").is_some() {
+    if con_datos() {
         assert!(n > 1500, "{n}");
     }
 }
@@ -308,7 +316,7 @@ fn camera_vista_animada() {
         }
     }
     eprintln!("camera_vista_animada: {n} pasos");
-    if std::env::var_os("ORACULO_VECTORES").is_some() {
+    if con_datos() {
         assert!(n > 1500, "{n}");
     }
 }
@@ -427,9 +435,7 @@ fn camera_from_anim() {
         }
     }
     eprintln!("camera_from_anim: {n} llamadas, {primeras} primeras sin pose");
-    if std::env::var_os("ORACULO_VECTORES").is_some()
-        && std::env::var_os("OPENPATTERSON_DISC").is_some()
-    {
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
         assert!(n > 1500, "{n}");
     }
 }
@@ -520,7 +526,7 @@ fn camera_shake() {
         }
     }
     eprintln!("camera_shake: {n} sacudidas, {pasos} pasos");
-    if std::env::var_os("ORACULO_VECTORES").is_some() {
+    if con_datos() {
         assert!(n > 300 && pasos > 2000, "{n} {pasos}");
     }
 }
@@ -563,7 +569,7 @@ fn camera_reset_offsets() {
         }
     }
     eprintln!("camera_reset_offsets: {n} llamadas, {muertes} muertes");
-    if std::env::var_os("ORACULO_VECTORES").is_some() {
+    if con_datos() {
         assert!(n > 70 && muertes > 10, "{n} {muertes}");
     }
 }
@@ -605,9 +611,7 @@ fn stars_init() {
         }
     }
     eprintln!("stars_init: {n} llamadas, {palabras} palabras");
-    if std::env::var_os("ORACULO_VECTORES").is_some()
-        && std::env::var_os("OPENPATTERSON_DISC").is_some()
-    {
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
         assert!(n > 30 && palabras > 10000, "{n} {palabras}");
     }
 }
@@ -681,9 +685,7 @@ fn sky_fill_gradient() {
         }
     }
     eprintln!("sky_fill_gradient: {n} llamadas, {palabras} palabras");
-    if std::env::var_os("ORACULO_VECTORES").is_some()
-        && std::env::var_os("OPENPATTERSON_DISC").is_some()
-    {
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
         assert!(n > 20000 && palabras > 2000, "{n} {palabras}");
     }
 }
@@ -759,9 +761,7 @@ fn sky_fill_gradient_alt() {
     eprintln!(
         "sky_fill_gradient_alt: {n} llamadas, {palabras} palabras, {relampagos} relámpagos, {truenos} truenos"
     );
-    if std::env::var_os("ORACULO_VECTORES").is_some()
-        && std::env::var_os("OPENPATTERSON_DISC").is_some()
-    {
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
         assert!(
             n > 1500 && relampagos > 5 && truenos > 5,
             "{n} {relampagos} {truenos}"
@@ -873,9 +873,7 @@ fn moon_draw() {
         "moon_draw: {n} llamadas, el peor al {:.0} % del margen; {sin_camara} sin la cámara en la traza",
         peor * 100.0
     );
-    if std::env::var_os("ORACULO_VECTORES").is_some()
-        && std::env::var_os("OPENPATTERSON_DISC").is_some()
-    {
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
         assert!(n > 500, "{n}");
     }
 }
@@ -947,9 +945,7 @@ fn objdef_init_from_tsp() {
         }
     }
     eprintln!("objdef_init_from_tsp: {n} llamadas, {zonas} zonas");
-    if std::env::var_os("ORACULO_VECTORES").is_some()
-        && std::env::var_os("OPENPATTERSON_DISC").is_some()
-    {
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
         assert!(n > 100 && zonas > 80, "{n} {zonas}");
     }
 }
@@ -979,9 +975,61 @@ fn camera_init() {
         }
     }
     eprintln!("camera_init: {n} llamadas");
-    if std::env::var_os("ORACULO_VECTORES").is_some()
-        && std::env::var_os("OPENPATTERSON_DISC").is_some()
-    {
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
         assert!(n > 70, "{n}");
+    }
+}
+
+/// `Flash_Init` desde `Player_SelectWeapon` (player.c:1878): la articulación y la posición del fogonazo del arma que
+/// se saca (`g_Weapons[weapon].flashJoint` y `flashPos`) son las del arma del port de ese número (`DefArma`, que lee
+/// `LEVEL.BIN`). El arma es la del jugador en la traza al final del paso (las del paso 0, con el primero de la
+/// traza). En las de dos jugadores la traza solo trae
+/// al primero: se saltan.
+#[test]
+fn flash_init() {
+    let (mut n, mut saltadas) = (0, 0);
+    for g in grabaciones() {
+        let ls: Vec<_> = llamadas(&g, "Flash_Init")
+            .into_iter()
+            .filter(|l| l.desde.as_deref() == Some("Player_SelectWeapon"))
+            .collect();
+        if ls.is_empty() {
+            continue;
+        }
+        if g.contains("level2p") {
+            saltadas += ls.len();
+            continue;
+        }
+        let Some(esc) = escenario(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let js = lineas(&g, "jugador.txt", "jugador");
+        for l in &ls {
+            // Las del paso 0 (la primera arma, en `Player_Init`), con el estado del primer paso de la traza.
+            let arma = jugador_en(&js, l.paso.max(js[0].paso)).n("ctl.weapon");
+            let d = esc
+                .armas
+                .iter()
+                .find(|d| i32::from(d.tipo) == arma)
+                .unwrap_or_else(|| panic!("{g} paso {}: el port no tiene el arma {arma}", l.paso));
+            assert_eq!(
+                num(l, "point"),
+                i64::from(d.fogonazo_hueso),
+                "{g} paso {}: articulación del fogonazo del arma {arma}",
+                l.paso
+            );
+            let pos = ["vx", "vy", "vz"].map(|c| despues(l, &format!("flash.offset.{c}")) as i16);
+            assert_eq!(
+                pos, d.fogonazo_pos,
+                "{g} paso {}: posición del fogonazo del arma {arma}",
+                l.paso
+            );
+            n += 1;
+        }
+    }
+    eprintln!("flash_init: {n} llamadas comparadas, {saltadas} de dos jugadores saltadas");
+    if con_datos() && std::env::var_os("OPENPATTERSON_DISC").is_some() {
+        assert!(n > 30, "{n}");
     }
 }
