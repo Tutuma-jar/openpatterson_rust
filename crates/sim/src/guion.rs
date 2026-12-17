@@ -390,7 +390,7 @@ fn tiene_etiqueta(e: &DefEntidad, arg: i32) -> bool {
 }
 
 /// Si dos listas comparten una entrada del grupo `arg` (`Entity_ShareTag`).
-fn comparten_etiqueta(a: &DefEntidad, b: &DefEntidad, arg: i32) -> bool {
+pub fn comparten_etiqueta(a: &DefEntidad, b: &DefEntidad, arg: i32) -> bool {
     let g = arg as u32;
     let mut x = a.etiquetas.iter().skip_while(|&&t| t >> 16 < g).peekable();
     let mut y = b.etiquetas.iter().skip_while(|&&t| t >> 16 < g).peekable();
@@ -608,7 +608,7 @@ impl Guiones {
     }
 
     /// `Objective_Add`.
-    fn objetivo(&mut self, id: i32, texto: i32) {
+    pub fn objetivo(&mut self, id: i32, texto: i32) {
         if let Some(o) = self.objetivos.iter_mut().find(|o| o.id == id) {
             o.hecho = false;
             o.texto = texto;

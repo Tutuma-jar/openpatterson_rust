@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use oraculo::vectores::{Llamada, Valor, Vectores};
 
@@ -59,6 +59,26 @@ fn libgte() {
     });
 }
 
+/// El escenario de una corrida (`1_1`, `arma_fija_9_4`, `level2p_12_1`: los dos últimos números), como lo monta el
+/// juego, una vez por proceso.
+fn escenario(corrida: &str) -> Arc<sim::escenario::Escenario> {
+    static NIVELES: OnceLock<Mutex<HashMap<String, Arc<sim::escenario::Escenario>>>> =
+        OnceLock::new();
+    let partes: Vec<&str> = corrida.split('_').collect();
+    let id = partes[partes.len().saturating_sub(2)..].join("_");
+    let m = NIVELES.get_or_init(Default::default);
+    if let Some(n) = m.lock().unwrap().get(&id) {
+        return n.clone();
+    }
+    libgte();
+    let p = std::env::var_os("OPENPATTERSON_DISC").unwrap();
+    let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
+    let n = game::nivel::cargar(&mut d, &id).expect("cargar el nivel");
+    let esc = Arc::new(game::escenario::escenario(&n));
+    m.lock().unwrap().insert(id, esc.clone());
+    esc
+}
+
 /// La grabación de una corrida (`1_1` → `grabaciones/oraculo/nivel_1_1.opgrab`).
 fn grabacion(corrida: &str) -> PathBuf {
     let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo");
@@ -73,9 +93,53 @@ fn grabacion(corrida: &str) -> PathBuf {
 // ---------------------------------------------------------------------------------------------------------
 // Lectura de las llamadas.
 
+/// La cuenta de una prueba: comparadas, saltadas por motivo y fallos.
+#[derive(Default)]
+struct Cuenta {
+    hechas: usize,
+    saltadas: BTreeMap<&'static str, usize>,
+    fallos: Vec<String>,
+}
+
+impl Cuenta {
+    fn saltar(&mut self, motivo: &'static str) {
+        *self.saltadas.entry(motivo).or_default() += 1;
+    }
+
+    fn cerrar(self, nombre: &str, hay: bool) {
+        eprintln!(
+            "{nombre}: {} llamadas comparadas; saltadas {:?}",
+            self.hechas, self.saltadas
+        );
+        let n = std::env::var("ORACULO_FALLOS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(10);
+        for f in self.fallos.iter().take(n) {
+            eprintln!("  {f}");
+        }
+        assert!(
+            self.fallos.is_empty(),
+            "{nombre}: {} de {} llamadas distintas",
+            self.fallos.len(),
+            self.hechas
+        );
+        if hay {
+            assert!(self.hechas > 0, "{nombre}: ninguna llamada comparada");
+        }
+    }
+}
+
 fn num(v: &Valor) -> i64 {
     v.numero()
         .unwrap_or_else(|| panic!("se esperaba un número: {v:?}"))
+}
+
+fn arg(l: &Llamada, n: &str) -> i64 {
+    num(&l
+        .arg(n)
+        .unwrap_or_else(|| panic!("falta el argumento {n}"))
+        .valor)
 }
 
 /// La dirección de un puntero del nativo (`ram:8016CA6C`; 0 el nulo).
@@ -728,4 +792,315 @@ fn guiones_estado() {
         eprintln!("{corrida}: {campos} campos, {cambios} valores");
     }
     assert!(fallos.is_empty(), "{} campos distintos", fallos.len());
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Etiquetas y volúmenes de las entidades.
+
+/// La dirección de `ram:XXXXXXXX` dentro del nombre de una línea `mem`.
+fn ram(nombre: &str) -> Option<u32> {
+    let i = nombre.find("ram:")?;
+    u32::from_str_radix(nombre.get(i + 4..i + 12)?, 16).ok()
+}
+
+/// `Entity_ShareTag` frente a `sim::guion::comparten_etiqueta` (la de los filtros 5 de `SendMessage`), con las
+/// entidades de las dos partes (las de sus objetos si se dan, `obj->entity`).
+#[test]
+fn entity_share_tag() {
+    let corridas = vectores("Entity_ShareTag");
+    let mut c = Cuenta::default();
+    for (corrida, d) in &corridas {
+        let esc = escenario(corrida);
+        let mut ents = Entidades::de(d);
+        for l in &leer(d, "Entity_ShareTag").llamadas {
+            ents.aprender(l, "ent");
+            ents.aprender(l, "ent2");
+        }
+        // Si todas las llamadas llevan objetos, la base de la lista sale de las de los volúmenes.
+        for f in ["Trigger_Contains", "Obj_PlaceAtEntity", "SpawnEntity"] {
+            if d.join(format!("{f}.txt")).is_file() {
+                for l in &leer(d, f).llamadas {
+                    ents.aprender(l, "ent");
+                }
+            }
+        }
+        for l in &leer(d, "Entity_ShareTag").llamadas {
+            let de = |o: &str, e: &str| -> Option<u16> {
+                if !matches!(l.arg(o).unwrap().valor, Valor::Numero(0)) {
+                    return ents.indice(dir(&l.antes[&format!("{o}.entity")]));
+                }
+                ents.indice(dir(&l.arg(e).unwrap().valor))
+            };
+            let (a, b) = (de("obj", "ent"), de("other", "ent2"));
+            let (Some(a), Some(b)) = (a, b) else {
+                c.saltar("una de las dos sin entidad (el original leería de 0)");
+                continue;
+            };
+            let ea = &esc.guion.entidades[usize::from(a)];
+            let eb = &esc.guion.entidades[usize::from(b)];
+            let r = sim::guion::comparten_etiqueta(ea, eb, arg(l, "filterArg") as i32);
+            c.hechas += 1;
+            let v = num(l.vuelve.as_ref().unwrap());
+            if i64::from(r) != v {
+                c.fallos
+                    .push(format!("{corrida} llamada {}: nativo {v} port {r}", l.n));
+            }
+        }
+    }
+    c.cerrar("Entity_ShareTag", !corridas.is_empty());
+}
+
+/// La posición (`SVECTOR`) de los primeros bytes de un puntero.
+fn svector(l: &Llamada, a: &str) -> [i32; 3] {
+    let b = &l.bytes[a];
+    let h = |k: usize| i32::from(i16::from_le_bytes([b[2 * k], b[2 * k + 1]]));
+    [h(0), h(1), h(2)]
+}
+
+/// `Trigger_Contains` frente a `sim::guion::contiene` (la de `disparadores`, `Obj_FindTriggers`), con el punto y la
+/// entidad de la llamada. El radio siempre es 0 (`Obj_FindTriggers` no da otro).
+#[test]
+fn trigger_contains() {
+    let corridas = vectores("Trigger_Contains");
+    let mut c = Cuenta::default();
+    for (corrida, d) in &corridas {
+        let esc = escenario(corrida);
+        let mut ents = Entidades::de(d);
+        let v = leer(d, "Trigger_Contains");
+        for l in &v.llamadas {
+            ents.aprender(l, "ent");
+        }
+        for l in &v.llamadas {
+            assert_eq!(arg(l, "radius"), 0, "{corrida} llamada {}: radio", l.n);
+            let e = ents.indice(dir(&l.arg("ent").unwrap().valor)).unwrap();
+            let r = sim::guion::contiene(&esc.guion.entidades[usize::from(e)], svector(l, "pos"));
+            c.hechas += 1;
+            let n = num(l.vuelve.as_ref().unwrap());
+            if i64::from(r) != n {
+                c.fallos
+                    .push(format!("{corrida} llamada {}: nativo {n} port {r}", l.n));
+            }
+        }
+    }
+    c.cerrar("Trigger_Contains", !corridas.is_empty());
+}
+
+/// `Trigger_InCylinder` frente a `sim::guion::contiene` con un volumen de cilindro de ese centro y esas medidas
+/// (`Trigger_Contains` le pasa `def->pos` y los tres tamaños).
+#[test]
+fn trigger_in_cylinder() {
+    let corridas = vectores("Trigger_InCylinder");
+    let mut c = Cuenta::default();
+    for (corrida, d) in &corridas {
+        for l in &leer(d, "Trigger_InCylinder").llamadas {
+            let centro = svector(l, "center");
+            let e = sim::guion::DefEntidad {
+                forma: 1,
+                pos: centro.map(|x| x as i16),
+                tam: ["sizeX", "sizeY", "sizeZ"].map(|k| arg(l, k) as i16),
+                ..Default::default()
+            };
+            let r = sim::guion::contiene(&e, svector(l, "pos"));
+            c.hechas += 1;
+            let n = num(l.vuelve.as_ref().unwrap());
+            if i64::from(r) != n {
+                c.fallos
+                    .push(format!("{corrida} llamada {}: nativo {n} port {r}", l.n));
+            }
+        }
+    }
+    c.cerrar("Trigger_InCylinder", !corridas.is_empty());
+}
+
+/// `Trigger_InBox` frente a `sim::guion::contiene` con la entidad de la llamada (su caja girada).
+#[test]
+fn trigger_in_box() {
+    let corridas = vectores("Trigger_InBox");
+    let mut c = Cuenta::default();
+    for (corrida, d) in &corridas {
+        libgte();
+        let esc = escenario(corrida);
+        let mut ents = Entidades::de(d);
+        let v = leer(d, "Trigger_InBox");
+        for l in &v.llamadas {
+            ents.aprender(l, "ent");
+        }
+        for l in &v.llamadas {
+            let e = ents.indice(dir(&l.arg("ent").unwrap().valor)).unwrap();
+            let def = &esc.guion.entidades[usize::from(e)];
+            assert_eq!(def.forma, 2, "{corrida} llamada {}: no es una caja", l.n);
+            let r = sim::guion::contiene(def, svector(l, "pos"));
+            c.hechas += 1;
+            let n = num(l.vuelve.as_ref().unwrap());
+            if i64::from(r) != n {
+                c.fallos
+                    .push(format!("{corrida} llamada {}: nativo {n} port {r}", l.n));
+            }
+        }
+    }
+    c.cerrar("Trigger_InBox", !corridas.is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Objetivos y colores animados.
+
+/// `Objective_Add` frente a `sim::guion::Guiones::objetivo`. La lista del nativo antes de cada llamada se sigue con
+/// sus `mem` (desde el principio del nivel; lo que cambia la vida nueva, `g_ObjectiveCount = 0`, sale en el valor de
+/// antes de la siguiente); el texto se compara por su número (la dirección de `g_ScriptTexts[k]`).
+#[test]
+fn objective_add() {
+    let corridas = vectores("Objective_Add");
+    let mut c = Cuenta::default();
+    for (corrida, d) in &corridas {
+        let v = leer(d, "Objective_Add");
+        let mut ids = [0i64; 10];
+        let mut textos = [0u32; 10];
+        let mut cuenta = 0i64;
+        let mut texto_de: HashMap<u32, i32> = HashMap::new();
+        let mut llamadas = v.llamadas.clone();
+        llamadas.sort_by_key(|l| l.n);
+        for l in &llamadas {
+            // El estado de antes: lo seguido, con lo que digan los `mem` de esta llamada.
+            for m in &l.mem {
+                let (antes, ojo) = (num(&m.antes), m.nombre.as_str());
+                if ojo.starts_with("g.g_ObjectiveCount") {
+                    cuenta = antes;
+                }
+            }
+            let mut g = sim::guion::Guiones::default();
+            for k in 0..cuenta.clamp(0, 10) as usize {
+                g.objetivos.push(sim::guion::Objetivo {
+                    id: ids[k] as i32,
+                    texto: texto_de.get(&textos[k]).copied().unwrap_or(-1),
+                    hecho: false,
+                });
+            }
+            let (id, k) = (arg(l, "id") as i32, arg(l, "k") as i32);
+            g.objetivo(id, k);
+            // Lo de después: los `mem`.
+            for m in &l.mem {
+                let n = m.nombre.as_str();
+                if n.starts_with("g.g_ObjectiveCount") {
+                    cuenta = num(&m.despues);
+                } else if let Some(i) = n.strip_prefix("g.g_ObjectiveTexts[") {
+                    let i: usize = i.trim_end_matches(']').parse().unwrap();
+                    textos[i] = dir(&m.despues);
+                    texto_de.insert(textos[i], k);
+                } else if n.starts_with("g_ObjectiveIds") {
+                    // `g_ObjectiveIds+0x4 (ram:…)`: el desplazamiento dice cuál.
+                    let off = n.split("+0x").nth(1).map_or(0, |x| {
+                        usize::from_str_radix(x.split(' ').next().unwrap(), 16).unwrap()
+                    });
+                    let i = off / 4;
+                    ids[i] = num(&m.despues);
+                }
+            }
+            c.hechas += 1;
+            let nat: Vec<(i32, i32)> = (0..cuenta.clamp(0, 10) as usize)
+                .map(|i| {
+                    (
+                        ids[i] as i32,
+                        texto_de.get(&textos[i]).copied().unwrap_or(-1),
+                    )
+                })
+                .collect();
+            let port: Vec<(i32, i32)> = g.objetivos.iter().map(|o| (o.id, o.texto)).collect();
+            let hechos = g.objetivos.iter().any(|o| o.hecho);
+            if nat != port || hechos {
+                c.fallos.push(format!(
+                    "{corrida} llamada {}: nativo {nat:?} port {port:?}",
+                    l.n
+                ));
+            }
+        }
+    }
+    c.cerrar("Objective_Add", !corridas.is_empty());
+}
+
+/// `Scene_UpdateAnimColors` (y `Scene_Update`, que solo la llama) frente a `ColoresAnimados::paso`: los colores de
+/// la escena del port (sus listas, del disco) con el índice, el color y el contador del nativo antes de cada
+/// llamada, seguidos con sus `mem` desde la carga (la tabla del `.bsd`, igual en los dos).
+fn colores_animados(funcion: &str) {
+    let corridas = vectores(funcion);
+    let mut c = Cuenta::default();
+    for (corrida, d) in &corridas {
+        let g = sim::Grabacion::from_bytes(&std::fs::read(grabacion(corrida)).unwrap()).unwrap();
+        libgte();
+        let p = std::env::var_os("OPENPATTERSON_DISC").unwrap();
+        let mut disco = disc::open_path(Path::new(&p)).unwrap();
+        let o = &g.arranque.partida;
+        let nivel =
+            game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes).unwrap();
+        let m = game::partida::crear(&nivel, &g.arranque);
+        let mut llamadas = leer(d, funcion).llamadas;
+        llamadas.sort_by_key(|l| l.n);
+        // Sin colores animados (`animColors` 0), el bucle no da ninguna vuelta.
+        let Some(base_port) = m.colores.clone() else {
+            for l in &llamadas {
+                c.hechas += 1;
+                if !l.mem.is_empty() {
+                    c.fallos.push(format!(
+                        "{corrida} llamada {}: el port no tiene colores",
+                        l.n
+                    ));
+                }
+            }
+            continue;
+        };
+        // La dirección de la tabla (`g_pScene->animColorTab`): la única que pone cada `mem` en el índice (+8), el
+        // color (+0xC) o el contador (+0x10) de una plaza con lista.
+        let dirs: Vec<u32> = llamadas
+            .iter()
+            .flat_map(|l| l.mem.iter().filter_map(|m| ram(&m.nombre)))
+            .collect();
+        let a0 = dirs[0];
+        let base = (0..40u32)
+            .flat_map(|k| [8u32, 0xC, 0x10].map(|f| a0.wrapping_sub(f + 0x14 * k)))
+            .filter(|&b| {
+                dirs.iter().all(|&a| {
+                    let o = a.wrapping_sub(b);
+                    let (k, f) = ((o / 0x14) as usize, o % 0x14);
+                    o < 0x14 * 40 && f >= 8 && !base_port.lista[k].colores.is_empty()
+                })
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            base.len(),
+            1,
+            "{corrida}: la tabla no se encuentra: {base:?}"
+        );
+        let base = base[0];
+        let mut nat = base_port.clone();
+        for l in &llamadas {
+            let mut port = nat.clone();
+            port.paso();
+            for m in &l.mem {
+                let o = ram(&m.nombre).unwrap() - base;
+                let (k, f) = ((o / 0x14) as usize, o % 0x14);
+                let v = num(&m.despues);
+                let x = &mut nat.lista[k];
+                match f {
+                    8 => x.indice = v as u32,
+                    0xC => x.color = v as u32,
+                    _ => x.contador = v as i32,
+                }
+            }
+            c.hechas += 1;
+            if port != nat {
+                c.fallos
+                    .push(format!("{corrida} llamada {} (paso {})", l.n, l.paso));
+            }
+        }
+    }
+    c.cerrar(funcion, !corridas.is_empty());
+}
+
+#[test]
+fn scene_update_anim_colors() {
+    colores_animados("Scene_UpdateAnimColors");
+}
+
+#[test]
+fn scene_update() {
+    colores_animados("Scene_Update");
 }
