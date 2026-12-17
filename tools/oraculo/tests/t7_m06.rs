@@ -2075,3 +2075,70 @@ fn text_update_textos_de_guion() {
     eprintln!("text_update_textos_de_guion: {pasos} pasos, {con_texto} con textos de guion");
     assert!(con_texto >= 100, "{con_texto}");
 }
+
+/// `Camera_BuildMatrix` (la matriz de la vista que usa `Sound_ToListener`): con la orientación de la vista del nativo
+/// (la mirada y abajo de sus filas, a guiñada, cabeceo y alabeo de `render::Camera`), `matriz_oyente` (la de
+/// `volumen_3d`) da filas con la misma dirección (a menos de una centésima), la mirada con el largo del nativo (el
+/// doble de 4.12, a menos del 1 %) y la fila de abajo a 5/8 de la derecha, como `(up · 5/8) << 1` frente a `r · 2`. El
+/// largo de la derecha y de abajo no se compara: el original no los normaliza (`OuterProduct12` de la mirada y el punto
+/// lateral, camera.c:725-726) y encogen según dónde esté ese punto; el port los da unitarios (divergencia «El oyente es
+/// la cámara con que se dibuja»).
+#[test]
+fn matriz_de_la_vista() {
+    use render::glam::Vec3;
+    let mut vistas = std::collections::HashSet::new();
+    let (mut peor_dir, mut peor_largo, mut menor) = (0f32, 0f32, f32::MAX);
+    for g in grabaciones() {
+        for l in llamadas(&g, "Sound_ToListener") {
+            let c = l.campos_antes("obj");
+            let m: sim::gte::Matriz = std::array::from_fn(|i| {
+                std::array::from_fn(|j| c.get(&format!("ctl.xform.m.m[{i}][{j}]")).unwrap() as i32)
+            });
+            // Antes de la primera `Camera_BuildMatrix` del nivel, la matriz es 0.
+            if m == [[0; 3]; 3] || !vistas.insert(m) {
+                continue;
+            }
+            let fila = |m: &sim::gte::Matriz, k: usize| {
+                Vec3::new(m[k][0] as f32, m[k][1] as f32, m[k][2] as f32)
+            };
+            let (f, abajo) = (fila(&m, 2).normalize(), fila(&m, 1).normalize());
+            let mut cam = render::Camera {
+                yaw: f.x.atan2(f.z),
+                pitch: (-f.y).clamp(-1.0, 1.0).asin(),
+                ..Default::default()
+            };
+            cam.roll = cam.roll_to(abajo);
+            let p = app::matriz_oyente(&cam);
+            for k in 0..3 {
+                let d = (fila(&p, k).normalize() - fila(&m, k).normalize())
+                    .abs()
+                    .max_element();
+                assert!(
+                    d < 0.01,
+                    "{g} paso {}: fila {k}: port {p:?}, nativo {m:?}",
+                    l.paso
+                );
+                peor_dir = peor_dir.max(d);
+            }
+            let proporcion = |m: &sim::gte::Matriz| fila(m, 1).length() / fila(m, 0).length();
+            let largo = (fila(&p, 2).length() / fila(&m, 2).length() - 1.0).abs();
+            let prop = (proporcion(&p) / proporcion(&m) - 1.0).abs();
+            assert!(
+                largo < 0.01 && prop < 0.01,
+                "{g} paso {}: port {p:?}, nativo {m:?}",
+                l.paso
+            );
+            peor_largo = peor_largo.max(largo.max(prop));
+            menor = menor.min(fila(&m, 0).length() / 8192.0);
+        }
+    }
+    eprintln!(
+        "matriz_de_la_vista: {} matrices distintas; dirección a {peor_dir:.4}, largo y proporción a {:.2} %; la derecha del nativo encoge hasta {:.0} %",
+        vistas.len(),
+        peor_largo * 100.0,
+        menor * 100.0
+    );
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistas.len() > 1000, "{}", vistas.len());
+    }
+}
