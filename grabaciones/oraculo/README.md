@@ -59,7 +59,7 @@ como el de los demás. Compara la mira (`crossX`, `crossY`, `crossRange`), el zu
 sin la acción (paso 172), se sube (240), gira y dispara. La hace el programa `fija` de `oraculo_moh\t3\fija`
 con el nativo en el bucle (`iterar.py`): cada 30 pasos planea el tramo siguiente desde donde dejó el nativo al
 jugador, para que los soldados (distintos desde el paso 1) no lo desvíen. Acaba antes de que el jugador muera
-subido al arma: ahí el nativo se cae. Compara el toque del arma (`lastHitBy` 0x1772) y la subida.
+subido al arma: ahí el nativo se caía hasta T6 (`tools/nativo/tests/arma_fija.rs`). Compara el toque del arma (`lastHitBy` 0x1772) y la subida.
 
 `arma_cabeceo_9_4` (T6): la de `arma_fija_9_4` con el jugador subido moviendo la vista arriba y abajo sin
 triángulo: con la cruceta (pasos 242 a 261) y con el stick izquierdo al tope (262 a 279), que cabecean el arma

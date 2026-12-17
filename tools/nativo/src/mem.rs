@@ -425,7 +425,8 @@ unsafe fn suma(c: *mut u8, a: u32, b: u32, ancho: u32) -> u32 {
 }
 
 /// Emula la instrucción de `eip`, que accede a la memoria baja en `dir`. Devuelve su longitud, o None si no es una
-/// de las formas que genera clang para leer o escribir un campo (mov, movzx/movsx, test, cmp y las ALU de carga).
+/// de las formas que genera clang para leer o escribir un campo (mov, movzx/movsx, test, cmp, las ALU de carga y las de
+/// un inmediato sobre el campo).
 unsafe fn emula(eip: u32, dir: u32, c: *mut u8) -> Option<u32> {
     let b = |i: u32| r8(eip + i);
     let mut i = 0u32;
@@ -542,6 +543,33 @@ unsafe fn emula(eip: u32, dir: u32, c: *mut u8) -> Option<u32> {
                 };
                 i += if op == 0x81 { w } else { 1 };
                 resta(c, lee_baja(dir, ancho), imm, ancho);
+            }
+            // Operaciones sobre el campo con un inmediato (add, or, and, sub, xor): las de los punteros nulos que
+            // escriben, como `inl_ObjFromHandle(0)->flags2 |= OBJ2_BLOCKS_SIGHT` de `FixedGun_Update` cuando el
+            // jugador muere subido al arma.
+            (false, 0x80 | 0x81 | 0x83) if matches!(reg, 0 | 1 | 4 | 5 | 6) => {
+                let ancho = if op == 0x80 { 1 } else { w };
+                let imm = match op {
+                    0x81 if op16 => r16(eip + i) as u32,
+                    0x81 => r32(eip + i),
+                    _ => b(i) as i8 as i32 as u32,
+                };
+                i += if op == 0x81 { w } else { 1 };
+                let m = lee_baja(dir, ancho);
+                let r = match reg {
+                    0 => suma(c, m, imm, ancho),
+                    5 => resta(c, m, imm, ancho),
+                    _ => {
+                        let r = match reg {
+                            1 => m | imm,
+                            4 => m & imm,
+                            _ => m ^ imm,
+                        };
+                        banderas_logicas(c, r, ancho);
+                        r
+                    }
+                };
+                escribe_baja(dir, ancho, r);
             }
             (false, 0x03) => {
                 let r = suma(c, lee_reg(c, reg, w), lee_baja(dir, w), w);

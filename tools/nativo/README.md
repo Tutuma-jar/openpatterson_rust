@@ -168,6 +168,11 @@ de evaluación de `Menu_ParseRsc` y `LOAD_STILL` (abajo, en «Diferencias del x8
   en la RAM; en el x86 las locales están en la pila del hilo, por encima de los 16 MB, y `DrawOTag` seguía un enlace a
   la pantalla de fin (`Screen_ShowImage`, sprites locales) hasta una dirección que no es. Lo que no cae en la RAM se
   busca en la ventana de 16 MB de la pila. `tests/pausa.rs`.
+- **Escrituras con un inmediato en la memoria baja** (`src/mem.rs`, `emula`): los punteros nulos leen y escriben la RAM
+  del núcleo, y el arnés emula las instrucciones que lo hacen. Faltaban las que operan sobre el campo con un inmediato
+  (`or byte [eax+0x11], 0x40`): al morir el jugador subido a la ametralladora fija, `FixedGun_Update` no encuentra
+  jinete y hace `inl_ObjFromHandle(obj->hParent)->flags2 |= OBJ2_BLOCKS_SIGHT` con `hParent` 0, y el nativo caía.
+  `tests/arma_fija.rs`.
 
 ## Qué se compila
 
