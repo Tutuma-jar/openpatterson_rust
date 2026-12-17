@@ -290,6 +290,15 @@ pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -
     let mut m = crear_seguido(nivel, esc, &a, antes.rand.clone(), Some(antes));
     for (j, k) in m.jugadores.iter_mut().zip(&antes.jugadores) {
         j.dotacion.clone_from(&k.dotacion);
+        // El objeto cámara sobrevive a `InitNewLife` (`Camera_Create` va solo con el nivel; la vida nueva hace
+        // `Camera_Init`): su animación sigue donde la dejó la cámara de la muerte, sin volver a crearse (ni gastar el
+        // azar de su primer paso), y su giro, el último.
+        j.rot_camara = k.camara.as_ref().map_or(k.rot_camara, |c| c.rot);
+        j.camara_lista = k
+            .camara
+            .as_ref()
+            .map(|c| Box::new(c.anim.clone()))
+            .or_else(|| k.camara_lista.clone());
     }
     m.paso = antes.paso;
     // El objeto escena sobrevive a `InitNewLife`: los colores animados siguen su fase…

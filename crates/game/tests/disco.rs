@@ -1188,6 +1188,22 @@ fn la_camara_de_la_muerte() {
             ultimo > primero && ultimo <= suelo - 0x55,
             "{causa}: suelo {suelo}, {ojos:?}"
         );
+        // La vida nueva no vuelve a crear la cámara (`Camera_Create`, que gasta azar): sigue con su animación, y en la muerte
+        // siguiente pone la vista con el giro que le quedó.
+        let (anim, giro) = (c.anim.clone(), c.rot);
+        let mut m = partida::vida_nueva(&nivel, &esc, &a, &m);
+        m.paso(&esc, &[Comando::default()]);
+        let j = &m.jugadores[0];
+        assert_eq!(j.camara_lista.as_deref(), Some(&anim), "{causa}");
+        assert_eq!(j.rot_camara, giro, "{causa}");
+        m.jugadores[0].herir(i32::MAX);
+        m.paso(&esc, &[Comando::default()]);
+        let c = m.jugadores[0].camara.as_ref().expect("la cámara");
+        assert_eq!(
+            c.matriz_previa.map(|p| p.0),
+            Some(sim::gte::rot_yxz(giro.map(|r| r >> 16))),
+            "{causa}"
+        );
     }
 }
 

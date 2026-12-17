@@ -639,9 +639,10 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 
 Lo que falta mientras no lleguen las fases que lo hacen:
 
-- La cámara de la muerte (`MODEL_CAMERA`) se crea en el primer paso del nivel (y de cada vida), no al
-  cargarlo antes de los guiones: el paso de su animación que da `Camera_Create` saca sus números al
-  azar entonces. Con varios jugadores, cada uno tiene la suya.
+- La cámara de la muerte (`MODEL_CAMERA`) se crea en el primer paso del nivel, no al cargarlo antes de
+  los guiones: el paso de su animación que da `Camera_Create` saca sus números al azar entonces. Como en
+  el original, sigue de una vida a otra con su animación y su giro. Con varios jugadores, cada uno tiene
+  la suya.
 - Salir desde la pausa sin la shell (con `nivel`, `reproducir` o `video`) vuelve a empezar el nivel de
   la sesión; con la shell se vuelve al título, como en el original.
 - Sin la shell (con `nivel`, `reproducir` o en red), al ganar un nivel se pasa directamente al
