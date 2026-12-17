@@ -152,7 +152,7 @@ impl crate::Mundo {
 
     /// Al empezar el paso: fuera los sonidos del anterior; los que se oyen siguen a quien los emite y
     /// envejecen; y los casquillos que tocan (`DelayedSound_Update`).
-    pub(crate) fn paso_sonidos(&mut self, esc: &Escenario) {
+    pub fn paso_sonidos(&mut self, esc: &Escenario) {
         self.sonidos.clear();
         for o in &mut self.oidos {
             o.edad = o.edad.saturating_add(1);
@@ -199,7 +199,7 @@ impl crate::Mundo {
     }
 
     /// `DelayedSound_Create`: el casquillo suena de 8 a 23 pasos después (como mucho 5 a la vez).
-    pub(crate) fn casquillo(&mut self, pos: Vec3Fx, tono: i32) {
+    pub fn casquillo(&mut self, pos: Vec3Fx, tono: i32) {
         if self.casquillos.len() >= 5 {
             return;
         }

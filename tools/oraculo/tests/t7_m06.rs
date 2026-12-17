@@ -1679,3 +1679,221 @@ fn debris_se_borran() {
         assert!(vistos > 100, "{vistos}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// DelayedSound_Create y DelayedSound_Update: los casquillos (sim, `sonido.rs`).
+
+/// Un escenario en que todas las muestras del banco 0 suenan (para que `sonar` las pida).
+fn escenario_con_sonidos() -> sim::Escenario {
+    sim::Escenario {
+        duraciones: vec![vec![1000; 64]],
+        ..Default::default()
+    }
+}
+
+/// `DelayedSound_Create`: con la semilla del nativo, `casquillo` espera los pasos de `ctl.delay` y deja la semilla
+/// igual; sin crear (vuelve 0, ya hay 5), con 5 casquillos no se añade ni gasta números.
+#[test]
+fn delayed_sound_create() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let (mut vistas, mut llenas) = (0, 0);
+    for g in grabaciones() {
+        for l in llamadas(&g, "DelayedSound_Create") {
+            let c = l.campos_antes("vec");
+            let p = ["x", "y", "z"].map(|k| Fx(c.get(k).unwrap() as i32));
+            let pos = Vec3Fx::new(p[0], p[1], p[2]);
+            let tono = l.arg("pitch").unwrap().valor.numero().unwrap() as i32;
+            let Some(Valor::Puntero(o)) = l.vuelve.clone() else {
+                // Sin crear: no toca la semilla.
+                assert!(semilla(&l).is_none(), "{g} paso {}", l.paso);
+                let mut m = sim::Mundo::new(1);
+                m.casquillos = vec![(9, pos, tono); 5];
+                m.casquillo(pos, tono);
+                assert_eq!((m.casquillos.len(), m.rand.estado()), (5, 1));
+                llenas += 1;
+                continue;
+            };
+            let (s0, s1) = semilla(&l).expect("semilla");
+            let espera = mem(&l, &format!("{o}.ctl.delay"))
+                .map(|m| palabra(&m.despues))
+                .expect("ctl.delay");
+            let mut m = sim::Mundo::new(s0);
+            m.casquillo(pos, tono);
+            assert_eq!(
+                m.casquillos,
+                vec![(espera as u8, pos, tono)],
+                "{g} paso {}",
+                l.paso
+            );
+            assert_eq!(m.rand.estado(), s1);
+            vistas += 1;
+        }
+    }
+    eprintln!("delayed_sound_create: {vistas} llamadas, {llenas} con 5");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistas > 100, "{vistas}");
+    }
+}
+
+/// `DelayedSound_Update`: cada paso descuenta uno; al llegar a 0, con la semilla del nativo, `paso_sonidos` lo quita y
+/// pide el sonido del `Sound_Play` que hace el nativo (muestra, volumen, tono y su variación) y deja la semilla igual.
+#[test]
+fn delayed_sound_update() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let esc = escenario_con_sonidos();
+    let (mut cuentan, mut suenan) = (0, 0);
+    for g in grabaciones() {
+        let suena = llamadas(&g, "Sound_Play");
+        if suena.is_empty() {
+            continue;
+        }
+        for l in llamadas(&g, "DelayedSound_Update") {
+            let Some(Valor::Puntero(o)) = l.arg("obj").map(|a| a.valor.clone()) else {
+                continue;
+            };
+            let c = l.campos_antes("obj");
+            // La espera, del cambio de `ctl.delay` (no todas las grabaciones llevan el `ctl`); el tono, del `ctl` o, al
+            // sonar, del `Sound_Play`.
+            // Al sonar se borra el objeto y su `ctl.delay` no sale con su nombre: es la llamada con su `Sound_Play`.
+            let sp = suena.iter().find(|s| {
+                s.paso == l.paso
+                    && s.desde.as_deref() == Some("DelayedSound_Update")
+                    && s.arg("src").map(|a| &a.valor) == Some(&Valor::Puntero(o.clone()))
+            });
+            let espera = match (mem(&l, &format!("{o}.ctl.delay")), sp) {
+                (Some(d), None) => palabra(&d.antes) as u8,
+                (None, Some(_)) => 1,
+                (d, s) => panic!(
+                    "{g} paso {}: {:?} {}",
+                    l.paso,
+                    d.map(|d| &d.antes),
+                    s.is_some()
+                ),
+            };
+            let tono = c.get("ctl.pitch").map_or(0x1_4000, |t| t as i32);
+            let p = ["pos.x", "pos.y", "pos.z"].map(|k| Fx(c.get(k).unwrap() as i32));
+            let pos = Vec3Fx::new(p[0], p[1], p[2]);
+            let s0 = semilla(&l).map_or(7, |s| s.0);
+            let mut m = sim::Mundo::new(s0);
+            m.casquillos = vec![(espera, pos, tono)];
+            m.paso_sonidos(&esc);
+            if espera > 1 {
+                assert_eq!(
+                    m.casquillos,
+                    vec![(espera - 1, pos, tono)],
+                    "{g} paso {}",
+                    l.paso
+                );
+                assert!(m.sonidos.is_empty() && semilla(&l).is_none());
+                cuentan += 1;
+                continue;
+            }
+            assert!(m.casquillos.is_empty(), "{g} paso {}", l.paso);
+            let _ = tono;
+            let sp = sp.unwrap();
+            let n = |a: &str| sp.arg(a).unwrap().valor.numero().unwrap() as i32;
+            let mut m = sim::Mundo::new(s0);
+            m.casquillos = vec![(1, pos, n("pitch"))];
+            m.paso_sonidos(&esc);
+            let [s] = m.sonidos.as_slice() else {
+                panic!("{g} paso {}: {:?}", l.paso, m.sonidos)
+            };
+            assert_eq!(
+                (
+                    i32::from(s.banco),
+                    i32::from(s.muestra),
+                    s.volumen,
+                    s.tono,
+                    s.tono_azar
+                ),
+                (n("bank"), n("snd"), n("vol"), n("pitch"), n("pitchRand")),
+                "{g} paso {}",
+                l.paso
+            );
+            assert_eq!(
+                s.pos,
+                ["pos.x", "pos.y", "pos.z"].map(|k| (c.get(k).unwrap() as i32) >> 16)
+            );
+            // Lo que gasta `Sound_Play` (el tono al azar) lo comprueba el comparador P; aquí, el número del casquillo.
+            let sp_s = semilla(sp).map(|s| s.0);
+            if let Some(antes_de_sonar) = sp_s {
+                assert_eq!(m.rand.estado(), antes_de_sonar, "{g} paso {}", l.paso);
+            }
+            suenan += 1;
+        }
+    }
+    eprintln!("delayed_sound_update: {cuentan} descuentan, {suenan} suenan");
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(suenan > 100, "{suenan}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// HitIndicator_Show: la flecha del indicador de golpes (sim, `proyectil.rs`).
+
+/// La guiñada de la vista del jugador 0 (`ctl->yaw`) al final de cada paso en que cambia (`yaw.txt`, de la traza).
+fn guinadas(g: &str) -> std::collections::BTreeMap<u32, i32> {
+    let Ok(t) = std::fs::read_to_string(carpeta(g).unwrap().join("yaw.txt")) else {
+        return Default::default();
+    };
+    t.lines()
+        .filter_map(|l| {
+            let (p, y) = l.split_once(' ')?;
+            Some((p.parse().ok()?, y.parse::<i64>().ok()? as i32))
+        })
+        .collect()
+}
+
+/// `HitIndicator_Show`: con los ángulos del jugador (`rot.x`, `ctl->yaw` de la traza si no cambia en ese paso y `rot.z`)
+/// y las posiciones del causante del nativo, `flecha_golpe` enciende la flecha que enciende el nativo (`g_HitBlink*` a
+/// 40). Si ya estaba a 40 no sale en la memoria: no se compara.
+#[test]
+fn hit_indicator_show() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let (mut vistas, mut ya_encendidas, mut yaw_cambia) = (0, 0, 0);
+    for g in grabaciones() {
+        for l in llamadas(&g, "HitIndicator_Show") {
+            let o = l.campos_antes("obj");
+            let c = l.campos_antes("other");
+            if g.contains("level2p") {
+                continue;
+            }
+            let y = guinadas(&g);
+            if y.contains_key(&l.paso) {
+                yaw_cambia += 1;
+                continue;
+            }
+            let Some((_, &yaw)) = y.range(..l.paso).next_back() else {
+                continue;
+            };
+            let mut rot = ["rot.x", "rot.y", "rot.z"].map(|k| (o.get(k).unwrap() as i32) >> 16);
+            rot[1] = yaw >> 16;
+            let v = |p: &str| {
+                let a = ["x", "y", "z"].map(|k| Fx(c.get(&format!("{p}.{k}")).unwrap() as i32));
+                Vec3Fx::new(a[0], a[1], a[2])
+            };
+            let port = sim::proyectil::flecha_golpe(rot, v("prevPos"), v("pos"));
+            let nombres = [
+                "g.g_HitBlinkFront",
+                "g.g_HitBlinkBack",
+                "g.g_HitBlinkLeft",
+                "g.g_HitBlinkRight",
+            ];
+            let nat: Vec<usize> = (0..4).filter(|&k| mem(&l, nombres[k]).is_some()).collect();
+            match nat.as_slice() {
+                [k] => {
+                    assert_eq!(port, Some(*k), "{g} paso {}: {rot:?}", l.paso);
+                    vistas += 1;
+                }
+                [] => ya_encendidas += 1,
+                _ => panic!("{g} paso {}: {nat:?}", l.paso),
+            }
+        }
+    }
+    eprintln!(
+        "hit_indicator_show: {vistas} llamadas, {ya_encendidas} con la flecha ya encendida o ninguna, {yaw_cambia} con la guiñada cambiando"
+    );
+    if std::env::var_os("ORACULO_VECTORES").is_some() {
+        assert!(vistas > 200, "{vistas}");
+    }
+}

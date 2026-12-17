@@ -83,6 +83,29 @@ pub const PASOS_FLECHA: u8 = 40;
 pub const MARCAS: usize = 100;
 const CERCA_MARCA: i32 = 16;
 
+/// `HitIndicator_Show`: la flecha del indicador de golpes (0 delante, 1 detrás, 2 izquierda, 3 derecha) que enciende
+/// un golpe del que venía de `pos` desde `previo` a quien mira con los ángulos `rot` (enteros): su movimiento al revés,
+/// restado en 16.16 y luego en enteros, en 16 bits (`SVECTOR`), girado al revés que la vista (`RotMatrixYXZ` de los
+/// ángulos cambiados de signo) y leído de los MAC (`stlvnl`); manda el eje mayor. Ninguna si el eje mayor es 0.
+pub fn flecha_golpe(rot: [i32; 3], previo: Vec3Fx, pos: Vec3Fx) -> Option<usize> {
+    let m = rot_yxz(rot.map(|a| i32::from(a.wrapping_neg() as i16)));
+    let (p, q) = ([previo.x, previo.y, previo.z], [pos.x, pos.y, pos.z]);
+    let d = girar(
+        &m,
+        std::array::from_fn(|k| (p[k].0.wrapping_sub(q[k].0) >> 16) as i16),
+    );
+    let (x, z) = (d[0], d[2]);
+    if z.abs() < x.abs() {
+        Some(if x < 0 { 2 } else { 3 })
+    } else if z < 0 {
+        Some(1)
+    } else if z > 0 {
+        Some(0)
+    } else {
+        None
+    }
+}
+
 /// El [`Proyectil::arma`] de las balas de la ametralladora fija que lleva un jugador: no son de
 /// ninguna de sus armas (`TYPE_ENEMY_BULLET` con `OBJ_PLAYER_SHOT`).
 pub const ARMA_FIJA: u8 = 0xFF;
@@ -2579,22 +2602,8 @@ impl Mundo {
         // `HitIndicator_Show` (`Obj_Hurt`): de dónde venía el causante, en el espacio de la vista;
         // también sin perder salud.
         // `rot.x` del jugador sigue el cabeceo de la vista (`Player_Control`, `Player_UpdateAim`).
-        let cabeceo = j.cabeceo.unidades();
-        let m = rot_yxz([-cabeceo, -rot[1], -rot[2]]);
-        let v = unidades(g.previo).map(|c| c as i16);
-        let w = unidades(g.pos).map(|c| c as i16);
-        let d = girar(&m, std::array::from_fn(|k| v[k].wrapping_sub(w[k])));
-        let (x, z) = (d[0], d[2]);
-        if z.abs() < x.abs() {
-            if x < 0 {
-                j.golpes[2] = PASOS_FLECHA;
-            } else {
-                j.golpes[3] = PASOS_FLECHA;
-            }
-        } else if z < 0 {
-            j.golpes[1] = PASOS_FLECHA;
-        } else if z > 0 {
-            j.golpes[0] = PASOS_FLECHA;
+        if let Some(k) = flecha_golpe([j.cabeceo.unidades(), rot[1], rot[2]], g.previo, g.pos) {
+            j.golpes[k] = PASOS_FLECHA;
         }
         if !j.perdio_vida(antes, g.tipo) {
             return;
