@@ -315,8 +315,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   matriz reflejado a medias (`Projectile_OnCollide`), y la granada que rueda solo rebota contra las
   paredes (ver **Los soldados y las granadas**); se para cuando su rapidez no pasa del freno de ese
   paso, no cuando la deja por debajo de 0.
-- **La explosión** hace daño 25 pasos (su fuego) y se ve 90; en el original los dos dependen de sus
-  partículas.
+- **La explosión** hace daño 9 pasos, como en el original (el paso en que nace y sus 8 primeras
+  actualizaciones: lo que tardan en crecer y mantenerse sus imágenes de fuego, que no depende del
+  azar), y se ve 90; en el original se borra al apagarse su humo, que sí depende del azar (unos 86
+  pasos). En dos jugadores el original le da 100 de daño, que baja cada actualización hasta 0,5, y la
+  apaga al acabar el fuego (25 o 31 actualizaciones, al azar); aquí es como en uno.
 - **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido y a la primera pieza que
   toca; la explosión, a la primera pieza de cada blanco por paso.
 - **El cohete que da en un soldado estalla una vez.** Tras `Projectile_OnTouch`, `Obj_CollideAll`

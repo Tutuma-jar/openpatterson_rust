@@ -30,7 +30,7 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   obj(1402).prevPos.z: desde el paso 33 (1332 pasos): paso 33 obj[00090007].prevPos.z: nativo -1202847744 port -1202782208
   obj(1402).rot.y: desde el paso 43 (1335 pasos): paso 43 obj[00090007].rot.y: nativo 67108864 port 73662464
   obj(1402).velScale: desde el paso 147 (36 pasos): paso 147 obj[00060004].velScale: nativo 62352 port 64787
-  objetos de tipo 0031: desde el paso 240 (173 pasos): paso 240 objetos de tipo 0031: nativo 0 port 1
+  objetos de tipo 0031: desde el paso 240 (174 pasos): paso 240 objetos de tipo 0031: nativo 0 port 1
   objetos de tipo 0065: desde el paso 1236 (360 pasos): paso 1236 objetos de tipo 0065: nativo 1 port 0
   objetos de tipo 13F3: desde el paso 151 (178 pasos): paso 151 objetos de tipo 13F3: nativo 0 port 1
   objetos de tipo 13F4: desde el paso 45 (244 pasos): paso 45 objetos de tipo 13F4: nativo 0 port 1
@@ -132,7 +132,7 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   sin pareja nativo obj[00D5001C]: desde el paso 1289 (1 pasos)
   sin pareja nativo obj[00F8001D]: desde el paso 1519 (1 pasos)
   sin pareja nativo obj[00FB0012]: desde el paso 1532 (1 pasos)
-  sin pareja port obj[port:0031:0]: desde el paso 240 (89 pasos)
+  sin pareja port obj[port:0031:0]: desde el paso 240 (90 pasos)
   sin pareja port obj[port:13F3:0]: desde el paso 151 (89 pasos)
   sin pareja port obj[port:13F4:0]: desde el paso 45 (141 pasos)
   sin pareja port obj[port:13F4:1]: desde el paso 590 (13 pasos)

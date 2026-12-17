@@ -1073,10 +1073,10 @@ impl Mundo {
             dano: 0,
             fuego: 0,
             edad: 0,
+            nacio: self.paso,
             arma: None,
             contado: false,
         });
-        self.sacudir_cerca(pos);
     }
 
     /// `Obj_SetGoal`: el destino del soldado que atiende, el punto y el giro de una entidad (o, con
@@ -1998,8 +1998,12 @@ mod tests {
             guinada: Angulo(0),
             cabeceo: Angulo(0),
         });
-        // A 1000 en planta: (3000 − 1000) >> 4 durante 10 pasos.
+        // A 1000 en planta: (3000 − 1000) >> 4 durante 10 pasos, en la primera actualización de la
+        // explosión, la del paso siguiente.
         m.efecto(&esc, None, Some(0), 0);
+        assert_eq!(m.jugadores[0].sacudida_pasos, 0);
+        m.paso = m.paso.wrapping_add(1);
+        m.paso_proyectiles(&esc);
         assert_eq!(
             (m.jugadores[0].sacudida, m.jugadores[0].sacudida_pasos),
             (125, 10)

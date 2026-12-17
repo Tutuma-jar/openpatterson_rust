@@ -1046,6 +1046,7 @@ fn herida(l: &Llamada, hit: usize, part: i64) -> Result<sim::enemigo::Herida, &'
             dano: s("damage").ok_or("sin pieza del causante")?,
             fuego: 1,
             edad: 0,
+            nacio: 0,
             arma: None,
             contado: false,
             autor: None,

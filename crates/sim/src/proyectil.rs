@@ -61,8 +61,13 @@ const DISPERSION_ESCENARIO: i32 = 0x82;
 const DISPERSION_OBJETO: i32 = 0x4B;
 /// El radio de la pieza de daño de la granada (`PART_HIT5`, en su modelo).
 const RADIO_PIEZA_GRANADA: i32 = 50;
-/// Pasos que la explosión tiene fuego (y hace daño) y que se ve.
-const FUEGO: u8 = 25;
+/// Actualizaciones de la explosión (`Explosion_Update`) que tarda en quedarse sin pieza de daño: sus
+/// imágenes de fuego salen todas a la vez con brillo 0x50000 y crecen 0x140000 por actualización hasta
+/// 0x400000 (3 actualizaciones), se mantienen 5 (`holdTime`) y empiezan a apagarse; ya sin ninguna viva,
+/// la siguiente actualización le quita la pieza (`numParts = 0`). La primera actualización es la del
+/// paso siguiente al de crearla: hace daño en ese paso y en las 8 actualizaciones siguientes, 9 pasos.
+const FUEGO: u8 = ((0x40_0000 - 0x5_0000 + 0x14_0000 - 1) / 0x14_0000 + 5 + 1) as u8;
+/// Pasos que se ve.
 const DURACION_EXPLOSION: u8 = 90;
 /// A menos de esto (en planta) de una explosión con fuego, el jugador recibe 1000 de daño
 /// (`Player_OnDamage`).
@@ -366,10 +371,13 @@ pub struct Explosion {
     pub dispersion: i32,
     /// Daño por paso a lo que toca, 16.16.
     pub dano: i32,
-    /// Pasos de fuego que le quedan: hace daño mientras no es 0.
+    /// Actualizaciones que le quedan con su pieza de daño: hace daño mientras no es 0.
     pub fuego: u8,
-    /// Pasos desde que estalló.
+    /// Actualizaciones hechas (`Explosion_Update`): la primera, en el paso siguiente al que nace.
     pub edad: u8,
+    /// El paso en que nació ([`Mundo::paso`]): en ese no se actualiza.
+    #[serde(default)]
+    pub nacio: u32,
     /// El arma del proyectil que estalló, si era del jugador (`shotWeapon`), y si ya ha contado un
     /// acierto (`OBJ2_HIT_COUNTED`, que hereda de él).
     #[serde(default)]
@@ -380,6 +388,13 @@ pub struct Explosion {
     /// son suyas.
     #[serde(default)]
     pub autor: Option<u8>,
+}
+
+impl Explosion {
+    /// Le queda su pieza de daño (`numParts` 1): toca y daña lo que alcanza.
+    pub fn con_pieza(&self) -> bool {
+        self.fuego > 0
+    }
 }
 
 /// Una explosión que empieza en este paso (`Explosion_Create`), para dibujarla: dónde, su dispersión
@@ -1431,8 +1446,12 @@ impl Mundo {
         }
     }
 
-    /// Un paso de los proyectiles y las explosiones, después de mover a los jugadores.
-    pub(crate) fn paso_proyectiles(&mut self, esc: &Escenario) {
+    /// Un paso de los proyectiles y las explosiones, después de mover a los jugadores: primero se
+    /// actualizan las explosiones de antes de este paso, luego avanzan los proyectiles (que pueden crear
+    /// otras) y al final las explosiones con pieza de daño tocan lo que alcanzan (`Obj_UpdateAll` y luego
+    /// `Obj_CollideAll`).
+    pub fn paso_proyectiles(&mut self, esc: &Escenario) {
+        self.actualizar_explosiones();
         // Cada granada nueva, un objeto que ven los personajes.
         for k in 0..self.proyectiles.len() {
             let p = &self.proyectiles[k];
@@ -2074,7 +2093,7 @@ impl Mundo {
     /// Una explosión en `pos` con la dispersión `dispersion` (`Explosion_Create`), de un cohete o de
     /// una granada, y su sonido (`Explosion_PlaySound`: una de las dos muestras tres veces; la segunda
     /// del cohete, más grave).
-    pub(crate) fn estallar(&mut self, esc: &Escenario, pos: Vec3Fx, dispersion: i32, cohete: bool) {
+    pub fn estallar(&mut self, esc: &Escenario, pos: Vec3Fx, dispersion: i32, cohete: bool) {
         self.sonar_explosion(esc, pos, Some(cohete), false);
         match dispersion {
             DISPERSION_ESCENARIO => self
@@ -2099,11 +2118,11 @@ impl Mundo {
             dano: DANO_EXPLOSION,
             fuego: FUEGO,
             edad: 0,
+            nacio: self.paso,
             arma: None,
             contado: false,
             autor: None,
         });
-        self.sacudir_cerca(pos);
     }
 
     /// La explosión que acaba de crear `p` hereda su arma y si ya contó un acierto
@@ -2139,13 +2158,32 @@ impl Mundo {
         }
     }
 
+    /// `Explosion_Update` de cada explosión nacida antes de este paso: en la primera, el temblor de los
+    /// jugadores cercanos; pierde una actualización de fuego; y la que lleva [`DURACION_EXPLOSION`] se
+    /// borra.
+    fn actualizar_explosiones(&mut self) {
+        for x in 0..self.explosiones.len() {
+            let ex = &mut self.explosiones[x];
+            if ex.nacio == self.paso {
+                continue;
+            }
+            ex.edad = ex.edad.saturating_add(1);
+            ex.fuego = ex.fuego.saturating_sub(1);
+            if ex.edad == 1 {
+                let pos = ex.pos;
+                self.sacudir_cerca(pos);
+            }
+        }
+        self.explosiones.retain(|e| e.edad < DURACION_EXPLOSION);
+    }
+
     /// La pieza de daño de cada explosión con fuego contra las de los blancos (`Obj_PartsTouch`): un
     /// golpe por blanco y paso, con la primera pieza que toca.
     fn paso_explosiones(&mut self, esc: &Escenario) {
         let objetivos = self.objetivos(esc);
         for x in 0..self.explosiones.len() {
             let ex = self.explosiones[x];
-            if ex.fuego > 0 {
+            if ex.con_pieza() {
                 let c = unidades(ex.pos);
                 for o in &objetivos {
                     let toca = o.piezas.iter().zip(&o.radios).position(|(p, &r)| {
@@ -2170,7 +2208,7 @@ impl Mundo {
                     }
                 }
             }
-            if ex.fuego > 0 {
+            if ex.con_pieza() {
                 // Las granadas del jugador (`OBJ_GRENADE`) que toca su pieza (radio 50) estallan
                 // (`Grenade_OnDamage`).
                 let c = unidades(ex.pos);
@@ -2192,7 +2230,7 @@ impl Mundo {
                     }
                 }
             }
-            if ex.fuego > 0 && ex.dano > 0 {
+            if ex.con_pieza() && ex.dano > 0 {
                 // Los objetos del escenario que toca, con la caja.
                 let c = unidades(ex.pos);
                 let tocados: Vec<Handle> = self
@@ -2218,11 +2256,7 @@ impl Mundo {
                     }
                 }
             }
-            let ex = &mut self.explosiones[x];
-            ex.fuego = ex.fuego.saturating_sub(1);
-            ex.edad = ex.edad.saturating_add(1);
         }
-        self.explosiones.retain(|e| e.edad < DURACION_EXPLOSION);
     }
 
     /// El objeto de [`Mundo::objetos`] cuya caja corta antes el tramo de `desde` a `hasta`, dónde y
