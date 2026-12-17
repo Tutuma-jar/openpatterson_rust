@@ -339,12 +339,41 @@ fn nivel_de(g: &str) -> String {
     format!("{}_{}", v[1], v[0])
 }
 
-/// El escenario de un nivel, desde la imagen de `OPENPATTERSON_DISC` (None sin ella).
-fn escenario(nivel: &str) -> Option<sim::escenario::Escenario> {
+/// Un nivel, desde la imagen de `OPENPATTERSON_DISC` (None sin ella).
+fn cargar_nivel(nivel: &str) -> Option<game::nivel::Nivel> {
     let p = std::env::var_os("OPENPATTERSON_DISC")?;
     let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
-    let n = game::nivel::cargar(&mut d, nivel).expect("cargar el nivel");
-    Some(game::escenario::escenario(&n))
+    Some(game::nivel::cargar(&mut d, nivel).expect("cargar el nivel"))
+}
+
+/// El escenario de un nivel, desde la imagen de `OPENPATTERSON_DISC` (None sin ella).
+fn escenario(nivel: &str) -> Option<sim::escenario::Escenario> {
+    Some(game::escenario::escenario(&cargar_nivel(nivel)?))
+}
+
+/// Una palabra de memoria que cambió, por su nombre (`g_StarPos+0x4`): antes y después.
+fn mem_palabra(l: &Llamada, nombre: &str) -> Option<(u32, u32)> {
+    let m = l
+        .mem
+        .iter()
+        .find(|m| m.nombre.split(" (").next() == Some(nombre))?;
+    Some((m.antes.numero()? as u32, m.despues.numero()? as u32))
+}
+
+/// Las palabras que cambiaron de una tabla (`g_StarPos`, `g_StarPos+0x4`…): desplazamiento y valor después.
+fn mem_tabla(l: &Llamada, tabla: &str) -> Vec<(usize, u32)> {
+    l.mem
+        .iter()
+        .filter_map(|m| {
+            let r = m.nombre.split(" (").next()?.strip_prefix(tabla)?;
+            let off = if r.is_empty() {
+                0
+            } else {
+                usize::from_str_radix(r.strip_prefix("+0x")?, 16).ok()?
+            };
+            Some((off, m.despues.numero()? as u32))
+        })
+        .collect()
 }
 
 /// `Camera_FromAnim`: las metas del ojo, la mirada y el punto de al lado desde la articulación de cámara (su
@@ -536,5 +565,206 @@ fn camera_reset_offsets() {
     eprintln!("camera_reset_offsets: {n} llamadas, {muertes} muertes");
     if std::env::var_os("ORACULO_VECTORES").is_some() {
         assert!(n > 70 && muertes > 10, "{n} {muertes}");
+    }
+}
+
+/// `Stars_Init` (desde `InitMoon`, al cargar y en cada vida nueva): el sitio de las 255 estrellas (`g_StarPos`) y el
+/// `rand` que gasta, con [`sim::cielo::estrellas`] desde la semilla del nativo y la altura de la escena. El color no
+/// (divergencia declarada: el original lo lee de más allá de su tabla).
+#[test]
+fn stars_init() {
+    let (mut n, mut palabras) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Stars_Init");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(nivel) = cargar_nivel(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        for l in &ls {
+            assert_eq!(num(l, "n"), 255);
+            let (s0, s1) = mem_palabra(l, "g_CrtSavedRa+0x4").expect("sin rand");
+            let mut r = sim::rand::Rand::new(s0);
+            let e = sim::cielo::estrellas(nivel.bsd.scene.stars, &mut r);
+            assert_eq!(r.estado(), s1, "{g} paso {}: semilla", l.paso);
+            let w = |k: usize| {
+                let p = e[k / 8];
+                if k % 8 == 0 {
+                    u32::from(p[0] as u16) | u32::from(p[1] as u16) << 16
+                } else {
+                    u32::from(p[2] as u16)
+                }
+            };
+            for (off, v) in mem_tabla(l, "g_StarPos") {
+                assert_eq!(w(off), v, "{g} paso {}: g_StarPos+{off:#x}", l.paso);
+                palabras += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("stars_init: {n} llamadas, {palabras} palabras");
+    if std::env::var_os("ORACULO_VECTORES").is_some()
+        && std::env::var_os("OPENPATTERSON_DISC").is_some()
+    {
+        assert!(n > 30 && palabras > 10000, "{n} {palabras}");
+    }
+}
+
+/// El estado del jugador (`jugador.txt`, sacado de la traza) al final del paso `paso`: el último que lo traiga.
+fn jugador_en(js: &[Linea], paso: u32) -> &Linea {
+    let i = js.partition_point(|l| l.paso <= paso);
+    &js[i.checked_sub(1).expect("sin jugador")]
+}
+
+/// Los colores de una banda del cielo (`POLY_G4` de 0x24 bytes) que dejó el nativo: las palabras de color que
+/// cambiaron (`rgb0` a `rgb3`, con el código en el byte alto de la primera).
+fn banda_nativa(l: &Llamada, tabla: &str, base: usize) -> Vec<(usize, u32)> {
+    mem_tabla(l, tabla)
+        .into_iter()
+        .filter(|(off, _)| (base..base + 8 * 0x24).contains(off))
+        .map(|(off, v)| (off - base, v))
+        .collect()
+}
+
+/// El color de 24 bits (`r | g << 8 | b << 16`).
+fn rgb(c: [u8; 3]) -> u32 {
+    u32::from(c[0]) | u32::from(c[1]) << 8 | u32::from(c[2]) << 16
+}
+
+/// La palabra de color de la banda que el port pone en el desplazamiento `off` (dentro de las 8 bandas de un búfer):
+/// arriba de la banda en `rgb0` y `rgb1`, abajo en `rgb2` y `rgb3`; `None` si no es una palabra de color.
+fn palabra_banda(b: &render::cielo::SkyBands, off: usize) -> Option<u32> {
+    let [abajo, arriba] = b[off / 0x24];
+    match off % 0x24 {
+        4 | 0xC => Some(rgb(arriba)),
+        0x14 | 0x1C => Some(rgb(abajo)),
+        _ => None,
+    }
+}
+
+/// `Sky_FillGradient`: los colores de las 8 bandas del búfer `idx` (`g_SkyBands`), con
+/// [`render::cielo::sky_bands`] desde el color de la escena y el cabeceo del jugador del nativo (`PlayerCtl.pitch`
+/// al final del paso). Con ninguna banda abajo, el original no escribe la de arriba (queda la del fotograma anterior
+/// en ese búfer): no está en lo que cambió y no se compara.
+#[test]
+fn sky_fill_gradient() {
+    let (mut n, mut palabras) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Sky_FillGradient");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(nivel) = cargar_nivel(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let js = lineas(&g, "jugador.txt", "jugador");
+        for l in &ls {
+            let idx = num(l, "idx") as usize;
+            let pitch = jugador_en(&js, l.paso).n("ctl.pitch") >> 16;
+            let b = render::cielo::sky_bands(nivel.bsd.scene.sky_color, pitch, 0);
+            for (off, v) in banda_nativa(l, "g_SkyBands", idx * 8 * 0x24) {
+                let p = palabra_banda(&b, off)
+                    .unwrap_or_else(|| panic!("{g} paso {}: {off:#x}", l.paso));
+                assert_eq!(
+                    p,
+                    v & 0xFF_FFFF,
+                    "{g} paso {} búfer {idx}: banda {} {off:#x}",
+                    l.paso,
+                    off / 0x24
+                );
+                palabras += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("sky_fill_gradient: {n} llamadas, {palabras} palabras");
+    if std::env::var_os("ORACULO_VECTORES").is_some()
+        && std::env::var_os("OPENPATTERSON_DISC").is_some()
+    {
+        assert!(n > 20000 && palabras > 2000, "{n} {palabras}");
+    }
+}
+
+/// `Sky_FillGradientAlt` (la misión 2, nivel 3): el relámpago de cada llamada con [`render::cielo::Relampagos::paso`]
+/// (el `rand` desde la semilla del nativo cuando la gasta; su temporizador y su gris, los que deja el nativo, el
+/// byte bajo de `g_LightningLevel` y la media palabra baja de `g_LightningTimer`) y, con su gris de base, los colores
+/// de las bandas con [`render::cielo::sky_bands`].
+#[test]
+fn sky_fill_gradient_alt() {
+    let (mut n, mut palabras, mut relampagos, mut truenos) = (0, 0, 0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Sky_FillGradientAlt");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(nivel) = cargar_nivel(&nivel_de(&g)) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let js = lineas(&g, "jugador.txt", "jugador");
+        let mut r = render::cielo::Relampagos::default();
+        for l in &ls {
+            let semilla = mem_palabra(l, "g_CrtSavedRa+0x4");
+            let mut rng = render::cielo::Rand::new(semilla.map_or(0, |s| s.0));
+            let antes = r.pasos;
+            let (base, trueno) = r.paso(&mut rng);
+            if antes != 0 {
+                // Con el relámpago en marcha no gasta `rand`; el que gasta el nativo al final es el del trueno
+                // (`Sound_Play`, su tono y su volumen al azar: «Dos generadores aleatorios»).
+                assert_eq!(
+                    rng.estado(),
+                    semilla.map_or(0, |s| s.0),
+                    "{g} paso {}",
+                    l.paso
+                );
+                assert_eq!(trueno, semilla.is_some(), "{g} paso {}: trueno", l.paso);
+                truenos += usize::from(trueno);
+            } else {
+                let (_, s1) = semilla.expect("sin rand");
+                assert_eq!(rng.estado(), s1, "{g} paso {}: semilla", l.paso);
+            }
+            if let Some((_, t)) = mem_palabra(l, "g_LightningTimer") {
+                assert_eq!(
+                    u32::from(r.pasos),
+                    t & 0xFFFF,
+                    "{g} paso {}: temporizador",
+                    l.paso
+                );
+            }
+            if let Some((_, v)) = mem_palabra(l, "g_LightningLevel") {
+                assert_eq!(u32::from(r.nivel), v & 0xFF, "{g} paso {}: gris", l.paso);
+            }
+            relampagos += usize::from(base == 0xFF);
+            let idx = num(l, "idx") as usize;
+            let pitch = jugador_en(&js, l.paso).n("ctl.pitch") >> 16;
+            let b = render::cielo::sky_bands(nivel.bsd.scene.sky_color, pitch, base);
+            for (off, v) in banda_nativa(l, "g_SkyBands", idx * 8 * 0x24) {
+                let p = palabra_banda(&b, off)
+                    .unwrap_or_else(|| panic!("{g} paso {}: {off:#x}", l.paso));
+                assert_eq!(
+                    p,
+                    v & 0xFF_FFFF,
+                    "{g} paso {} búfer {idx}: banda {} {off:#x}",
+                    l.paso,
+                    off / 0x24
+                );
+                palabras += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!(
+        "sky_fill_gradient_alt: {n} llamadas, {palabras} palabras, {relampagos} relámpagos, {truenos} truenos"
+    );
+    if std::env::var_os("ORACULO_VECTORES").is_some()
+        && std::env::var_os("OPENPATTERSON_DISC").is_some()
+    {
+        assert!(
+            n > 1500 && relampagos > 5 && truenos > 5,
+            "{n} {relampagos} {truenos}"
+        );
     }
 }
