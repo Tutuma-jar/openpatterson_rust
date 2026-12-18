@@ -1024,7 +1024,10 @@ impl Jugador {
             p = self.ejes[CABECEO].stick(c.andar);
         }
         // Lo que el cuerpo apunta en guiñada antes de mover la mira: la vista más, en los modos de la mira móvil
-        // con tiro a tiro y automática, su desvío (`yaw + aimYaw * 8`, player.c:2722-2726).
+        // con tiro a tiro y automática, su desvío (`yaw + aimYaw * 8`). Es la fórmula del C mientras la animación
+        // del arma suelta la mira (`PL_ANIM_NO_AIM`, player.c:2720-2726); con la mira puesta, el C gira el arma
+        // hacia donde apunta en pantalla (la geometría del arma, que el port no lleva: la divergencia declarada «El
+        // cuerpo del jugador no gira hacia la mira»), y esta fórmula es su aproximación.
         let objetivo = |j: &Self, m: u8| {
             if matches!(m, modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA) {
                 j.desvio[0].wrapping_mul(8)

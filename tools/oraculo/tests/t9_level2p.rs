@@ -569,9 +569,10 @@ fn jugadores_nativos(
     m
 }
 
-/// El modo de control y el `spin.y` del primer jugador (`jugador.ctl.ctlMode` y `jugador.obj.spin.y` de la traza) al
-/// final de cada paso. La traza solo apunta lo que cambia: cada campo vale lo último que apuntó.
-fn giro_del_primero(g: &str) -> std::collections::HashMap<u32, (i64, i64)> {
+/// El modo de control, el `spin.y` y los `flags` del primer jugador (`jugador.ctl.ctlMode`, `jugador.obj.spin.y` y
+/// `jugador.ctl.flags` de la traza) al final de cada paso. La traza solo apunta lo que cambia: cada campo vale lo
+/// último que apuntó.
+fn giro_del_primero(g: &str) -> std::collections::HashMap<u32, (i64, i64, i64)> {
     use std::io::BufRead;
     let mut r = std::collections::HashMap::new();
     let Some(t) = std::fs::read_dir(carpeta(g)).ok().and_then(|d| {
@@ -581,26 +582,31 @@ fn giro_del_primero(g: &str) -> std::collections::HashMap<u32, (i64, i64)> {
     }) else {
         return r;
     };
-    let (mut paso, mut modo, mut giro) = (None, None, 0);
-    let mut apuntar = |paso: Option<u32>, modo: Option<i64>, giro: i64| {
+    let (mut paso, mut modo, mut giro, mut flags) = (None, None, 0, 0);
+    let mut apuntar = |paso: Option<u32>, modo: Option<i64>, giro: i64, flags: i64| {
         if let (Some(p), Some(m)) = (paso, modo) {
-            r.insert(p, (m, giro));
+            r.insert(p, (m, giro, flags));
         }
     };
     for l in std::io::BufReader::new(std::fs::File::open(t).unwrap()).lines() {
         let l = l.unwrap();
         if let Some(p) = l.strip_prefix("@ ") {
-            apuntar(paso, modo, giro);
+            apuntar(paso, modo, giro, flags);
             paso = p.trim().parse().ok();
         } else if let Some(v) = l.strip_prefix("jugador.ctl.ctlMode=") {
             modo = v.trim().parse().ok();
         } else if let Some(v) = l.strip_prefix("jugador.obj.spin.y=") {
             giro = v.trim().parse().unwrap_or(0);
+        } else if let Some(v) = l.strip_prefix("jugador.ctl.flags=") {
+            flags = v.trim().parse().unwrap_or(0);
         }
     }
-    apuntar(paso, modo, giro);
+    apuntar(paso, modo, giro, flags);
     r
 }
+
+/// `PL_ANIM_NO_AIM` (level.h): la animación del arma suelta la mira (al levantarla).
+const PL_ANIM_NO_AIM: i64 = 0x80_0000;
 
 /// Hasta qué paso (sin él) van juntos el port y el nativo en una grabación (`acuerdo.txt`: el paso y el porqué de
 /// la primera diferencia, que no es de esta tanda).
@@ -618,11 +624,12 @@ fn acuerdo(g: &str) -> u32 {
 /// altura, las bajas, la ranura del arma y, si `jugadores.txt` lo trae, la altura del ojo que tienen en el nativo (la
 /// guiñada, la de la vista), hasta el paso de `acuerdo.txt` (la primera diferencia, de otra tanda o de una divergencia
 /// declarada). Las corridas `ojo_*` se agachan girando apuntando (modos 0 y 1) y sin apuntar (modo 7): el vaivén del
-/// ojo (A5).
+/// ojo (A5). El `girando` del port frente al `spin.y` del nativo, en el modo 1 y en el 0 (ver dentro).
 #[test]
 fn partida_dos_jugadores() {
     let mut n = 0u64;
     let (mut en_modo_1, mut girando_1, mut resto_1) = (0, 0, 0);
+    let (mut en_modo_0, mut girando_0, mut fuera_0) = (0, 0, 0);
     for g in grabaciones() {
         let nat = jugadores_nativos(&g);
         if nat.is_empty() {
@@ -675,7 +682,7 @@ fn partida_dos_jugadores() {
                 }
                 // En el modo 1 (`APUNTAR_AUTOMATICA`) el cuerpo gira con la mira (A5): el `girando` del port es el
                 // `spin.y` distinto de 0 del nativo (solo el del primer jugador sale en la traza).
-                if let (0, Some(&(1, s))) = (k, giro.get(&paso)) {
+                if let (0, Some(&(1, s, _))) = (k, giro.get(&paso)) {
                     // Lo único que el port no lleva: con la mira quieta, el resto de una unidad (0x10000) que le
                     // queda al arma para llegar a donde apunta (la rama del blanco lejos, player.c:2880-2895).
                     if !j.girando && s != 0 && s.abs() <= 0x10000 {
@@ -690,19 +697,42 @@ fn partida_dos_jugadores() {
                     en_modo_1 += 1;
                     girando_1 += usize::from(j.girando);
                 }
+                // En el modo 0 (`APUNTAR_TIRO`) solo donde el C usa la fórmula del port: con `PL_ANIM_NO_AIM`
+                // (mientras se levanta el arma, player.c:2720-2724) `spin.y` es lo que cambian `yaw + aimYaw · 8`.
+                // Sin ella, `spin.y` sale de la geometría del arma frente a la mira (la divergencia declarada «El
+                // cuerpo del jugador no gira hacia la mira»), que no se compara.
+                if let (0, Some(&(0, s, f))) = (k, giro.get(&paso)) {
+                    if f & PL_ANIM_NO_AIM != 0 {
+                        assert_eq!(
+                            j.girando,
+                            s != 0,
+                            "{g} paso {paso}: girando en el modo 0 con PL_ANIM_NO_AIM (spin.y {s})"
+                        );
+                        en_modo_0 += 1;
+                        girando_0 += usize::from(j.girando);
+                    } else {
+                        fuera_0 += 1;
+                    }
+                }
                 n += 1;
             }
         }
     }
     eprintln!(
         "partida_dos_jugadores: {n} pasos de jugador; en el modo 1, {en_modo_1} del primero, {girando_1} girando \
-         en el port, {resto_1} con el resto de una unidad"
+         en el port, {resto_1} con el resto de una unidad; en el modo 0, {en_modo_0} con PL_ANIM_NO_AIM, {girando_0} \
+         girando en el port ({fuera_0} sin ella, sin comparar)"
     );
     if con_datos() {
         assert!(n > 5000, "{n}");
         assert!(
             girando_1 > 0 && girando_1 > resto_1,
             "{girando_1} {resto_1}"
+        );
+        // En el modo 0, pasos en que el arma gira solo porque se mueve la mira y otros en que no gira.
+        assert!(
+            girando_0 > 0 && en_modo_0 > girando_0,
+            "{en_modo_0} {girando_0}"
         );
     }
 }
