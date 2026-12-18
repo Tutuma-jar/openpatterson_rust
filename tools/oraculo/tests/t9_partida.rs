@@ -540,20 +540,148 @@ fn player_on_damage() {
     minimo("player_on_damage", "Player_OnDamage", n);
 }
 
+/// El golpe de la llamada `l` (un `Player_OnDamage` que quita salud al jugador `k`) por el camino del juego del port:
+/// en el mundo del arranque, el jugador `k` está donde está en el nativo, con la salud de antes, vivo, sin pasos de
+/// invulnerabilidad ni potenciadores (para que pierda salud), y le da lo que le da en el nativo:
+/// - un proyectil: [`sim::Mundo::proyectil_da_al_jugador`], con una bala que va del `prevPos` al `pos` del nativo y
+///   hace el daño que el nativo le quita;
+/// - una explosión: [`sim::Mundo::explosion_da_al_jugador`], en el `pos` del nativo con el daño de su pieza;
+/// - el otro jugador: [`sim::Mundo::golpe_entre_jugadores`], con él en su `pos` del nativo, `prevPos` como dónde estaba
+///   al empezar el paso y una pieza que golpea con el daño que el nativo quita.
+///
+/// Vuelve lo que el jugador del port guarda en `golpe_desde` (lo que `danar_jugador` pasa a `sumar_herida`) o None si
+/// no pierde salud.
+fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Vec3Fx> {
+    use sim::proyectil::{Clase, Explosion, Proyectil, Tirador, parte};
+    let esc = &pa.0;
+    let mut m = pa.1.clone();
+    let (hb, ha) = (
+        antes(l, "self.health") as i32,
+        despues(l, "self.health") as i32,
+    );
+    let tipo = antes(l, "src.type");
+    let otro = 1 - k;
+    let nada = Vec3Fx::new(Fx(i32::MIN), Fx(i32::MIN), Fx(i32::MIN));
+    let h = m.jugadores[k].entidad;
+    m.entidades.get_mut(h)?.pos = pos_de(l, "self", false);
+    for (i, j) in m.jugadores.iter_mut().enumerate() {
+        j.partida.potenciadores.clear();
+        j.truco_dano = false;
+        if i == k {
+            j.vida = hb;
+            j.muerte = 0;
+            j.armas.anim.invulnerable = 0;
+            j.partida.golpe_desde = nada;
+            for p in &mut j.armas.piezas {
+                p.clase = parte::NORMAL;
+            }
+        }
+    }
+    let pieza = 1.min(m.jugadores[k].armas.piezas.len().saturating_sub(1));
+    if tipo == TYPE_PLAYER {
+        let a = jugador_de(l, "src", p0);
+        assert_eq!(
+            a, otro,
+            "paso {}: el golpe de un jugador a sí mismo",
+            l.paso
+        );
+        let ha_ = m.jugadores[a].entidad;
+        m.entidades.get_mut(ha_)?.pos = pos_de(l, "src", false);
+        // En el mundo del arranque el arma aún no tiene piezas: una que golpea.
+        m.jugadores[a].armas.piezas = vec![sim::armas::PiezaArma {
+            clase: parte::GOLPEA,
+            radio: 0,
+            dano: hb - ha,
+            dano_base: hb - ha,
+        }];
+        let mut previos = vec![Vec3Fx::default(); m.jugadores.len()];
+        previos[a] = Vec3Fx::new(
+            Fx(antes(l, "src.prevPos.x") as i32),
+            Fx(antes(l, "src.prevPos.y") as i32),
+            Fx(antes(l, "src.prevPos.z") as i32),
+        );
+        m.golpe_entre_jugadores(esc, k, pieza, a, 0, &previos);
+    } else if tipo == TYPE_EXPLOSION {
+        let parte_ex = num(l, "part");
+        let dano = if parte_ex >= 0 {
+            antes(l, &format!("src.parts[{parte_ex}].damage")) as i32
+        } else {
+            hb - ha
+        };
+        let ex = Explosion {
+            pos: pos_de(l, "src", false),
+            radio: 0,
+            dispersion: 0,
+            dano,
+            fuego: 1,
+            edad: 0,
+            nacio: 0,
+            arma: None,
+            contado: false,
+            autor: None,
+        };
+        m.explosion_da_al_jugador(esc, k, &ex, pieza);
+    } else {
+        assert!(
+            es_proyectil(tipo),
+            "paso {}: causante de tipo {tipo:#X}",
+            l.paso
+        );
+        let p = Proyectil {
+            clase: Clase::Bala,
+            tirador: Tirador::Jugador(otro as u8),
+            arma: sim::armas::tipo::PISTOLA,
+            pos: pos_de(l, "src", false),
+            previo: Vec3Fx::new(
+                Fx(antes(l, "src.prevPos.x") as i32),
+                Fx(antes(l, "src.prevPos.y") as i32),
+                Fx(antes(l, "src.prevPos.z") as i32),
+            ),
+            vel: Vec3Fx::default(),
+            vida: 0,
+            dano: hb - ha,
+            sin_choque: 0,
+            espoleta: 0,
+            gravedad: 0,
+            rodando: false,
+            choco: false,
+            humo: None,
+            salida: None,
+            contado: false,
+            rebota: false,
+            granada: Default::default(),
+            quieto: false,
+        };
+        m.proyectil_da_al_jugador(esc, k, &p, pieza);
+    }
+    let j = &m.jugadores[k];
+    if j.vida == hb {
+        return None;
+    }
+    assert_ne!(
+        j.partida.golpe_desde, nada,
+        "paso {}: pierde salud sin guardar de dónde",
+        l.paso
+    );
+    Some(j.partida.golpe_desde)
+}
+
 /// La salud perdida que se acumula (`hurtAccum`) y el golpe fuerte (`PL_HURT_HARD`), que deciden cómo cae el cuerpo al
 /// morir. En cada `Player_OnDamage` (player.c:2029) que le quita salud, explosiones incluidas: se suma lo que pierde
-/// y, por encima de 0x5FFFF, el golpe es fuerte; `hitFrom` pasa a ser `src->prevPos` (player.c:2088-2095 y 2115-2120),
-/// en el port [`sim::partida::DelJugador::sumar_herida`] con lo que le pasa `danar_jugador`
-/// ([`sim::proyectil::golpe_desde`] del proyectil o la explosión de la llamada; con el otro jugador, su `prevPos`), y se
-/// compara lo que guarda el port (`golpe_desde`) con el `hitFrom` del nativo. Y al acabar cada
+/// y, por encima de 0x5FFFF, el golpe es fuerte ([`sim::partida::DelJugador::sumar_herida`]); `hitFrom` pasa a ser
+/// `src->prevPos` (player.c:2088-2095 y 2115-2120). El `hitFrom` sale del camino del juego ([`golpe_del_port`]): el
+/// proyectil, la explosión o el otro jugador de la llamada le dan al jugador del port, que guarda en `golpe_desde` lo
+/// que `danar_jugador` le pasa a `sumar_herida`, y eso se compara con el `hitFrom` del nativo. Y al acabar cada
 /// `Player_Update` vivo, el golpe fuerte se olvida y lo acumulado se queda en la mitad (player.c:1342-1345,
 /// [`sim::partida::DelJugador::acabar_paso_vivo`]): entre dos llamadas al mismo jugador sin que muera entre medias,
 /// lo de antes de la segunda es lo de después de la primera pasado por un final de paso por cada paso entre ellas
 /// (los golpes llegan tras el `Player_Update` del paso: los proyectiles y el otro jugador van detrás en la lista).
 #[test]
 fn player_on_damage_herida() {
-    let (mut n, mut golpes, mut fuertes, mut mitades) = (0, 0, 0, 0);
+    let (mut n, mut golpes, mut fuertes, mut mitades, mut sin_perder) = (0, 0, 0, 0, 0);
     let mut por_tipo = std::collections::BTreeMap::new();
+    let mut por_camino = std::collections::BTreeMap::new();
+    let mut movidos = std::collections::BTreeMap::new();
     let mut distintas = Vec::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_OnDamage");
@@ -613,23 +741,8 @@ fn player_on_damage_herida() {
                 herida_fuerte: antes(l, "self.ctl.flags") & PL_HURT_HARD != 0,
                 ..Default::default()
             };
-            // Lo que el port pasa a `sumar_herida`: el `previo` del golpe (`sim::proyectil::golpe_desde`) con un
-            // proyectil o una explosión; con el otro jugador, dónde estaba al empezar el paso (`antes` de
-            // `cuerpo_a_cuerpo`, su `prevPos`).
-            let v = |c: &str| {
-                Vec3Fx::new(
-                    Fx(antes(l, &format!("src.{c}.x")) as i32),
-                    Fx(antes(l, &format!("src.{c}.y")) as i32),
-                    Fx(antes(l, &format!("src.{c}.z")) as i32),
-                )
-            };
             let tipo = antes(l, "src.type");
-            let desde = if tipo == TYPE_PLAYER {
-                v("prevPos")
-            } else {
-                sim::proyectil::golpe_desde(tipo == TYPE_EXPLOSION, v("prevPos"), v("pos"))
-            };
-            p.sumar_herida((hb - ha) as i32, desde);
+            p.sumar_herida((hb - ha) as i32, Vec3Fx::default());
             assert_eq!(
                 i64::from(p.herida),
                 despues(l, "self.ctl.hurtAccum"),
@@ -640,14 +753,25 @@ fn player_on_damage_herida() {
                 despues(l, "self.ctl.flags") & PL_HURT_HARD != 0,
                 "{donde}: PL_HURT_HARD"
             );
-            // Lo que guarda el port (`golpe_desde`), frente al `hitFrom` del nativo.
-            let g = p.golpe_desde;
-            for (c, v) in ["x", "y", "z"].iter().zip([g.x, g.y, g.z]) {
-                assert_eq!(
-                    i64::from(v.0),
-                    despues(l, &format!("self.ctl.hitFrom.{c}")),
-                    "{donde}: hitFrom.{c} (tipo {tipo:#X})"
-                );
+            // El `hitFrom` por el camino del juego: lo que guarda el jugador del port tras el golpe.
+            let Some(pa) = partida(&g) else { sin_disco!() };
+            let nativo = ["x", "y", "z"].map(|c| despues(l, &format!("self.ctl.hitFrom.{c}")));
+            let v = |c: &str| ["x", "y", "z"].map(|e| antes(l, &format!("src.{c}.{e}")));
+            match golpe_del_port(&pa, l, k, &p0) {
+                Some(d) => {
+                    assert_eq!(
+                        [d.x.0, d.y.0, d.z.0].map(i64::from),
+                        nativo,
+                        "{donde}: hitFrom (tipo {tipo:#X})"
+                    );
+                    *por_camino.entry(tipo).or_insert(0usize) += 1;
+                    // Los golpes en que el `prevPos` del causante no es su `pos`: los que distinguen de dónde
+                    // venía de dónde da.
+                    if v("prevPos") != v("pos") {
+                        *movidos.entry(tipo).or_insert(0usize) += 1;
+                    }
+                }
+                None => sin_perder += 1,
             }
             *por_tipo.entry(tipo).or_insert(0usize) += 1;
             fuertes += usize::from(p.herida_fuerte);
@@ -663,18 +787,25 @@ fn player_on_damage_herida() {
         eprintln!("  {x}");
     }
     assert!(distintas.is_empty(), "{}", distintas[0]);
-    eprintln!("player_on_damage_herida: hitFrom por tipo del causante {por_tipo:?}");
+    eprintln!(
+        "player_on_damage_herida: golpes por tipo del causante {por_tipo:?}; hitFrom por el camino del juego \
+         {por_camino:?} ({sin_perder} en que el jugador del port no pierde salud), con prevPos distinto de pos \
+         {movidos:?}"
+    );
     assert!(
         !con_datos() || (fuertes > 0 && mitades > 0),
         "sin golpes fuertes o sin restos a medias"
     );
-    // El hitFrom de un proyectil (su `prevPos`, que no es su `pos`) y el de una explosión.
+    // El hitFrom de un proyectil y el del otro jugador, con su `prevPos` distinto de su `pos`, y el de una
+    // explosión; todos los golpes pasan por el port.
+    let es = |m: &std::collections::BTreeMap<i64, usize>, t: i64| m.get(&t).copied().unwrap_or(0);
     assert!(
         !con_datos()
-            || (por_tipo.keys().any(|&t| es_proyectil(t))
-                && por_tipo.contains_key(&TYPE_EXPLOSION)
-                && por_tipo.contains_key(&TYPE_PLAYER)),
-        "{por_tipo:?}"
+            || (movidos.keys().any(|&t| es_proyectil(t))
+                && es(&movidos, TYPE_PLAYER) > 0
+                && es(&por_camino, TYPE_EXPLOSION) > 0
+                && sin_perder == 0),
+        "{por_camino:?} {movidos:?} {sin_perder} de {golpes}"
     );
     minimo("player_on_damage_herida", "Player_OnDamage", n);
 }

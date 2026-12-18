@@ -2530,6 +2530,49 @@ impl Mundo {
         cuenta
     }
 
+    /// El proyectil `p` da al jugador `i` en su pieza `pieza`, como cuando choca con él en
+    /// [`Mundo::paso_proyectiles`]: el golpe del proyectil en la pieza de su objetivo y
+    /// [`Mundo::danar`], que lo lleva a `danar_jugador` (`Player_OnDamage`). Sin objetivo o sin esa
+    /// pieza no hace nada. Pública para las pruebas del oráculo.
+    pub fn proyectil_da_al_jugador(
+        &mut self,
+        esc: &Escenario,
+        i: usize,
+        p: &Proyectil,
+        pieza: usize,
+    ) {
+        let Some(o) = self
+            .objetivos(esc)
+            .into_iter()
+            .find(|o| o.quien == Quien::Jugador(i) && pieza < o.piezas.len())
+        else {
+            return;
+        };
+        self.danar(esc, o.quien, golpe(p, &o, pieza));
+    }
+
+    /// La pieza de daño de la explosión `ex` toca la pieza `pieza` del jugador `i`, como en el paso de
+    /// las explosiones: el golpe de la explosión en esa pieza y [`Mundo::danar`], que lo lleva a
+    /// `danar_jugador` (`Player_OnDamage`). Sin objetivo o sin esa pieza no hace nada. Pública para
+    /// las pruebas del oráculo.
+    pub fn explosion_da_al_jugador(
+        &mut self,
+        esc: &Escenario,
+        i: usize,
+        ex: &Explosion,
+        pieza: usize,
+    ) {
+        let Some(o) = self
+            .objetivos(esc)
+            .into_iter()
+            .find(|o| o.quien == Quien::Jugador(i) && pieza < o.piezas.len())
+        else {
+            return;
+        };
+        let g = golpe_de_explosion(ex, pieza, o.piezas[pieza].clase, o.piezas[pieza].pos);
+        self.danar(esc, o.quien, g);
+    }
+
     /// El daño de un golpe (`Obj_DefaultOnDamage`, `Obj_Hurt` y el `onDamage` de cada uno).
     /// Devuelve si ha contado un acierto del jugador.
     fn danar(&mut self, esc: &Escenario, quien: Quien, mut g: Golpe) -> bool {
@@ -2856,7 +2899,9 @@ impl Mundo {
     /// (`Obj_DefaultOnDamage`): nada si alguna está gastada; si la de `a` golpea, `a` da el golpe y
     /// sus piezas que golpean se gastan, y `v` recibe su daño escalado por su pieza. Si pierde salud,
     /// la pieza de `a` vuelve a ser normal (un golpe por movimiento) y suena el golpe (`SND0_MELEE`).
-    fn golpe_entre_jugadores(
+    /// `antes` es dónde estaba cada jugador al empezar el paso: el de `a` es de dónde viene el golpe
+    /// (`prevPos`, que `v` guarda en `hitFrom`). Pública para las pruebas del oráculo.
+    pub fn golpe_entre_jugadores(
         &mut self,
         esc: &Escenario,
         v: usize,
@@ -3373,41 +3418,6 @@ pub fn herida_de_explosion(
     frente: [i32; 2],
 ) -> crate::enemigo::Herida {
     herida_de(&golpe_de_explosion(ex, pieza, clase, centro), frente)
-}
-
-/// Lo que el golpe al jugador deja en `hitFrom` (`ctl->hitFrom = src->prevPos`, player.c:2095; en el port,
-/// [`crate::partida::DelJugador::golpe_desde`]): el `Golpe::previo` que [`Mundo::danar_jugador`] pasa a `sumar_herida`,
-/// con un proyectil que va de `previo` a `pos` o, con `explosion`, con una explosión en `pos`. Pública para las pruebas
-/// del oráculo.
-pub fn golpe_desde(explosion: bool, previo: Vec3Fx, pos: Vec3Fx) -> Vec3Fx {
-    if explosion {
-        let ex = Explosion {
-            pos,
-            radio: 0,
-            dispersion: 0,
-            dano: 0,
-            fuego: 1,
-            edad: 0,
-            nacio: 0,
-            arma: None,
-            contado: false,
-            autor: None,
-        };
-        golpe_de_explosion(&ex, 0, 0, [0; 3]).previo
-    } else {
-        let mut p = granada(
-            Tirador::Jugador(0),
-            pos,
-            0,
-            0,
-            0,
-            &mut crate::rand::Rand::new(0),
-        );
-        p.clase = Clase::Bala;
-        p.pos = pos;
-        p.previo = previo;
-        golpe_en(&p, 0, 0, [0; 3]).previo
-    }
 }
 
 /// El golpe de la pieza de daño de la explosión `ex` a la pieza `pieza` (de clase `clase`, en `centro`).
