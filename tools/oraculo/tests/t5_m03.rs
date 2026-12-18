@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use oraculo::vectores::{Llamada, Valor, Vectores};
@@ -131,6 +132,16 @@ impl Cuenta {
         *self.saltadas.entry(motivo).or_default() += 1;
     }
 
+    /// Suma la cuenta `otra` (la de la corrida siguiente) a esta.
+    fn juntar(&mut self, otra: Cuenta) {
+        self.hechas += otra.hechas;
+        self.sin_tono += otra.sin_tono;
+        for (m, k) in otra.saltadas {
+            *self.saltadas.entry(m).or_default() += k;
+        }
+        self.fallos.extend(otra.fallos);
+    }
+
     fn cerrar(self, nombre: &str, hay: bool) {
         eprintln!(
             "{nombre}: {} llamadas comparadas ({} sin el azar del tono); saltadas {:?}",
@@ -158,7 +169,10 @@ impl Cuenta {
 
 /// Las llamadas de `nombre` en todas las corridas, con la corrida; `f` da las diferencias o el motivo para dejar
 /// la llamada fuera de la cuenta.
-fn por_llamada(nombre: &str, f: impl Fn(&str, &Llamada) -> Result<Vec<String>, &'static str>) {
+fn por_llamada(
+    nombre: &str,
+    f: impl Fn(&str, &Llamada) -> Result<Vec<String>, &'static str> + Sync,
+) {
     por_llamada_como(nombre, nombre, f);
 }
 
@@ -166,41 +180,63 @@ fn por_llamada(nombre: &str, f: impl Fn(&str, &Llamada) -> Result<Vec<String>, &
 fn por_llamada_como(
     nombre: &str,
     etiqueta: &str,
-    f: impl Fn(&str, &Llamada) -> Result<Vec<String>, &'static str>,
+    f: impl Fn(&str, &Llamada) -> Result<Vec<String>, &'static str> + Sync,
 ) {
     let todas = vectores(nombre);
-    let mut cuenta = Cuenta::default();
-    for (corrida, dir) in &todas {
-        let v = leer(dir, nombre);
-        for l in &v.llamadas {
-            match f(corrida, l) {
-                Ok(mut d) if d.iter().any(|x| x == SIN_TONO) => {
-                    d.retain(|x| x != SIN_TONO);
-                    if d.is_empty() {
-                        cuenta.hechas += 1;
-                        cuenta.sin_tono += 1;
-                    } else {
-                        cuenta.fallos.push(format!(
-                            "{corrida} llamada {} (paso {}, sin el azar del tono): {}",
-                            l.n,
-                            l.paso,
-                            d.join("; ")
-                        ));
-                    }
-                }
-                Ok(d) if d.is_empty() => cuenta.hechas += 1,
-                Ok(d) => cuenta.fallos.push(format!(
-                    "{corrida} llamada {} (paso {}): {}",
+    let contar = |cuenta: &mut Cuenta, corrida: &str, l: &Llamada| match f(corrida, l) {
+        Ok(mut d) if d.iter().any(|x| x == SIN_TONO) => {
+            d.retain(|x| x != SIN_TONO);
+            if d.is_empty() {
+                cuenta.hechas += 1;
+                cuenta.sin_tono += 1;
+            } else {
+                cuenta.fallos.push(format!(
+                    "{corrida} llamada {} (paso {}, sin el azar del tono): {}",
                     l.n,
                     l.paso,
                     d.join("; ")
-                )),
-                Err(m) => cuenta.saltar(m),
+                ));
             }
         }
+        Ok(d) if d.is_empty() => cuenta.hechas += 1,
+        Ok(d) => cuenta.fallos.push(format!(
+            "{corrida} llamada {} (paso {}): {}",
+            l.n,
+            l.paso,
+            d.join("; ")
+        )),
+        Err(m) => cuenta.saltar(m),
+    };
+    // Las corridas se reparten entre unos pocos hilos, y cada una se lee por flujo
+    // ([`Vectores::recorrer`]): las funciones grandes (cientos de MB por nivel) no dejan a los
+    // demás hilos parados al final ni llenan la memoria. Las cuentas se juntan en el orden de las
+    // corridas, y salen igual que corriéndolas de una en una.
+    let siguiente = AtomicUsize::new(0);
+    let cuentas: Mutex<Vec<Option<Cuenta>>> = Mutex::new(todas.iter().map(|_| None).collect());
+    std::thread::scope(|s| {
+        for _ in 0..HILOS_POR_PRUEBA.min(todas.len()) {
+            s.spawn(|| {
+                loop {
+                    let i = siguiente.fetch_add(1, Ordering::Relaxed);
+                    let Some((corrida, dir)) = todas.get(i) else {
+                        break;
+                    };
+                    let mut c = Cuenta::default();
+                    Vectores::recorrer(dir, nombre, |l| contar(&mut c, corrida, l)).unwrap();
+                    cuentas.lock().unwrap()[i] = Some(c);
+                }
+            });
+        }
+    });
+    let mut cuenta = Cuenta::default();
+    for c in cuentas.into_inner().unwrap() {
+        cuenta.juntar(c.unwrap());
     }
     cuenta.cerrar(etiqueta, !todas.is_empty());
 }
+
+/// Cuántos hilos reparten las corridas de una prueba de [`por_llamada`].
+const HILOS_POR_PRUEBA: usize = 3;
 
 /// Un campo numérico de la llamada, antes (`despues` falso) o después.
 fn campo(l: &Llamada, k: &str, despues: bool) -> Option<i64> {
@@ -2083,7 +2119,7 @@ const ALERTA_POR_EL_OJO: [(&str, std::ops::RangeInclusive<u32>); 2] =
 /// exactamente esas 9.
 #[test]
 fn enemy_alert_step() {
-    let por_el_ojo = std::cell::Cell::new(0);
+    let por_el_ojo = std::sync::atomic::AtomicI32::new(0);
     por_llamada("Enemy_AlertStep", |corrida, l| {
         let Some(antes) = cola_del_nativo(l, false) else {
             return Err("sin la cola (vectores sin --vectores-pasos)");
@@ -2180,7 +2216,7 @@ fn enemy_alert_step() {
             Some(nativo),
         );
         if d.is_empty() {
-            por_el_ojo.set(por_el_ojo.get() + 1);
+            por_el_ojo.fetch_add(1, Ordering::Relaxed);
             return Err(
                 "el ojo de la pose dibujada (divergencia declarada «La simulación coloca con la pose sin mezclar»)",
             );
@@ -2189,7 +2225,7 @@ fn enemy_alert_step() {
     });
     if !vectores("Enemy_AlertStep").is_empty() {
         assert_eq!(
-            por_el_ojo.get(),
+            por_el_ojo.load(Ordering::Relaxed),
             9,
             "Enemy_AlertStep: se apartan por el ojo otras que las 9 de ALERTA_POR_EL_OJO"
         );
