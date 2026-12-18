@@ -3375,6 +3375,41 @@ pub fn herida_de_explosion(
     herida_de(&golpe_de_explosion(ex, pieza, clase, centro), frente)
 }
 
+/// Lo que el golpe al jugador deja en `hitFrom` (`ctl->hitFrom = src->prevPos`, player.c:2095; en el port,
+/// [`crate::partida::DelJugador::golpe_desde`]): el `Golpe::previo` que [`Mundo::danar_jugador`] pasa a `sumar_herida`,
+/// con un proyectil que va de `previo` a `pos` o, con `explosion`, con una explosión en `pos`. Pública para las pruebas
+/// del oráculo.
+pub fn golpe_desde(explosion: bool, previo: Vec3Fx, pos: Vec3Fx) -> Vec3Fx {
+    if explosion {
+        let ex = Explosion {
+            pos,
+            radio: 0,
+            dispersion: 0,
+            dano: 0,
+            fuego: 1,
+            edad: 0,
+            nacio: 0,
+            arma: None,
+            contado: false,
+            autor: None,
+        };
+        golpe_de_explosion(&ex, 0, 0, [0; 3]).previo
+    } else {
+        let mut p = granada(
+            Tirador::Jugador(0),
+            pos,
+            0,
+            0,
+            0,
+            &mut crate::rand::Rand::new(0),
+        );
+        p.clase = Clase::Bala;
+        p.pos = pos;
+        p.previo = previo;
+        golpe_en(&p, 0, 0, [0; 3]).previo
+    }
+}
+
 /// El golpe de la pieza de daño de la explosión `ex` a la pieza `pieza` (de clase `clase`, en `centro`).
 fn golpe_de_explosion(ex: &Explosion, pieza: usize, clase: i32, centro: [i32; 3]) -> Golpe {
     Golpe {
