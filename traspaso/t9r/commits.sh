@@ -6,6 +6,8 @@ export CARGO_TARGET_DIR='C:\Proyectos\OpenPatterson\openpatterson_auditoria\orac
 export OPENPATTERSON_DISC='C:\Proyectos\OpenPatterson\MOH\Medal of Honor (USA).cue'
 V='C:\Proyectos\OpenPatterson\openpatterson_auditoria\oraculo_moh'
 DISC="$OPENPATTERSON_DISC"
+# El perfil de `pruebas` (sin LTO, incremental) por variables, porque los commits antiguos no lo tienen en Cargo.toml.
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_INCREMENTAL=true
 cd $W
 for c in "$@"; do
   git checkout -f --detach $c -q
