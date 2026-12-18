@@ -551,12 +551,7 @@ fn player_on_damage() {
 ///
 /// Vuelve lo que el jugador del port guarda en `golpe_desde` (lo que `danar_jugador` pasa a `sumar_herida`) o None si
 /// no pierde salud.
-fn golpe_del_port(
-    pa: &Partida,
-    l: &Llamada,
-    k: usize,
-    p0: &str,
-) -> Option<(Vec3Fx, [i16; 2], bool)> {
+fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Golpe> {
     use sim::proyectil::{Clase, Explosion, Proyectil, Tirador, parte};
     let esc = &pa.0;
     let mut m = pa.1.clone();
@@ -605,7 +600,11 @@ fn golpe_del_port(
             l.paso
         );
         let ha_ = m.jugadores[a].entidad;
-        m.entidades.get_mut(ha_)?.pos = pos_de(l, "src", false);
+        let ea = m.entidades.get_mut(ha_)?;
+        ea.pos = pos_de(l, "src", false);
+        // Hacia dónde mira el que golpea: el empujón va por el eje de su vista.
+        ea.rot[1] = Angulo(antes(l, "src.rot.y") as i32);
+        m.jugadores[a].cabeceo = Angulo(antes(l, "src.rot.x") as i32);
         // En el mundo del arranque el arma aún no tiene piezas: una que golpea.
         m.jugadores[a].armas.piezas = vec![sim::armas::PiezaArma {
             clase: parte::GOLPEA,
@@ -683,7 +682,36 @@ fn golpe_del_port(
         l.paso
     );
     let bajas = [0, 1].map(|i| m.jugadores.get(i).map_or(0, |j| j.partida.bajas) - bajas_antes[i]);
-    Some((j.partida.golpe_desde, bajas, j.muerte > 0))
+    Some(Golpe {
+        desde: j.partida.golpe_desde,
+        bajas,
+        murio: j.muerte > 0,
+        empuje: [j.empuje.x.0, j.empuje.y.0, j.empuje.z.0].map(i64::from),
+        empuje_pasos: i64::from(j.empuje_pasos),
+        pieza_otro: (tipo == TYPE_PLAYER)
+            .then(|| {
+                m.jugadores[otro]
+                    .armas
+                    .piezas
+                    .first()
+                    .map(|p| i64::from(p.clase))
+            })
+            .flatten(),
+    })
+}
+
+/// Lo que deja en el port un golpe de [`golpe_del_port`].
+struct Golpe {
+    /// De dónde venía (`golpe_desde`, el `hitFrom`).
+    desde: Vec3Fx,
+    /// Cuánto cambian las bajas de cada jugador.
+    bajas: [i16; 2],
+    murio: bool,
+    /// El empujón (`knock`) y sus pasos (`knockFrames`).
+    empuje: [i64; 3],
+    empuje_pasos: i64,
+    /// Con el otro jugador, la clase en que queda la pieza que le dio.
+    pieza_otro: Option<i64>,
 }
 
 /// La salud perdida que se acumula (`hurtAccum`) y el golpe fuerte (`PL_HURT_HARD`), que deciden cómo cae el cuerpo al
@@ -698,11 +726,13 @@ fn golpe_del_port(
 /// (los golpes llegan tras el `Player_Update` del paso: los proyectiles y el otro jugador van detrás en la lista).
 /// En los golpes que matan, la baja que suma el port por ese camino (con el dueño de verdad del proyectil o de la
 /// explosión, `OBJ2_PLAYER1`/`2`: al otro, una más; a sí mismo, una menos) frente a la llamada a `Player_AddKills`
-/// que hace `Obj_Hurt` en ese paso.
+/// que hace `Obj_Hurt` en ese paso. Y por ese mismo camino, los pasos del empujón (`knockFrames`) de todos y, con el
+/// otro jugador (mirando hacia donde miraba), el empujón (`knock`) y la clase en que queda la pieza que le dio.
 #[test]
 fn player_on_damage_herida() {
     let (mut n, mut golpes, mut fuertes, mut mitades, mut sin_perder) = (0, 0, 0, 0, 0);
     let (mut bajas_comparadas, mut propias, mut bajas_sin_morir) = (0, 0, 0);
+    let mut empujes_otro = 0;
     let mut por_tipo = std::collections::BTreeMap::new();
     let mut por_camino = std::collections::BTreeMap::new();
     let mut movidos = std::collections::BTreeMap::new();
@@ -783,7 +813,34 @@ fn player_on_damage_herida() {
             let nativo = ["x", "y", "z"].map(|c| despues(l, &format!("self.ctl.hitFrom.{c}")));
             let v = |c: &str| ["x", "y", "z"].map(|e| antes(l, &format!("src.{c}.{e}")));
             match golpe_del_port(&pa, l, k, &p0) {
-                Some((d, bajas, murio)) => {
+                Some(Golpe {
+                    desde: d,
+                    bajas,
+                    murio,
+                    empuje,
+                    empuje_pasos,
+                    pieza_otro,
+                }) => {
+                    // El empujón y sus pasos, y la pieza del otro jugador, por el camino del juego. El empujón
+                    // solo con el otro jugador: el de un proyectil sale de su velocidad, que aquí no lleva (la
+                    // compara `player_on_damage`), y el de una explosión, en `player_on_damage_explosion`.
+                    assert_eq!(
+                        empuje_pasos,
+                        despues(l, "self.ctl.knockFrames"),
+                        "{donde}: knockFrames"
+                    );
+                    if tipo == TYPE_PLAYER {
+                        let nativo =
+                            ["x", "y", "z"].map(|e| despues(l, &format!("self.ctl.knock.{e}")));
+                        assert_eq!(empuje, nativo, "{donde}: knock");
+                        let parte = num(l, "part");
+                        assert_eq!(
+                            pieza_otro,
+                            Some(despues(l, &format!("src.parts[{parte}].kind"))),
+                            "{donde}: la pieza del otro"
+                        );
+                        empujes_otro += usize::from(empuje != [0; 3]);
+                    }
                     // La baja que suma el port (`danar_jugador`: al causante, o una menos si se mata él mismo) frente
                     // a la llamada a `Player_AddKills` que hace `Obj_Hurt` en ese paso.
                     if ha <= 0 && hb > 0 && !murio {
@@ -857,6 +914,10 @@ fn player_on_damage_herida() {
         "{por_camino:?} {movidos:?} {sin_perder} de {golpes}"
     );
     // Las bajas de los golpes que matan, por el camino del juego, con alguna en que el jugador se mata él mismo.
+    eprintln!(
+        "player_on_damage_herida: {empujes_otro} empujones del otro jugador por el camino del juego"
+    );
+    assert!(!con_datos() || empujes_otro > 0, "{empujes_otro}");
     eprintln!(
         "player_on_damage_herida: {bajas_comparadas} bajas comparadas, {propias} propias ({bajas_sin_morir} en que el \
          golpe del port no mata)"
