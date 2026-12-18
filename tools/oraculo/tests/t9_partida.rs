@@ -551,7 +551,12 @@ fn player_on_damage() {
 ///
 /// Vuelve lo que el jugador del port guarda en `golpe_desde` (lo que `danar_jugador` pasa a `sumar_herida`) o None si
 /// no pierde salud.
-fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Vec3Fx> {
+fn golpe_del_port(
+    pa: &Partida,
+    l: &Llamada,
+    k: usize,
+    p0: &str,
+) -> Option<(Vec3Fx, [i16; 2], bool)> {
     use sim::proyectil::{Clase, Explosion, Proyectil, Tirador, parte};
     let esc = &pa.0;
     let mut m = pa.1.clone();
@@ -577,7 +582,21 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Vec3F
             }
         }
     }
+    // Con bajas de sobra, para que una menos se vea (con 0 se queda en 0: `sumar_bajas`).
+    for j in &mut m.jugadores {
+        j.partida.bajas = 10;
+    }
+    let bajas_antes = [0, 1].map(|i| m.jugadores.get(i).map_or(0, |j| j.partida.bajas));
     let pieza = 1.min(m.jugadores[k].armas.piezas.len().saturating_sub(1));
+    // El dueño del proyectil o de la explosión (`OBJ2_PLAYER1`/`2`): puede ser el mismo jugador (su granada).
+    let flags2 = antes_si(l, "src.flags2").unwrap_or(0);
+    let dueno = if flags2 & OBJ2_PLAYER1 != 0 {
+        Some(0u8)
+    } else if flags2 & OBJ2_PLAYER2 != 0 {
+        Some(1)
+    } else {
+        None
+    };
     if tipo == TYPE_PLAYER {
         let a = jugador_de(l, "src", p0);
         assert_eq!(
@@ -618,7 +637,7 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Vec3F
             nacio: 0,
             arma: None,
             contado: false,
-            autor: None,
+            autor: dueno,
         };
         m.explosion_da_al_jugador(esc, k, &ex, pieza);
     } else {
@@ -629,7 +648,7 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Vec3F
         );
         let p = Proyectil {
             clase: Clase::Bala,
-            tirador: Tirador::Jugador(otro as u8),
+            tirador: Tirador::Jugador(dueno.unwrap_or(otro as u8)),
             arma: sim::armas::tipo::PISTOLA,
             pos: pos_de(l, "src", false),
             previo: Vec3Fx::new(
@@ -663,7 +682,8 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Vec3F
         "paso {}: pierde salud sin guardar de dónde",
         l.paso
     );
-    Some(j.partida.golpe_desde)
+    let bajas = [0, 1].map(|i| m.jugadores.get(i).map_or(0, |j| j.partida.bajas) - bajas_antes[i]);
+    Some((j.partida.golpe_desde, bajas, j.muerte > 0))
 }
 
 /// La salud perdida que se acumula (`hurtAccum`) y el golpe fuerte (`PL_HURT_HARD`), que deciden cómo cae el cuerpo al
@@ -676,9 +696,13 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Vec3F
 /// [`sim::partida::DelJugador::acabar_paso_vivo`]): entre dos llamadas al mismo jugador sin que muera entre medias,
 /// lo de antes de la segunda es lo de después de la primera pasado por un final de paso por cada paso entre ellas
 /// (los golpes llegan tras el `Player_Update` del paso: los proyectiles y el otro jugador van detrás en la lista).
+/// En los golpes que matan, la baja que suma el port por ese camino (con el dueño de verdad del proyectil o de la
+/// explosión, `OBJ2_PLAYER1`/`2`: al otro, una más; a sí mismo, una menos) frente a la llamada a `Player_AddKills`
+/// que hace `Obj_Hurt` en ese paso.
 #[test]
 fn player_on_damage_herida() {
     let (mut n, mut golpes, mut fuertes, mut mitades, mut sin_perder) = (0, 0, 0, 0, 0);
+    let (mut bajas_comparadas, mut propias, mut bajas_sin_morir) = (0, 0, 0);
     let mut por_tipo = std::collections::BTreeMap::new();
     let mut por_camino = std::collections::BTreeMap::new();
     let mut movidos = std::collections::BTreeMap::new();
@@ -690,6 +714,7 @@ fn player_on_damage_herida() {
         }
         let p0 = primer_jugador(&g);
         let muertes = llamadas(&g, "Player_StartDeath");
+        let llamadas_bajas = llamadas(&g, "Player_AddKills");
         let mut ultima: [Option<&Llamada>; 2] = [None; 2];
         for l in &ls {
             let k = jugador_de(l, "self", &p0);
@@ -758,7 +783,31 @@ fn player_on_damage_herida() {
             let nativo = ["x", "y", "z"].map(|c| despues(l, &format!("self.ctl.hitFrom.{c}")));
             let v = |c: &str| ["x", "y", "z"].map(|e| antes(l, &format!("src.{c}.{e}")));
             match golpe_del_port(&pa, l, k, &p0) {
-                Some(d) => {
+                Some((d, bajas, murio)) => {
+                    // La baja que suma el port (`danar_jugador`: al causante, o una menos si se mata él mismo) frente
+                    // a la llamada a `Player_AddKills` que hace `Obj_Hurt` en ese paso.
+                    if ha <= 0 && hb > 0 && !murio {
+                        // El golpe del port no mata (la explosión con el daño de su pieza): sin baja que comparar.
+                        bajas_sin_morir += 1;
+                    }
+                    if ha <= 0 && hb > 0 && murio {
+                        let nativo = llamadas_bajas
+                            .iter()
+                            .filter(|b| b.paso == l.paso && b.desde.as_deref() == Some("Obj_Hurt"))
+                            .map(|b| (jugador_de(b, "obj", &p0), num(b, "kills") as i16))
+                            .collect::<Vec<_>>();
+                        let port: Vec<_> = (0..2)
+                            .filter(|&i| bajas[i] != 0)
+                            .map(|i| (i, bajas[i]))
+                            .collect();
+                        if nativo.len() <= 1 {
+                            assert_eq!(port, nativo, "{donde}: Player_AddKills");
+                            if port.iter().any(|&(i, b)| i == k && b < 0) {
+                                propias += 1;
+                            }
+                            bajas_comparadas += 1;
+                        }
+                    }
                     assert_eq!(
                         [d.x.0, d.y.0, d.z.0].map(i64::from),
                         nativo,
@@ -806,6 +855,15 @@ fn player_on_damage_herida() {
                 && es(&por_camino, TYPE_EXPLOSION) > 0
                 && sin_perder == 0),
         "{por_camino:?} {movidos:?} {sin_perder} de {golpes}"
+    );
+    // Las bajas de los golpes que matan, por el camino del juego, con alguna en que el jugador se mata él mismo.
+    eprintln!(
+        "player_on_damage_herida: {bajas_comparadas} bajas comparadas, {propias} propias ({bajas_sin_morir} en que el \
+         golpe del port no mata)"
+    );
+    assert!(
+        !con_datos() || (bajas_comparadas > 0 && propias > 0),
+        "{bajas_comparadas} {propias}"
     );
     minimo("player_on_damage_herida", "Player_OnDamage", n);
 }
@@ -1114,7 +1172,7 @@ fn bajas_del_texto(l: &Llamada, texto: &str) -> Option<i64> {
 /// avanza `g_SoundQueueTail`) y a la partida acabada.
 #[test]
 fn match_show_results() {
-    let (mut n, mut voces) = (0, 0);
+    let (mut n, mut voces, mut cuales) = (0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Match_ShowResults");
         if ls.is_empty() {
@@ -1148,11 +1206,33 @@ fn match_show_results() {
             let port = i64::from(m.partida.locutor.cola.wrapping_sub(cola) & 7);
             assert_eq!(port, nativo, "{donde}: voces del locutor");
             voces += port;
+            // Cuáles: el banco y la muestra de cada entrada nueva de `g_SoundQueue` (0x24 bytes cada una; el banco en
+            // el byte 0 y la muestra en el 1), frente a las del port (las del que gana, `GANA` y las del que pierde).
+            // La cola del nativo empieza donde la dejó el anuncio del comienzo; la del port, recién creada, en 0.
+            let base = mem(l, "g_SoundQueueTail").map_or(0, |x| x.antes.numero().unwrap() as u8);
+            for i in 0..port as u8 {
+                let k = (base + i) & 7;
+                let nombre = format!("g_SoundQueue+0x{:X}", usize::from(k) * 0x24);
+                let Some(x) = mem(l, &nombre).and_then(|x| x.despues.numero()) else {
+                    continue;
+                };
+                let v =
+                    m.partida.locutor.voces[usize::from((cola + i) & 7)].expect("la voz del port");
+                assert_eq!(
+                    (i64::from(v.banco), i64::from(v.muestra)),
+                    (x & 0xFF, (x >> 8) & 0xFF),
+                    "{donde}: voz {i} del locutor"
+                );
+                cuales += 1;
+            }
             n += 1;
         }
     }
-    eprintln!("match_show_results: {voces} voces");
+    eprintln!("match_show_results: {voces} voces, {cuales} con banco y muestra comparados");
     minimo("match_show_results", "Match_ShowResults", n);
+    if con_datos() {
+        assert!(cuales > 0, "{voces} {cuales}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------
