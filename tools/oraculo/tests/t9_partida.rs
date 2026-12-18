@@ -2346,7 +2346,8 @@ fn inl_setup_player() {
 /// `LoadExtraObjDefs` (load_scene.c:465, desde `LoadScene` de LEVEL2P): lee los `.BSD` de los dos personajes y del
 /// juego de armas, por ese orden, y añade sus `ObjDef` a los del nivel. El port: los archivos de
 /// [`game::nivel::extras_partida`] (los que `game::nivel::cargar_con` añade con `Bsd::anadir_extra`) con los
-/// personajes y el juego de armas del arranque, frente a la ruta de cada llamada (sus primeros 32 bytes).
+/// personajes y el juego de armas del arranque, frente a la ruta de cada llamada (sus primeros 32 bytes), y las `ObjDef`
+/// que añade cada uno (`g_NumExtraObjDefs` antes y después) frente a las del `.BSD` que lee el port.
 #[test]
 fn load_extra_obj_defs() {
     let mut n = 0;
@@ -2360,6 +2361,9 @@ fn load_extra_obj_defs() {
         let o = &gr.arranque.partida;
         let extras = game::nivel::extras_partida(&nv.tablas2p, o.armas, o.personajes);
         assert_eq!(ls.len(), extras.len(), "{g}");
+        let p = std::env::var_os("OPENPATTERSON_DISC").unwrap();
+        let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
+        let mut anadidas = 0;
         for (l, (base, _)) in ls.iter().zip(&extras) {
             let ruta = texto(l, "path");
             let port = format!("{base}.BSD");
@@ -2369,8 +2373,26 @@ fn load_extra_obj_defs() {
                 "{g} llamada {}: {ruta} frente a {port}",
                 l.n
             );
+            // Las ObjDef que añade (`g_NumExtraObjDefs += n`): las del .BSD que el port lee y pone detrás de las del
+            // nivel (`Bsd::anadir_extra`).
+            let extra = assets::bsd::Bsd::parse(&d.read_file(&port).expect("leer el .BSD"))
+                .expect("el .BSD");
+            let cuenta = mem(l, "g.g_NumExtraObjDefs").expect("g_NumExtraObjDefs");
+            assert_eq!(
+                (anadidas, anadidas + extra.obj_defs.len() as i64),
+                (
+                    cuenta.antes.numero().unwrap(),
+                    cuenta.despues.numero().unwrap()
+                ),
+                "{g} llamada {}: g_NumExtraObjDefs",
+                l.n
+            );
+            anadidas += extra.obj_defs.len() as i64;
             n += 1;
         }
+        // Y el nivel del port acaba con todas ellas detrás de las suyas.
+        let solo: usize = nv.bsd.obj_defs.len() - anadidas as usize;
+        assert!(solo > 0, "{g}: {solo}");
     }
     minimo("load_extra_obj_defs", "LoadExtraObjDefs", n);
 }
