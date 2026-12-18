@@ -357,6 +357,27 @@ pub fn gte_texto() -> String {
     })
 }
 
+/// Con `--vectores-ctl`, de lo que suelta un jugador al morir en LEVEL2P (el `onTouch` es `Powerup_OnTouchDrop`), además
+/// de su `PickupCtl` los campos propios de su `DropCtl` (`*o.ctl.drop.campo=`, sin el relleno ni `hPlayer`, que ya
+/// salen): la munición y la ranura de cada una de sus cuatro armas, que `Player_DropPowerup` pone desde +0x24 en lugar
+/// del efecto y `Powerup_OnTouchDrop` reparte (level2p/powerup.c:168 y :650).
+fn drop_ctl(cat: &Catalogo, obj: u32, ctl: u32, nombre: &str, fmt: &dyn Fn(u32) -> String, out: &mut String) {
+    let Some(&t) = cat.por_nombre.get("DropCtl") else {
+        return;
+    };
+    let toca = mem::r32(obj + cat.campo("Obj", "onTouch"));
+    if cat.funcion(toca).is_none_or(|f| f.nombre != "Powerup_OnTouchDrop") || !legible(ctl, cat.tipos[t].tam) {
+        return;
+    }
+    for (n, c, off) in hojas_con_offsets(cat, t) {
+        if n.starts_with("pad") || n == "hPlayer" {
+            continue;
+        }
+        let val = tablas::texto(c.0, ctl + off, c.1, c.2, fmt);
+        let _ = writeln!(out, "  *{nombre}.ctl.drop.{n}={val}");
+    }
+}
+
 /// Las estructuras a las que apunta un argumento, campo a campo; de un puntero sin tipo de estructura, sus primeros
 /// [`BYTES_SIN_TIPO`] bytes.
 fn apuntada(cat: &Catalogo, objs: &Objetos, nombre: &str, tipo: &str, v: u32, out: &mut String) {
@@ -414,6 +435,7 @@ fn apuntada(cat: &Catalogo, objs: &Objetos, nombre: &str, tipo: &str, v: u32, ou
                         }
                     }
                 }
+                drop_ctl(cat, v, ctl, nombre, &fmt, out);
             }
         }
     }
