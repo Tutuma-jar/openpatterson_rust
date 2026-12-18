@@ -1,3 +1,5 @@
 # Grabaciones de regresión: binarias, y sus trazas con LF para compararlas igual en todos los sistemas.
 *.opgrab binary
 *.traza text eol=lf
+# Guiones de bash con LF, para que corran también en Windows.
+*.sh text eol=lf
