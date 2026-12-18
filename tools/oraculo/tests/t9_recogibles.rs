@@ -1308,10 +1308,17 @@ fn powerups_resume() {
 /// se quita alguno: las demás corridas gastan sus 300 llamadas con la lista vacía). Tiene que haber llamadas que
 /// descuenten, alguna en que uno llegue a 0 y se quite, alguna con `flag` que quite uno que corre (`Player_Reset`) y
 /// alguna con dos.
+///
+/// Se compara también lo que deshace `Powerup_Expire` (powerup.c:957) dentro de la llamada
+/// ([`sim::Mundo::acabar_potenciador`]): el jugador del port empieza con los mandos cambiados si su lista tiene un
+/// REVERSE o un RANDOM, y con el empujón de antes de la memoria (`g_PushDir`). Después, los mandos vuelven a los suyos
+/// en el port si y solo si el nativo vuelve a cargar su esquema (`CtlLoadSchemeAltered`: cambian `g_CtlAxes` o
+/// `g_CtlDigital`), y el empujón es el `g_PushDir` del nativo. Tiene que haber alguna llamada en que vuelvan los mandos.
 #[test]
 fn powerups_update() {
     let (mut n, mut con) = (0, 0);
     let (mut cuentan, mut acaban, mut con_flag, mut dos) = (0, 0, 0, 0);
+    let mut vuelven = 0;
     for g in grabaciones() {
         let ls = llamadas(&g, "Powerups_Update");
         if ls.is_empty() {
@@ -1331,15 +1338,37 @@ fn powerups_update() {
             }
             let corren = antes.iter().filter(|p| p.tiempo >= 0).count();
             let flag = num(l, "flag") != 0;
+            let cambiados = antes
+                .iter()
+                .any(|p| matches!(p.poder, Poder::Reves | Poder::Azar));
+            if cambiados {
+                mm.jugadores[k].partida.mandos = Some(MandosCambiados::REVES);
+            }
+            let empuje = mem_antes(l, "g_PushDir").unwrap_or(0);
+            mm.partida.empuje = empuje as u8;
             mm.contar_potenciadores(k, flag);
-            assert_eq!(
-                mm.jugadores[k].partida.potenciadores,
-                potenciadores(l, true),
+            let donde = format!(
                 "{g} llamada {} paso {} (flag {})",
                 l.n,
                 l.paso,
                 num(l, "flag")
             );
+            assert_eq!(
+                mm.jugadores[k].partida.potenciadores,
+                potenciadores(l, true),
+                "{donde}"
+            );
+            let esquema = l.mem.iter().any(|m| {
+                let n = nombre_mem(m);
+                n.starts_with("g_CtlAxes") || n.starts_with("g_CtlDigital")
+            });
+            let vuelve = cambiados && mm.jugadores[k].partida.mandos.is_none();
+            assert_eq!(vuelve, esquema, "{donde}: los mandos vuelven a los suyos");
+            vuelven += usize::from(esquema);
+            let nativo = mem(l, "g_PushDir")
+                .and_then(Valor::numero)
+                .unwrap_or(empuje);
+            assert_eq!(i64::from(mm.partida.empuje), nativo, "{donde}: g_PushDir");
             let quedan = mm.jugadores[k].partida.potenciadores.len();
             if corren > 0 {
                 cuentan += 1;
@@ -1357,11 +1386,12 @@ fn powerups_update() {
     }
     eprintln!(
         "powerups_update: {n} llamadas ({con} con potenciadores, {cuentan} con alguno que corre, {acaban} en que \
-         uno llega a 0, {con_flag} con flag que quitan uno que corre, {dos} con dos o más)"
+         uno llega a 0, {con_flag} con flag que quitan uno que corre, {dos} con dos o más, {vuelven} en que vuelven \
+         los mandos)"
     );
     assert!(
-        !con_datos() || (cuentan > 0 && acaban > 0 && con_flag > 0 && dos > 0),
-        "{cuentan} {acaban} {con_flag} {dos}"
+        !con_datos() || (cuentan > 0 && acaban > 0 && con_flag > 0 && dos > 0 && vuelven > 0),
+        "{cuentan} {acaban} {con_flag} {dos} {vuelven}"
     );
     if con_datos() {
         let hay: usize = grabaciones()
