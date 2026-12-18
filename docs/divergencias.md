@@ -628,11 +628,16 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 - **El talón de Aquiles no tiene talón.** Con ese potenciador cada golpe quita 1, salvo en las piezas
   de la zona 0x200 con lo que no es una explosión, que quitan el doble. Las piezas del jugador son las
   del modelo de su arma (no las de su cuerpo, que en red no hay), y ninguna tiene esa zona: siempre 1.
-- **Los mandos cambiados son los ejes del comando.** `CtlLoadSchemeAltered` cambia los sticks y la
-  cruceta del esquema de control; aquí andar, ir de lado, mirar y girar del comando hacen de sticks:
-  al revés se invierten los cuatro y al azar se reparten como allí los sticks. El ratón, que el
-  original no tiene, gira y cabecea del revés si su eje lo está. La burla mira la cruceta en los ejes
-  de andar y de lado del comando sin cambiar.
+- **Los mandos cambiados salen del comando.** `CtlLoadSchemeAltered` da a cada control (andar, de lado,
+  el cabeceo y el giro) un stick y un par de botones, del revés o no; aquí igual, sobre el mando del
+  esquema 1 que da el comando (el de `sim::mando::pad`, el que recibe el nativo del oráculo). El
+  comando no lleva el stick de un eje mientras se pulsa su botón (la cruceta o L1 y R1 mandan), así que
+  al azar un stick que pasa a otro control no cuenta mientras se pulsa el botón de su eje de antes. Sin
+  cabeceo, el original lee el stick de andar con la configuración del cabeceo
+  (`CtlAxisValueWith(pad, 0, 2, 1)`: con su inversión, `flip`, y aunque andar vaya por botones); aquí
+  se lee de andar ya cambiado: con la inversión de andar (`inv`), que al azar puede ser otra, y nada si
+  andar va por botones. El ratón, que el original no tiene, gira y cabecea del revés si su eje lo
+  está. La burla mira la cruceta en los ejes de andar y de lado del comando sin cambiar.
 - **El empujón solo mueve a los jugadores** que lo tienen, en la dirección que salió al darlo; lo
   demás del mundo no se entera (en el original tampoco: solo lo lee `Player_Update`).
 - **Sin límite, la partida no acaba.** La opción de límites de la shell (`g_MultLimit`) se elige con

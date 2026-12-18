@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::comando::Comando;
 use crate::escenario::Escenario;
 use crate::fijo::{Angulo, Fx, Vec3Fx};
+use crate::mando::boton;
 use crate::mundo::Mundo;
 use crate::sonido::{Sonido, voz};
 
@@ -145,29 +146,55 @@ pub struct Potenciador {
     pub tiempo: i16,
 }
 
-/// Los mandos cambiados por los potenciadores de mandos al revés o al azar (`CtlLoadSchemeAltered`).
+/// Los mandos cambiados por los potenciadores de mandos al revés o al azar (`CtlLoadSchemeAltered`,
+/// control.c:514-693), sobre el esquema 1, el del port (`sim::mando::comando`).
 ///
-/// El original reasigna los sticks y los botones de su esquema; aquí los ejes del comando hacen de
-/// sticks: el 3 es andar, el 2 de lado, el 1 el cabeceo y el 0 el giro (el esquema 0 del original).
+/// Como en el original, cada uno de los cuatro controles (andar, de lado, el cabeceo y el giro, en el
+/// orden de `AXIS_*`) lee un stick del mando (`CtlAxisSetStick`: un byte de [`crate::mando::Pad::ejes`])
+/// y un par de botones (`CtlDigitalSetButtons`), del revés o no. El mando sale del comando
+/// ([`MandosCambiados::aplicar`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MandosCambiados {
-    /// De qué eje sale andar, de lado, el cabeceo y el giro.
-    pub ejes: [u8; 4],
+    /// El stick (0–3, el índice de `Pad::ejes` y de `g_PadSticks.axis`) de andar, de lado, el cabeceo
+    /// y el giro (`AxisCfg.stick`).
+    pub sticks: [u8; 4],
+    /// Los botones (`PAD_*`) del sentido negativo y del positivo de cada uno (`Ctl.btnNeg`,
+    /// `Ctl.btnPos`).
+    pub botones: [[u16; 2]; 4],
     /// Andar, de lado y el giro, del revés (`inv`); el cabeceo, del revés (`flip`).
     pub inv: bool,
     pub flip: bool,
 }
 
 impl MandosCambiados {
-    /// Mandos al revés: todos los ejes del revés (el cabeceo, al contrario de como lo tenga el
-    /// jugador, que aquí es el normal).
-    pub const REVES: Self = Self {
-        ejes: [3, 2, 1, 0],
-        inv: true,
-        flip: true,
+    /// El esquema 1 sin cambiar (`CtlLoadScheme(pad, 1, 0, …)`, control.c:403-427): andar con el stick
+    /// izquierdo vertical (3) y arriba y abajo, de lado con el derecho horizontal (0) y L1 y R1, el
+    /// cabeceo con el derecho vertical (1) y arriba y abajo, y el giro con el izquierdo horizontal (2)
+    /// e izquierda y derecha.
+    pub const NORMAL: Self = Self {
+        sticks: [3, 0, 1, 2],
+        botones: [
+            [boton::ARRIBA, boton::ABAJO],
+            [boton::L1, boton::R1],
+            [boton::ARRIBA, boton::ABAJO],
+            [boton::IZQUIERDA, boton::DERECHA],
+        ],
+        inv: false,
+        flip: false,
     };
 
-    /// Mandos al azar: los cuatro ejes barajados sin repetir, y del revés o no al azar.
+    /// Mandos al revés (efecto 1, control.c:589-593 y 622-635): los sticks y los botones del esquema
+    /// 1, todo del revés (el cabeceo, al contrario de como lo tenga el jugador, que aquí es el normal).
+    pub const REVES: Self = Self {
+        inv: true,
+        flip: true,
+        ..Self::NORMAL
+    };
+
+    /// Mandos al azar (efecto 2, control.c:531-588): del revés o no al azar (`flip` y luego `inv`), los
+    /// cuatro sticks barajados sin repetir y los botones según el stick que le toca a cada uno: la
+    /// cruceta en su sentido o, de lado con los sticks 0 y 1, L1 y R1. Los del cabeceo no miran su
+    /// stick: copian los de andar.
     pub fn azar(rand: &mut crate::rand::Rand) -> Self {
         let flip = rand.rand() & 1 != 0;
         let inv = rand.rand() & 1 != 0;
@@ -190,26 +217,80 @@ impl MandosCambiados {
                 break k;
             }
         };
+        // Los sticks verticales (1 y 3), arriba y abajo; los horizontales (0 y 2), izquierda y derecha.
+        let cruceta = |k: u8| {
+            if k & 1 != 0 {
+                [boton::ARRIBA, boton::ABAJO]
+            } else {
+                [boton::IZQUIERDA, boton::DERECHA]
+            }
+        };
+        let de_lado = match lado {
+            3 => [boton::ARRIBA, boton::ABAJO],
+            2 => [boton::IZQUIERDA, boton::DERECHA],
+            _ => [boton::L1, boton::R1],
+        };
         Self {
-            ejes: [andar, lado, cabeceo, giro],
+            sticks: [andar, lado, cabeceo, giro],
+            botones: [cruceta(andar), de_lado, cruceta(andar), cruceta(giro)],
             inv,
             flip,
         }
     }
 
-    /// El comando `c` con los mandos cambiados. El ratón (que el original no tiene) gira y cabecea
-    /// del revés si su eje lo está.
+    /// El comando con estos mandos. Del comando sale el mando del esquema 1 que lo da (lo que hace
+    /// `sim::mando::pad`, y lo que recibe el nativo del oráculo): de un eje a ±127, sus botones (andar
+    /// y el cabeceo, arriba y abajo, este con triángulo; de lado, L1 y R1; el giro, izquierda y
+    /// derecha), y del resto, su stick (andar y el cabeceo, cambiados de signo: arriba es negativo).
+    /// Cada control lee entonces sus botones, solo con triángulo suelto andar y pulsado el cabeceo,
+    /// como en el esquema 1 (el `button` de cada control, que `CtlDigitalSetButtons` no cambia) y, sin
+    /// ellos, su stick (`PlayerAxis`: el digital manda sobre el stick), del revés o no; andar y el
+    /// cabeceo vuelven al signo del comando. El ratón (`guinada`, `cabeceo`), que el original no
+    /// tiene, sigue en su eje, del revés con `inv` y `flip`.
     pub fn aplicar(&self, c: Comando) -> Comando {
-        let ejes = [c.girar, c.mirar, c.lateral, c.andar];
-        let eje = |k: u8, rev: bool| {
-            let v = ejes[usize::from(k & 3)];
-            if rev { v.saturating_neg() } else { v }
+        let es_boton = |v: i8| v.unsigned_abs() >= 127;
+        let triangulo = c.tiene(crate::comando::accion::SALTAR) || es_boton(c.mirar);
+        // Los botones de los ejes del comando y los sticks (en unidades de `mando::stick`, positivos
+        // abajo y a la derecha), en el orden de `Pad::ejes`.
+        let mut botones = 0u16;
+        let mut par = |v: i8, neg: u16, pos: u16| {
+            if es_boton(v) {
+                botones |= if v < 0 { neg } else { pos };
+            }
+        };
+        par(c.andar, boton::ABAJO, boton::ARRIBA);
+        par(c.mirar, boton::ABAJO, boton::ARRIBA);
+        par(c.lateral, boton::L1, boton::R1);
+        par(c.girar, boton::IZQUIERDA, boton::DERECHA);
+        let stick = |v: i8| if es_boton(v) { 0 } else { i32::from(v) };
+        let sticks = [
+            stick(c.lateral),
+            -stick(c.mirar),
+            stick(c.girar),
+            -stick(c.andar),
+        ];
+        let pulsado = |b: u16| botones & b == b;
+        let habilitado = [!triangulo, true, triangulo, true];
+        // Andar y el cabeceo, negativos hacia arriba en el original y positivos en el comando.
+        const SIGNO: [i32; 4] = [-1, 1, -1, 1];
+        let eje = |k: usize| {
+            let [neg, pos] = self.botones[k];
+            let v = if habilitado[k] && pulsado(neg) {
+                -127
+            } else if habilitado[k] && pulsado(pos) {
+                127
+            } else {
+                sticks[usize::from(self.sticks[k] & 3)]
+            };
+            let rev = if k == 2 { self.flip } else { self.inv };
+            let v = if rev { -v } else { v };
+            (SIGNO[k] * v).clamp(-127, 127) as i8
         };
         Comando {
-            andar: eje(self.ejes[0], self.inv),
-            lateral: eje(self.ejes[1], self.inv),
-            mirar: eje(self.ejes[2], self.flip),
-            girar: eje(self.ejes[3], self.inv),
+            andar: eje(0),
+            lateral: eje(1),
+            mirar: eje(2),
+            girar: eje(3),
             guinada: if self.inv {
                 c.guinada.wrapping_neg()
             } else {
@@ -274,6 +355,26 @@ impl DelJugador {
     /// Tiene el potenciador `p` (`powerFlags`).
     pub fn tiene(&self, p: Poder) -> bool {
         self.potenciadores.iter().any(|x| x.poder == p)
+    }
+
+    /// `Powerups_Resume`: los potenciadores en pausa (de tiempo negativo) vuelven a contar. Pública
+    /// para las pruebas del oráculo.
+    pub fn reanudar(&mut self) {
+        for x in &mut self.potenciadores {
+            if x.tiempo < 0 {
+                x.tiempo = -x.tiempo;
+            }
+        }
+    }
+
+    /// `Powerups_Pause`: los potenciadores que corren (de tiempo positivo) se ponen en pausa (tiempo
+    /// negativo). Pública para las pruebas del oráculo.
+    pub fn pausar(&mut self) {
+        for x in &mut self.potenciadores {
+            if x.tiempo > 0 {
+                x.tiempo = -x.tiempo;
+            }
+        }
     }
 
     /// La velocidad `v` con el potenciador de lentitud (`>> slowShift`).
@@ -621,7 +722,8 @@ impl Mundo {
 
     /// `Powerups_Update`: descuenta los potenciadores que corren del jugador `i` y quita los que se
     /// acaban o, con `todos`, todos los que corren; el último ocupa el hueco del que se quita.
-    fn contar_potenciadores(&mut self, i: usize, todos: bool) {
+    /// Pública para las pruebas del oráculo.
+    pub fn contar_potenciadores(&mut self, i: usize, todos: bool) {
         let mut k = 0;
         while k < self.jugadores[i].partida.potenciadores.len() {
             let p = &mut self.jugadores[i].partida.potenciadores[k];
@@ -638,8 +740,9 @@ impl Mundo {
         }
     }
 
-    /// `Powerup_Expire`: deshace el efecto del potenciador `p` del jugador `i`.
-    fn acabar_potenciador(&mut self, i: usize, p: Poder) {
+    /// `Powerup_Expire`: deshace el efecto del potenciador `p` del jugador `i`. Pública para las
+    /// pruebas del oráculo.
+    pub fn acabar_potenciador(&mut self, i: usize, p: Poder) {
         match p {
             Poder::Reves | Poder::Azar => self.jugadores[i].partida.mandos = None,
             // El empujón se apaga si ningún otro lo tiene.
@@ -660,8 +763,8 @@ impl Mundo {
     /// `Powerup_Grant`: apunta el potenciador `p` (con el parámetro `param`) al dueño `dueno` del
     /// recogible o, si perjudica, a su rival. Si ya tiene uno de esa clase, lo renueva en su ranura;
     /// si no y las 4 están ocupadas, no se lo da. Si él o su rival están muertos, empieza en pausa.
-    /// Devuelve a quién se lo ha dado.
-    pub(crate) fn conceder(&mut self, dueno: usize, p: Poder, param: u8) -> Option<usize> {
+    /// Devuelve a quién se lo ha dado. Pública para las pruebas del oráculo.
+    pub fn conceder(&mut self, dueno: usize, p: Poder, param: u8) -> Option<usize> {
         let a = if p.malo() { self.rival(dueno)? } else { dueno };
         let k = {
             let lista = &self.jugadores[a].partida.potenciadores;
@@ -1102,5 +1205,93 @@ mod tests {
         };
         let r = MandosCambiados::REVES.aplicar(c);
         assert_eq!((r.andar, r.lateral, r.girar, r.mirar), (-100, 50, -20, 10));
+    }
+
+    /// Lo que lee el original de los cuatro controles con los mandos `m` y el mando `p` (`PlayerAxis`:
+    /// `CtlDigitalUpdate` y, sin dirección, `CtlAxisValue`), en el signo del comando.
+    fn del_mando(m: &MandosCambiados, p: &crate::mando::Pad) -> [i8; 4] {
+        let pulsado = |b: u16| p.botones & b == b;
+        let triangulo = pulsado(boton::TRIANGULO);
+        let habilitado = [!triangulo, true, triangulo, true];
+        std::array::from_fn(|k| {
+            let [neg, pos] = m.botones[k];
+            let v = if habilitado[k] && pulsado(neg) {
+                -127
+            } else if habilitado[k] && pulsado(pos) {
+                127
+            } else {
+                i32::from(crate::mando::stick(p.ejes[usize::from(m.sticks[k])]))
+            };
+            let rev = if k == 2 { m.flip } else { m.inv };
+            let v = if rev { -v } else { v };
+            (if k % 2 == 0 { -v } else { v }) as i8
+        })
+    }
+
+    #[test]
+    fn los_mandos_cambiados_leen_el_mando_del_comando() {
+        // Con el mando que da cada comando (`mando::pad`, el del nativo del oráculo), los mandos
+        // cambiados dan lo que leería el original: sin cambiar, el mismo comando; al revés, los ejes
+        // cambiados de signo; al azar, cada control con su stick y sus botones.
+        use crate::comando::accion;
+        use crate::mando::{Pad, comando, pad};
+        let ejes = [0u8, 0x40, 0x80, 0x99, 0xC0, 0xFF];
+        let mut rand = crate::rand::Rand::new(7);
+        let azar: Vec<MandosCambiados> =
+            (0..64).map(|_| MandosCambiados::azar(&mut rand)).collect();
+        let mut vistos = 0;
+        for botones in (0..=u16::MAX).step_by(251) {
+            for (i, &a) in ejes.iter().enumerate() {
+                for &b in &ejes {
+                    let c = comando(&Pad {
+                        botones,
+                        ejes: [a, b, ejes[(i + 2) % ejes.len()], b ^ 0x55],
+                    });
+                    // Los trucos (L1, L2, R1 y R2 a la vez) no van en la partida (`Mundo::paso`): el
+                    // comando no lleva L1 y R1 juntos, y aquí tampoco.
+                    if c.tiene(accion::TRUCO_SALTO) || c.tiene(accion::TRUCO_DANO) {
+                        continue;
+                    }
+                    let p = pad(&c).unwrap();
+                    assert_eq!(MandosCambiados::NORMAL.aplicar(c), c, "{p:?}");
+                    let r = MandosCambiados::REVES.aplicar(c);
+                    assert_eq!(
+                        [r.andar, r.lateral, r.mirar, r.girar],
+                        [-c.andar, -c.lateral, -c.mirar, -c.girar],
+                        "{p:?}"
+                    );
+                    for m in &azar {
+                        let r = m.aplicar(c);
+                        assert_eq!(
+                            [r.andar, r.lateral, r.mirar, r.girar],
+                            del_mando(m, &p),
+                            "{m:?} {p:?}"
+                        );
+                        vistos += 1;
+                    }
+                }
+            }
+        }
+        assert!(vistos > 500_000, "{vistos}");
+    }
+
+    #[test]
+    fn los_mandos_al_azar_del_nativo() {
+        // `CtlLoadSchemeAltered(0, 1, 0, 2)` de recoger_12_2 (paso 1417) con la semilla 1365130408:
+        // sticks 0, 2, 1 y 3, cabeceo del revés, y los botones de `CtlDigitalSetButtons`.
+        let mut r = crate::rand::Rand::new(1_365_130_408);
+        let m = MandosCambiados::azar(&mut r);
+        assert_eq!(r.estado(), 2_851_539_523);
+        assert_eq!(m.sticks, [0, 2, 1, 3]);
+        assert_eq!((m.inv, m.flip), (false, true));
+        assert_eq!(
+            m.botones,
+            [
+                [0x8000, 0x2000],
+                [0x8000, 0x2000],
+                [0x8000, 0x2000],
+                [0x1000, 0x4000]
+            ]
+        );
     }
 }

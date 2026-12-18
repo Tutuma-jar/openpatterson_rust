@@ -237,6 +237,29 @@ pub fn primitivas(
     out
 }
 
+/// La lista de potenciadores de un jugador (`Powerups_ShowList`, powerup.c:775): la posición, el nombre, el color y
+/// si se apaga, semitransparente, de cada uno. Los pausados en gris; los que se acaban (200 pasos o menos) se
+/// apagan. Pública para las pruebas del oráculo.
+pub fn lista_potenciadores(
+    potenciadores: &[sim::partida::Potenciador],
+    tablas2p: &assets::dos_jugadores::Tables2p,
+) -> Vec<([i16; 2], String, [u8; 3], bool)> {
+    let [mut x, mut y] = POTENCIADORES;
+    let mut out = Vec::new();
+    for q in potenciadores {
+        let nombre = tablas2p.powerup_name(q.poder.clase()).to_owned();
+        let (color, semi) = match q.tiempo {
+            t if t < 0 => ([0x20; 3], false),
+            t if t <= 0xC8 => ([t as u8; 3], true),
+            _ => ([0xC8; 3], false),
+        };
+        out.push(([x, y], nombre, color, semi));
+        x += 10;
+        y += 10;
+    }
+    out
+}
+
 /// Los textos de la partida del jugador `yo`: el marcador o los resultados, sus potenciadores y lo
 /// último que cogió.
 fn textos_partida(
@@ -266,19 +289,7 @@ fn textos_partida(
             out.push(([MARCADOR[0], y], l.clone(), [0x80; 3], false));
         }
     }
-    // Los pausados en gris; los que se acaban (200 pasos o menos) se apagan, semitransparentes.
-    let [mut x, mut y] = POTENCIADORES;
-    for q in &j.partida.potenciadores {
-        let nombre = p.tablas2p.powerup_name(q.poder.clase()).to_owned();
-        let (color, semi) = match q.tiempo {
-            t if t < 0 => ([0x20; 3], false),
-            t if t <= 0xC8 => ([t as u8; 3], true),
-            _ => ([0xC8; 3], false),
-        };
-        out.push(([x, y], nombre, color, semi));
-        x += 10;
-        y += 10;
-    }
+    out.extend(lista_potenciadores(&j.partida.potenciadores, p.tablas2p));
     if let Some(a) = j.partida.anuncio {
         let n = i32::from(a.pasos);
         // `Text_AddFading(…, 0, 0, 1, 1, 2)` y, el rechazo, `(…, 0, 0, 4, 4, 8)`: baja desde el primer
