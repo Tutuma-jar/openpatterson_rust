@@ -403,7 +403,8 @@ fn eventos_port(corrida: &str) -> (Vec<Evento>, Vec<Evento>) {
 
 /// Hasta dónde se comparan los eventos de una corrida: los del nativo antes del paso `hasta`, porque desde ahí el
 /// mundo ya no es el mismo por algo de fuera de los guiones (`motivo`); con `vida`, el jugador muere en los dos lados
-/// pero en pasos distintos (nativo, port), y desde ese paso el del port se corre en la diferencia.
+/// pero en pasos distintos: el paso del evento de su vida nueva (el objeto que se crea al acabar la cámara de la
+/// muerte) en el nativo y en el port; desde ese paso el del port se corre en la diferencia.
 struct Corte {
     corrida: &'static str,
     hasta: u32,
@@ -437,9 +438,10 @@ const CORTES: &[Corte] = &[
     Corte {
         corrida: "4_3",
         hasta: 790,
-        vida: Some((789, 779)),
-        motivo: "el jugador muere en el paso 789 en el nativo y en el 779 en el port (su salud difiere desde el 284); \
-                 tras la vida nueva, el mundo ya es otro",
+        vida: Some((789, 780)),
+        motivo: "el jugador vuelve a la vida (el evento de su objeto nuevo) en el paso 789 en el nativo y en el 780 en \
+                 el port: su salud difiere desde el 284 y llega a 0 en el 678 y en el 669, y la cámara de la muerte dura \
+                 lo mismo en los dos (111 pasos); tras la vida nueva, el mundo ya es otro",
     },
     Corte {
         corrida: "5_1",
@@ -452,13 +454,15 @@ const CORTES: &[Corte] = &[
         corrida: "5_3",
         hasta: 1181,
         vida: Some((1180, 386)),
-        motivo: "el jugador muere en el paso 1180 en el nativo y en el 386 en el port (su salud difiere desde el 80)",
+        motivo: "el jugador vuelve a la vida en el paso 1180 en el nativo y en el 386 en el port (su salud difiere \
+                 desde el 80)",
     },
     Corte {
         corrida: "5_4",
         hasta: 908,
-        vida: Some((907, 653)),
-        motivo: "el jugador muere en el paso 907 en el nativo y en el 653 en el port (su salud difiere desde el 108)",
+        vida: Some((907, 654)),
+        motivo: "el jugador vuelve a la vida en el paso 907 en el nativo y en el 654 en el port (su salud difiere desde \
+                 el 108 y llega a 0 en el 735 y en el 543)",
     },
     Corte {
         corrida: "7_1",
@@ -477,8 +481,9 @@ const CORTES: &[Corte] = &[
     Corte {
         corrida: "9_2",
         hasta: 427,
-        vida: Some((426, 718)),
-        motivo: "el jugador muere en el paso 426 en el nativo y en el 718 en el port (su salud difiere desde el 51)",
+        vida: Some((426, 719)),
+        motivo: "el jugador vuelve a la vida en el paso 426 en el nativo y en el 719 en el port: su salud difiere desde \
+                 el 51 y llega a 0 en el 315 y en el 608, y la cámara de la muerte dura lo mismo en los dos (111 pasos)",
     },
     Corte {
         corrida: "arma_fija_9_4",
