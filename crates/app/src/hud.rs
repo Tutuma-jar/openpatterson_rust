@@ -531,16 +531,14 @@ fn flechas(out: &mut Vec<Prim2d>, golpes: &[u8; 4]) {
     }
 }
 
-/// El anillo de salud (`HealthRing_Init`, `HitIndicator_Draw`; en LEVEL2P, `Radar_InitRing` y
-/// `Radar_Draw`, más pequeño): 32 segmentos entre los radios `fuera` y `dentro`, uno casi negro por cada
-/// 32ª parte de la salud llena `vida_max` perdida (4 de 128 en LEVEL, 1 de 32 en la partida) y el resto en
-/// degradado de verde a rojo.
-fn anillo(out: &mut Vec<Prim2d>, vida: i32, vida_max: i32, fuera: i32, dentro: i32) {
+/// Los colores de los 32 segmentos del anillo de salud, del primero al último (en ángulo): los de la salud
+/// perdida casi negros (1, 1, 1) y el resto en degradado de verde a rojo. Pública para las pruebas del oráculo.
+pub fn colores_anillo(vida: i32, vida_max: i32) -> [[u8; 3]; 32] {
     let quedan = ((vida.max(0) >> 16) * 32 / (vida_max >> 16).max(1)) as usize;
     let (mut r, mut g) = (0i8, 0x40i8);
-    let mut segmentos = Vec::with_capacity(32);
-    for i in 0..32usize {
-        let color = if i < 32usize.saturating_sub(quedan) {
+    let mut colores = [[0; 3]; 32];
+    for (i, c) in colores.iter_mut().enumerate() {
+        *c = if i < 32usize.saturating_sub(quedan) {
             [1, 1, 1]
         } else {
             [r as u8, g as u8, 0]
@@ -552,6 +550,18 @@ fn anillo(out: &mut Vec<Prim2d>, vida: i32, vida_max: i32, fuera: i32, dentro: i
             g = g.wrapping_sub(5);
             r = r.wrapping_sub(1);
         }
+    }
+    colores
+}
+
+/// El anillo de salud (`HealthRing_Init`, `HitIndicator_Draw`; en LEVEL2P, `Radar_InitRing` y
+/// `Radar_Draw`, más pequeño): 32 segmentos entre los radios `fuera` y `dentro`, uno casi negro por cada
+/// 32ª parte de la salud llena `vida_max` perdida (4 de 128 en LEVEL, 1 de 32 en la partida) y el resto en
+/// degradado de verde a rojo.
+fn anillo(out: &mut Vec<Prim2d>, vida: i32, vida_max: i32, fuera: i32, dentro: i32) {
+    let colores = colores_anillo(vida, vida_max);
+    let mut segmentos = Vec::with_capacity(32);
+    for (i, &color) in colores.iter().enumerate() {
         let a = i as i32 * 0x80;
         segmentos.push(Prim2d::F4 {
             xy: [
