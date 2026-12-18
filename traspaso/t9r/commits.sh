@@ -13,6 +13,7 @@ for c in "$@"; do
   cargo fmt --all -- --check > $R/fmt.log 2>&1; echo "$c fmt $?" >> $O/estado.txt
   cargo clippy --workspace --all-targets -- -D warnings > $R/clippy.log 2>&1; echo "$c clippy $?" >> $O/estado.txt
   cargo test --release --workspace --exclude oraculo --no-fail-fast > $R/test.log 2>&1; echo "$c test $?" >> $O/estado.txt
+  cargo test --release -p oraculo --lib --bins --test grabaciones --no-fail-fast > $R/test_oraculo.log 2>&1; echo "$c test_oraculo $?" >> $O/estado.txt
   ORACULO_VECTORES="$V\\vectores_t7" cargo test --release -p oraculo --test t7_m06 --no-fail-fast > $R/test_t7.log 2>&1; echo "$c test_t7 $?" >> $O/estado.txt
   ORACULO_VECTORES="$V\\vectores_t9" cargo test --release -p oraculo --test t9_level2p --no-fail-fast > $R/test_t9.log 2>&1; echo "$c test_t9 $?" >> $O/estado.txt
   cargo build --release -p replay > $R/build.log 2>&1
