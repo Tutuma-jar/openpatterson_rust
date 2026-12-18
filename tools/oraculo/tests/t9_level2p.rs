@@ -497,8 +497,10 @@ fn acuerdo(g: &str) -> u32 {
 /// `Player_UpdateDead`, `Player_StartDeath`, `Player_Respawn`, `Player_Restart`, `Player_AddKills`, los recogibles de
 /// la partida…): el juego juega las grabaciones sin sticks (`dig_*`, solo botones y cruceta, con CHEAT_DROPS) desde su
 /// arranque y, al final de cada paso, los dos jugadores tienen la posición, la guiñada, la salud, la salud llena, la
-/// altura, las bajas y la ranura del arma que tienen en el nativo (la guiñada, la de la vista), hasta el paso de `acuerdo.txt` (la primera
-/// diferencia, que viene de los choques con las paredes y el suelo, de otra tanda).
+/// altura, las bajas, la ranura del arma y, si `jugadores.txt` lo trae, la altura del ojo que tienen en el nativo (la
+/// guiñada, la de la vista), hasta el paso de `acuerdo.txt` (la primera diferencia, de otra tanda o de una divergencia
+/// declarada). Las corridas `ojo_*` se agachan girando apuntando (modos 0 y 1) y sin apuntar (modo 7): el vaivén del
+/// ojo (A5).
 #[test]
 fn partida_dos_jugadores() {
     let mut n = 0u64;
@@ -537,6 +539,9 @@ fn partida_dos_jugadores() {
                     ("height", i64::from(j.altura) << 16),
                     ("ctl.kills", i64::from(j.partida.bajas)),
                     ("ctl.slot", i64::from(j.armas.ranura)),
+                    // La altura del ojo (`CameraCtl.eyeHeight` de su cámara), con el vaivén agachado que sigue a
+                    // `spin.y` (`Player_UpdateAim`).
+                    ("ojo", i64::from(j.ojo)),
                 ];
                 for (campo, valor) in port {
                     let nativo = v.get(campo).map(|&x| {

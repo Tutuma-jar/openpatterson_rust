@@ -229,11 +229,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La vibración del mando** se pide en la simulación (`PadSetVibration`) y la cuenta la aplicación
   (`PadRead`) una vez por paso de lógica; las explosiones hacen vibrar el mando de cada jugador
   cercano, no solo el del primero.
-- **El cuerpo del jugador no gira hacia la mira.** En el original, con un arma de tiro a tiro o
-  automática sin apuntar, `Player_UpdateAim` hace girar el cuerpo y el arma (`obj->rot`, con
-  `obj->spin` y los desvíos `yawOff`, `pitchOff`) hacia el punto de la mira; la vista (`PlayerCtl.yaw`
-  y `pitch`) es la que mueve el mando y la que mueve al jugador. Aquí el jugador solo tiene la vista: su
-  `rot.y` es la guiñada de la vista, y la boca del arma de la que salen las balas se saca con ella. El
+- **El cuerpo del jugador no gira hacia la mira.** En el original, en los modos en que corre
+  `Player_UpdateAim` (los de tiro a tiro y automática, apuntando o no: 0, 1, 7 y 8), el cuerpo y el
+  arma (`obj->rot`) giran hacia el punto de la mira con `obj->spin` y los desvíos `yawOff` y `pitchOff`,
+  y el jugador anda según ese giro del cuerpo (en LEVEL2P se ve en la corrida `dig_12_5` de T9, paso
+  893); la vista (`PlayerCtl.yaw` y `pitch`) es la que mueve el mando, y en los demás modos el cuerpo la
+  copia. Aquí el jugador solo tiene la vista: su `rot.y` es la guiñada de la vista, anda según ella y la
+  boca del arma de la que salen las balas se saca con ella. El
   oráculo compara la vista (`PlayerCtl.yaw` módulo una vuelta: el original la acumula sin dar la
   vuelta) y no el `rot.y` del cuerpo. Lo que los soldados leen de la matriz del jugador (hacia dónde
   saltan los cascos, `Ai_InSightsOf`, el lado del golpe) sale también de la vista. Muerto, el original
@@ -245,9 +247,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   ya se han movido en ese paso. Aquí la mira (lo que frena el giro en el paso siguiente) se mira antes
   de mover a los soldados. Ponerla detrás no cambia ninguna de las primeras diferencias de las 23
   grabaciones del oráculo (T3).
-- **El vaivén del ojo agachado** mira si el jugador giró en el paso anterior (en los modos de tiro a tiro y
-  automática, los únicos en que `Player_UpdateAim` mueve `spin.y`), en vez de la velocidad de giro
-  (`spin.y`) del cuerpo, que aquí no existe.
+- **El vaivén del ojo agachado** mira si la vista giró en el paso anterior, en los modos en que corre
+  `Player_UpdateAim` (0, 1, 7 y 8; en los demás `Player_Control` deja `spin.y` a 0), en vez de
+  `spin.y`, que aquí no existe (ver el anterior). En el original `spin.y` es lo que el arma gira ese paso
+  hacia la mira: una unidad de vez en cuando, gire o no la vista. El port acierta cuando los dos
+  coinciden: en las corridas de T9 `ojo_12_1` sí en los pasos 125 (modo 0) y 385 (modo 7), pero no en
+  el 645 (modo 1: el original no gira el arma ese paso aunque la vista gira), ni en el 605 de
+  `ojo_12_2` (modo 0). Es un paso del ojo de 10 unidades.
 - **Escaleras de mano sin el sistema de volúmenes.** El original crea el objeto de la escalera cuando
   el jugador entra en la celda de su entidad (`Entity_OnPlayerEnter`) y lo borra al entrar en otra
   (`PendingEntity_Set`). Aquí la escalera se elige al entrar en su cilindro, con las mismas medidas.
@@ -289,11 +295,17 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 
 - **El punto de mira de las balas.** Como en `Player_UpdateAim`, la bala sale de la boca del arma
   (con la pose del arma de la simulación en ese paso) cuando la mira queda lejos y del ojo cuando queda
-  cerca, pero el punto de mira solo se traza contra el escenario, sin las esferas de los objetos. El
-  recorrido hasta la mira no choca con el escenario (`noCollide`), pero sí con los objetos, como en el
-  original. La recta por la mira móvil se saca con un ángulo por eje, no con la vista invertida, y lo
-  que hay bajo ella para frenar el giro solo mira el escenario y los soldados y perros (no los objetos
-  ni los otros jugadores).
+  cerca. El punto de mira se traza contra el escenario y lo acerca el objeto más cercano cuya esfera
+  corta la recta (los objetos del escenario que se apuntan, los soldados, los perros y, en la partida, el
+  otro jugador, que también marca la mira y frena el giro). El recorrido hasta la mira no choca con el
+  escenario (`noCollide`), pero sí con los objetos, como en el original. La recta por la mira se saca
+  con un ángulo por eje (la guiñada de la vista y el desvío de la mira), no con la vista invertida de la
+  cámara (`Camera_BuildMatrix`, con los puntos de mira y de lado en unidades enteras), que el port no
+  tiene exacta: en un giro difieren unas 4 unidades de guiñada (T9: `dig_12_2` 1162, `nivel_7_1` 134).
+- **Los disparos van después de los choques.** En el original los proyectiles se mueven en
+  `Obj_UpdateAll`, antes de `Obj_CollideAll`; aquí el paso del mundo hace los choques antes que los
+  disparos y los proyectiles (`Mundo::paso`). Ninguna corrida del nativo lo distingue: en las de T9
+  todos los golpes llegan después de que el port y el nativo se separen por otra causa.
 - **La granada**, con física simplificada: cae con la gravedad del original (la suya, 3 por paso² y 10
   tras rebotar, más los 2 de `Obj_Move`, hasta 75 por paso), rebota en el triángulo que toca perdiendo
   un tercio y rueda (al menos a 30 por paso al empezar, a la mitad si choca rodando) frenando por el

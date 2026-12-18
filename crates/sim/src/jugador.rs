@@ -285,8 +285,8 @@ pub struct Jugador {
     pub ojo: i32,
     pub ojo_meta: i32,
     pub ejes: [EjeDigital; 4],
-    /// Si giró en el paso anterior (el `spin.y` que mira la altura del ojo): solo en los modos de tiro a tiro y
-    /// automática (`Player_UpdateAim`).
+    /// Si giró en el paso anterior (el `spin.y` que mira la altura del ojo): solo en los modos en que corre
+    /// `Player_UpdateAim`, los de tiro a tiro y automática apuntando o no (0, 1, 7 y 8).
     pub girando: bool,
     /// La escalera cuyo objeto existe: la última en cuyo cilindro ha entrado (índice en
     /// `Escenario::escaleras`).
@@ -962,9 +962,13 @@ impl Jugador {
             self.mira_fija(m, c, g, p)
         };
         self.girar(e, c, g, p);
-        // `spin.y` solo lo mueve `Player_UpdateAim`, en los modos de tiro a tiro y automática; en los demás
-        // `Player_Control` lo deja a 0 al cambiar de modo y el cuerpo sigue a la vista sin él.
-        if !matches!(m, modo::TIRO | modo::AUTOMATICA) {
+        // `spin.y` solo lo mueve `Player_UpdateAim`, que corre en los modos de apuntar de tiro a tiro y automática
+        // (0 y 1, player.c:3150-3226) y en los de tiro a tiro y automática sin apuntar (7 y 8, :3289-3291); en los
+        // demás `Player_Control` lo deja a 0 al cambiar de modo (:3156 y :3235) y el cuerpo sigue a la vista sin él.
+        if !matches!(
+            m,
+            modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA | modo::TIRO | modo::AUTOMATICA
+        ) {
             self.girando = false;
         }
         self.modo_previo = m;
