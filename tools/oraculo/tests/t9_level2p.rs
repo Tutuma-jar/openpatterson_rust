@@ -986,3 +986,116 @@ fn player_pitch_center() {
         assert!(n >= 60 && lejos >= 10, "{n} {lejos}");
     }
 }
+
+/// El cuerpo gira con la mira (`spin.y`, lo que hace el vaivén del ojo agachado, A5) en los modos de control de
+/// [`sim::jugador::gira_con_la_mira`]: en las trazas del nativo, el primer jugador con `spin.y` distinto de 0 solo está
+/// en esos modos, y en cada uno de ellos lo está alguna vez (en los demás, como el 9, `Player_Control` lo deja a 0).
+/// Así se ve el modo 1 (`APUNTAR_AUTOMATICA`), que las corridas `ojo_*` no comparan paso a paso (cortan antes). La
+/// traza solo apunta lo que cambia: cada campo vale lo último que apuntó.
+#[test]
+fn spin_y_por_modo() {
+    use std::io::BufRead;
+    let mut con_giro = [0usize; 16];
+    let mut pasos = [0usize; 16];
+    for g in grabaciones() {
+        let Some(t) = std::fs::read_dir(carpeta(&g)).ok().and_then(|d| {
+            d.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .find(|p| p.to_string_lossy().ends_with(".traza.txt"))
+        }) else {
+            continue;
+        };
+        let (mut modo, mut giro): (Option<usize>, Option<i64>) = (None, None);
+        let f = std::io::BufReader::new(std::fs::File::open(t).unwrap());
+        for l in f.lines() {
+            let l = l.unwrap();
+            if l.starts_with("@ ") {
+                if let (Some(m), Some(s)) = (modo, giro) {
+                    pasos[m] += 1;
+                    con_giro[m] += usize::from(s != 0);
+                }
+                continue;
+            }
+            if let Some(v) = l.strip_prefix("jugador.ctl.ctlMode=") {
+                modo = v.trim().parse().ok().filter(|&m: &usize| m < 16);
+            } else if let Some(v) = l.strip_prefix("jugador.obj.spin.y=") {
+                giro = v.trim().parse().ok();
+            }
+        }
+    }
+    eprintln!(
+        "spin_y_por_modo: pasos con spin.y distinto de 0 por modo {con_giro:?}, de {pasos:?}"
+    );
+    for m in 0..16u8 {
+        let (n, total) = (con_giro[usize::from(m)], pasos[usize::from(m)]);
+        if sim::jugador::gira_con_la_mira(m) {
+            assert!(
+                !con_datos() || n > 0,
+                "modo {m}: el nativo nunca gira con la mira ({total} pasos)"
+            );
+        } else {
+            assert_eq!(
+                n, 0,
+                "modo {m}: el nativo gira con la mira en {n} de {total} pasos"
+            );
+        }
+    }
+}
+
+/// Los recogibles de la escena tal como los crea el juego al cargar un mapa de partida (`game::partida::crear`: el
+/// camino de verdad, sin guiones `Pickup_CreateForEntity` o con ellos `Func_Spawn`), frente a los que crea el nativo
+/// en el paso 0 (`Entity_Spawn` → `SpawnEntityPickup`, level/spawn.c:111-123): la posición de su entidad 10 más arriba
+/// y, con `Obj_PlaceAtEntity` (spawn.c:20-29), sus ángulos. Cada recogible del nativo tiene que estar en el mundo del
+/// port, con su posición y sus tres ángulos.
+#[test]
+fn recogibles_de_la_escena() {
+    let (mut n, mut girados) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "SpawnEntityPickup");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, _, m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta el disco");
+            return;
+        };
+        for l in &ls {
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            // El objeto nuevo: el que pasa a tener esta entidad (si no se crea, no hay nada que buscar).
+            let Some(o) = l.mem.iter().find_map(|x| {
+                let o = x.nombre.strip_suffix(".entity")?;
+                (x.despues == l.arg("entity").unwrap().valor).then(|| o.to_string())
+            }) else {
+                continue;
+            };
+            let campo = |c: &str| {
+                l.mem
+                    .iter()
+                    .find(|x| x.nombre == format!("{o}.{c}"))
+                    .and_then(|x| x.despues.numero())
+                    .unwrap_or(0)
+            };
+            let nativo: Vec<i64> = ["pos.x", "pos.y", "pos.z", "rot.x", "rot.y", "rot.z"]
+                .iter()
+                .map(|c| campo(c))
+                .collect();
+            let port = m.recogibles.iter().find_map(|r| {
+                let v: Vec<i64> = [r.pos.x.0, r.pos.y.0, r.pos.z.0]
+                    .into_iter()
+                    .chain(r.rot.iter().map(|a| a.0))
+                    .map(i64::from)
+                    .collect();
+                (v[0] == nativo[0] && v[2] == nativo[2]).then_some(v)
+            });
+            assert_eq!(
+                port.as_ref(),
+                Some(&nativo),
+                "{donde}: el recogible de {o}, posición y ángulos"
+            );
+            girados += usize::from(nativo[3..].iter().any(|&a| a != 0));
+            n += 1;
+        }
+    }
+    eprintln!("recogibles_de_la_escena: {n} recogibles ({girados} con algún ángulo)");
+    assert!(!con_datos() || (n > 0 && girados > 0), "{n} {girados}");
+}

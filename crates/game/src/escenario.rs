@@ -408,8 +408,8 @@ fn partida(nivel: &Nivel) -> sim::partida::DefPartida {
 /// `g_BodyInitCount`: el primero que se crea, el par).
 const MODELOS_CUERPO: [u32; 2] = [0xB945_37A4, 0x96FE_167F];
 
-/// Las animaciones del cuerpo (`g_BodyAnims`) con el modelo `modelo`: su animación de pose y su último
-/// fotograma (`poseAnims[anim]->numFrames − 1`). Sin el modelo, ninguna.
+/// Las animaciones del cuerpo (`g_BodyAnims`) con el modelo `modelo`: su animación de pose, su último
+/// fotograma (`poseAnims[anim]->numFrames − 1`) y la raíz de cada fotograma. Sin el modelo, ninguna.
 fn cuerpo(nivel: &Nivel, modelo: u32) -> Vec<sim::partida::AnimCuerpo> {
     let bsd = &nivel.bsd;
     let Some(def) = bsd.obj_def(modelo) else {
@@ -420,12 +420,18 @@ fn cuerpo(nivel: &Nivel, modelo: u32) -> Vec<sim::partida::AnimCuerpo> {
         .body_anims
         .iter()
         .map(|b| {
-            let frames = def
+            let pose = def
                 .anim
                 .as_ref()
                 .and_then(|a| a.get(usize::from(b.anim)).copied().flatten())
-                .and_then(|i| bsd.anims.get(i))
-                .map_or(1, |a| i32::from(a.num_frames));
+                .and_then(|i| bsd.anims.get(i));
+            let frames = pose.map_or(1, |a| i32::from(a.num_frames));
+            let raices = pose.map_or_else(Vec::new, |a| {
+                a.frames(&bsd.anim_keys)
+                    .iter()
+                    .map(|f| [f.root.x, f.root.y, f.root.z])
+                    .collect()
+            });
             sim::partida::AnimCuerpo {
                 pose: b.anim,
                 ultimo: frames - 1,
@@ -436,6 +442,7 @@ fn cuerpo(nivel: &Nivel, modelo: u32) -> Vec<sim::partida::AnimCuerpo> {
                     0x1_0000
                 },
                 banderas: b.flags,
+                raices,
             }
         })
         .collect()

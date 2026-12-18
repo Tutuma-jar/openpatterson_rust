@@ -74,7 +74,7 @@ const DANO_EXPLOSION_2P: i32 = 0x64_0000;
 const BAJA_EXPLOSION_2P: i32 = 0x10_9555;
 const DANO_MIN_EXPLOSION_2P: i32 = 0x8000;
 /// Lo acumulado (`hurtAccum`) por encima de lo cual el golpe es fuerte (`PL_HURT_HARD`).
-const HERIDA_FUERTE: i32 = 0x5_FFFF;
+pub(crate) const HERIDA_FUERTE: i32 = 0x5_FFFF;
 const FUEGO_2P: u8 = 3 + 5 + 22 + 1;
 const RADIO_EXPLOSION: i32 = 5;
 const DISPERSION_ESPOLETA: i32 = 0x55;
@@ -2712,16 +2712,9 @@ impl Mundo {
         if !j.perdio_vida(antes, g.tipo) {
             return;
         }
-        // LEVEL2P: la salud perdida se acumula (`hurtAccum`) y, por encima de 0x5FFFF, el golpe es
-        // fuerte (`PL_HURT_HARD`); de dónde venía (`hitFrom = src->prevPos`), player.c:2088 y 2116.
+        // LEVEL2P: la salud perdida se acumula (`hurtAccum`) y decide si el golpe es fuerte.
         if esc.partida.activa {
-            let perdida = antes.wrapping_sub(j.vida);
-            let p = &mut j.partida;
-            p.herida = p.herida.wrapping_add(perdida);
-            if p.herida > HERIDA_FUERTE {
-                p.herida_fuerte = true;
-            }
-            p.golpe_desde = g.previo;
+            j.partida.sumar_herida(antes.wrapping_sub(j.vida), g.previo);
         }
         j.empuje = Vec3Fx::new(Fx(g.dir[0] * 96), Fx(g.dir[1] * 96), Fx(g.dir[2] * 96));
         j.empuje_pasos = PASOS_EMPUJE;

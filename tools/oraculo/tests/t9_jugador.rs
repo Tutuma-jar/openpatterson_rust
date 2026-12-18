@@ -447,8 +447,9 @@ struct Ejes {
 /// - Las llamadas en que el original lee un stick (el eje del comando no es un botón, o está suelto con un stick en el
 ///   eje de andar, que `PlayerAxisWith*` leen con la configuración del cabeceo): el port no tiene la curva del mando
 ///   (`g_CtlStickCurve`, [`sim::jugador::EjeDigital::stick`]).
-/// - Desde el paso de `acuerdo.txt`, si lo hay, o desde la primera llamada con el jugador muerto en el port (el
-///   nativo lo tiene vivo, leyendo el mando): el port ya no va con el nativo, por otra cosa.
+/// - Desde el paso de `acuerdo.txt`, si lo hay, desde la primera llamada con el jugador muerto en el port (el
+///   nativo lo tiene vivo, leyendo el mando) o desde el primer paso en que el nativo mata a un jugador que el port no
+///   (`Player_StartDeath`; `azar_12_4`, paso 3153): el port ya no va con el nativo, por otra cosa.
 ///
 /// None sin disco.
 fn ejes_jugando(funcion: &str, eje: impl Fn(&Llamada) -> usize) -> Option<Ejes> {
@@ -467,12 +468,22 @@ fn ejes_jugando(funcion: &str, eje: impl Fn(&Llamada) -> usize) -> Option<Ejes> 
         let hasta = ls.iter().map(|l| l.paso).max().unwrap();
         let fin = acuerdo(&g);
         let gr = grabacion(&g);
+        // Las muertes del nativo (paso y jugador): si el port no lo mata en el mismo paso, ya no va con él.
+        let primero = primer_jugador(&g);
+        let muertes: std::collections::BTreeSet<(u32, usize)> = llamadas(&g, "Player_StartDeath")
+            .iter()
+            .map(|l| (l.paso, jugador_de(l, "obj", &primero)))
+            .collect();
         'pasos: for (i, c) in gr.comandos.iter().enumerate() {
             let paso = i as u32 + 1;
             if paso > hasta {
                 break;
             }
             m.paso(&esc, c);
+            if (0..2).any(|k| muertes.contains(&(paso, k)) && m.jugadores[k].muerte == 0) {
+                r.fuera += por_paso.range((paso, 0, 0)..).count();
+                break 'pasos;
+            }
             let aqui: Vec<_> = por_paso.range((paso, 0, 0)..(paso + 1, 0, 0)).collect();
             for (n, &(&(_, pad, a), l)) in aqui.iter().enumerate() {
                 if paso >= fin || m.jugadores[pad].muerte > 0 {

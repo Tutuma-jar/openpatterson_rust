@@ -602,10 +602,18 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 - **Fuego y golpes entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida)
   deja que los jugadores se disparen y se golpeen; fuera de los mapas de partida aquí se usa la vida,
   las armas y el daño de LEVEL (salud 128, el culatazo quita 0x50000; en los mapas de partida, como en
-  LEVEL2P, salud 32 y culatazo 0x80000), las piezas de golpe del modelo del arma que llevan y la
-  regla de que los propios proyectiles no dañan a quien los dispara (sus explosiones, sí). El golpe
-  cuerpo a cuerpo es el de `Player_OnDamage` de LEVEL2P: gasta las piezas que golpean de quien lo da
-  y, si quita salud, la que dio vuelve a ser normal y suena el culatazo; los quejidos son los de LEVEL.
+  LEVEL2P, salud 32 y culatazo 0x80000), las piezas de golpe del modelo del arma que llevan (ver «Las
+  balas dan en las piezas del arma») y la regla de que los propios proyectiles no dañan a quien los
+  dispara (sus explosiones, sí). El golpe cuerpo a cuerpo es el de `Player_OnDamage` de LEVEL2P: gasta
+  las piezas que golpean de quien lo da y, si quita salud, la que dio vuelve a ser normal y suena el
+  culatazo; los quejidos son los de LEVEL.
+- **Las balas dan en las piezas del arma.** En LEVEL2P las balas chocan con las piezas del modelo del
+  cuerpo del jugador (`body.def->parts`, colocadas con `bodyMtx` y la pose del cuerpo en
+  `Obj_UpdateBounds`: obj_collide.c:826-835 y 1306-1315), y el daño se escala con esa pieza
+  (obj_collide.c:649-651). Aquí, como en LEVEL, chocan con las piezas del modelo del arma que lleva,
+  porque el port no simula la pose del cuerpo vivo. Cambia si la bala da, en qué pieza y cuánto quita:
+  en las corridas `mata2_12_3` (paso 329, el nativo da y el port no) y `mata2_12_5` (paso 584, 6 de
+  salud frente a 1,5) de T9.
 - **Cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
   de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
   la línea 0x3C) y la aplicación la pinta a la misma altura respecto al centro de la pantalla entera.
@@ -623,11 +631,14 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   hasta que reaparecen, sin la animación de muerte. En los mapas de partida el cuerpo del muerto sigue
   `PlayerBody_StartDeath` y `PlayerBody_UpdateDead` de LEVEL2P en la simulación: de pie, una de tres
   caídas al azar; tras un golpe fuerte, derribado o lanzado según de dónde vino, contra la pared y al
-  suelo, con el golpe de la caída (su muestra al azar de la simulación; el tono, de la aplicación).
-  Puede volver antes con cualquier botón o la cruceta cuando acaba la animación del cuerpo. El cuerpo
-  lanzado no sigue el mismo camino que en el original (llega a la pared o al suelo en otro paso, y con
-  él cambia cuándo puede volver: 5 de 11 vueltas en las corridas de T9), y la aplicación aún lo pinta
-  tumbado sin esa animación. Fuera de los mapas de partida, como antes.
+  suelo, con el golpe de la caída (su muestra al azar de la simulación; el tono, de la aplicación) y
+  el movimiento de la raíz de cada fotograma. Puede volver antes, cuando acaba la animación del cuerpo,
+  con los botones de `g_PadButtons & 0xF0FF`: todos menos SELECT, START, L3 y R3. El port los mira en
+  el comando del esquema 1 (antes de los mandos cambiados), así que no ve L1 y R1 a la vez, ni arriba
+  y abajo a la vez, que se anulan en él. El cuerpo lanzado sale girado con la vista y no con el cuerpo
+  («El cuerpo del jugador no gira hacia la mira»), y puede ir hacia otro sitio cuando las dos no
+  coinciden. La aplicación aún lo pinta tumbado sin esa animación. Fuera de los mapas de partida, como
+  antes.
 - **Dos jugadores pueden subirse a la misma ametralladora fija.** `montar` no mira si ya hay alguien,
   como el original, donde no puede pasar: en LEVEL hay un solo jugador y en LEVEL2P no hay armas
   fijas. Se quedan los dos en el mismo sitio detrás del arma.
@@ -642,7 +653,8 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   todos y el radar pone una cruz por cada otro jugador.
 - **El talón de Aquiles no tiene talón.** Con ese potenciador cada golpe quita 1, salvo en las piezas
   de la zona 0x200 con lo que no es una explosión, que quitan el doble. Las piezas del jugador son las
-  del modelo de su arma (no las de su cuerpo, que en red no hay), y ninguna tiene esa zona: siempre 1.
+  del modelo de su arma (no las de su cuerpo: «Las balas dan en las piezas del arma»), y ninguna tiene
+  esa zona: siempre 1.
 - **Los mandos cambiados salen del comando.** `CtlLoadSchemeAltered` da a cada control (andar, de lado,
   el cabeceo y el giro) un stick y un par de botones, del revés o no; aquí igual, sobre el mando del
   esquema 1 que da el comando (el de `sim::mando::pad`, el que recibe el nativo del oráculo). El

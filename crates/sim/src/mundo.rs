@@ -337,8 +337,9 @@ impl Mundo {
             } else if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
                 disparos.push((i, d));
             }
-            // Con varios jugadores, el muerto puede volver antes con un botón (LEVEL2P).
-            if varios && j.reaparece_antes(&c) {
+            // Con varios jugadores, el muerto puede volver antes con un botón (LEVEL2P): los del mando
+            // (`g_PadButtons`), sin los mandos cambiados.
+            if varios && j.reaparece_antes(&original) {
                 j.reaparecer(e);
             }
             if muerte_antes > 0 && j.muerte == 0 {
@@ -408,10 +409,7 @@ impl Mundo {
         if esc.partida.activa {
             for (j, &v) in self.jugadores.iter_mut().zip(&vivos) {
                 if v {
-                    j.partida.herida_fuerte = false;
-                    if j.partida.herida > 0 {
-                        j.partida.herida >>= 1;
-                    }
+                    j.partida.acabar_paso_vivo();
                 }
             }
         }

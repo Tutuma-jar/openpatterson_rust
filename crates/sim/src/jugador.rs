@@ -407,6 +407,18 @@ pub fn cabeceo_al_centro(p: i32) -> i32 {
     }
 }
 
+/// Si en el modo de control `m` el cuerpo gira con la mira (`spin.y`, que hace el vaivén del ojo
+/// agachado): solo lo mueve `Player_UpdateAim`, que corre en los modos de apuntar de tiro a tiro y
+/// automática (0 y 1, player.c:3150-3226) y en los de tiro a tiro y automática sin apuntar (7 y 8,
+/// :3289-3291); en los demás `Player_Control` lo deja a 0 al cambiar de modo (:3156 y :3235) y el
+/// cuerpo sigue a la vista sin él. Pública para las pruebas del oráculo.
+pub fn gira_con_la_mira(m: u8) -> bool {
+    matches!(
+        m,
+        modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA | modo::TIRO | modo::AUTOMATICA
+    )
+}
+
 impl Jugador {
     /// Lo que vale [`Jugador::fundido`] cuando el fundido de la muerte se borra: [`PASOS_MUERTE`]
     /// con la cámara de la muerte y [`NEGRO_SIN_CAMARA`] más sin ella.
@@ -419,18 +431,23 @@ impl Jugador {
         negro_de_la_muerte(self.camara.is_some(), self.fundido)
     }
 
-    /// Con varios jugadores, el muerto vuelve antes de [`ESPERA_REAPARECER`] si mantiene un botón que
-    /// no sea de los hombros (`Player_UpdateDead` de LEVEL2P: `g_PadButtons & 0xF0FF`) una vez acabada
-    /// su muerte (`BODY_ENDED`): la cámara de la muerte o, sin ella, los pasos del fundido. Los botones
-    /// son los de las acciones; la cruceta y los sticks, que aquí son ejes, no cuentan. En la partida,
-    /// con su cuerpo: acabada la animación del cuerpo al empezar el paso (`BODY_ENDED`), y también la
-    /// cruceta (los ejes como botón, ±127).
+    /// Con varios jugadores, el muerto vuelve antes de [`ESPERA_REAPARECER`] si mantiene uno de los
+    /// botones de `g_PadButtons & 0xF0FF` (`Player_UpdateDead` de LEVEL2P, player.c:229-231: todos
+    /// menos SELECT, L3, R3 y START) una vez acabada su muerte (`BODY_ENDED`): la cámara de la muerte
+    /// o, sin ella, los pasos del fundido. `c` es el comando del mando con el esquema 1
+    /// ([`crate::mando::comando`], antes de los mandos cambiados), así que los botones son los de las
+    /// acciones de X, triángulo, círculo, cuadrado, L2 y R2 (L3, que vuelve a centrar la mira, no
+    /// cuenta). Sin cuerpo, la cruceta y los sticks, que aquí son ejes, no cuentan. En la partida, con
+    /// su cuerpo: acabada la animación del cuerpo al empezar el paso (`BODY_ENDED`), y también la
+    /// cruceta y L1 y R1 (los ejes como botón, ±127; los dos de un par a la vez se anulan en el
+    /// comando y no cuentan).
     pub fn reaparece_antes(&self, c: &Comando) -> bool {
         const BOTONES: u16 = accion::DISPARAR
             | accion::SALTAR
             | accion::ENFUNDAR
             | accion::USAR
-            | accion::APUNTAR_LIBRE;
+            | accion::AGACHARSE
+            | accion::APUNTAR;
         let acciones = c.acciones;
         if let Some(k) = &self.partida.cuerpo {
             let cruceta = [c.andar, c.lateral, c.girar, c.mirar]
@@ -725,8 +742,14 @@ impl Jugador {
             self.armas.animar(&esc.armas, &s, rand);
             self.muerte = self.muerte.saturating_add(1);
             // Con varios jugadores, cada uno reaparece por su cuenta; nunca antes de acabar el fundido,
-            // que con uno solo lleva a la vida nueva.
-            if self.muerte > ESPERA_REAPARECER && self.fundido > self.fin_fundido() {
+            // que con uno solo lleva a la vida nueva. En la partida, a los [`ESPERA_REAPARECER`] pasos
+            // del de `Player_StartDeath` (`g_TickCount >= respawnTime`, player.c:230 y 304): el del golpe
+            // que lo mata, o el siguiente si el golpe llega tras su `Player_Update`.
+            let pasados = match &self.partida.cuerpo {
+                Some(c) => self.muerte.saturating_sub(c.inicio),
+                None => self.muerte - 1,
+            };
+            if pasados >= ESPERA_REAPARECER && self.fundido > self.fin_fundido() {
                 self.reaparecer(e);
             }
             return None;
@@ -1005,13 +1028,7 @@ impl Jugador {
             self.mira_fija(m, c, g, p)
         };
         self.girar(e, c, g, p);
-        // `spin.y` solo lo mueve `Player_UpdateAim`, que corre en los modos de apuntar de tiro a tiro y automática
-        // (0 y 1, player.c:3150-3226) y en los de tiro a tiro y automática sin apuntar (7 y 8, :3289-3291); en los
-        // demás `Player_Control` lo deja a 0 al cambiar de modo (:3156 y :3235) y el cuerpo sigue a la vista sin él.
-        if !matches!(
-            m,
-            modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA | modo::TIRO | modo::AUTOMATICA
-        ) {
+        if !gira_con_la_mira(m) {
             self.girando = false;
         }
         self.modo_previo = m;
@@ -1203,6 +1220,34 @@ impl Jugador {
         }
     }
 
+    /// De dónde venía el golpe fuerte respecto al cuerpo (`PlayerBody_StartDeath`, player.c): el punto del golpe
+    /// (`golpe_desde`) menos la altura del pecho (`altura` y 0x96 por encima de los pies), girado con
+    /// `RotMatrixY(-rot.y >> 16)`. `[1] > 0` (por debajo del pecho) lo derriba; si no, sale lanzado. Pública para las
+    /// pruebas del oráculo.
+    pub fn golpe_relativo(&self, e: &Entidad) -> [i32; 3] {
+        let d = self.partida.golpe_desde;
+        let v = [
+            e.pos.x.0.wrapping_sub(d.x.0) >> 16,
+            e.pos
+                .y
+                .0
+                .wrapping_sub(d.y.0)
+                .wrapping_sub(self.altura << 16)
+                .wrapping_sub(0x96_0000)
+                >> 16,
+            e.pos.z.0.wrapping_sub(d.z.0) >> 16,
+        ]
+        .map(|c| i32::from(c as i16));
+        // `RotMatrixY(-rot.y >> 16)`.
+        let m = crate::gte::rot_yxz([0, e.rot[1].0.wrapping_neg() >> 16, 0]);
+        std::array::from_fn(|f| {
+            ((0..3)
+                .map(|k| i64::from(m[f][k]) * i64::from(v[k]))
+                .sum::<i64>()
+                >> 12) as i32
+        })
+    }
+
     /// `PlayerBody_StartDeath` de LEVEL2P (player.c:521), el cuerpo del jugador `jugador` que acaba de
     /// morir: tras un golpe fuerte (`PL_HURT_HARD`), con lo que venía (`hitFrom`) en sus ejes, derribado si
     /// venía de más de 150 por encima de la cabeza y si no lanzado lejos de él con un impulso que crece
@@ -1224,27 +1269,7 @@ impl Jugador {
         self.avance = Fx::CERO;
         self.gravedad = true;
         let anim = if self.partida.herida_fuerte {
-            let d = self.partida.golpe_desde;
-            let v = [
-                e.pos.x.0.wrapping_sub(d.x.0) >> 16,
-                e.pos
-                    .y
-                    .0
-                    .wrapping_sub(d.y.0)
-                    .wrapping_sub(self.altura << 16)
-                    .wrapping_sub(0x96_0000)
-                    >> 16,
-                e.pos.z.0.wrapping_sub(d.z.0) >> 16,
-            ]
-            .map(|c| i32::from(c as i16));
-            // `RotMatrixY(-rot.y >> 16)`.
-            let m = crate::gte::rot_yxz([0, e.rot[1].0.wrapping_neg() >> 16, 0]);
-            let out: [i32; 3] = std::array::from_fn(|f| {
-                ((0..3)
-                    .map(|k| i64::from(m[f][k]) * i64::from(v[k]))
-                    .sum::<i64>()
-                    >> 12) as i32
-            });
+            let out = self.golpe_relativo(e);
             let delante = out[2] > 0;
             if out[1] > 0 {
                 if delante {
@@ -1281,6 +1306,7 @@ impl Jugador {
         };
         let mut c = crate::partida::Cuerpo {
             jugador: jugador as u8,
+            inicio: self.muerte,
             ..Default::default()
         };
         // `PlayerBody_SetAnim` con otra animación y `PlayerBody_Advance` desde su primer fotograma.
@@ -1293,8 +1319,9 @@ impl Jugador {
         self.partida.cuerpo = Some(c);
     }
 
-    /// El movimiento del cuerpo (`Obj_Move`): si choca con una pared (`ST_HIT_WALL`).
-    pub(crate) fn mover_cuerpo(&mut self, esc: &Escenario, e: &mut Entidad) {
+    /// El movimiento del cuerpo (`Obj_Move`): si choca con una pared (`ST_HIT_WALL`). Pública para las
+    /// pruebas del oráculo.
+    pub fn mover_cuerpo(&mut self, esc: &Escenario, e: &mut Entidad) {
         let pared = self.mover(esc, e);
         if let Some(c) = &mut self.partida.cuerpo {
             c.pared = pared;
@@ -1306,7 +1333,8 @@ impl Jugador {
     /// al fotograma en que el cuerpo cae; el lanzado que choca con una pared pasa a la animación de pared.
     /// Cada golpe suena con una de dos muestras al azar (`inl_Rand(2)`). Luego avanza la animación: con
     /// otra, desde su primer fotograma; pasado el último, se queda en él (`BODY_ENDED`) o vuelve a
-    /// empezar.
+    /// empezar. Con la misma, el cuerpo se mueve además lo que la raíz de los fotogramas por los que
+    /// pasa (player.c:676-695).
     fn paso_cuerpo(&mut self, esc: &Escenario, e: &mut Entidad, rand: &mut Rand) {
         use crate::partida::{banim, cuerpo_bit};
         let Some(mut c) = self.partida.cuerpo else {
@@ -1315,7 +1343,7 @@ impl Jugador {
         let Some(anims) = esc.partida.cuerpos.get(usize::from(c.jugador)) else {
             return;
         };
-        let def = |k: u8| anims.get(usize::from(k)).copied().unwrap_or_default();
+        let def = |k: u8| anims.get(usize::from(k)).cloned().unwrap_or_default();
         c.acabada_antes = c.banderas & cuerpo_bit::ACABADA != 0;
         let k = c.anim;
         let mut golpe = 0;
@@ -1375,6 +1403,7 @@ impl Jugador {
         } else {
             c.rapidez = def(k).rapidez;
         }
+        let antes = c.visto;
         c.cuadro = c.cuadro.wrapping_add(c.rapidez);
         let f = i32::from((c.cuadro >> 16) as i16);
         if f < c.ultimo && !nueva {
@@ -1395,6 +1424,33 @@ impl Jugador {
             } else {
                 c.cuadro = c.cuadro.wrapping_sub(c.visto << 16);
                 c.visto = (c.cuadro >> 16).min(c.ultimo);
+            }
+        }
+        // Con la misma animación, la raíz de cada fotograma por el que pasa se suma al movimiento
+        // (`obj->move += root << 11`), dando la vuelta al último si volvió a empezar.
+        if !nueva {
+            let raices = def(k).raices;
+            let mut sumar = |f: i32| {
+                let r = usize::try_from(f)
+                    .ok()
+                    .and_then(|i| raices.get(i))
+                    .copied()
+                    .unwrap_or_default();
+                self.mov.x += Fx(i32::from(r[0]) << 11);
+                self.mov.y += Fx(i32::from(r[1]) << 11);
+                self.mov.z += Fx(i32::from(r[2]) << 11);
+            };
+            let mut frame = antes;
+            while c.visto < frame {
+                frame += 1;
+                if frame > c.ultimo {
+                    frame = 0;
+                }
+                sumar(frame);
+            }
+            while frame < c.visto {
+                frame += 1;
+                sumar(frame);
             }
         }
         self.partida.cuerpo = Some(c);
@@ -1951,10 +2007,10 @@ mod tests {
             acciones: accion::DISPARAR,
             ..Default::default()
         };
-        // Los botones de los hombros no cuentan; los demás, solo acabada la muerte (sin cámara, los
-        // pasos del fundido).
-        let hombros = Comando {
-            acciones: accion::APUNTAR | accion::AGACHARSE,
+        // L3 no cuenta (`0xF0FF`); los demás, solo acabada la muerte (sin cámara, los pasos del
+        // fundido).
+        let l3 = Comando {
+            acciones: accion::APUNTAR_LIBRE,
             ..Default::default()
         };
         // El fundido empieza en el paso que procesa la muerte y ya cuenta 2 al acabarlo.
@@ -1962,9 +2018,13 @@ mod tests {
             m.paso(&esc, &[fuego, Comando::default()]);
             assert!(m.jugadores[0].muerte > 0);
         }
-        m.paso(&esc, &[hombros, Comando::default()]);
+        m.paso(&esc, &[l3, Comando::default()]);
         assert!(m.jugadores[0].muerte > 0);
-        m.paso(&esc, &[fuego, Comando::default()]);
+        let r2 = Comando {
+            acciones: accion::APUNTAR,
+            ..Default::default()
+        };
+        m.paso(&esc, &[r2, Comando::default()]);
         assert_eq!(m.jugadores[0].muerte, 0);
         assert_eq!(m.jugadores[0].vida, crate::armas::VIDA_MAX);
         // Solo, espera: el nivel vuelve a empezar al acabar el fundido.

@@ -366,6 +366,27 @@ pub struct DelJugador {
 }
 
 impl DelJugador {
+    /// `Player_OnDamage` de LEVEL2P con un golpe que le quita `perdida` de salud desde `desde`
+    /// (`src->prevPos`): la salud perdida se acumula (`hurtAccum`) y, por encima de 0x5FFFF, el golpe
+    /// es fuerte (`PL_HURT_HARD`); `hitFrom` es de dónde venía (player.c:2088 y 2115-2120). Pública
+    /// para las pruebas del oráculo.
+    pub fn sumar_herida(&mut self, perdida: i32, desde: Vec3Fx) {
+        self.herida = self.herida.wrapping_add(perdida);
+        if self.herida > crate::proyectil::HERIDA_FUERTE {
+            self.herida_fuerte = true;
+        }
+        self.golpe_desde = desde;
+    }
+
+    /// El final de `Player_Update` de LEVEL2P en un paso vivo (player.c:1342-1345): se olvida el golpe
+    /// fuerte y la salud perdida acumulada se queda en la mitad. Pública para las pruebas del oráculo.
+    pub fn acabar_paso_vivo(&mut self) {
+        self.herida_fuerte = false;
+        if self.herida > 0 {
+            self.herida >>= 1;
+        }
+    }
+
     /// Tiene el potenciador `p` (`powerFlags`).
     pub fn tiene(&self, p: Poder) -> bool {
         self.potenciadores.iter().any(|x| x.poder == p)
@@ -419,7 +440,7 @@ pub struct DefPartida {
 
 /// Una animación del cuerpo visible de un jugador de la partida (`BodyAnimDef` y su animación de pose
 /// en el modelo del cuerpo).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AnimCuerpo {
     /// La animación de pose (`BodyAnimDef.anim`).
     pub pose: u16,
@@ -429,6 +450,9 @@ pub struct AnimCuerpo {
     pub rapidez: i32,
     /// `BODY_*`.
     pub banderas: u32,
+    /// La raíz de cada fotograma de su animación de pose (`frames[i].root`), que el cuerpo del muerto
+    /// suma a su movimiento al pasar por él (`PlayerBody_UpdateDead`).
+    pub raices: Vec<[i16; 3]>,
 }
 
 /// Animaciones del cuerpo visible (`BANIM_*`) del jugador muerto.
@@ -481,6 +505,9 @@ pub struct Cuerpo {
     pub sono: bool,
     /// Chocó con una pared en el último movimiento (`ST_HIT_WALL`).
     pub pared: bool,
+    /// [`crate::jugador::Jugador::muerte`] en el paso de `Player_StartDeath`, desde el que cuentan los
+    /// pasos hasta la vuelta (`respawnTime = g_TickCount + 300`).
+    pub inicio: u16,
 }
 
 /// Un punto de salida: dónde y hacia dónde.
@@ -691,8 +718,8 @@ impl Mundo {
     }
 
     /// Lo de la partida de cada jugador antes de su paso: los mandos cambiados, la cadencia de tiro
-    /// y el empujón. Devuelve el comando con el que se mueve.
-    pub(crate) fn partida_mandos(&mut self, i: usize, c: Comando) -> Comando {
+    /// y el empujón. Devuelve el comando con el que se mueve. Pública para las pruebas del oráculo.
+    pub fn partida_mandos(&mut self, i: usize, c: Comando) -> Comando {
         let empuje = self.partida.empuje;
         let j = &mut self.jugadores[i];
         let p = &mut j.partida;
