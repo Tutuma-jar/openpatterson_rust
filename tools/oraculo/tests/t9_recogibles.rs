@@ -1435,6 +1435,17 @@ const CAMPOS_CTL: [&str; 7] = [
     "damageDownShift",
     "slowShift",
 ];
+/// Los campos de las armas del `PlayerCtl` que cambian lo que se suelta y el cambio de munición
+/// (`Powerup_OnTouchDrop`, `Powerup_OnTouchSwapAmmo`): la ranura en la mano, la reserva, su máximo, el cargador, las
+/// banderas (`PL_HOLSTERING`) y el cambio de arma en marcha (`Player_HolsterWeapon`).
+const CAMPOS_MUNICION: [&str; 6] = [
+    "slot=",
+    "ammo[",
+    "ammoMax[",
+    "clip[",
+    "flags=",
+    "switching=",
+];
 
 /// Los dos jugadores en la traza y en la memoria: el 0 es `jugador` (`g_pPlayerObj`) y el 1 su objeto `obj[H]`.
 struct Jugadores {
@@ -1480,6 +1491,7 @@ impl Jugadores {
                 let c = self.ctl(k);
                 CAMPOS_CTL
                     .iter()
+                    .chain(CAMPOS_MUNICION.iter())
                     .map(move |x| format!("{c}{x}"))
                     .chain([self.flags(k)])
             })
@@ -1647,6 +1659,74 @@ fn comparar_jugadores(m: &sim::Mundo, js: &Jugadores, c: &HashMap<String, i64>, 
     }
 }
 
+/// `PL_HOLSTERING` (`PlayerCtl.flags`): guardando el arma (`Player_HolsterWeapon`).
+const GUARDANDO: i64 = 0x800;
+
+/// Pone en las armas de los dos jugadores del port las del estado `c` del nativo que trae: la ranura en la mano
+/// (`slot`), la reserva y su máximo (`ammo`, `ammoMax`), el cargador (`clip`) y si está cambiando de arma
+/// (`switching`).
+fn poner_municion(m: &mut sim::Mundo, js: &Jugadores, c: &HashMap<String, i64>) {
+    for (k, j) in m.jugadores.iter_mut().enumerate().take(2) {
+        let pfx = js.ctl(k);
+        let a = &mut j.armas;
+        if let Some(&s) = c.get(&format!("{pfx}slot")) {
+            a.ranura = s as u8;
+        }
+        for (campo, v) in [
+            ("ammo", &mut a.municion),
+            ("ammoMax", &mut a.municion_max),
+            ("clip", &mut a.cargador),
+        ] {
+            for (r, x) in v.iter_mut().enumerate() {
+                if let Some(&n) = c.get(&format!("{pfx}{campo}[{r}]")) {
+                    *x = n as i16;
+                }
+            }
+        }
+        if let Some(&s) = c.get(&format!("{pfx}switching")) {
+            a.cambiando = s != 0;
+        }
+    }
+}
+
+/// Las armas de los dos jugadores del port frente al estado `c` del nativo después: la reserva y el cargador de cada
+/// ranura, la ranura en la mano y, si alguno guarda el arma (`Player_HolsterWeapon`: `PL_HOLSTERING` y `switching`),
+/// que el port también la guarda. Devuelve cuántas ranuras compara.
+fn comparar_municion(
+    m: &sim::Mundo,
+    js: &Jugadores,
+    c: &HashMap<String, i64>,
+    donde: &str,
+) -> usize {
+    let mut n = 0;
+    for (k, j) in m.jugadores.iter().enumerate().take(2) {
+        let pfx = js.ctl(k);
+        let a = &j.armas;
+        for (campo, v) in [("ammo", &a.municion), ("clip", &a.cargador)] {
+            for (r, &x) in v.iter().enumerate() {
+                if let Some(&y) = c.get(&format!("{pfx}{campo}[{r}]")) {
+                    assert_eq!(i64::from(x), y, "{donde}: {campo}[{r}] del jugador {k}");
+                    n += 1;
+                }
+            }
+        }
+        if let Some(&s) = c.get(&format!("{pfx}slot")) {
+            assert_eq!(i64::from(a.ranura), s, "{donde}: slot del jugador {k}");
+        }
+        if let (Some(&f), Some(&s)) = (
+            c.get(&format!("{pfx}flags")),
+            c.get(&format!("{pfx}switching")),
+        ) {
+            assert_eq!(
+                a.cambiando,
+                f & GUARDANDO != 0 && s != 0,
+                "{donde}: guarda el arma el jugador {k}"
+            );
+        }
+    }
+    n
+}
+
 /// La semilla de `rand` del nativo: la palabra tras `g_CrtSavedRa` (la `seed` de la libc de PSY-Q), si la llamada la
 /// cambia. Se ha comprobado que la de después es la de antes tras las llamadas a `rand` (7 en el `Powerup_Grant` del
 /// azar de `recoger_12_2`).
@@ -1804,15 +1884,20 @@ fn powerup_expire() {
     }
 }
 
-/// Los `Powerup_OnTouch*` de los potenciadores (powerup.c:190-470): con el que lo toca muerto (`Powerup_CanTake`), no
-/// lo coge (vuelve 0) y no cambia nada; vivo, `Powerup_Grant` (o, lo que se suelta y el cambio de munición, con el
-/// dueño muerto y el truco de soltar, el rechazo) y, si se lo queda, `Powerup_Announce` y `Powerup_Taken`. El port:
-/// [`sim::recogible::puede_coger`] con el muerto y, vivo, [`sim::Mundo::tocar_partida`] con un recogible de la clase
-/// del de la llamada y su dueño (`hPlayer`), los dos jugadores del nativo (el que lo toca, de la llamada; el otro,
-/// de la traza), la semilla de `rand` y el truco de la grabación; se comparan si lo coge, los potenciadores y los
-/// parámetros de los dos después, `g_PushDir` y la semilla. Devuelve las llamadas, las del muerto y las que lo cogen.
+/// Los `Powerup_OnTouch*` de los potenciadores y de lo que se suelta (powerup.c:168-490): con el que lo toca muerto
+/// (`Powerup_CanTake`), no lo coge (vuelve 0) y no cambia nada; vivo, `Powerup_Grant` (lo que se suelta: la munición
+/// de sus cuatro armas con `Player_AddAmmo` al que lo toca; el cambio de munición: el cargador y la reserva mayores de
+/// cada ranura para el que lo coge y los menores para el otro, y guarda el arma quien se queda sin la de la mano; en
+/// los dos, con el dueño muerto y el truco de soltar, el rechazo) y, si se lo queda, `Powerup_Announce` y
+/// `Powerup_Taken`. El port: [`sim::recogible::puede_coger`] con el muerto y, vivo, [`sim::Mundo::tocar_partida`] con
+/// un recogible de la clase del de la llamada, su dueño (`hPlayer`) y, lo que se suelta, la munición de su `DropCtl`
+/// (`*obj.ctl.drop.*`), los dos jugadores del nativo (el que lo toca, de la llamada; el otro, de la traza) con sus
+/// potenciadores y sus armas, la semilla de `rand` y el truco de la grabación; se comparan si lo coge, los
+/// potenciadores y los parámetros de los dos después, la reserva, el cargador, la ranura y el guardar el arma de los
+/// dos, a quién se anuncia (el `obj` de su `Powerup_Announce`), `g_PushDir` y la semilla. Devuelve las llamadas, las
+/// del muerto y las que lo cogen.
 fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, usize, usize) {
-    let (mut n, mut muertos, mut cogidos) = (0, 0, 0);
+    let (mut n, mut muertos, mut cogidos, mut anunciados) = (0, 0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, funcion);
         if ls.is_empty() {
@@ -1823,6 +1908,7 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
             return (0, 0, 0);
         };
         let js = Jugadores::de(&g);
+        let anuncios = llamadas(&g, "Powerup_Announce");
         let vivos: Vec<u32> = ls
             .iter()
             .filter(|l| antes(l, &format!("{otro}.flags")) & NO_COGE == 0)
@@ -1862,15 +1948,55 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
             let antes_ = con_mem(con_arg(traza[&l.paso].clone(), l, otro, &js, k), l, false);
             let mut mm = m.clone();
             poner_jugadores(&mut mm, &js, &antes_);
+            poner_municion(&mut mm, &js, &antes_);
             poner_globales(&mut mm, l);
             let mut r = recogible(l, "obj", clase);
             r.reaparece = opcion(antes(l, "obj.ctl.respawn"));
             r.dueno = Some(js.de_handle(antes(l, "obj.ctl.hPlayer")) as u8);
+            // Lo que se suelta lleva, en su `DropCtl` (el nativo lo saca aparte: `*obj.ctl.drop.*`), la ranura y la
+            // munición de las cuatro armas del que murió, que `Powerup_OnTouchDrop` da con `Player_AddAmmo`.
+            if efecto == Efecto::Suelta {
+                r.suelta = (0..4)
+                    .map(|i| {
+                        (
+                            antes(l, &format!("obj.ctl.drop.slots[{i}]")) as u8,
+                            antes(l, &format!("obj.ctl.drop.ammo[{i}]")) as i16,
+                        )
+                    })
+                    .collect();
+            }
             mm.recogibles = vec![r];
             let sigue = mm.tocar_partida(&esc, k, 0);
             let cogido = !sigue || mm.recogibles.first().is_some_and(|r| r.oculto > 0);
             assert_eq!(i64::from(cogido), vuelve, "{donde}: lo coge");
-            comparar_jugadores(&mm, &js, &con_mem(antes_, l, true), &donde);
+            let despues_ = con_mem(antes_, l, true);
+            comparar_jugadores(&mm, &js, &despues_, &donde);
+            let ranuras = comparar_municion(&mm, &js, &despues_, &donde);
+            assert!(
+                ranuras >= 8,
+                "{donde}: las armas de los dos ({ranuras} ranuras)"
+            );
+            // A quién se anuncia (el que lo toca o, con el truco de soltar, en lo que se suelta y el cambio de munición,
+            // el dueño; en los demás, al que `Powerup_Grant` da el potenciador): el `obj` de la llamada a
+            // `Powerup_Announce` que hace esta en el mismo paso.
+            if cogido
+                && let Some(a) = anuncios
+                    .iter()
+                    .find(|a| a.paso == l.paso && a.desde.as_deref() == Some(funcion))
+            {
+                let port = mm.jugadores.iter().take(2).position(|j| {
+                    j.partida
+                        .anuncio
+                        .as_ref()
+                        .is_some_and(|x| x.clase == Some(clase))
+                });
+                assert_eq!(
+                    port,
+                    Some(js.de_arg(a, "obj")),
+                    "{donde}: a quién se anuncia"
+                );
+                anunciados += 1;
+            }
             // Divergencia que se descuenta (docs/divergencias.md, «Dos generadores aleatorios»): al cogerlo, la voz
             // del anuncio (`Powerup_Announce` → `Sound_Play`) gasta un `rand` del nativo para el tono
             // (sound.c:268-269), y el port no gasta el de la partida en el tono.
@@ -1891,7 +2017,15 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
             n += 1;
         }
     }
-    eprintln!("{funcion}: {n} llamadas ({muertos} con el que lo toca muerto, {cogidos} lo cogen)");
+    eprintln!(
+        "{funcion}: {n} llamadas ({muertos} con el que lo toca muerto, {cogidos} lo cogen, {anunciados} con su anuncio)"
+    );
+    // Los vectores de `Powerup_Announce` llegan hasta 300 llamadas por corrida (`--vectores-max`): en las largas, las
+    // cogidas del final pueden quedarse sin la suya.
+    assert!(
+        cogidos == 0 || anunciados >= 1,
+        "{funcion}: ninguna cogida con su Powerup_Announce"
+    );
     (n, muertos, cogidos)
 }
 
@@ -1921,7 +2055,7 @@ on_touch!(
     "Powerup_OnTouchDrop",
     "other",
     Efecto::Suelta,
-    None
+    Some("suelta_12_2")
 );
 on_touch!(
     powerup_on_touch_fire_rate,
@@ -1942,7 +2076,7 @@ on_touch!(
     "Powerup_OnTouchRicochet",
     "other",
     Efecto::Potenciador(Poder::Rebote, 0),
-    None
+    Some("rebote_12_2")
 );
 on_touch!(
     powerup_on_touch_damage_up,
@@ -1970,21 +2104,21 @@ on_touch!(
     "Powerup_OnTouchSwapAmmo",
     "player",
     Efecto::Potenciador(Poder::CambioMunicion, 0),
-    None
+    Some("cambio_12_2")
 );
 on_touch!(
     powerup_on_touch_freeze,
     "Powerup_OnTouchFreeze",
     "other",
     Efecto::Potenciador(Poder::Parado, 0),
-    None
+    Some("parado_12_2")
 );
 on_touch!(
     powerup_on_touch_slow,
     "Powerup_OnTouchSlow",
     "other",
     Efecto::Potenciador(Poder::Lento, 0),
-    None
+    Some("lento_12_2")
 );
 on_touch!(
     powerup_on_touch_reverse,
