@@ -402,13 +402,13 @@ fn player_set_standing() {
 /// `Player_SelectWeapon` (player.c:2554): la pieza 0 del arma (la del culatazo) queda con daño y daño base 0x80000, y
 /// el jugador toma la altura del modelo del arma (`InitRenderObject`: `def->height`, 188 en todas), o la de agachado si
 /// lo está (player.c:2606). El port: [`sim::armas::Armas::reiniciar`] (que saca el arma con `seleccionar`) sobre las
-/// armas del jugador que crea el juego en el mapa de partida, y la altura que deja para el jugador
-/// ([`sim::armas::Armas::alto_nuevo`]) en las llamadas sin agachar (`PL_CROUCH`, 2, en `ctl.flags`); la de agachado
-/// la prueban `player_set_crouching` y `partida_dos_jugadores`.
+/// armas del jugador que crea el juego en el mapa de partida, y la altura que toma el jugador con ellas
+/// ([`sim::jugador::Jugador::alto_del_arma`] con [`sim::armas::Armas::alto_nuevo`]), agachado o no como en la llamada
+/// (`PL_CROUCHED`, 2, en `ctl.flags`).
 #[test]
 fn player_select_weapon() {
     let mut n = 0;
-    let mut altos = 0;
+    let (mut altos, mut agachado) = (0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_SelectWeapon");
         if ls.is_empty() {
@@ -437,22 +437,86 @@ fn player_select_weapon() {
                 l.n,
                 l.paso
             );
-            if antes(l, "obj.ctl.flags") & 2 == 0 {
-                assert_eq!(
-                    j.armas.alto_nuevo.map(|h| i64::from(h) << 16),
-                    Some(despues(l, "obj.height")),
-                    "{g} llamada {} paso {}: la altura",
-                    l.n,
-                    l.paso
-                );
+            // La altura que toma: la del modelo, o la de agachado si lo está (`PL_CROUCHED`, 2).
+            j.agachado = antes(l, "obj.ctl.flags") & 2 != 0;
+            j.alto_del_arma(&esc);
+            assert_eq!(
+                i64::from(j.altura) << 16,
+                despues(l, "obj.height"),
+                "{g} llamada {} paso {}: la altura (agachado {})",
+                l.n,
+                l.paso,
+                j.agachado
+            );
+            if j.agachado {
+                agachado += 1;
+            } else {
                 altos += 1;
             }
             n += 1;
         }
     }
-    eprintln!("player_select_weapon: {n} llamadas ({altos} sin agachar, con la altura)");
+    eprintln!("player_select_weapon: {n} llamadas ({altos} de pie y {agachado} agachado)");
     if con_datos() {
-        assert!(n >= 50 && altos >= 50, "{n} {altos}");
+        assert!(
+            n >= 50 && altos >= 50 && agachado >= 20,
+            "{n} {altos} {agachado}"
+        );
+    }
+}
+
+/// `Player_Restart` (main_loop.c:282) al volver a la vida: saca el arma (`Player_SelectWeapon`), con el culatazo de
+/// la partida en la pieza 0 (0x80000) y la altura del modelo del arma. El port: el jugador del mundo que crea el juego,
+/// muerto, vuelve a la vida ([`sim::jugador::Jugador::reaparecer`]) y se rearma en su primer paso
+/// ([`sim::jugador::Jugador::rearmar`]). En las del paso 0 (al empezar) solo el culatazo: el port deja la altura de
+/// pie de `Player_Init`, que en el original llega después.
+#[test]
+fn player_restart() {
+    let (mut n, mut vueltas) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_Restart");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, esc, m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let mut j = m.jugadores[k].clone();
+            let mut e = m.entidad_jugador(k).unwrap().clone();
+            let vuelve = l.paso > 0;
+            if vuelve {
+                j.muerte = 1;
+                j.reaparecer(&mut e);
+            }
+            j.rearmar(&esc, &mut sim::rand::Rand::new(0));
+            let p = j.armas.piezas.first().expect("pieza del culatazo");
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            assert_eq!(
+                (p.dano, p.dano_base),
+                (
+                    despues(l, "obj.parts[0].damage") as i32,
+                    despues(l, "obj.parts[0].baseDamage") as i32
+                ),
+                "{donde}: el culatazo"
+            );
+            if vuelve {
+                assert_eq!(
+                    i64::from(j.altura) << 16,
+                    despues(l, "obj.height"),
+                    "{donde}: la altura"
+                );
+                vueltas += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("player_restart: {n} llamadas ({vueltas} al volver a la vida)");
+    if con_datos() {
+        assert!(vueltas >= 5, "{n} {vueltas}");
     }
 }
 
@@ -649,6 +713,57 @@ fn player_next_slot() {
     }
 }
 
+/// `Player_GetCtlMode` (player.c:1596): el modo de control del arma (`ctl->weapon`) apuntando o no (`PL_AIMING`,
+/// 0x20). El port: [`sim::jugador::Jugador::modo`] del jugador del mundo que crea el juego tras su primer paso (con
+/// las armas del juego de la partida), con la ranura (`ctl.slot`) y el apuntar de la llamada; antes se comprueba que
+/// esa ranura lleva el arma de la llamada. Las corridas `modos_*` (una por juego de armas) pasan por todas las armas
+/// de la partida, apuntando y sin apuntar.
+#[test]
+fn player_get_ctl_mode() {
+    let mut n = 0;
+    let mut vistos = std::collections::BTreeSet::new();
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_GetCtlMode");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, esc, mut m)) = partida(&g) else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        // La de `Player_Init` (paso 0) va antes de `Player_Restart`: sin armas todavía (`ctl.weapon` 0).
+        m.paso(&esc, &[sim::Comando::default(); 2]);
+        for l in &ls {
+            let arma = antes(l, "ctl.weapon") as u8;
+            let apunta = antes(l, "ctl.flags") & 0x20 != 0;
+            let inicial = l.paso == 0;
+            let mut j = m.jugadores[0].clone();
+            j.armas.ranura = antes(l, "ctl.slot") as u8;
+            j.armas.apuntando = apunta;
+            let donde = format!(
+                "{g} llamada {} (paso {}): arma {arma}, apunta {apunta}",
+                l.n, l.paso
+            );
+            let tipo = j.armas.arma(&esc.armas).map(|d| d.tipo);
+            // El port ya tiene las armas al crear al jugador (en la ranura 0 una pistola: el modo es el mismo).
+            if !inicial {
+                assert_eq!(tipo, Some(arma), "{donde}: el arma de la ranura");
+            }
+            assert_eq!(i64::from(j.modo(&esc)), vuelta(l), "{donde}");
+            vistos.insert((arma, apunta));
+            n += 1;
+        }
+    }
+    eprintln!(
+        "player_get_ctl_mode: {n} llamadas, {} armas y apuntar: {vistos:?}",
+        vistos.len()
+    );
+    if con_datos() {
+        // Las 11 armas de los juegos de la partida, apuntando y sin apuntar (las pistolas 0 y 8 apuntando no salen).
+        assert!(vistos.len() >= 20, "{vistos:?}");
+    }
+}
+
 /// `Pickup_FindKind` (pickup.c:5): el índice de la clase de recogible del tipo `hash` en `g_PickupKinds` y su modelo.
 /// El port: [`sim::escenario::Escenario::clase_recogible`] en el escenario del juego, y el modelo de esa clase.
 #[test]
@@ -768,5 +883,85 @@ fn inl_rival() {
     eprintln!("inl_rival: {n} llamadas");
     if con_datos() {
         assert!(n >= 1000, "{n}");
+    }
+}
+
+/// `Radar_Draw` (radar.c:160): el anillo de salud de un jugador, `0x20 − salud` segmentos casi negros (1, 1, 1) y el
+/// resto en degradado de verde a rojo. Cada color que deja en `g_RadarRing` (la palabra 4 de cada `POLY_F4` de 0x18
+/// bytes, 32 por anillo y un anillo por mando y búfer: 0x300 bytes) tiene que ser el del segmento del port,
+/// [`app::colores_anillo`] con la salud y la salud llena del jugador (solo salen las palabras que cambian). Se cuentan
+/// los segmentos negros que deja cada llamada: hacen falta llamadas con el jugador herido.
+#[test]
+fn radar_draw() {
+    let (mut n, mut colores, mut negros, mut heridos) = (0, 0, 0, 0);
+    for g in grabaciones() {
+        for l in llamadas(&g, "Radar_Draw") {
+            let vida = antes(&l, "obj.health") as i32;
+            let vida_max = antes(&l, "obj.maxHealth") as i32;
+            let port = app::colores_anillo(vida, vida_max);
+            let mut negros_aqui = 0;
+            for m in &l.mem {
+                let Some(off) = m.nombre.strip_prefix("g_RadarRing+0x") else {
+                    continue;
+                };
+                let off = u32::from_str_radix(off.split(' ').next().unwrap(), 16).unwrap();
+                if off % 0x18 != 4 {
+                    continue;
+                }
+                let i = ((off % 0x300) / 0x18) as usize;
+                let [r, gr, b] = port[i].map(i64::from);
+                let palabra = m.despues.numero().unwrap();
+                assert_eq!(
+                    palabra,
+                    0x2800_0000 | b << 16 | gr << 8 | r,
+                    "{g} llamada {} (paso {}), salud {:#x}/{:#x}, segmento {i}",
+                    l.n,
+                    l.paso,
+                    vida,
+                    vida_max
+                );
+                colores += 1;
+                if palabra == 0x2801_0101 {
+                    negros_aqui += 1;
+                }
+            }
+            if negros_aqui > 0 {
+                heridos += 1;
+                negros += negros_aqui;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("radar_draw: {n} llamadas, {colores} colores, {negros} negros en {heridos}");
+    if con_datos() {
+        assert!(heridos >= 6 && negros >= 40, "{heridos} {negros}");
+    }
+}
+
+/// `PlayerPitchCenter` (player.c:3076): con `CTL_FREE_AIM` mantenido en el modo de mira 1 (L3 en el esquema 1),
+/// el cabeceo vuelve al centro. El port: [`sim::jugador::cabeceo_al_centro`], que usa `mira_fija`. Las corridas
+/// `centro_*` miran arriba y abajo y mantienen L3, con el cabeceo lejos (un octavo) y cerca (un cuarto).
+#[test]
+fn player_pitch_center() {
+    let (mut n, mut lejos) = (0, 0);
+    for g in grabaciones() {
+        for l in llamadas(&g, "PlayerPitchCenter") {
+            let p = antes(&l, "ctl.pitch") as i32;
+            assert_eq!(
+                i64::from(sim::jugador::cabeceo_al_centro(p)),
+                despues(&l, "ctl.pitch"),
+                "{g} llamada {} (paso {}), cabeceo {p:#x}",
+                l.n,
+                l.paso
+            );
+            if (p >> 2).abs() > 0x27_FFFF {
+                lejos += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("player_pitch_center: {n} llamadas ({lejos} lejos)");
+    if con_datos() {
+        assert!(n >= 60 && lejos >= 10, "{n} {lejos}");
     }
 }
