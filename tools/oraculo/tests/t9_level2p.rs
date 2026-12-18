@@ -134,7 +134,8 @@ fn primer_jugador(g: &str) -> String {
 
 /// `Player_Init` (player.c:1871): cada jugador empieza con salud y salud llena 0x200000 (32). El port: los jugadores
 /// del mundo que crea el juego con el arranque de la grabación ([`sim::Mundo::add_jugador`] con
-/// [`sim::jugador::Jugador::reglas_partida`] en un mapa de partida).
+/// [`sim::jugador::Jugador::reglas_partida`] en un mapa de partida). También la altura de pie (0xF00000) y la mira:
+/// dónde empieza y cuánto puede apartarse del centro.
 #[test]
 fn player_init() {
     let mut n = 0;
@@ -158,6 +159,27 @@ fn player_init() {
                 ),
                 "{g} llamada {}",
                 l.n
+            );
+            // La altura de pie y la mira: dónde empieza (`crossX`, `crossY`, por el modo de control) y cuánto puede
+            // apartarse (`crossRangeX`, `crossRangeY`, de `inl_SetupPlayer` y `PlayerApplyOptions`).
+            let donde = format!("{g} llamada {}", l.n);
+            assert_eq!(
+                i64::from(j.altura) << 16,
+                despues(l, "obj.height"),
+                "{donde}: height"
+            );
+            assert_eq!(
+                j.cruz.map(i64::from),
+                [despues(l, "obj.ctl.crossX"), despues(l, "obj.ctl.crossY")],
+                "{donde}: crossX, crossY"
+            );
+            assert_eq!(
+                j.rango_mira.map(i64::from),
+                [
+                    despues(l, "obj.ctl.crossRangeX"),
+                    despues(l, "obj.ctl.crossRangeY")
+                ],
+                "{donde}: crossRangeX, crossRangeY"
             );
             n += 1;
         }
@@ -470,7 +492,9 @@ fn player_select_weapon() {
 /// muerto, vuelve a la vida ([`sim::jugador::Jugador::reaparecer`]) y se rearma en su primer paso
 /// ([`sim::jugador::Jugador::rearmar`]). En las del paso 0 (al empezar) solo el culatazo: el port deja la altura de
 /// pie de `Player_Init`, que en el original llega después. También la semilla, con el `rand()` del tono del sonido de
-/// sacar el arma contado aparte.
+/// sacar el arma contado aparte. Al volver a la vida, además, la salud llena, la munición de cada ranura (`ammo`,
+/// `ammoMax`; sin el truco de munición, la de la tabla de armas), el cargador vacío y la ranura en la mano (la primera
+/// con munición) del jugador del port frente a los del nativo después.
 #[test]
 fn player_restart() {
     let (mut n, mut vueltas, mut tonos) = (0, 0, 0);
@@ -528,6 +552,34 @@ fn player_restart() {
                     despues(l, "obj.height"),
                     "{donde}: la altura"
                 );
+                assert_eq!(
+                    i64::from(j.vida),
+                    despues(l, "obj.health"),
+                    "{donde}: health"
+                );
+                assert_eq!(
+                    i64::from(j.armas.ranura),
+                    despues(l, "obj.ctl.slot"),
+                    "{donde}: slot"
+                );
+                for (i, ((&m, &mx), &c)) in j
+                    .armas
+                    .municion
+                    .iter()
+                    .zip(&j.armas.municion_max)
+                    .zip(&j.armas.cargador)
+                    .enumerate()
+                {
+                    assert_eq!(
+                        [m, mx, c].map(i64::from),
+                        [
+                            despues(l, &format!("obj.ctl.ammo[{i}]")),
+                            despues(l, &format!("obj.ctl.ammoMax[{i}]")),
+                            despues(l, &format!("obj.ctl.clip[{i}]"))
+                        ],
+                        "{donde}: ranura {i} (ammo, ammoMax, clip)"
+                    );
+                }
                 vueltas += 1;
             }
             n += 1;
