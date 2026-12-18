@@ -957,8 +957,21 @@ impl Jugador {
             self.vel.x = Fx::CERO;
             self.avance = Fx::CERO;
         }
-        let g = self.ejes[GUINADA].leer(c.girar, ACEL_GIRO);
-        let mut p = self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
+        // Manteniendo `CTL_FREE_AIM` el original no lee la guiñada ni el cabeceo con la mira móvil
+        // (`Player_CenterCrosshair` en vez de `PlayerAxis(AXIS_YAW)` y `PlayerAxisWith`, player.c:3160-3166),
+        // ni el cabeceo en los demás modos (`PlayerPitchCenter` en vez de `PlayerAxisWithFlag`, modo de
+        // apuntar 1, :3265-3268): sus controles digitales se quedan con el valor y la velocidad de antes.
+        let libre = c.tiene(accion::APUNTAR_LIBRE);
+        let g = if libre && m < modo::APUNTAR_PRECISION {
+            0
+        } else {
+            self.ejes[GUINADA].leer(c.girar, ACEL_GIRO)
+        };
+        let mut p = if libre {
+            0
+        } else {
+            self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO)
+        };
         // Sin cabeceo, el stick de andar también sube y baja la mira o la vista: con la mira móvil
         // siempre (`PlayerAxisWith`) y en los demás modos solo apuntando (`PlayerAxisWithFlag`). Es
         // `CtlAxisValueWith(pad, 0, 2, 1)`, el stick de andar leído con la configuración del cabeceo,
