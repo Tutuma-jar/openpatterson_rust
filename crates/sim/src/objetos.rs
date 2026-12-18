@@ -27,7 +27,8 @@ pub const EMPUJE_MAX: i32 = 0x41;
 /// 16.16) se separan, el numerador del empuje y su tope por eje.
 const SEPARA_LEJOS: i32 = 0x012C_0000;
 const SEPARA_K: i32 = 0x9600;
-const SEPARA_MAX: i32 = 0x32_0000;
+/// Pública para las pruebas del oráculo.
+pub const SEPARA_MAX: i32 = 0x32_0000;
 
 /// Un objeto del escenario creado por su guion (`Prop_Create`, `BoxProp_Create`…).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -576,8 +577,9 @@ pub fn apartar(j: &mut Jugador, pos: Vec3Fx, otro: Vec3Fx, radio: i32) {
     j.vel.z = Fx::CERO;
 }
 
-/// Distancia aproximada en planta (`inl_ApproxLen2`): |x| + |z| menos la mitad del menor.
-fn distancia_planta(x: i32, z: i32) -> i32 {
+/// Distancia aproximada en planta (`inl_ApproxLen2`): |x| + |z| menos la mitad del menor. Pública para las
+/// pruebas del oráculo.
+pub fn distancia_planta(x: i32, z: i32) -> i32 {
     let (x, z) = (x.wrapping_abs(), z.wrapping_abs());
     x.wrapping_add(z).wrapping_sub(x.min(z) >> 1)
 }
@@ -585,13 +587,13 @@ fn distancia_planta(x: i32, z: i32) -> i32 {
 /// Dos jugadores que se tocan se separan (`Player_OnTouch` de LEVEL2P, que lo resuelve el primero de
 /// la pareja, `a`, en `pa`; `b` está en `pb`): a menos de 300 en planta, los dos por igual y más cuanto
 /// más cerca, hasta 50 por eje, sin frenarlos. En el original, con menos de 1 de distancia, divide por
-/// 0; aquí cuenta como 1.
-pub fn separar(a: &mut Jugador, b: &mut Jugador, pa: Vec3Fx, pb: Vec3Fx) {
+/// 0; aquí cuenta como 1. Devuelve si se separan (lo que devuelve `Player_OnTouch`).
+pub fn separar(a: &mut Jugador, b: &mut Jugador, pa: Vec3Fx, pb: Vec3Fx) -> bool {
     let dx = pa.x.0.wrapping_sub(pb.x.0);
     let dz = pa.z.0.wrapping_sub(pb.z.0);
     let d = distancia_planta(dx, dz);
     if d > SEPARA_LEJOS {
-        return;
+        return false;
     }
     let k = SEPARA_K / (d >> 16).max(1);
     let eje = |v: i32| {
@@ -607,6 +609,7 @@ pub fn separar(a: &mut Jugador, b: &mut Jugador, pa: Vec3Fx, pb: Vec3Fx) {
     a.mov.z += Fx(ez);
     b.mov.x -= Fx(ex);
     b.mov.z -= Fx(ez);
+    true
 }
 
 /// `Obj_Hurt` sobre la salud `vida` (16.16) de un objeto con `invulnerable` pasos de invulnerabilidad

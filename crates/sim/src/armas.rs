@@ -638,8 +638,9 @@ impl Armas {
             .map(|i| i as u8)
     }
 
-    /// Empieza a guardar el arma para cambiar a la siguiente (`Player_HolsterWeapon`).
-    pub(crate) fn guardar(&mut self, defs: &[DefArma]) {
+    /// Empieza a guardar el arma para cambiar a la siguiente (`Player_HolsterWeapon`). Pública para las
+    /// pruebas del oráculo.
+    pub fn guardar(&mut self, defs: &[DefArma]) {
         if self.siguiente().is_none() {
             return;
         }
@@ -920,8 +921,8 @@ impl Armas {
     }
 
     /// `Player_ThrowGrenade`: al soltar arranca la animación de lanzar; la granada sale unos pasos
-    /// después.
-    fn lanzar(&mut self, d: &DefArma, soltado: u8) -> Option<Disparo> {
+    /// después. Pública para las pruebas del oráculo.
+    pub fn lanzar(&mut self, d: &DefArma, soltado: u8) -> Option<Disparo> {
         let r = usize::from(self.ranura);
         if soltado != 0 && self.cargador[r] != 0 && self.lanzamiento == 0 {
             self.anim.poner_var(i32::from(pvar::VACIO), 1);

@@ -397,6 +397,16 @@ pub struct Jugador {
     pub partida: crate::partida::DelJugador,
 }
 
+/// `PlayerPitchCenter` (level2p/player.c:3076): un paso del cabeceo `p` hacia el centro, un cuarto si está
+/// cerca y un octavo si no. Pública para las pruebas del oráculo.
+pub fn cabeceo_al_centro(p: i32) -> i32 {
+    if (p >> 2).abs() <= 0x27_FFFF {
+        (p * 3 + 1) >> 2
+    } else {
+        (p * 7 + 1) >> 3
+    }
+}
+
 impl Jugador {
     /// Lo que vale [`Jugador::fundido`] cuando el fundido de la muerte se borra: [`PASOS_MUERTE`]
     /// con la cámara de la muerte y [`NEGRO_SIN_CAMARA`] más sin ella.
@@ -608,6 +618,23 @@ impl Jugador {
         self.vibrar(false, 0, 0, 0);
     }
 
+    /// Las armas de nuevo, sin ninguna en la mano (`Player_Restart`): el arma de la dotación sacada
+    /// (`Player_SelectWeapon`, con el culatazo que tenga) y, al reaparecer, la altura de su
+    /// modelo; al empezar el nivel se queda la de pie (`Player_Init`). Pública para las pruebas del oráculo.
+    pub fn rearmar(&mut self, esc: &Escenario, rand: &mut Rand) {
+        let s = self.armas.sistema(&esc.armas, false, self.agachado);
+        self.armas.reiniciar(&esc.armas, &s, rand, &self.dotacion);
+        let alto = self.armas.alto_nuevo.take();
+        if std::mem::take(&mut self.reaparecido)
+            && let Some(h) = alto
+        {
+            self.altura = h;
+        }
+        if self.municion_llena {
+            self.armas.municion.clone_from(&self.armas.municion_max);
+        }
+    }
+
     /// Pide una vibración del mando (`PadSetVibration`).
     pub fn vibrar(&mut self, pequeno: bool, grande: u8, pasos: u8, bits: u8) {
         self.vibracion = Some(Vibracion {
@@ -691,19 +718,7 @@ impl Jugador {
             return None;
         }
         if !self.armas.armado(&esc.armas) {
-            let s = self.armas.sistema(&esc.armas, false, self.agachado);
-            self.armas.reiniciar(&esc.armas, &s, rand, &self.dotacion);
-            // Al reaparecer, la altura del modelo del arma (`Player_Restart`); al empezar el nivel se queda
-            // la de pie (`Player_Init`).
-            let alto = self.armas.alto_nuevo.take();
-            if std::mem::take(&mut self.reaparecido)
-                && let Some(h) = alto
-            {
-                self.altura = h;
-            }
-            if self.municion_llena {
-                self.armas.municion.clone_from(&self.armas.municion_max);
-            }
+            self.rearmar(esc, rand);
         }
         if pulsadas & accion::VOLAR != 0 {
             self.vuelo = !self.vuelo;
@@ -852,8 +867,8 @@ impl Jugador {
     }
 
     /// Al sacar un arma (`Player_SelectWeapon`), la altura de su modelo (`InitRenderObject`), o la de agachado
-    /// si lo está (aunque esté encima de un objeto).
-    fn alto_del_arma(&mut self, esc: &Escenario) {
+    /// si lo está (aunque esté encima de un objeto). Pública para las pruebas del oráculo.
+    pub fn alto_del_arma(&mut self, esc: &Escenario) {
         if let Some(h) = self.armas.alto_nuevo.take() {
             self.altura = if self.agachado {
                 esc.altura_agachado
@@ -890,7 +905,8 @@ impl Jugador {
     }
 
     /// Guiñada y cabeceo con los ejes (`girar`, `mirar`) más el ratón (`guinada`, `cabeceo`).
-    fn girar(&mut self, e: &mut Entidad, c: &Comando, guinada: i32, cabeceo: i32) {
+    /// Pública para las pruebas del oráculo.
+    pub fn girar(&mut self, e: &mut Entidad, c: &Comando, guinada: i32, cabeceo: i32) {
         e.rot[1] = e.rot[1].envuelto(guinada.wrapping_add(c.guinada));
         // `PlayerPitch`: el eje del original es negativo hacia arriba y resta su mitad.
         let mut p = self.cabeceo.0;
@@ -1007,7 +1023,8 @@ impl Jugador {
     }
 
     /// `PlayerScaleAim`: el giro con la mira móvil a 3/8 (sin FAST AIM, como de serie) y el freno.
-    fn escala_movil(&self, v: i32) -> i32 {
+    /// Pública para las pruebas del oráculo.
+    pub fn escala_movil(&self, v: i32) -> i32 {
         self.frenar((v >> 1) - (v >> 3))
     }
 
@@ -1033,6 +1050,35 @@ impl Jugador {
         if self.mira_2p { 60 } else { 120 }
     }
 
+    /// `Player_CenterCrosshair`: el desvío de la mira a 3/4 y la mira hacia el centro, sin salir de su
+    /// margen. Pública para las pruebas del oráculo.
+    pub fn centrar_mira(&mut self) {
+        let max = [self.ejes[GUINADA].max, self.ejes[CABECEO].max].map(|x| x.max(1));
+        let [rx, ry] = self.rango_mira;
+        let (cy, ey) = (
+            armas::MIRA.1 as i32 - self.subida_mira(),
+            self.escala_mira(),
+        );
+        self.desvio[0] = (self.desvio[0] * 3) >> 2;
+        let t = i32::from(((self.desvio[0] << 8) / max[0]) as i16);
+        self.cruz[0] = if t.abs() <= rx {
+            t + 0x100
+        } else if self.desvio[0] > 0 {
+            rx + 0x100
+        } else {
+            0x100 - rx
+        };
+        self.desvio[1] = (self.desvio[1] * 3) >> 2;
+        let u = i32::from((self.desvio[1] * ey / max[1]) as i16);
+        self.cruz[1] = if u.abs() <= ry {
+            u + cy
+        } else if self.desvio[1] > 0 {
+            ry + cy
+        } else {
+            cy - ry
+        };
+    }
+
     /// Modos 0 y 1: los ejes mueven la mira por la pantalla, y la vista solo gira cuando la mira llega
     /// a su borde. Con `CTL_FREE_AIM` la mira vuelve al centro (`Player_CenterCrosshair`). Devuelve el
     /// giro y el cabeceo que pasan a la vista.
@@ -1049,24 +1095,7 @@ impl Jugador {
             self.escala_mira(),
         );
         if c.tiene(accion::APUNTAR_LIBRE) {
-            self.desvio[0] = (self.desvio[0] * 3) >> 2;
-            let t = i32::from(((self.desvio[0] << 8) / max[0]) as i16);
-            self.cruz[0] = if t.abs() <= rx {
-                t + 0x100
-            } else if self.desvio[0] > 0 {
-                rx + 0x100
-            } else {
-                0x100 - rx
-            };
-            self.desvio[1] = (self.desvio[1] * 3) >> 2;
-            let u = i32::from((self.desvio[1] * ey / max[1]) as i16);
-            self.cruz[1] = if u.abs() <= ry {
-                u + cy
-            } else if self.desvio[1] > 0 {
-                ry + cy
-            } else {
-                cy - ry
-            };
+            self.centrar_mira();
             return (0, 0);
         }
         let mut giro = 0;
@@ -1120,12 +1149,7 @@ impl Jugador {
         }
         let g = self.escala(m, g);
         if c.tiene(accion::APUNTAR_LIBRE) {
-            let p = self.cabeceo.0;
-            self.cabeceo = Angulo(if (p >> 2).abs() <= 0x27_FFFF {
-                (p * 3 + 1) >> 2
-            } else {
-                (p * 7 + 1) >> 3
-            });
+            self.cabeceo = Angulo(cabeceo_al_centro(self.cabeceo.0));
             return (g, 0);
         }
         (g, -self.escala(m, -p))
