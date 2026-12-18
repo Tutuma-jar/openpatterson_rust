@@ -524,7 +524,7 @@ fn powerup_taken() {
 /// voz en `g_Voices`).
 #[test]
 fn powerup_announce() {
-    let (mut n, mut textos, mut voces) = (0, 0, 0);
+    let (mut n, mut textos, mut voces, mut bajados) = (0, 0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Powerup_Announce");
         if ls.is_empty() {
@@ -567,6 +567,10 @@ fn powerup_announce() {
                 for (campo, port) in [("x", a.x), ("y", a.y)] {
                     if let Some(v) = mem(l, &format!("g.g_Texts[{i}].{campo}")) {
                         assert_eq!(v.numero(), Some(i64::from(port)), "{donde}: texto.{campo}");
+                        // Con otros en la lista, el texto baja `(num − 1) · 0xA`.
+                        if campo == "y" && lista >= 2 {
+                            bajados += 1;
+                        }
                     }
                 }
                 textos += 1;
@@ -594,9 +598,13 @@ fn powerup_announce() {
             n += 1;
         }
     }
-    eprintln!("powerup_announce: {n} llamadas ({textos} con el texto, {voces} con el tono)");
+    eprintln!(
+        "powerup_announce: {n} llamadas ({textos} con el texto, {bajados} bajado por la lista, {voces} con el tono)"
+    );
     if con_datos() {
         assert!(n >= 9 && textos >= 5, "{n} {textos}");
+        // pausa_12_5_2075: el que coge lleva ya dos.
+        assert!(bajados > 0, "{n} {bajados}");
     }
 }
 
