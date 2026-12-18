@@ -1257,6 +1257,26 @@ mod tests {
         assert_eq!(m.jugadores[0].partida.potenciadores.len(), 3);
     }
 
+    /// `Powerups_Update` (powerup.c:1052-1078): el que se acaba deja su hueco al último de la lista
+    /// (`--numPowerups`), que se mira en la misma vuelta (`i--`). En los datos del nativo ningún jugador
+    /// lleva más de dos a la vez, y con dos da lo mismo quién ocupa el hueco.
+    #[test]
+    fn al_acabarse_uno_el_ultimo_ocupa_su_hueco() {
+        let esc = escenario();
+        let mut m = mundo(&esc);
+        let p = |poder, tiempo| Potenciador { poder, tiempo };
+        m.jugadores[0].partida.potenciadores = vec![
+            p(Poder::Cadencia, 1),
+            p(Poder::Rebote, 50),
+            p(Poder::Aire, 30),
+        ];
+        m.contar_potenciadores(0, false);
+        assert_eq!(
+            m.jugadores[0].partida.potenciadores,
+            vec![p(Poder::Aire, 29), p(Poder::Rebote, 49)]
+        );
+    }
+
     #[test]
     fn con_el_rival_muerto_se_pausan() {
         let esc = escenario();
