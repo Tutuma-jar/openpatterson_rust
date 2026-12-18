@@ -1166,8 +1166,9 @@ fn match_weapon_set() {
 
 /// `Match_CharacterName` (load_scene.c:860): el nombre del personaje del jugador 0 (`(u8) player == 0`) o del 1
 /// (`g_CharNames[g_MatchChar1]` o `[g_MatchChar2]`). La vuelta es la dirección del texto en `LEVEL2P.BIN`. El port: el
-/// nombre que enseña el marcador, de la tabla del nivel (`Tables2p::char_names`) con el personaje de la grabación
-/// (`OpcionesPartida::personajes`), frente al texto de esa dirección en la imagen del overlay.
+/// nombre que enseña el marcador ([`game::nivel::nombre_personaje`], el que pone la aplicación al cargar la partida)
+/// con los personajes de la grabación (`OpcionesPartida::personajes`), frente al texto de esa dirección en la imagen
+/// del overlay.
 #[test]
 fn match_character_name() {
     let mut n = 0;
@@ -1192,8 +1193,8 @@ fn match_character_name() {
             let off = img.offset(dir).expect("el texto en la imagen");
             let fin = img.bytes[off..].iter().position(|&b| b == 0).unwrap();
             let texto = String::from_utf8_lossy(&img.bytes[off..off + fin]);
-            let port = &nivel.tablas2p.char_names[usize::from(o.personajes[k])];
-            assert_eq!(port, &texto, "{g} llamada {} (jugador {k})", l.n);
+            let port = game::nivel::nombre_personaje(&nivel.tablas2p, o.personajes, k);
+            assert_eq!(port, texto, "{g} llamada {} (jugador {k})", l.n);
             n += 1;
         }
     }

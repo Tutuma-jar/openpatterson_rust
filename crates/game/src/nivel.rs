@@ -41,6 +41,16 @@ pub struct Nivel {
     pub bancos: Vec<Vab>,
 }
 
+/// `Match_CharacterName` (load_scene.c:860): el nombre del personaje del jugador `k` (`g_CharNames[g_MatchChar1]` o
+/// `[g_MatchChar2]`); los demás jugadores llevan el de su paridad. Vacío si la tabla no lo tiene.
+pub fn nombre_personaje(tablas2p: &Tables2p, personajes: [u8; 2], k: usize) -> String {
+    tablas2p
+        .char_names
+        .get(usize::from(personajes[k % 2]))
+        .cloned()
+        .unwrap_or_default()
+}
+
 /// Los archivos (sin la extensión) de los dos personajes `personajes` y del juego de armas `armas` de un mapa de
 /// partida con el banco de sonidos desde el que van los suyos: los que `LoadScene` de LEVEL2P carga detrás del
 /// nivel (`LoadExtraObjDefs`, `SceneDef_LoadSoundBanks`). Pública para las pruebas del oráculo.

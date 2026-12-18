@@ -602,15 +602,7 @@ impl Visor {
         let mundo = game::partida::crear(&nivel, arranque);
         // Los demás jugadores llevan el personaje de su paridad.
         let nombres = (0..mundo.jugadores.len())
-            .map(|k| {
-                let c = o.personajes[k % 2];
-                nivel
-                    .tablas2p
-                    .char_names
-                    .get(usize::from(c))
-                    .cloned()
-                    .unwrap_or_default()
-            })
+            .map(|k| nivel::nombre_personaje(&nivel.tablas2p, o.personajes, k))
             .collect();
         self.sonidos.nivel(&nivel);
         let escenario = game::escenario::escenario(&nivel);
