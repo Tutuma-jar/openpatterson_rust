@@ -928,14 +928,14 @@ impl Mundo {
                 cantidad,
                 reaparece,
             } => {
+                let rot = d
+                    .rot
+                    .map(|r| crate::fijo::Angulo::de_unidades(i32::from(r)));
                 let n = if esc.partida.activa {
-                    // `Pickup_Create` de LEVEL2P no le da los ángulos de la entidad.
-                    let rot = [crate::fijo::Angulo(0); 3];
-                    self.poner_recogible_partida(esc, clase, d.pos, rot, reaparece)
+                    // `SpawnEntityPickup` de LEVEL2P: `Pickup_Create` y `Obj_PlaceAtEntity`, que le da la
+                    // posición y los ángulos de la entidad.
+                    self.poner_recogible_entidad(esc, clase, d.pos, rot, reaparece)
                 } else {
-                    let rot = d
-                        .rot
-                        .map(|r| crate::fijo::Angulo::de_unidades(i32::from(r)));
                     let n = self.recogibles.len();
                     self.poner_recogible(esc, clase, Vec3Fx::de_unidades(d.pos), rot, cantidad);
                     (n < self.recogibles.len()).then_some(n)

@@ -133,14 +133,15 @@ fn crear_seguido(
             let Some(c) = esc.clase_recogible(*kind) else {
                 continue;
             };
-            // En la partida, los del juego de armas (`Pickup_CreateForEntity`), sin sus ángulos.
+            // En la partida, los del juego de armas (`Pickup_CreateForEntity`), colocados en su
+            // entidad (`SpawnEntityPickup`: `Obj_PlaceAtEntity`, con su posición y sus ángulos).
             if esc.partida.activa {
                 if crate::escenario::del_juego_de_armas(nivel, s) {
-                    m.poner_recogible_partida(
+                    m.poner_recogible_entidad(
                         esc,
                         c,
                         [d.pos[0], d.pos[1], d.pos[2]],
-                        [Angulo(0); 3],
+                        [d.rot[0], d.rot[1], d.rot[2]].map(|r| Angulo::de_unidades(i32::from(r))),
                         crate::escenario::reaparece(s),
                     );
                 }

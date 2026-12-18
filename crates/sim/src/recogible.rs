@@ -164,8 +164,10 @@ impl Mundo {
 
     /// `Pickup_Create` de LEVEL2P: un recogible de partida de la clase `clase` en `pos` (en unidades),
     /// que reaparece a los `reaparece` pasos de cogerse si los tiene. Un poco más arriba (10), se
-    /// posa a 6 del suelo; sin suelo debajo, lo buscará. La munición de un arma que no está en la
-    /// partida y la munición inicial no se crean. Devuelve su índice.
+    /// posa a 6 del suelo; sin suelo debajo, lo buscará. Al cargar (paso 0) no encuentra suelo: las
+    /// zonas de suelo están aún por hacer (`Obj_FloorHeight` da −0x7FFF, pickup.c:66-72) y cae hasta el
+    /// primer paso múltiplo de 32. La munición de un arma que no está en la partida y la munición
+    /// inicial no se crean. Devuelve su índice.
     pub fn poner_recogible_partida(
         &mut self,
         esc: &Escenario,
@@ -182,7 +184,11 @@ impl Mundo {
             _ => Some(crate::partida::VIDA_RECOGIBLE),
         };
         let mut p = Vec3Fx::de_unidades([pos[0], pos[1].wrapping_sub(10), pos[2]]);
-        let suelo = crate::suelo::suelo(esc, p);
+        let suelo = if self.paso == 0 {
+            None
+        } else {
+            crate::suelo::suelo(esc, p)
+        };
         if let Some(s) = suelo {
             p.y = Fx::ent(s.altura - 6);
         }
@@ -205,10 +211,30 @@ impl Mundo {
         Some(self.recogibles.len() - 1)
     }
 
+    /// `SpawnEntityPickup` de LEVEL2P: el recogible de partida de una entidad (`Pickup_Create`, con su
+    /// posición `pos` y su reaparición) colocado en ella (`Obj_PlaceAtEntity`, spawn.c:26-27): con su
+    /// posición, la altura también, y sus ángulos `rot`. Si busca suelo, lo sigue buscando desde ahí.
+    /// Devuelve su índice.
+    pub fn poner_recogible_entidad(
+        &mut self,
+        esc: &Escenario,
+        clase: u8,
+        pos: [i16; 3],
+        rot: [Angulo; 3],
+        reaparece: Option<u16>,
+    ) -> Option<usize> {
+        let k = self.poner_recogible_partida(esc, clase, pos, [Angulo(0); 3], reaparece)?;
+        let r = &mut self.recogibles[k];
+        r.pos = Vec3Fx::de_unidades(pos);
+        r.rot = rot;
+        Some(k)
+    }
+
     /// Lo que pasa a los recogibles de partida en cada paso antes de tocarlos: los escondidos cuentan
     /// hasta volver (`Powerup_UpdateHidden`), los que caen buscan suelo cada 32 pasos
-    /// (`Powerup_UpdateFalling`) y los que caducan cuentan hasta irse (`Powerup_Update`).
-    pub(crate) fn paso_recogibles(&mut self, esc: &Escenario) {
+    /// (`Powerup_UpdateFalling`) y los que caducan cuentan hasta irse (`Powerup_Update`). Pública
+    /// para las pruebas del oráculo.
+    pub fn paso_recogibles(&mut self, esc: &Escenario) {
         let mut k = 0;
         while k < self.recogibles.len() {
             let r = &mut self.recogibles[k];
@@ -242,8 +268,9 @@ impl Mundo {
     }
 
     /// `Powerup_Taken`: el recogible `k` de partida, cogido o caducado, se esconde hasta que le toca
-    /// reaparecer o, si no reaparece, se borra. Devuelve si sigue en la lista.
-    fn tomar(&mut self, k: usize) -> bool {
+    /// reaparecer o, si no reaparece, se borra. Devuelve si sigue en la lista. Pública para las
+    /// pruebas del oráculo.
+    pub fn tomar(&mut self, k: usize) -> bool {
         let r = &mut self.recogibles[k];
         match r.reaparece {
             Some(n) => {
@@ -304,7 +331,7 @@ impl Mundo {
                 let Some(c) = esc
                     .recogibles
                     .get(usize::from(r.clase))
-                    .filter(|c| !muerto || c.efecto == Efecto::Mensaje)
+                    .filter(|c| puede_coger(muerto, c.efecto))
                 else {
                     k += 1;
                     continue;
@@ -412,8 +439,8 @@ impl Mundo {
     /// `Powerup_Announce`: el nombre del recogible de la clase `clase` para el jugador `a` (con
     /// `en_lista`, una fila más abajo y a la derecha por cada potenciador que ya lleva) y su voz
     /// desde él: la de la salud, la munición y lo que se suelta, a tono normal; la de los
-    /// potenciadores, a la mitad.
-    fn anunciar(&mut self, esc: &Escenario, a: usize, clase: u8, en_lista: bool) {
+    /// potenciadores, a la mitad. Pública para las pruebas del oráculo.
+    pub fn anunciar(&mut self, esc: &Escenario, a: usize, clase: u8, en_lista: bool) {
         let Some(c) = esc.recogibles.get(usize::from(clase)) else {
             return;
         };
@@ -455,8 +482,8 @@ impl Mundo {
     }
 
     /// El jugador `i` toca el recogible de partida `k` (los `Powerup_OnTouch*`). Devuelve si sigue
-    /// en la lista.
-    fn tocar_partida(&mut self, esc: &Escenario, i: usize, k: usize) -> bool {
+    /// en la lista. Pública para las pruebas del oráculo.
+    pub fn tocar_partida(&mut self, esc: &Escenario, i: usize, k: usize) -> bool {
         let r = &self.recogibles[k];
         let Some(c) = esc.recogibles.get(usize::from(r.clase)) else {
             return true;
@@ -543,6 +570,13 @@ impl Mundo {
             self.jugadores[k].armas = w;
         }
     }
+}
+
+/// Si un jugador, muerto o no, puede coger un recogible con el efecto `efecto`: muerto, solo los de
+/// mensaje, que no miran quién los toca (`MsgPickup_OnTouch`); los de la partida, solo vivo
+/// (`Powerup_CanTake`). Pública para las pruebas del oráculo.
+pub fn puede_coger(muerto: bool, efecto: Efecto) -> bool {
+    !muerto || efecto == Efecto::Mensaje
 }
 
 /// El jugador toca un recogible (`HealthPickup_OnTouch`, `Pickup_OnTouch`, `MsgPickup_OnTouch`):
