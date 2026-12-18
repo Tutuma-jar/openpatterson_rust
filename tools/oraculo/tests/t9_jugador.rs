@@ -1008,7 +1008,8 @@ fn player_holster_weapon() {
 // La partida (`objects.c:2044`, `load_scene.c:860-871`).
 
 /// `SetPushDir` (objects.c:2044): pone la dirección del empuje del potenciador (`g_PushDir`) y devuelve la que había.
-/// Las de los datos son todas las de `InitLevel` (main_loop.c:572), que la apaga (0) al empezar. El port:
+/// Aquí las de `InitLevel` (main_loop.c:572), que la apaga (0) al empezar; las de `Powerup_Grant` y `Powerup_Expire`
+/// (el potenciador de empujón) las compara `t9_recogibles` (`powerup_grant`, `powerup_expire`). El port:
 /// [`sim::partida::Partida::empuje`] del mundo que crea el juego es el de la llamada, y el que había (la vuelta)
 /// también; el de cada jugador ([`sim::partida::DelJugador::empuje`]), lo mismo.
 #[test]
@@ -1025,7 +1026,9 @@ fn set_push_dir() {
         };
         for l in &ls {
             let donde = format!("{g} llamada {} (paso {})", l.n, l.paso);
-            assert_eq!(l.desde.as_deref(), Some("InitLevel"), "{donde}");
+            if l.desde.as_deref() != Some("InitLevel") {
+                continue;
+            }
             assert_eq!(i64::from(m.partida.empuje), num(l, "dir"), "{donde}");
             assert_eq!(
                 i64::from(m.partida.empuje),
@@ -1045,6 +1048,70 @@ fn set_push_dir() {
     eprintln!("set_push_dir: {n} llamadas");
     if con_datos() {
         assert!(n >= 6, "{n}");
+    }
+}
+
+/// `PlayerApplyOptions` (level2p/player.c:818): aplica las opciones de control del jugador. La llaman `Player_Init` (por
+/// `inl_SetupPlayer`, paso 0) y `Player_Update` cuando el tipo de mando no es el de las opciones aplicadas
+/// (`padType`, player.c:1034). En el paso 0 aún no hay mando (`g_PadAnalog` 0): esquema 5 (el digital), que
+/// `Player_Update` cambia en el paso 1, con el mando analógico, por el esquema de las opciones (el 1 de serie). Deja la
+/// mira de la pantalla partida (`crossRangeX`/`Y`, sin ZOOM AIM), `PL_SLOW_AIM` (FAST AIM apagado), quita
+/// `PL_PITCH_LOCK` y pone de pie (`eyeHeightGoal`). La espera `optionsWait` de 30 solo cuenta en el cambio de mando
+/// siguiente, que en las grabaciones no hay. El port: el jugador nuevo de la partida ([`game::partida::crear`]) con
+/// [`sim::jugador::RANGO_MIRA_2P`], de pie, sin ZOOM AIM ([`sim::jugador::ZOOM_AIM`]), el esquema 1 de
+/// `sim::mando::comando` y el giro lento siempre (`player_scale_aim`). `DROP_COMBO` (soltar un recogible) no se
+/// mantiene en ninguna llamada de los datos: solo corre en el paso 0 y en el 1.
+#[test]
+fn player_apply_options() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "PlayerApplyOptions");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some((_, _, m)) = partida(&g) else {
+            sin_disco();
+            return;
+        };
+        for l in &ls {
+            let donde = format!("{g} llamada {} (paso {})", l.n, l.paso);
+            let pad = num(l, "pad") as usize;
+            let j = &m.jugadores[pad];
+            assert!(l.paso <= 1, "{donde}: solo al empezar");
+            let esquema = if l.paso == 0 { 5 } else { 1 };
+            assert_eq!(despues(l, "ctl.ctlScheme"), esquema, "{donde}: esquema");
+            assert_eq!(
+                despues(l, "ctl.padType"),
+                i64::from(l.paso == 1),
+                "{donde}: tipo de mando"
+            );
+            assert_eq!(despues(l, "ctl.ctlInvert"), 0, "{donde}: inversión");
+            assert_eq!(
+                [despues(l, "ctl.crossRangeX"), despues(l, "ctl.crossRangeY")],
+                j.rango_mira.map(i64::from),
+                "{donde}: recorrido de la mira"
+            );
+            let f = despues(l, "ctl.flags");
+            assert_eq!(
+                f & 0x40_0000 != 0,
+                sim::jugador::ZOOM_AIM,
+                "{donde}: PL_ZOOM_AIM"
+            );
+            assert_ne!(f & 0x8_0000, 0, "{donde}: PL_SLOW_AIM");
+            assert_eq!(f & 0x10, 0, "{donde}: PL_PITCH_LOCK");
+            assert_eq!(f & 0x2 != 0, j.agachado, "{donde}: agachado");
+            assert_eq!(
+                despues(l, "ctl.eyeHeightGoal"),
+                i64::from(j.ojo_meta),
+                "{donde}: ojos"
+            );
+            assert_eq!(despues(l, "ctl.optionsWait"), 30, "{donde}: espera");
+            n += 1;
+        }
+    }
+    eprintln!("player_apply_options: {n} llamadas");
+    if con_datos() {
+        assert!(n >= 8, "{n}");
     }
 }
 

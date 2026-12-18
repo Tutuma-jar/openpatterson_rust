@@ -593,7 +593,12 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   que se suelta y se vuelve a pulsar no se junta: va en su paso (y, si hace falta, con uno antes con la
   acción suelta), aunque la cola pase de 4.
 - **Los demás jugadores se ven con el modelo del primer enemigo del nivel**, en su primera pose y sin
-  animar. El juego no tiene modelo del protagonista, que nunca se ve.
+  animar. El juego no tiene modelo del protagonista, que nunca se ve. Tampoco está `Player_PoseBody`
+  (la pose del cuerpo del otro jugador en LEVEL2P, con `Pose_Blend` y `Pose_SlerpQuarter`): su mezcla
+  por cuartos es la de `assets::bsd::pose::slerp` salvo en la rama lineal con el coseno negativo, en la
+  que `Pose_SlerpQuarter` hace `((b+a+2)>>2) − a` (pose.c:526-530) y no `a + ((−b−a+2)>>2)`
+  (`inl_SlerpQuarter`, pose.c:176-180): da el cuaternión opuesto (la misma rotación) con ±1 de redondeo
+  (prueba `t9_jugador::pose_slerp_quarter`).
 - **Fuego y golpes entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida)
   deja que los jugadores se disparen y se golpeen; fuera de los mapas de partida aquí se usa la vida,
   las armas y el daño de LEVEL (salud 128, el culatazo quita 0x50000; en los mapas de partida, como en
