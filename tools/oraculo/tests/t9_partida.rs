@@ -1,0 +1,2105 @@
+//! Tanda T9 (M08 y M09): los golpes, la muerte y la vuelta a la vida de la partida a dos de LEVEL2P
+//! (`src/level2p/player.c`, `main_loop.c`, `powerup.c` y lo de `src/level` que corre en ella) y lo del control, el
+//! disparo y la carga de la partida, del port frente al nativo del decomp (`tools/nativo`, `nativo_level2p`), llamada
+//! a llamada.
+//!
+//! Los datos del nativo no están en el repo: se leen de `ORACULO_VECTORES` (la carpeta `oraculo_moh\vectores_t9`, una
+//! subcarpeta por grabación con su `.opgrab`, los `vectores/<función>.txt` y la traza del nativo; su `LEEME.md` dice
+//! cómo se hacen). Sin la variable o sin el disco (`OPENPATTERSON_DISC`), las pruebas se saltan con un aviso.
+//!
+//! Cada prueba toma las entradas de cada llamada del nativo (los argumentos, lo que señalan antes, el `ctl` tipado y,
+//! si la función lo gasta, la semilla del `rand` de antes, `ram:800CA2A4`), las pone en el estado del port que crea el
+//! juego con el arranque de la grabación (`game::partida::crear`), corre lo que hace el port en su lugar y compara lo
+//! que devuelve o deja con lo del nativo después. Lo que la llamada no trae (dónde está el otro jugador, sus
+//! potenciadores) sale de la traza del nativo al final del paso (`<g>.traza.txt`).
+//!
+//! Las funciones de la lista de T9 que no se pueden comparar llamada a llamada llevan el porqué al final del archivo
+//! (`SIN_PRUEBA`).
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use oraculo::vectores::{Llamada, Valor, Vectores};
+use sim::fijo::{Angulo, Fx, Vec3Fx};
+use sim::partida::{DelJugador, Poder, Potenciador};
+
+// ---------------------------------------------------------------------------------------------------------
+// Datos del nativo.
+
+/// La carpeta de una grabación en `ORACULO_VECTORES`.
+fn carpeta(grabacion: &str) -> PathBuf {
+    Path::new(&std::env::var_os("ORACULO_VECTORES").unwrap()).join(grabacion)
+}
+
+/// Las grabaciones de `ORACULO_VECTORES` (sus subcarpetas), en orden.
+fn grabaciones() -> Vec<String> {
+    let Some(raiz) = std::env::var_os("ORACULO_VECTORES") else {
+        eprintln!("prueba saltada: falta ORACULO_VECTORES");
+        return Vec::new();
+    };
+    let mut v: Vec<String> = std::fs::read_dir(raiz)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+/// Si `ORACULO_VECTORES` es la carpeta de los datos de T9 (con su `t9.txt`) y está el disco: solo entonces se exige un
+/// mínimo de comparaciones (con la carpeta de otra tanda las pruebas no encuentran nada y no fallan).
+fn con_datos() -> bool {
+    std::env::var_os("OPENPATTERSON_DISC").is_some()
+        && std::env::var_os("ORACULO_VECTORES")
+            .is_some_and(|r| Path::new(&r).join("t9.txt").exists())
+}
+
+/// Las llamadas de una función en la carpeta de una grabación (vacío si no hay archivo).
+fn llamadas(g: &str, funcion: &str) -> Vec<Llamada> {
+    let c = carpeta(g).join("vectores");
+    if !c.join(format!("{funcion}.txt")).exists() {
+        return Vec::new();
+    }
+    Vectores::de_carpeta(&c, funcion).unwrap().llamadas
+}
+
+/// Cuántas llamadas de `funcion` hay en todas las grabaciones.
+fn total(funcion: &str) -> usize {
+    grabaciones()
+        .iter()
+        .map(|g| llamadas(g, funcion).len())
+        .sum()
+}
+
+/// El mínimo de comparaciones que se exige con los datos de T9: la mitad de las llamadas que hay.
+fn minimo(nombre: &str, funcion: &str, n: usize) {
+    eprintln!("{nombre}: {n} llamadas");
+    if con_datos() {
+        let hay = total(funcion);
+        assert!(n * 2 >= hay, "{nombre}: {n} de {hay}");
+    }
+}
+
+/// Un campo numérico después de la llamada (el de antes si no cambió).
+fn despues(l: &Llamada, campo: &str) -> i64 {
+    let (a, c) = campo.split_once('.').unwrap();
+    l.campos_despues(a)
+        .get(c)
+        .unwrap_or_else(|e| panic!("paso {}: {e}", l.paso))
+}
+
+/// Un campo numérico antes de la llamada.
+fn antes(l: &Llamada, campo: &str) -> i64 {
+    let (a, c) = campo.split_once('.').unwrap();
+    l.campos_antes(a)
+        .get(c)
+        .unwrap_or_else(|e| panic!("paso {}: {e}", l.paso))
+}
+
+/// Un campo numérico antes de la llamada, si está.
+fn antes_si(l: &Llamada, campo: &str) -> Option<i64> {
+    let (a, c) = campo.split_once('.').unwrap();
+    l.campos_antes(a).get(c).ok()
+}
+
+/// Un número de un argumento.
+fn num(l: &Llamada, arg: &str) -> i64 {
+    l.arg(arg).unwrap().valor.numero().unwrap()
+}
+
+/// La vuelta numérica de una llamada (un puntero no nulo cuenta como 1).
+fn vuelta(l: &Llamada) -> i64 {
+    match l.vuelve.as_ref() {
+        Some(Valor::Numero(n)) => *n,
+        Some(_) => 1,
+        None => panic!("paso {}: sin vuelta", l.paso),
+    }
+}
+
+/// La línea `mem` de una palabra por su nombre exacto (`g.g_pDropOwner`, `jugador.ctl.lastHitBy`).
+fn mem<'a>(l: &'a Llamada, nombre: &str) -> Option<&'a oraculo::vectores::Mem> {
+    l.mem
+        .iter()
+        .find(|m| m.nombre.split(" (").next() == Some(nombre))
+}
+
+/// La semilla del `rand` de la libc antes y después de la llamada (la palabra `ram:800CA2A4`, que el nativo nombra
+/// por el símbolo de antes, `g_CrtSavedRa+0x4`), si la llamada la cambió.
+fn semilla(l: &Llamada) -> Option<(u32, u32)> {
+    let m = l.mem.iter().find(|m| m.nombre.contains("800CA2A4"))?;
+    Some((m.antes.numero()? as u32, m.despues.numero()? as u32))
+}
+
+/// El texto de los primeros bytes que señala un argumento puntero (`*name[0..32]`), hasta el primer 0.
+fn texto(l: &Llamada, arg: &str) -> String {
+    let b = l
+        .bytes
+        .get(arg)
+        .unwrap_or_else(|| panic!("paso {}: {arg} sin bytes", l.paso));
+    let fin = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    String::from_utf8_lossy(&b[..fin]).into_owned()
+}
+
+/// La grabación del port de una carpeta (`<carpeta>/<carpeta>.opgrab`).
+fn grabacion(g: &str) -> sim::Grabacion {
+    let p = carpeta(g).join(format!("{g}.opgrab"));
+    sim::Grabacion::from_bytes(
+        &std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())),
+    )
+    .unwrap()
+}
+
+/// El nivel del arranque de una grabación, como lo carga el juego. None sin disco.
+fn nivel(g: &str) -> Option<game::nivel::Nivel> {
+    let p = std::env::var_os("OPENPATTERSON_DISC")?;
+    let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
+    let gr = grabacion(g);
+    let o = &gr.arranque.partida;
+    Some(
+        game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o.armas, o.personajes)
+            .expect("cargar el nivel"),
+    )
+}
+
+type Partida = Arc<(sim::escenario::Escenario, sim::Mundo)>;
+
+/// El escenario y el mundo recién creado del arranque de una grabación, como los hace el juego
+/// (`oraculo::correr::port`), una vez por grabación. None sin disco.
+fn partida(g: &str) -> Option<Partida> {
+    static HECHAS: OnceLock<Mutex<HashMap<String, Partida>>> = OnceLock::new();
+    let h = HECHAS.get_or_init(Default::default);
+    if let Some(p) = h.lock().unwrap().get(g) {
+        return Some(p.clone());
+    }
+    let nivel = nivel(g)?;
+    let gr = grabacion(g);
+    let mundo = game::partida::crear(&nivel, &gr.arranque);
+    let esc = game::escenario::escenario(&nivel);
+    let p = Arc::new((esc, mundo));
+    h.lock().unwrap().insert(g.to_string(), p.clone());
+    Some(p)
+}
+
+macro_rules! sin_disco {
+    () => {{
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    }};
+}
+
+/// El handle (`obj[H]`) del jugador 0 (`g_pPlayerObj`, el primero que se crea) de una grabación: el del primer
+/// `Player_Init` o, sin sus vectores, `obj[00040003]`, el que tiene en todas las corridas de LEVEL2P.
+fn primer_jugador(g: &str) -> String {
+    llamadas(g, "Player_Init")
+        .first()
+        .and_then(|l| match &l.arg("obj")?.valor {
+            Valor::Puntero(t) => Some(t.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "obj[00040003]".to_string())
+}
+
+/// El jugador de un valor puntero `obj[H]`: el 0 es `g_pPlayerObj` y el 1 el otro.
+fn jugador_ptr(v: &Valor, primero: &str) -> Option<usize> {
+    match v {
+        Valor::Puntero(t) if t.starts_with("obj[") => Some(usize::from(t != primero)),
+        _ => None,
+    }
+}
+
+/// El jugador del objeto de un argumento.
+fn jugador_de(l: &Llamada, arg: &str, primero: &str) -> usize {
+    jugador_ptr(&l.arg(arg).unwrap().valor, primero)
+        .unwrap_or_else(|| panic!("paso {}: {arg} no es un objeto", l.paso))
+}
+
+/// Una posición de los campos `pos.x`, `pos.y`, `pos.z` de un argumento, antes o después.
+fn pos_de(l: &Llamada, arg: &str, desp: bool) -> Vec3Fx {
+    let k = |e: &str| {
+        let c = format!("{arg}.{e}");
+        Fx(if desp { despues(l, &c) } else { antes(l, &c) } as i32)
+    };
+    Vec3Fx::new(k("pos.x"), k("pos.y"), k("pos.z"))
+}
+
+/// Los potenciadores del `PlayerCtl` del objeto `arg` de la llamada (`numPowerups`, `powerups[i].kind` y `time`),
+/// antes o después.
+fn potenciadores(l: &Llamada, arg: &str, desp: bool) -> Vec<Potenciador> {
+    let c = if desp {
+        l.campos_despues(arg)
+    } else {
+        l.campos_antes(arg)
+    };
+    let n = c.get("ctl.numPowerups").unwrap() as usize;
+    (0..n)
+        .map(|i| Potenciador {
+            poder: Poder::de_clase(c.get(&format!("ctl.powerups[{i}].kind")).unwrap() as u16)
+                .unwrap_or_else(|| panic!("paso {}: potenciador {i} sin clase", l.paso)),
+            tiempo: c.get(&format!("ctl.powerups[{i}].time")).unwrap() as i16,
+        })
+        .collect()
+}
+
+/// Lo de la partida del port con los potenciadores de daño de `powerFlags` (bits `POWER_DAMAGE_UP` y
+/// `POWER_DAMAGE_DOWN`) y sus `damageUpShift` y `damageDownShift`.
+fn con_potenciadores_de_dano(bits: i64, arriba: i64, abajo: i64) -> DelJugador {
+    let mut p = DelJugador::default();
+    for (b, poder) in [(6, Poder::MasDano), (7, Poder::MenosDano)] {
+        if bits & (1 << b) != 0 {
+            p.potenciadores.push(Potenciador { poder, tiempo: 1 });
+        }
+    }
+    p.mas_dano = arriba as u8;
+    p.menos_dano = abajo as u8;
+    p
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// La traza del nativo: lo que la llamada no trae.
+
+/// Unos campos de los dos jugadores al final de cada paso, de la traza del nativo (`*.traza.txt` de la carpeta): la
+/// posición, las bajas y los potenciadores de daño.
+struct Traza {
+    pasos: BTreeMap<u32, [HashMap<String, i64>; 2]>,
+}
+
+const CAMPOS_TRAZA: [&str; 9] = [
+    "ctl.bodyAnim",
+    "ctl.bodyAnimFlags",
+    "pos.x",
+    "pos.y",
+    "pos.z",
+    "ctl.kills",
+    "ctl.powerFlags",
+    "ctl.damageUpShift",
+    "ctl.damageDownShift",
+];
+
+impl Traza {
+    /// Lee la traza de una carpeta (una vez por carpeta). None si no hay.
+    fn de(g: &str) -> Option<Arc<Traza>> {
+        static HECHAS: OnceLock<Mutex<HashMap<String, Option<Arc<Traza>>>>> = OnceLock::new();
+        let h = HECHAS.get_or_init(Default::default);
+        if let Some(t) = h.lock().unwrap().get(g) {
+            return t.clone();
+        }
+        let t = Self::leer(g).map(Arc::new);
+        h.lock().unwrap().insert(g.to_string(), t.clone());
+        t
+    }
+
+    fn leer(g: &str) -> Option<Traza> {
+        use std::io::BufRead;
+        let archivo = std::fs::read_dir(carpeta(g))
+            .ok()?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .find(|p| p.to_string_lossy().ends_with(".traza.txt"))?;
+        let f = std::io::BufReader::new(std::fs::File::open(archivo).ok()?);
+        let mut pasos = BTreeMap::new();
+        let mut ahora: [HashMap<String, i64>; 2] = Default::default();
+        let mut paso = None;
+        let mut otro: Option<String> = None;
+        for l in f.lines() {
+            let l = l.ok()?;
+            if let Some(p) = l.strip_prefix("@ ") {
+                if let Some(p) = paso {
+                    pasos.insert(p, ahora.clone());
+                }
+                paso = p.trim().parse().ok();
+                continue;
+            }
+            let Some((k, v)) = l.split_once('=') else {
+                continue;
+            };
+            let (j, campo) = if let Some(c) = k.strip_prefix("jugador.obj.") {
+                (0, c.to_string())
+            } else if let Some(c) = k.strip_prefix("jugador.ctl.") {
+                (0, format!("ctl.{c}"))
+            } else if k.starts_with("obj[") {
+                let Some((h, c)) = k.split_once("].") else {
+                    continue;
+                };
+                // El otro jugador es el objeto que tiene `PlayerCtl` (sus bajas).
+                if otro.is_none() && c == "ctl.kills" {
+                    otro = Some(h.to_string());
+                }
+                if otro.as_deref() != Some(h) {
+                    continue;
+                }
+                (1, c.to_string())
+            } else {
+                continue;
+            };
+            if CAMPOS_TRAZA.contains(&campo.as_str())
+                && let Ok(v) = v.parse()
+            {
+                ahora[j].insert(campo, v);
+            }
+        }
+        if let Some(p) = paso {
+            pasos.insert(p, ahora);
+        }
+        Some(Traza { pasos })
+    }
+
+    /// Un campo del jugador `k` al final del paso `paso` (o del último anterior que haya).
+    fn campo(&self, paso: u32, k: usize, campo: &str) -> Option<i64> {
+        self.pasos
+            .range(..=paso)
+            .next_back()
+            .and_then(|(_, j)| j[k].get(campo).copied())
+    }
+
+    /// La posición del jugador `k` al final del paso `paso`.
+    fn pos(&self, paso: u32, k: usize) -> Option<Vec3Fx> {
+        let c = |e: &str| self.campo(paso, k, e).map(|v| Fx(v as i32));
+        Some(Vec3Fx::new(c("pos.x")?, c("pos.y")?, c("pos.z")?))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Constantes del decomp (`src/level/level.h`).
+
+const OBJ_PLAYER: i64 = 0x1;
+const OBJ_DEAD: i64 = 0x2000_0000;
+const OBJ2_PLAYER1: i64 = 0x1000;
+const OBJ2_PLAYER2: i64 = 0x2000;
+const ST_DIED: i64 = 0x4000;
+const PL_SCOPE: i64 = 0x40;
+const PL_HURT_HARD: i64 = 0x400;
+const PL_SMOOTH_ZOOM: i64 = 0x20_0000;
+const PL_CAN_TAUNT: i64 = 0x800_0000;
+const LVL_RESPAWN_P1: i64 = 0x200;
+const TYPE_PLAYER: i64 = 0x1;
+const TYPE_EXPLOSION: i64 = 0x31;
+const POWER_FIRE_RATE: i64 = 3;
+const POWER_ACHILLES: i64 = 4;
+
+/// `IS_PROJECTILE` (level.h:865): los tipos 0x13F0 a 0x13F9.
+fn es_proyectil(tipo: i64) -> bool {
+    (0x13F0..0x13FA).contains(&tipo)
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Los golpes: `Player_OnDamage`, `Obj_Hurt`, `Player_AddKills`.
+
+/// El empujón que el port da al jugador con la dirección `dir` (4.12) del golpe (`Player_OnDamage`,
+/// `knock = ((a << 16) >> 11) * 3`: `dir · 96`, como `danar_jugador` de `sim::proyectil`).
+fn empujon(dir: [i32; 3]) -> [i64; 3] {
+    dir.map(|c| i64::from(c * 96))
+}
+
+/// `Player_OnDamage` (player.c:2029) con lo que no es una explosión (esas, en [`player_on_damage_explosion`]): sus
+/// propios proyectiles no le hacen nada (vuelve 0); si no, vuelve 1 y, si la salud cambió (el daño lo pone `Obj_Hurt`,
+/// en [`obj_hurt`]), la esfera de límites vuelve a 200 y el tipo del causante pasa a ser `lastHitBy`
+/// ([`sim::jugador::Jugador::perdio_vida`] con la salud de antes y la de después), recibe el empujón de la dirección
+/// del causante (`src->m` columna 2 · 96) durante [`sim::proyectil::PASOS_EMPUJE`] pasos, su cámara tiembla
+/// ([`sim::proyectil::SACUDIDA`]) y, si lo causa el otro jugador, la pieza que le dio pasa a `PART_NORMAL`. La
+/// dirección es la del port: con el otro jugador, la del eje de su vista (`rot_yxz` del cabeceo y la guiñada, como
+/// `golpe_entre_jugadores`); con un proyectil, la de su velocidad (`unitario(unidades_vel(vel))`, como `golpe_en`).
+/// `hurtAccum` y `PL_HURT`/`PL_HURT_HARD` son de la animación del cuerpo (`PlayerBody_*`), que el port no tiene.
+#[test]
+fn player_on_damage() {
+    let (mut n, mut perdidas, mut propios) = (0, 0, 0);
+    let mut empujes = 0;
+    let mut aprox = Vec::new();
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_OnDamage");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let m = &p.1;
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let tipo = antes(l, "src.type");
+            if tipo == TYPE_EXPLOSION {
+                continue;
+            }
+            let k = jugador_de(l, "self", &p0);
+            let donde = format!("{g} llamada {} paso {} (tipo {tipo:#X})", l.n, l.paso);
+            let hb = antes(l, "self.health") as i32;
+            let ha = despues(l, "self.health") as i32;
+            let yo = match &l.arg("self").unwrap().valor {
+                Valor::Puntero(t) => i64::from_str_radix(&t[4..12], 16).unwrap(),
+                _ => unreachable!(),
+            };
+            if es_proyectil(tipo) && antes_si(l, "src.ctl.hShooter") == Some(yo) {
+                assert_eq!(vuelta(l), 0, "{donde}: su propio proyectil");
+                assert_eq!(ha, hb, "{donde}: su propio proyectil");
+                propios += 1;
+                n += 1;
+                continue;
+            }
+            assert_eq!(vuelta(l), 1, "{donde}");
+            let mut j = m.jugadores[k].clone();
+            j.armas.radio_limites = antes(l, "self.boundRadius") as i32;
+            j.causa = antes(l, "self.ctl.lastHitBy") as i32;
+            j.vida = ha;
+            let perdio = j.perdio_vida(hb, tipo as i32);
+            assert_eq!(perdio, ha != hb, "{donde}");
+            assert_eq!(
+                i64::from(j.armas.radio_limites),
+                despues(l, "self.boundRadius"),
+                "{donde}: boundRadius"
+            );
+            assert_eq!(
+                i64::from(j.causa),
+                despues(l, "self.ctl.lastHitBy"),
+                "{donde}: lastHitBy"
+            );
+            if !perdio {
+                n += 1;
+                continue;
+            }
+            perdidas += 1;
+            let dir = if tipo == TYPE_PLAYER {
+                let r = sim::gte::rot_yxz([
+                    (antes(l, "src.rot.x") >> 16) as i32,
+                    (antes(l, "src.rot.y") >> 16) as i32,
+                    0,
+                ]);
+                Some([r[0][2], r[1][2], r[2][2]])
+            } else if es_proyectil(tipo) {
+                // La velocidad del proyectil en el mundo: la del nativo va en sus ejes (`vel` y `speed` hacia
+                // delante, que `Obj_Move` gira con `src->m`), la del port en el mundo.
+                let mut v = ["x", "y", "z"].map(|e| antes(l, &format!("src.vel.{e}")));
+                v[2] += antes(l, "src.speed");
+                let fila = |i: usize| -> i64 {
+                    (0..3)
+                        .map(|c| antes(l, &format!("src.m.m[{i}][{c}]")) * v[c])
+                        .sum::<i64>()
+                        >> 12
+                };
+                let vel = Vec3Fx::new(Fx(fila(0) as i32), Fx(fila(1) as i32), Fx(fila(2) as i32));
+                Some(sim::proyectil::unitario(sim::proyectil::unidades_vel(vel)).map(i32::from))
+            } else {
+                None
+            };
+            if let Some(d) = dir {
+                let nativo = ["x", "y", "z"].map(|e| despues(l, &format!("self.ctl.knock.{e}")));
+                let port = empujon(d);
+                if es_proyectil(tipo) && port != nativo {
+                    // La dirección del proyectil: el port la saca de su velocidad hecha unitaria y el nativo de
+                    // la columna de su matriz, que no mide justo 4096 (hallazgo, aproximación del port).
+                    let dif = (0..3)
+                        .map(|c| (port[c] - nativo[c]).abs() / 96)
+                        .max()
+                        .unwrap();
+                    assert!(dif <= 8, "{donde}: knock {port:?} {nativo:?}");
+                    aprox.push((donde.clone(), port, nativo));
+                } else {
+                    assert_eq!(port, nativo, "{donde}: knock");
+                }
+                empujes += 1;
+            }
+            assert_eq!(
+                despues(l, "self.ctl.knockFrames"),
+                i64::from(sim::proyectil::PASOS_EMPUJE),
+                "{donde}: knockFrames"
+            );
+            // La cámara del jugador (`Camera_Shake`): solo sale si cambió.
+            for (c, v) in [
+                ("shakeAmp", i64::from(sim::proyectil::SACUDIDA.0)),
+                ("shakeFrames", i64::from(sim::proyectil::SACUDIDA.1)),
+            ] {
+                if let Some(x) = l
+                    .mem
+                    .iter()
+                    .find(|x| x.nombre.ends_with(&format!(".ctl.{c}")))
+                {
+                    assert_eq!(x.despues.numero(), Some(v), "{donde}: {c}");
+                }
+            }
+            if tipo == TYPE_PLAYER {
+                let parte = num(l, "part");
+                assert_eq!(
+                    despues(l, &format!("src.parts[{parte}].kind")),
+                    1,
+                    "{donde}: la pieza del otro pasa a PART_NORMAL"
+                );
+            }
+            n += 1;
+        }
+    }
+    eprintln!(
+        "player_on_damage: {perdidas} con daño, {propios} de su propio proyectil, {empujes} empujones ({} de un \
+         proyectil con la dirección a unas unidades de 4096 de la del nativo)",
+        aprox.len()
+    );
+    if let Some((d, p, n)) = aprox.first() {
+        eprintln!("player_on_damage: p. ej. {d}: port {p:?}, nativo {n:?}");
+    }
+    minimo("player_on_damage", "Player_OnDamage", n);
+}
+
+/// `Player_OnDamage` (player.c:2029) con una explosión (`TYPE_EXPLOSION`, player.c:2073-2083): en LEVEL2P el daño de la
+/// pieza de la explosión se divide por 2 cada 128 de distancia en planta (`src->parts[part].damage >> (Obj_DistXZ >>
+/// 7)`) y luego va por `Obj_DefaultOnDamage` (la escala de la pieza golpeada, `inl_ScaleDamage`; con Aquiles, 1). El
+/// port: [`sim::proyectil::dano_a_jugador`] (lo que hace `danar_jugador` con el golpe de la explosión, antes de los
+/// potenciadores del causante) con el daño de la pieza, la clase de la pieza golpeada (`self.parts[hit].kind`), el
+/// centro de la explosión y si tiene fuego (`ExplosionCtl.fire.live`), en la partida, y luego los potenciadores de
+/// daño del que la causó (`Obj_Hurt`: [`sim::proyectil::dano_con_potenciadores`], con los de la traza al final del
+/// paso anterior), frente a la salud que pierde en el nativo.
+#[test]
+fn player_on_damage_explosion() {
+    let (mut n, mut iguales) = (0, 0);
+    let mut distintas = Vec::new();
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_OnDamage");
+        for l in &ls {
+            if antes(l, "src.type") != TYPE_EXPLOSION {
+                continue;
+            }
+            let hb = antes(l, "self.health") as i32;
+            let ha = despues(l, "self.health") as i32;
+            let parte = num(l, "part");
+            let golpe = num(l, "hit").max(1);
+            if parte < 0 || antes(l, "self.invulnFrames") > 0 {
+                continue;
+            }
+            let dano = antes(l, &format!("src.parts[{parte}].damage")) as i32;
+            let clase = antes(l, &format!("self.parts[{golpe}].kind")) as i32;
+            let fuego = antes_si(l, "src.ctl.fire.live").is_none_or(|v| v > 0);
+            let aquiles =
+                (antes(l, "self.ctl.powerFlags") & (1 << POWER_ACHILLES) != 0).then_some(0);
+            let port = sim::proyectil::dano_a_jugador(
+                dano,
+                clase,
+                TYPE_EXPLOSION as i32,
+                Some((pos_de(l, "src", false), fuego)),
+                pos_de(l, "self", false),
+                aquiles,
+                true,
+            );
+            // El que la causó (`OBJ2_PLAYER1`/`2`, que hereda del proyectil) y sus potenciadores de daño.
+            let flags2 = antes(l, "src.flags2");
+            let autor = if flags2 & OBJ2_PLAYER1 != 0 {
+                Some(0)
+            } else if flags2 & OBJ2_PLAYER2 != 0 {
+                Some(1)
+            } else {
+                None
+            };
+            let port = match (autor, Traza::de(&g)) {
+                (Some(a), Some(t)) => {
+                    let c = |e: &str| t.campo(l.paso - 1, a, e).unwrap_or(0);
+                    let p = con_potenciadores_de_dano(
+                        c("ctl.powerFlags"),
+                        c("ctl.damageUpShift"),
+                        c("ctl.damageDownShift"),
+                    );
+                    sim::proyectil::dano_con_potenciadores(&p, port)
+                }
+                _ => port,
+            };
+            // La salud que pierde (a 0, todo lo que tenía o más).
+            let nativo = hb - ha;
+            let igual = if ha == 0 { port >= hb } else { port == nativo };
+            if igual {
+                iguales += 1;
+            } else {
+                distintas.push(format!(
+                    "{g} llamada {} paso {}: daño de la pieza {dano:#X}, salud {hb:#X} -> {ha:#X} (pierde {nativo:#X}), \
+                     el port quita {port:#X}",
+                    l.n, l.paso
+                ));
+            }
+            n += 1;
+        }
+    }
+    eprintln!(
+        "player_on_damage_explosion: {n} llamadas, {iguales} iguales, {} distintas",
+        distintas.len()
+    );
+    assert!(distintas.is_empty(), "{}", distintas[0]);
+}
+
+/// El jugador que causa un golpe en `Obj_Hurt` (obj_collide.c:166-172): el propio causante si es un jugador
+/// (`OBJ_PLAYER`) o el dueño de lo que lleva `OBJ2_PLAYER1`/`OBJ2_PLAYER2`.
+fn causante(l: &Llamada, p0: &str) -> Option<usize> {
+    let flags = antes_si(l, "other.flags")?;
+    let flags2 = antes(l, "other.flags2");
+    if flags & OBJ_PLAYER != 0 {
+        Some(jugador_de(l, "other", p0))
+    } else if flags2 & OBJ2_PLAYER1 != 0 {
+        Some(0)
+    } else if flags2 & OBJ2_PLAYER2 != 0 {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// `Obj_Hurt` de LEVEL2P (obj_collide.c:159): con pasos de invulnerabilidad, nada; si no, el daño sube o baja con los
+/// potenciadores de daño del causante, se resta de la salud y, a 0 o menos, muere (`ST_DIED`, `OBJ_DEAD`, la salud a
+/// 0) y, si no lo estaba, el causante suma una baja o, si es él mismo, la pierde (`Player_AddKills`). El port: la
+/// salud con [`sim::jugador::Jugador::herir`] (`sim::objetos::herir`) y el daño con
+/// [`sim::proyectil::dano_con_potenciadores`] de los potenciadores del causante (los de su `ctl` si es el `other` de
+/// la llamada; si no, los de la traza al final del paso anterior); la baja, a quien la suma `danar_jugador` (el autor
+/// del golpe, ±1), frente a la llamada a `Player_AddKills` del nativo desde `Obj_Hurt` en ese paso.
+/// `Player_CountHit` (el acierto del causante con `OBJ_HIT_COUNTED`) no tiene equivalente (`SIN_PRUEBA`).
+#[test]
+fn obj_hurt() {
+    let (mut n, mut muertes, mut invulnerables) = (0, 0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Obj_Hurt");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let m = &p.1;
+        let p0 = primer_jugador(&g);
+        let bajas = llamadas(&g, "Player_AddKills");
+        for l in &ls {
+            let Some(k) = jugador_ptr(&l.arg("obj").unwrap().valor, &p0) else {
+                continue;
+            };
+            if antes(l, "obj.flags") & OBJ_PLAYER == 0 {
+                continue;
+            }
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let autor = causante(l, &p0);
+            let dmg = num(l, "dmg") as i32;
+            let pot = match autor {
+                Some(_) if antes_si(l, "other.ctl.powerFlags").is_some() => {
+                    con_potenciadores_de_dano(
+                        antes(l, "other.ctl.powerFlags"),
+                        antes(l, "other.ctl.damageUpShift"),
+                        antes(l, "other.ctl.damageDownShift"),
+                    )
+                }
+                Some(a) => {
+                    let t = Traza::de(&g).expect("sin traza");
+                    let c = |e: &str| t.campo(l.paso - 1, a, e).unwrap_or(0);
+                    con_potenciadores_de_dano(
+                        c("ctl.powerFlags"),
+                        c("ctl.damageUpShift"),
+                        c("ctl.damageDownShift"),
+                    )
+                }
+                None => DelJugador::default(),
+            };
+            let dano = if autor.is_some() {
+                sim::proyectil::dano_con_potenciadores(&pot, dmg)
+            } else {
+                dmg
+            };
+            let mut j = m.jugadores[k].clone();
+            j.vida = antes(l, "obj.health") as i32;
+            j.armas.anim.invulnerable = antes(l, "obj.invulnFrames") as i32;
+            let muerto = antes(l, "obj.flags") & OBJ_DEAD != 0;
+            j.muerte = if muerto { 2 } else { 0 };
+            let herido = j.herir(dano);
+            assert_eq!(
+                herido,
+                antes(l, "obj.invulnFrames") <= 0,
+                "{donde}: invulnerable"
+            );
+            if !herido {
+                invulnerables += 1;
+            }
+            assert_eq!(
+                i64::from(j.vida),
+                despues(l, "obj.health"),
+                "{donde}: salud"
+            );
+            let murio = !muerto && j.muerte > 0;
+            assert_eq!(
+                murio,
+                despues(l, "obj.flags") & OBJ_DEAD != 0 && !muerto,
+                "{donde}: OBJ_DEAD"
+            );
+            if murio {
+                assert_ne!(despues(l, "obj.state") & ST_DIED, 0, "{donde}: ST_DIED");
+                muertes += 1;
+            }
+            // La baja: a quien la suma el port (`danar_jugador`: el autor, +1, o él mismo, −1).
+            let port = match autor {
+                Some(a) if murio => Some(if a == k { (k, -1) } else { (a, 1) }),
+                _ => None,
+            };
+            let nativo = bajas
+                .iter()
+                .find(|b| b.paso == l.paso && b.desde.as_deref() == Some("Obj_Hurt"))
+                .map(|b| (jugador_de(b, "obj", &p0), num(b, "kills")));
+            assert_eq!(port, nativo, "{donde}: Player_AddKills");
+            n += 1;
+        }
+    }
+    eprintln!("obj_hurt: {muertes} muertes, {invulnerables} invulnerables");
+    minimo("obj_hurt", "Obj_Hurt", n);
+}
+
+/// Si la partida ya ha acabado (`g_MatchOver`) cuando se llama a `l` en la grabación `g`: hay un `Match_ShowResults`
+/// de un paso anterior.
+fn acabada_antes(g: &str, l: &Llamada) -> bool {
+    llamadas(g, "Match_ShowResults")
+        .iter()
+        .any(|r| r.paso < l.paso)
+}
+
+/// `Player_AddKills` (player.c:3414): nada con la partida acabada; tras quedar por debajo de 0, durante 150 pasos la
+/// primera baja no cuenta (solo acaba la espera); si no, suma las bajas y una positiva le deja burlarse
+/// (`PL_CAN_TAUNT`); por debajo de 0 se queda en 0 con la espera; al llegar al límite de bajas, los resultados
+/// (`Match_ShowResults`). El port: [`sim::Mundo::sumar_bajas`] en el mundo del arranque (con sus límites) en el paso
+/// de la llamada, con las bajas, la espera y la burla del `ctl` y la partida acabada si ya salieron los resultados.
+#[test]
+fn player_add_kills() {
+    let (mut n, mut limites) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_AddKills");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        let resultados = llamadas(&g, "Match_ShowResults");
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let mut m = p.1.clone();
+            m.paso = l.paso;
+            m.partida.acabada = acabada_antes(&g, l);
+            let d = &mut m.jugadores[k].partida;
+            d.bajas = antes(l, "obj.ctl.kills") as i16;
+            d.bloqueo = antes(l, "obj.ctl.killsBlockUntil") as u32;
+            d.burla = antes(l, "obj.ctl.flags") & PL_CAN_TAUNT != 0;
+            let acabada = m.partida.acabada;
+            m.sumar_bajas(k, num(l, "kills") as i16);
+            let d = &m.jugadores[k].partida;
+            assert_eq!(
+                i64::from(d.bajas),
+                despues(l, "obj.ctl.kills"),
+                "{donde}: kills"
+            );
+            assert_eq!(
+                i64::from(d.bloqueo),
+                despues(l, "obj.ctl.killsBlockUntil"),
+                "{donde}: killsBlockUntil"
+            );
+            assert_eq!(
+                d.burla,
+                despues(l, "obj.ctl.flags") & PL_CAN_TAUNT != 0,
+                "{donde}: PL_CAN_TAUNT"
+            );
+            let nativo = resultados
+                .iter()
+                .any(|r| r.paso == l.paso && r.desde.as_deref() == Some("Player_AddKills"));
+            assert_eq!(m.partida.acabada && !acabada, nativo, "{donde}: resultados");
+            if nativo {
+                limites += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("player_add_kills: {limites} llegan al límite");
+    minimo("player_add_kills", "Player_AddKills", n);
+}
+
+/// Las bajas que escribe `Match_ShowResults` en el texto de resultados `g_ResultText1` o `g_ResultText2` (`"%s %d"`):
+/// el número del final de las palabras que deja la llamada.
+fn bajas_del_texto(l: &Llamada, texto: &str) -> Option<i64> {
+    let mut b = Vec::new();
+    for o in (0..0x20).step_by(4) {
+        let n = if o == 0 {
+            texto.to_string()
+        } else {
+            format!("{texto}+{o:#X}")
+        };
+        let Some(v) = mem(l, &n).and_then(|x| x.despues.numero()) else {
+            break;
+        };
+        b.extend_from_slice(&(v as u32).to_le_bytes());
+    }
+    let fin = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    String::from_utf8_lossy(&b[..fin])
+        .split_whitespace()
+        .last()?
+        .parse()
+        .ok()
+}
+
+/// `Match_ShowResults` (main_loop.c:1067): una sola vez, quita el marcador de los dos, pone los resultados con las
+/// bajas de cada uno y el locutor dice quién va por delante (`AnnounceLeader`, player.c:3493: tres voces por la cola si
+/// no empatan) y la partida acaba (`g_MatchOver`). El port: [`sim::Mundo::resultados`] con las bajas de los dos que
+/// escribe el nativo en sus textos (`g_ResultText1`, `g_ResultText2`), frente a las voces que mete en la cola (lo que
+/// avanza `g_SoundQueueTail`) y a la partida acabada.
+#[test]
+fn match_show_results() {
+    let (mut n, mut voces) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Match_ShowResults");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        for l in &ls {
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let mut m = p.1.clone();
+            m.paso = l.paso;
+            for (k, t) in ["g_ResultText1", "g_ResultText2"].iter().enumerate() {
+                m.jugadores[k].partida.bajas =
+                    bajas_del_texto(l, t).unwrap_or_else(|| panic!("{donde}: {t}")) as i16;
+                m.jugadores[k].partida.marcador = true;
+            }
+            let cola = m.partida.locutor.cola;
+            m.resultados();
+            assert!(m.partida.acabada, "{donde}");
+            assert_eq!(
+                mem(l, "g.g_MatchOver").and_then(|x| x.despues.numero()),
+                Some(1),
+                "{donde}"
+            );
+            assert!(
+                m.jugadores.iter().all(|j| !j.partida.marcador),
+                "{donde}: el marcador"
+            );
+            let nativo = mem(l, "g_SoundQueueTail").map_or(0, |x| {
+                (x.despues.numero().unwrap() - x.antes.numero().unwrap()).rem_euclid(8)
+            });
+            let port = i64::from(m.partida.locutor.cola.wrapping_sub(cola) & 7);
+            assert_eq!(port, nativo, "{donde}: voces del locutor");
+            voces += port;
+            n += 1;
+        }
+    }
+    eprintln!("match_show_results: {voces} voces");
+    minimo("match_show_results", "Match_ShowResults", n);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// La muerte: `Player_StartDeath`, `Player_DropPowerup`, `Powerups_Pause`, `Player_UpdateDead`.
+
+/// El mundo del arranque de una grabación preparado para la muerte del jugador `k` de la llamada `l` (su objeto en
+/// `arg`): en el paso de la llamada, con la semilla de `rand` de antes (o una cualquiera si la llamada no la gasta), el
+/// dueño de lo último que se soltó (`g_pDropOwner` de antes) y la munición que lleva (`ctl.ammo`, `ctl.clip`).
+fn mundo_para_morir(p: &Partida, l: &Llamada, arg: &str, k: usize, p0: &str) -> sim::Mundo {
+    let mut m = p.1.clone();
+    m.paso = l.paso;
+    m.rand = sim::rand::Rand::new(semilla(l).map_or(0x1234_5678, |s| s.0));
+    if let Some(x) = mem(l, "g.g_pDropOwner") {
+        m.partida.dueno_suelta = jugador_ptr(&x.antes, p0).map(|d| d as u8);
+    }
+    let esc = &p.0;
+    let a = &mut m.jugadores[k].armas;
+    a.municion = (0..esc.armas.len())
+        .map(|i| antes_si(l, &format!("{arg}.ctl.ammo[{i}]")).unwrap_or(-1) as i16)
+        .collect();
+    a.cargador = (0..esc.armas.len())
+        .map(|i| antes_si(l, &format!("{arg}.ctl.clip[{i}]")).unwrap_or(0) as i16)
+        .collect();
+    m
+}
+
+/// Pone en el mundo `m` lo que decide cómo cae el cuerpo del jugador `k` de la llamada `l` (su objeto en `obj`): dónde
+/// está y hacia dónde mira, su altura, si el último golpe fue fuerte (`PL_HURT_HARD`), de dónde venía (`hitFrom`) y sus
+/// potenciadores (el del aire).
+fn preparar_cuerpo(m: &mut sim::Mundo, l: &Llamada, k: usize) {
+    let h = m.jugadores[k].entidad;
+    let e = m.entidades.get_mut(h).unwrap();
+    e.pos = pos_de(l, "obj", false);
+    e.rot[1] = Angulo(antes(l, "obj.rot.y") as i32);
+    let j = &mut m.jugadores[k];
+    j.altura = (antes(l, "obj.height") >> 16) as i32;
+    j.partida.herida_fuerte = antes(l, "obj.ctl.flags") & PL_HURT_HARD != 0;
+    j.partida.golpe_desde = Vec3Fx::new(
+        Fx(antes(l, "obj.ctl.hitFrom.x") as i32),
+        Fx(antes(l, "obj.ctl.hitFrom.y") as i32),
+        Fx(antes(l, "obj.ctl.hitFrom.z") as i32),
+    );
+    j.partida.potenciadores = potenciadores(l, "obj", false);
+}
+
+/// La semilla del port tras la llamada frente a la del nativo: la de después si la llamada la cambió y, si no, la que
+/// se puso al empezar ([`mundo_para_morir`]).
+fn comparar_semilla(l: &Llamada, m: &sim::Mundo, donde: &str) {
+    let esperada = semilla(l).map_or(0x1234_5678, |s| s.1);
+    assert_eq!(m.rand.estado(), esperada, "{donde}: la semilla de rand");
+}
+
+/// El recogible que crea la llamada (el objeto nuevo de la tabla, `g_ObjectTable[i]`): su handle y, si su `ctl` cambia
+/// (si no, el objeto aprovecha el `PickupCtl` del que ocupaba su hueco y no se sabe dónde está), la dirección de su
+/// `PickupCtl`.
+fn recogible_nuevo(l: &Llamada) -> Option<(String, Option<u32>)> {
+    let h = l.mem.iter().find_map(|x| {
+        x.nombre.strip_prefix("g.g_ObjectTable[")?;
+        match &x.despues {
+            Valor::Puntero(h) if h.starts_with("obj[") => Some(h.clone()),
+            _ => None,
+        }
+    })?;
+    let ctl = mem(l, &format!("{h}.ctl")).and_then(|x| match &x.despues {
+        Valor::Puntero(d) => u32::from_str_radix(d.strip_prefix("ram:")?, 16).ok(),
+        _ => None,
+    });
+    Some((h, ctl))
+}
+
+/// La palabra que deja la llamada en `ram:XXXXXXXX`.
+fn palabra(l: &Llamada, dir: u32) -> Option<i64> {
+    mem(l, &format!("ram:{dir:08X}")).and_then(|x| x.despues.numero())
+}
+
+/// `Player_StartDeath` (player.c:265): si el jugador no ha muerto (`ST_DIED`) vuelve 0; si no, vuelve 1, reaparecerá
+/// a los 300 pasos como mucho (`respawnTime`, [`sim::jugador::ESPERA_REAPARECER`]), suelta su recogible
+/// (`Player_DropPowerup`, en [`player_drop_powerup`]), enseña el marcador (`scoreShown`), pausa los potenciadores del
+/// rival (`Powerups_Pause`, en [`powerups_pause`]) y grita (`inl_Rand(2)`). El port: [`sim::Mundo::empezar_muerte`] (lo
+/// que hace la partida con el que acaba de morir, el paso siguiente al de `Obj_Hurt`) con la semilla de antes, frente a
+/// la semilla de después (lo que gastan lo que suelta y el grito, en ese orden), el marcador, el dueño de lo que suelta
+/// (`g_pDropOwner`) y si suelta algo.
+#[test]
+fn player_start_death() {
+    let (mut n, mut muertes, mut de_pie, mut tono) = (0, 0, 0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_StartDeath");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let murio = antes(l, "obj.state") & ST_DIED != 0;
+            assert_eq!(vuelta(l), i64::from(murio), "{donde}");
+            if !murio {
+                n += 1;
+                continue;
+            }
+            assert_eq!(
+                despues(l, "obj.ctl.respawnTime") - i64::from(l.paso),
+                i64::from(sim::jugador::ESPERA_REAPARECER),
+                "{donde}: respawnTime"
+            );
+            let mut m = mundo_para_morir(&p, l, "obj", k, &p0);
+            // El cuerpo (`PlayerBody_StartDeath`): el golpe fuerte, de dónde venía, dónde está y su altura.
+            let fuerte = antes(l, "obj.ctl.flags") & PL_HURT_HARD != 0;
+            preparar_cuerpo(&mut m, l, k);
+            {
+                let h = m.jugadores[k].entidad;
+                let j = &m.jugadores[k];
+                // Lo que deja `PlayerBody_StartDeath` antes de moverse: la animación, su último fotograma y la
+                // velocidad del lanzado.
+                let mut jj = j.clone();
+                let e = m.entidades.get(h).unwrap();
+                jj.empezar_cuerpo(&p.0, e, k, &mut m.rand.clone());
+                let c = jj.partida.cuerpo.expect("sin cuerpo");
+                assert_eq!(
+                    (i64::from(c.anim), i64::from(c.ultimo)),
+                    (
+                        despues(l, "obj.ctl.bodyAnim"),
+                        despues(l, "obj.ctl.bodyLastFrame")
+                    ),
+                    "{donde}: la animación del cuerpo"
+                );
+                assert_eq!(
+                    [jj.vel.x.0, jj.avance.0, jj.vel.y.0].map(i64::from),
+                    [
+                        despues(l, "obj.vel.x"),
+                        despues(l, "obj.speed"),
+                        despues(l, "obj.vel.y")
+                    ],
+                    "{donde}: la velocidad del cuerpo"
+                );
+            }
+            if !fuerte {
+                de_pie += 1;
+            }
+            m.empezar_muerte(&p.0, k, pos_de(l, "obj", false));
+            // El grito sale con tono al azar (`Sound_Play(…, 0x8000, 0x1999, …)`): si tiene voz, el nativo gasta otro
+            // `rand()` en `Sound_StartVoice` (sound.c:269), que el port pone en la aplicación (divergencia declarada
+            // «Dos generadores aleatorios»).
+            let esperada = semilla(l).map_or(0x1234_5678, |s| s.1);
+            let mut con_tono = m.rand.clone();
+            con_tono.rand();
+            if m.rand.estado() != esperada && con_tono.estado() == esperada {
+                m.rand = con_tono;
+                tono += 1;
+            }
+            comparar_semilla(l, &m, &donde);
+            // Con la partida acabada `Player_ShowScore` no hace nada; el port pone el marcador y la aplicación no
+            // lo enseña con la partida acabada (`app::lib`, tras `Mundo::paso`).
+            assert_eq!(
+                m.jugadores[k].partida.marcador && !acabada_antes(&g, l),
+                despues(l, "obj.ctl.scoreShown") != 0,
+                "{donde}: scoreShown"
+            );
+            if let Some(x) = mem(l, "g.g_pDropOwner") {
+                assert_eq!(
+                    m.partida.dueno_suelta.map(usize::from),
+                    jugador_ptr(&x.despues, &p0),
+                    "{donde}: g_pDropOwner"
+                );
+            }
+            assert_eq!(
+                m.recogibles.len() - p.1.recogibles.len(),
+                usize::from(recogible_nuevo(l).is_some()),
+                "{donde}: lo que suelta"
+            );
+            muertes += 1;
+            n += 1;
+        }
+    }
+    eprintln!(
+        "player_start_death: {muertes} muertes, {de_pie} de pie (una de tres al azar), {tono} con el rand() del \
+         tono del grito"
+    );
+    minimo("player_start_death", "Player_StartDeath", n);
+}
+
+/// `Player_DropPowerup` (powerup.c:650): con el truco de soltar (`CHEAT_DROPS`), un potenciador al azar (`rand() &
+/// 0x1F`); si no, la munición que llevaba (`PICKUP_DROP`); el recogible sale donde está el muerto (`Pickup_Create`),
+/// con el modelo del dueño con el truco, y su dueño (`hPlayer`, `g_pDropOwner`) es el rival la primera vez y luego
+/// pasa de un jugador al otro. El port: [`sim::Mundo::soltar_al_morir`] con la semilla de antes, frente a la semilla de
+/// después, la clase (`PickupCtl.index`), el modelo (`model`), el dueño, la vida (`timer`) y la posición del recogible.
+#[test]
+fn player_drop_powerup() {
+    let (mut n, mut potenciadores, mut con_ctl) = (0, 0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_DropPowerup");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let mut m = mundo_para_morir(&p, l, "obj", k, &p0);
+            m.soltar_al_morir(&p.0, k, pos_de(l, "obj", false));
+            comparar_semilla(l, &m, &donde);
+            let nuevo = recogible_nuevo(l);
+            let antes_n = p.1.recogibles.len();
+            assert_eq!(
+                m.recogibles.len() - antes_n,
+                usize::from(nuevo.is_some()),
+                "{donde}"
+            );
+            let Some((h, d)) = nuevo else {
+                n += 1;
+                continue;
+            };
+            let r = &m.recogibles[antes_n];
+            if !matches!(
+                p.0.recogibles[usize::from(r.clase)].efecto,
+                sim::recogible::Efecto::Suelta
+            ) {
+                potenciadores += 1;
+            }
+            let c = |e: &str| mem(l, &format!("{h}.pos.{e}")).and_then(|x| x.despues.numero());
+            assert_eq!(
+                [r.pos.x.0, r.pos.y.0, r.pos.z.0].map(|v| Some(i64::from(v))),
+                [c("x"), c("y"), c("z")],
+                "{donde}: pos"
+            );
+            let Some(d) = d else {
+                n += 1;
+                continue;
+            };
+            // Las palabras del `PickupCtl` que cambian (las que no, se quedan como estaban en el hueco y no se ven).
+            if let Some(v) = palabra(l, d + 4) {
+                assert_eq!(i64::from(r.clase), v, "{donde}: index");
+            }
+            if let (Some(x), Some(v)) = (r.modelo, palabra(l, d + 8)) {
+                assert_eq!(i64::from(x), v, "{donde}: model");
+            }
+            if let Some(v) = palabra(l, d + 0x20) {
+                let dueno = Valor::Puntero(format!("obj[{:08X}]", v as u32));
+                assert_eq!(
+                    r.dueno.map(usize::from),
+                    jugador_ptr(&dueno, &p0),
+                    "{donde}: hPlayer"
+                );
+            }
+            if let Some(v) = palabra(l, d + 0xC) {
+                assert_eq!(r.cuenta.map_or(-1, i64::from), v, "{donde}: timer");
+            }
+            con_ctl += 1;
+            n += 1;
+        }
+    }
+    eprintln!(
+        "player_drop_powerup: {potenciadores} potenciadores, {con_ctl} con el PickupCtl a la vista"
+    );
+    minimo("player_drop_powerup", "Player_DropPowerup", n);
+}
+
+/// `Powerups_Pause` (powerup.c:1008): los potenciadores que corren del jugador (tiempo positivo) pasan a negativo y
+/// dejan de contar (`Player_StartDeath` la llama con el rival del que muere). El port:
+/// [`sim::partida::DelJugador::pausar`] (lo que hace `empezar_muerte` con el rival) con los del `ctl` de la llamada.
+#[test]
+fn powerups_pause() {
+    let (mut n, mut pausados) = (0, 0);
+    for g in grabaciones() {
+        for l in llamadas(&g, "Powerups_Pause") {
+            let mut d = DelJugador {
+                potenciadores: potenciadores(&l, "obj", false),
+                ..Default::default()
+            };
+            pausados += d.potenciadores.iter().filter(|x| x.tiempo > 0).count();
+            d.pausar();
+            assert_eq!(
+                d.potenciadores,
+                potenciadores(&l, "obj", true),
+                "{g} llamada {} paso {}",
+                l.n,
+                l.paso
+            );
+            n += 1;
+        }
+    }
+    eprintln!("powerups_pause: {pausados} potenciadores pausados");
+    minimo("powerups_pause", "Powerups_Pause", n);
+}
+
+/// `Player_UpdateDead` (player.c:184), el `onUpdate` del jugador muerto: tirado en el suelo (`OBJ_BROKEN`) pide la vida
+/// nueva (`LVL_RESPAWN`, con `LVL_RESPAWN_P1`/`P2`) a los 300 pasos (`respawnTime`) o antes con un botón (`g_PadButtons
+/// & 0xF0FF`) si el cuerpo acabó su animación (`BODY_ENDED`). El port: el jugador del mundo del arranque, muerto en el
+/// paso de su `Player_StartDeath` (`muerte` 1, lo que deja `Obj_Hurt`), da sus pasos de muerto con los comandos de la
+/// grabación como en `sim::Mundo::paso` ([`sim::jugador::Jugador::paso`] y, con varios jugadores,
+/// [`sim::jugador::Jugador::reaparece_antes`] y [`sim::jugador::Jugador::reaparecer`]); en cada llamada del nativo se
+/// compara si pide la vida nueva en ese paso (el bit de su jugador en `g_LevelFlags`) con si el port vuelve en él. El
+/// cuerpo de la partida (`PlayerBody_StartDeath` en [`sim::Mundo::empezar_muerte`] y `PlayerBody_UpdateDead` en el paso
+/// del muerto) se compara además paso a paso con la traza (`bodyAnim` y `BODY_ENDED`). Las vueltas distintas cuentan
+/// como del vuelo cuando la primera diferencia del cuerpo es con el lanzado (`BANIM_BLOWN_*`, 0x25-0x2A en uno de los
+/// dos): el cuerpo lanzado no sigue el mismo camino que en el nativo (llega a la pared o al suelo en otro paso, y su
+/// animación acaba en otro); la prueba falla con cualquier otra.
+#[test]
+fn player_update_dead() {
+    let (mut n, mut vueltas) = (0, 0);
+    let (mut distintas, mut vuelo) = (Vec::new(), Vec::new());
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_UpdateDead");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let esc = &p.0;
+        let gr = grabacion(&g);
+        let p0 = primer_jugador(&g);
+        let muertes = llamadas(&g, "Player_StartDeath");
+        for d in muertes
+            .iter()
+            .filter(|d| antes(d, "obj.state") & ST_DIED != 0)
+        {
+            let k = jugador_de(d, "obj", &p0);
+            let mut m = mundo_para_morir(&p, d, "obj", k, &p0);
+            preparar_cuerpo(&mut m, d, k);
+            let h = m.jugadores[k].entidad;
+            m.jugadores[k].muerte = 1;
+            let traza = Traza::de(&g);
+            let mut primera_dif: Option<String> = None;
+            let mut primer_cuerpo: Option<(i64, i64)> = None;
+            // Las llamadas de este muerto hasta su vida nueva (o la muerte siguiente).
+            let siguiente = muertes
+                .iter()
+                .find(|x| x.paso > d.paso && jugador_de(x, "obj", &p0) == k)
+                .map_or(u32::MAX, |x| x.paso);
+            let suyas: Vec<&Llamada> = ls
+                .iter()
+                .filter(|l| l.paso > d.paso && l.paso < siguiente && jugador_de(l, "obj", &p0) == k)
+                .collect();
+            let Some(ultima) = suyas.iter().map(|l| l.paso).max() else {
+                continue;
+            };
+            let comando = |paso: u32| {
+                gr.comandos
+                    .get(paso as usize - 1)
+                    .and_then(|c| c.get(k))
+                    .copied()
+                    .unwrap_or_default()
+            };
+            let mut vuelve_port = None;
+            // Hasta la muerte siguiente o el final de la grabación, para ver cuándo vuelve el port.
+            let hasta = (d.paso + sim::jugador::ESPERA_REAPARECER as u32 + 100)
+                .min(siguiente - 1)
+                .min(gr.comandos.len() as u32)
+                .max(ultima);
+            for paso in d.paso..=hasta {
+                let c = comando(paso);
+                let pulsadas = c.acciones & !comando(paso - 1).acciones;
+                m.paso = paso;
+                {
+                    let j = &mut m.jugadores[k];
+                    let e = m.entidades.get_mut(h).unwrap();
+                    j.previo = c;
+                    j.paso(esc, e, &c, pulsadas, &mut m.rand);
+                    if j.reaparece_antes(&c) {
+                        j.reaparecer(e);
+                    }
+                }
+                // En el paso en que muere, tras los jugadores, la partida (`Player_StartDeath`).
+                if paso == d.paso {
+                    let pos = m.entidades.get(h).unwrap().pos;
+                    m.empezar_muerte(esc, k, pos);
+                }
+                if m.jugadores[k].muerte == 0 {
+                    vuelve_port = Some(paso);
+                    break;
+                }
+                // El cuerpo frente a la traza del nativo al final del paso: su animación y si acabó.
+                if let (Some(t), Some(cu), None) =
+                    (&traza, m.jugadores[k].partida.cuerpo, &primera_dif)
+                {
+                    let anim = t.campo(paso, k, "ctl.bodyAnim");
+                    let acabada = t.campo(paso, k, "ctl.bodyAnimFlags").map(|f| f & 2 != 0);
+                    let port = (
+                        i64::from(cu.anim),
+                        cu.banderas & sim::partida::cuerpo_bit::ACABADA != 0,
+                    );
+                    if anim.zip(acabada).is_some_and(|n| n != port) {
+                        primer_cuerpo = anim.map(|a| (a, port.0));
+                        primera_dif = Some(format!(
+                            "paso {paso}: cuerpo nativo {anim:?} (acabada {acabada:?}), port {port:?}"
+                        ));
+                    }
+                }
+            }
+            let bit = LVL_RESPAWN_P1 << k;
+            let vuelve_nativo = suyas
+                .iter()
+                .find(|l| {
+                    mem(l, "g.g_LevelFlags").is_some_and(|x| {
+                        x.despues.numero().unwrap() & bit != 0
+                            && x.antes.numero().unwrap() & bit == 0
+                    })
+                })
+                .map(|l| l.paso);
+            n += suyas
+                .iter()
+                .filter(|l| vuelve_port.is_none_or(|v| l.paso <= v))
+                .count();
+            if vuelve_nativo.is_some() {
+                vueltas += 1;
+            }
+            let lanzado = |a: i64| (0x25..=0x2A).contains(&a);
+            if vuelve_port != vuelve_nativo
+                && primer_cuerpo.is_some_and(|(nat, port)| lanzado(nat) || lanzado(port))
+            {
+                vuelo.push(format!(
+                    "{g} jugador {k}, muerto en el paso {}: nativo {vuelve_nativo:?}, port {vuelve_port:?} ({})",
+                    d.paso,
+                    primera_dif.as_deref().unwrap_or("")
+                ));
+            } else if vuelve_port != vuelve_nativo {
+                distintas.push(format!(
+                    "{g} jugador {k}, muerto en el paso {}: el nativo pide la vida nueva en el paso {vuelve_nativo:?}, \
+                     el port vuelve en el {vuelve_port:?} ({})",
+                    d.paso,
+                    primera_dif.as_deref().unwrap_or("el cuerpo igual")
+                ));
+            }
+        }
+    }
+    eprintln!(
+        "player_update_dead: {n} llamadas, {vueltas} vueltas, {} distintas por el vuelo del cuerpo lanzado, {} distintas",
+        vuelo.len(),
+        distintas.len()
+    );
+    for x in vuelo.iter().chain(&distintas) {
+        eprintln!("  {x}");
+    }
+    assert!(distintas.is_empty(), "{}", distintas[0]);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// La vida nueva: `Player_PickSpawnPoint`, `Player_Respawn`, `Player_NewLife`, `Player_Reset`.
+
+/// El mundo del arranque con el jugador `k` de la llamada `l` (su objeto en `arg`) en su posición de antes y el otro
+/// donde está al final del paso en la traza del nativo, en el paso de la llamada y con la semilla de antes. None sin
+/// traza.
+fn mundo_para_volver(g: &str, p: &Partida, l: &Llamada, arg: &str, k: usize) -> Option<sim::Mundo> {
+    let t = Traza::de(g)?;
+    let mut m = p.1.clone();
+    m.paso = l.paso;
+    m.rand = sim::rand::Rand::new(semilla(l).map_or(0x1234_5678, |s| s.0));
+    let otro = t.pos(l.paso, 1 - k)?;
+    let h = m.jugadores[1 - k].entidad;
+    m.entidades.get_mut(h)?.pos = otro;
+    let h = m.jugadores[k].entidad;
+    m.entidades.get_mut(h)?.pos = pos_de(l, arg, false);
+    Some(m)
+}
+
+/// La semilla de `rand` con la que empieza el `Player_PickSpawnPoint` del jugador del objeto `arg` de la llamada `l`
+/// (en su paso, desde `Player_NewLife`): `Player_Restart` gasta antes un `rand()` que aquí no se compara (la vida
+/// nueva del port, `Jugador::reaparecer` y `Mundo::reiniciar_potenciadores`, no gasta ninguno).
+fn semilla_de_la_salida(g: &str, l: &Llamada, arg: &str) -> Option<u32> {
+    let obj = &l.arg(arg)?.valor;
+    llamadas(g, "Player_PickSpawnPoint")
+        .iter()
+        .find(|x| x.paso == l.paso && x.arg("obj").map(|a| &a.valor) == Some(obj))
+        .and_then(semilla)
+        .map(|s| s.0)
+}
+
+/// Compara dónde deja el port al jugador `k` con lo que deja el nativo en el objeto `arg`: la posición, la guiñada
+/// (`rot.y`) y el cabeceo de la vista (`ctl.pitch`).
+fn comparar_salida(l: &Llamada, m: &sim::Mundo, arg: &str, k: usize, donde: &str) {
+    let e = m.entidad_jugador(k).unwrap();
+    let port = [e.pos.x.0, e.pos.y.0, e.pos.z.0].map(i64::from);
+    let nativo = ["x", "y", "z"].map(|c| despues(l, &format!("{arg}.pos.{c}")));
+    assert_eq!(port, nativo, "{donde}: pos");
+    assert_eq!(
+        i64::from(e.rot[1].0),
+        despues(l, &format!("{arg}.rot.y")),
+        "{donde}: rot.y"
+    );
+    assert_eq!(
+        i64::from(m.jugadores[k].cabeceo.0),
+        despues(l, &format!("{arg}.ctl.pitch")),
+        "{donde}: ctl.pitch"
+    );
+}
+
+/// `Player_PickSpawnPoint` (spawn.c:433, la de LEVEL2P): de los puntos de salida, uno al azar (`inl_Rand`) de los que
+/// quedan a 2000 o más en planta de los dos jugadores o, si no hay ninguno, el primero; posado en el suelo
+/// (`Coll_WorldFloorAt`) y con la vista en su orientación. El port: [`sim::Mundo::elegir_salida`] con el jugador donde
+/// estaba (su `pos` de antes), el otro donde lo deja la traza al final del paso y la semilla de antes, frente a la
+/// posición, la guiñada, el cabeceo y la semilla de después.
+#[test]
+fn player_pick_spawn_point() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_PickSpawnPoint");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let Some(mut m) = mundo_para_volver(&g, &p, l, "obj", k) else {
+                continue;
+            };
+            m.elegir_salida(&p.0, k, pos_de(l, "obj", false));
+            comparar_salida(l, &m, "obj", k, &donde);
+            comparar_semilla(l, &m, &donde);
+            assert_eq!(vuelta(l), 1, "{donde}");
+            n += 1;
+        }
+    }
+    minimo("player_pick_spawn_point", "Player_PickSpawnPoint", n);
+}
+
+/// `Player_Respawn` (main_loop.c:478): la vida nueva del jugador en un punto de salida (`Player_NewLife` con
+/// `respawn`: `Player_Restart` y `Player_PickSpawnPoint`), su cámara y fuera las banderas de reaparición. El port: lo
+/// que hace `sim::Mundo::paso` con el que vuelve: [`sim::jugador::Jugador::reaparecer`] y, en la partida
+/// (`SucesoJugador::Vuelve`), [`sim::Mundo::reiniciar_potenciadores`] y [`sim::Mundo::elegir_salida`] desde donde
+/// estaba, frente a la posición, la guiñada, el cabeceo, la salud y los potenciadores que deja el nativo.
+#[test]
+fn player_respawn() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_Respawn");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let Some(mut m) = mundo_para_volver(&g, &p, l, "obj", k) else {
+                continue;
+            };
+            if let Some(s) = semilla_de_la_salida(&g, l, "obj") {
+                m.rand = sim::rand::Rand::new(s);
+            }
+            m.jugadores[k].partida.potenciadores = potenciadores(l, "obj", false);
+            m.jugadores[k].muerte = 2;
+            m.jugadores[k].vida = antes(l, "obj.health") as i32;
+            let h = m.jugadores[k].entidad;
+            let mut e = m.entidades.get(h).unwrap().clone();
+            m.jugadores[k].reaparecer(&mut e);
+            *m.entidades.get_mut(h).unwrap() = e;
+            m.reiniciar_potenciadores(k);
+            m.elegir_salida(&p.0, k, pos_de(l, "obj", false));
+            comparar_salida(l, &m, "obj", k, &donde);
+            let j = &m.jugadores[k];
+            assert_eq!(
+                i64::from(j.vida),
+                despues(l, "obj.health"),
+                "{donde}: salud"
+            );
+            assert_eq!(
+                j.partida.potenciadores,
+                potenciadores(l, "obj", true),
+                "{donde}: potenciadores"
+            );
+            n += 1;
+        }
+    }
+    minimo("player_respawn", "Player_Respawn", n);
+}
+
+/// `Player_NewLife` (main_loop.c:349): `Player_Restart` (en `t9_level2p.rs::player_restart`) y, con `respawn`, un
+/// punto de salida (`Player_PickSpawnPoint`); sin él (al empezar), el punto de inicio (`Player_PlaceAtStart`). El port:
+/// sin `respawn`, el jugador del mundo que crea el juego con el arranque ([`sim::Mundo::add_jugador`] en su
+/// [`sim::Inicio`]); con él, [`sim::jugador::Jugador::reaparecer`] y [`sim::Mundo::elegir_salida`] como en
+/// [`player_respawn`]. Se comparan la posición, la guiñada, el cabeceo y la salud llena.
+#[test]
+fn player_new_life() {
+    let (mut n, mut vueltas) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_NewLife");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let m = if num(l, "respawn") != 0 {
+                let Some(mut m) = mundo_para_volver(&g, &p, l, "obj", k) else {
+                    continue;
+                };
+                if let Some(s) = semilla_de_la_salida(&g, l, "obj") {
+                    m.rand = sim::rand::Rand::new(s);
+                }
+                let h = m.jugadores[k].entidad;
+                let mut e = m.entidades.get(h).unwrap().clone();
+                m.jugadores[k].muerte = 2;
+                m.jugadores[k].reaparecer(&mut e);
+                *m.entidades.get_mut(h).unwrap() = e;
+                m.elegir_salida(&p.0, k, pos_de(l, "obj", false));
+                vueltas += 1;
+                m
+            } else {
+                p.1.clone()
+            };
+            comparar_salida(l, &m, "obj", k, &donde);
+            let j = &m.jugadores[k];
+            assert_eq!(
+                (i64::from(j.vida), i64::from(j.vida_max)),
+                (despues(l, "obj.health"), despues(l, "obj.maxHealth")),
+                "{donde}: salud"
+            );
+            n += 1;
+        }
+    }
+    eprintln!("player_new_life: {vueltas} con respawn");
+    minimo("player_new_life", "Player_NewLife", n);
+}
+
+/// `Player_Reset` (player.c:1679): las banderas, la primera ranura, la causa de la muerte a −1 (`lastHitBy`), la esfera
+/// de límites a 200, el cabeceo a 0 (`inl_ResetPlayer`), los potenciadores (los suyos que corren se acaban,
+/// `Powerups_Update(obj, 1)`, y los pausados vuelven a contar, `Powerups_Resume`) y fuera el marcador. El port: el
+/// jugador del mundo del arranque, con lo de la llamada, vuelve ([`sim::jugador::Jugador::reaparecer`]) y la partida
+/// le reinicia los potenciadores ([`sim::Mundo::reiniciar_potenciadores`]).
+#[test]
+fn player_reset() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_Reset");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let mut m = p.1.clone();
+            m.paso = l.paso;
+            let h = m.jugadores[k].entidad;
+            let mut e = m.entidades.get(h).unwrap().clone();
+            let j = &mut m.jugadores[k];
+            j.partida.potenciadores = potenciadores(l, "obj", false);
+            j.partida.marcador = antes(l, "obj.ctl.scoreShown") != 0;
+            j.causa = antes(l, "obj.ctl.lastHitBy") as i32;
+            j.armas.radio_limites = antes(l, "obj.boundRadius") as i32;
+            j.armas.ranura = antes(l, "obj.ctl.slot") as u8;
+            j.cabeceo = Angulo(antes(l, "obj.ctl.pitch") as i32);
+            j.reaparecer(&mut e);
+            m.reiniciar_potenciadores(k);
+            let j = &m.jugadores[k];
+            assert_eq!(
+                i64::from(j.causa),
+                despues(l, "obj.ctl.lastHitBy"),
+                "{donde}: lastHitBy"
+            );
+            assert_eq!(
+                i64::from(j.armas.radio_limites),
+                despues(l, "obj.boundRadius"),
+                "{donde}: boundRadius"
+            );
+            assert_eq!(
+                i64::from(j.armas.ranura),
+                despues(l, "obj.ctl.slot"),
+                "{donde}: slot"
+            );
+            assert_eq!(
+                i64::from(j.cabeceo.0),
+                despues(l, "obj.ctl.pitch"),
+                "{donde}: pitch"
+            );
+            assert_eq!(
+                j.partida.marcador,
+                despues(l, "obj.ctl.scoreShown") != 0,
+                "{donde}: scoreShown"
+            );
+            assert_eq!(
+                j.partida.potenciadores,
+                potenciadores(l, "obj", true),
+                "{donde}: potenciadores"
+            );
+            n += 1;
+        }
+    }
+    minimo("player_reset", "Player_Reset", n);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// El control y el disparo: `Player_AimCamera`, `inl_ResetPlayer`, `Player_Fire`, `Projectile_Create`,
+// `inl_LadderCheck`, `inl_SetupPlayer`.
+
+/// `Player_AimCamera` (player.c:1643): la altura del punto al que mira la cámara (`lookGoal.y`) es `−(d · rsin /
+/// rcos) + lookHeight` del cabeceo de la vista (`ctl->pitch`), con `d` la distancia en planta de `lookGoal`. El port:
+/// [`sim::proyectil::altura_mira_camara`] (la que usa la mira del jugador, `angulos_mira`), que toma `d` 200 y
+/// `lookHeight` 2 por debajo del ojo: se comprueba que la llamada los trae y que la altura, sobre el ojo
+/// (`eyeHeight`), es la del nativo.
+#[test]
+fn player_aim_camera() {
+    let (mut n, mut cabeceos) = (0, std::collections::BTreeSet::new());
+    for g in grabaciones() {
+        for l in llamadas(&g, "Player_AimCamera") {
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let (x, z) = (
+                antes(&l, "cam.lookGoal.x") >> 16,
+                antes(&l, "cam.lookGoal.z") >> 16,
+            );
+            let d = x.abs() + z.abs() - (x.abs().min(z.abs()) >> 1);
+            let ojo = antes(&l, "cam.eyeHeight");
+            assert_eq!(d, 200, "{donde}: la distancia de lookGoal");
+            assert_eq!(antes(&l, "cam.lookHeight") - ojo, 2, "{donde}: lookHeight");
+            let cabeceo = antes(&l, "ctl.pitch") as i32;
+            let port = sim::proyectil::altura_mira_camara(Angulo(cabeceo));
+            assert_eq!(
+                (i64::from(port) + ojo) << 16,
+                despues(&l, "cam.lookGoal.y"),
+                "{donde}: lookGoal.y con el cabeceo {cabeceo:#X}"
+            );
+            cabeceos.insert(cabeceo);
+            n += 1;
+        }
+    }
+    eprintln!("player_aim_camera: {} cabeceos distintos", cabeceos.len());
+    minimo("player_aim_camera", "Player_AimCamera", n);
+}
+
+/// `inl_ResetPlayer` (player.c:1669, desde `Player_Reset`): el cabeceo del cuerpo y de la vista a 0 (`rot.x`,
+/// `pitch`, `aimPitch`, `pitchOff`) y la cámara a esa altura (`Player_AimCamera`). El port: el jugador que vuelve
+/// ([`sim::jugador::Jugador::reaparecer`]) con el cabeceo de la llamada, y la altura de la mira de su cabeceo
+/// ([`sim::proyectil::altura_mira_camara`]) con la `lookHeight` de la cámara.
+#[test]
+fn inl_reset_player() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "inl_ResetPlayer");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let mut j = p.1.jugadores[k].clone();
+            let mut e = p.1.entidad_jugador(k).unwrap().clone();
+            j.cabeceo = Angulo(antes(l, "ctl.pitch") as i32);
+            j.reaparecer(&mut e);
+            assert_eq!(
+                i64::from(j.cabeceo.0),
+                despues(l, "ctl.pitch"),
+                "{donde}: pitch"
+            );
+            assert_eq!(despues(l, "obj.rot.x"), 0, "{donde}: rot.x");
+            // Con el cabeceo a 0 la altura no depende de la distancia: `lookHeight` (la del port, 2 sobre el ojo;
+            // con la cámara de la muerte del nativo, la suya).
+            let port = sim::proyectil::altura_mira_camara(j.cabeceo) - 2;
+            assert_eq!(
+                (i64::from(port) + antes(l, "cam.lookHeight")) << 16,
+                despues(l, "cam.lookGoal.y"),
+                "{donde}: lookGoal.y"
+            );
+            n += 1;
+        }
+    }
+    minimo("inl_reset_player", "inl_ResetPlayer", n);
+}
+
+/// `Player_Fire` (player.c:2402): con `fire` y balas en el cargador, una menos (con 0, `PVAR_EMPTY`), el retroceso de
+/// los subfusiles (`recoilAdd`, hasta 0x10000) y la espera al siguiente (`autoFire`, `fireWait`: `fireDelay`, acortada
+/// `>> fireShift` con el potenciador de cadencia). El port: [`sim::armas::Armas::disparar`] con el arma de la ranura de
+/// la llamada (`esc.armas[slot]`, cuya espera tiene que ser el `fireDelay` del nativo), su cargador, el retroceso, la
+/// mira (`PL_SCOPE`, `PL_SMOOTH_ZOOM`) y la cadencia (`POWER_FIRE_RATE`, `fireShift`).
+#[test]
+fn player_fire() {
+    let (mut n, mut disparos) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_Fire");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let esc = &p.0;
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let ranura = antes(l, "obj.ctl.slot") as usize;
+            let d = &esc.armas[ranura];
+            assert_eq!(
+                i64::from(d.espera),
+                antes(l, "obj.ctl.fireDelay"),
+                "{donde}: fireDelay"
+            );
+            let mut a = p.1.jugadores[k].armas.clone();
+            a.ranura = ranura as u8;
+            a.cargador = (0..esc.armas.len())
+                .map(|i| antes(l, &format!("obj.ctl.clip[{i}]")) as i16)
+                .collect();
+            a.retroceso_add = antes(l, "obj.ctl.recoilAdd") as i32;
+            a.auto = antes(l, "obj.ctl.autoFire") as i16;
+            a.espera = antes(l, "obj.ctl.fireWait") as i16;
+            let flags = antes(l, "obj.ctl.flags");
+            a.mira = flags & PL_SCOPE != 0;
+            a.zoom_suave = flags & PL_SMOOTH_ZOOM != 0;
+            a.cadencia = (antes(l, "obj.ctl.powerFlags") & (1 << POWER_FIRE_RATE) != 0)
+                .then(|| antes(l, "obj.ctl.fireShift") as u8);
+            let fuego = (num(l, "fire") & 0xFF) as u8;
+            let r = a.disparar(d, fuego);
+            let nativo = despues(l, &format!("obj.ctl.clip[{ranura}]"));
+            assert_eq!(i64::from(a.cargador[ranura]), nativo, "{donde}: clip");
+            assert_eq!(
+                r.is_some(),
+                nativo != antes(l, &format!("obj.ctl.clip[{ranura}]")),
+                "{donde}"
+            );
+            assert_eq!(
+                i64::from(a.auto),
+                despues(l, "obj.ctl.autoFire"),
+                "{donde}: autoFire"
+            );
+            assert_eq!(
+                i64::from(a.espera),
+                despues(l, "obj.ctl.fireWait"),
+                "{donde}: fireWait"
+            );
+            assert_eq!(
+                i64::from(a.retroceso_add),
+                despues(l, "obj.ctl.recoilAdd"),
+                "{donde}: recoilAdd"
+            );
+            if r.is_some() {
+                disparos += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("player_fire: {disparos} disparos");
+    minimo("player_fire", "Player_Fire", n);
+}
+
+/// `Projectile_Create` (projectile.c:1038) de lo que dispara un jugador (`Bullet_Create`, `Pellet_Create`,
+/// `Rocket_Create`, `Grenade_Create`): el daño, la vida y la rapidez que le pasa quien lo crea según el arma. El port:
+/// los proyectiles de `Mundo::crear_proyectiles` (sim::proyectil) con el arma de la ranura del que dispara
+/// (`esc.armas[slot]`): la bala y los perdigones de los subfusiles con el daño del arma y la vida
+/// [`sim::proyectil::VIDA_BALA`] a 0x258 más `rand() % 70`; los de la escopeta con
+/// [`sim::proyectil::DANO_PERDIGON`] a 350 más `inl_Rand(400)`; en la partida, el cohete con
+/// [`sim::proyectil::DANO_COHETE_2P`] (projectile.c:1259), [`sim::proyectil::VIDA_COHETE`] y 200, y la granada con
+/// [`sim::proyectil::DANO_GRANADA_2P`] (projectile.c:1167) y [`sim::proyectil::VIDA_GRANADA`]; el Garand, 0x28000
+/// (player.c:2457; no sale en las grabaciones). Los de los soldados son de otra tanda. Los daños distintos se cuentan
+/// por arma y la prueba falla al final con ellos.
+#[test]
+fn projectile_create() {
+    use sim::armas::tipo;
+    use sim::proyectil as pr;
+    let (mut n, mut tipos) = (0, std::collections::BTreeSet::new());
+    let mut distintos = std::collections::BTreeMap::new();
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Projectile_Create");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let esc = &p.0;
+        for l in &ls {
+            if antes_si(l, "shooter.flags").is_none_or(|f| f & OBJ_PLAYER == 0) {
+                continue;
+            }
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let d = &esc.armas[antes(l, "shooter.ctl.slot") as usize];
+            let (dano, vida, rapidez) = (num(l, "damage"), num(l, "life"), num(l, "speed") >> 16);
+            // El daño, la vida y las rapideces que da el port a lo que dispara con esa arma.
+            let (port, vida_port, rapideces) = match d.tipo {
+                tipo::ESCOPETA => (pr::DANO_PERDIGON, pr::VIDA_BALA, 350..750),
+                tipo::BAZOOKA => (pr::DANO_COHETE_2P, pr::VIDA_COHETE, 200..201),
+                tipo::GRANADA | tipo::GRANADA_ALEMANA => {
+                    (pr::DANO_GRANADA_2P, pr::VIDA_GRANADA, 0x37..0x37 + 0x200)
+                }
+                tipo::GARAND => (pr::DANO_GARAND, pr::VIDA_BALA, 0x258..0x258 + 70),
+                _ => (d.dano, pr::VIDA_BALA, 0x258..0x258 + 70),
+            };
+            assert_eq!(
+                vida,
+                i64::from(vida_port),
+                "{donde}: vida del arma {}",
+                d.tipo
+            );
+            assert!(
+                rapideces.contains(&(rapidez as i32)),
+                "{donde}: rapidez {rapidez} del arma {}",
+                d.tipo
+            );
+            if dano != i64::from(port) {
+                *distintos.entry((d.tipo, dano, port)).or_insert(0) += 1;
+            }
+            tipos.insert(d.tipo);
+            n += 1;
+        }
+    }
+    eprintln!("projectile_create: armas {tipos:?}");
+    // En LEVEL2P todo lo que se crea es de los jugadores.
+    minimo("projectile_create", "Projectile_Create", n);
+    for ((t, nativo, port), c) in &distintos {
+        eprintln!(
+            "projectile_create: arma {t}: daño {nativo:#X} en el nativo, {port:#X} en el port ({c} llamadas)"
+        );
+    }
+    assert!(distintos.is_empty(), "daños distintos: {distintos:?}");
+}
+
+/// `inl_LadderCheck` (builtin.c:48, desde `Ladder_Update` con cada jugador): si el jugador está a menos del radio de la
+/// escalera en planta (`Obj_DistXZ`) y a la altura de su tope o por debajo, le deja el tope en `ladderTop`. El port:
+/// [`sim::jugador::alcanza`] con la escalera del escenario que está donde el objeto de la llamada (`esc.escaleras`,
+/// con su radio y su tope, que tienen que ser los del `LadderCtl`) y la posición del jugador.
+#[test]
+fn inl_ladder_check() {
+    let (mut n, mut dentro) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "inl_LadderCheck");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let esc = &p.0;
+        for l in &ls {
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let pos = pos_de(l, "obj", false);
+            let Some(e) = esc
+                .escaleras
+                .iter()
+                .find(|e| Vec3Fx::de_unidades(e.pos) == pos)
+            else {
+                panic!("{donde}: sin escalera en {pos:?}");
+            };
+            assert_eq!(
+                i64::from(e.radio),
+                antes(l, "obj.ctl.radius"),
+                "{donde}: radio"
+            );
+            assert_eq!(
+                i64::from(pos.y.0) - (i64::from(e.alto) << 16),
+                antes(l, "obj.ctl.top"),
+                "{donde}: tope"
+            );
+            let alcanza = sim::jugador::alcanza(e, pos_de(l, "pl", false));
+            let tope = antes(l, "obj.ctl.top");
+            let antes_tope = antes(l, "pl.ctl.ladderTop");
+            assert_eq!(
+                despues(l, "pl.ctl.ladderTop"),
+                if alcanza { tope } else { antes_tope },
+                "{donde}: ladderTop"
+            );
+            if alcanza {
+                dentro += 1;
+            }
+            n += 1;
+        }
+    }
+    eprintln!("inl_ladder_check: {dentro} al alcance");
+    minimo("inl_ladder_check", "inl_LadderCheck", n);
+}
+
+/// `inl_SetupPlayer` (player.c:1861, desde `Player_Init`): el modo de control y los ejes del mando, la altura de los
+/// ojos (`eyeHeightGoal`, −240 de pie) y el recorrido de la mira en la pantalla partida (`crossRangeX`,
+/// `crossRangeY`). El port: el jugador nuevo del mundo del arranque (`ojo_meta`) y
+/// [`sim::jugador::RANGO_MIRA_2P`].
+#[test]
+fn inl_setup_player() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "inl_SetupPlayer");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let j = &p.1.jugadores[k];
+            assert_eq!(
+                i64::from(j.ojo_meta),
+                despues(l, "ctl.eyeHeightGoal"),
+                "{donde}: eyeHeightGoal"
+            );
+            assert_eq!(
+                sim::jugador::RANGO_MIRA_2P.map(i64::from),
+                [despues(l, "ctl.crossRangeX"), despues(l, "ctl.crossRangeY")],
+                "{donde}: crossRange"
+            );
+            n += 1;
+        }
+    }
+    minimo("inl_setup_player", "inl_SetupPlayer", n);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// La carga y el arranque: `LoadExtraObjDefs`, `ObjDef_InitFromTSP`, `Compartment_LoadNow`, `ResetLevelStats`,
+// `Decals_Reset`, `SoundQueue_Update`.
+
+/// `LoadExtraObjDefs` (load_scene.c:465, desde `LoadScene` de LEVEL2P): lee los `.BSD` de los dos personajes y del
+/// juego de armas, por ese orden, y añade sus `ObjDef` a los del nivel. El port: los archivos de
+/// [`game::nivel::extras_partida`] (los que `game::nivel::cargar_con` añade con `Bsd::anadir_extra`) con los
+/// personajes y el juego de armas del arranque, frente a la ruta de cada llamada (sus primeros 32 bytes).
+#[test]
+fn load_extra_obj_defs() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "LoadExtraObjDefs");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(nv) = nivel(&g) else { sin_disco!() };
+        let gr = grabacion(&g);
+        let o = &gr.arranque.partida;
+        let extras = game::nivel::extras_partida(&nv.tablas2p, o.armas, o.personajes);
+        assert_eq!(ls.len(), extras.len(), "{g}");
+        for (l, (base, _)) in ls.iter().zip(&extras) {
+            let ruta = texto(l, "path");
+            let port = format!("{base}.BSD");
+            assert!(
+                port.to_ascii_uppercase()
+                    .starts_with(&ruta.to_ascii_uppercase()),
+                "{g} llamada {}: {ruta} frente a {port}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    minimo("load_extra_obj_defs", "LoadExtraObjDefs", n);
+}
+
+/// `ObjDef_InitFromTSP` (tsp.c:327 de LEVEL2P, desde `Compartment_LoadNow`): vuelve 1 con el TSP del compartimento
+/// `slot` cargado y deja sus vértices y normales (`numVerts`, `numNormals`). El port: el TSP de ese compartimento que
+/// lee `game::nivel::cargar_con` ([`assets::tsp::Tsp`] en `Nivel::tsps`).
+#[test]
+fn obj_def_init_from_tsp() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "ObjDef_InitFromTSP");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(nv) = nivel(&g) else { sin_disco!() };
+        for l in &ls {
+            let slot = num(l, "slot") as usize;
+            let donde = format!("{g} llamada {} (compartimento {slot})", l.n);
+            assert_eq!(vuelta(l), 1, "{donde}");
+            let t = &nv.tsps[slot];
+            assert_eq!(
+                despues(l, "def.numVerts"),
+                t.vertices.len() as i64,
+                "{donde}: numVerts"
+            );
+            assert_eq!(
+                despues(l, "def.numNormals"),
+                t.normals.len() as i64,
+                "{donde}: numNormals"
+            );
+            n += 1;
+        }
+    }
+    minimo("obj_def_init_from_tsp", "ObjDef_InitFromTSP", n);
+}
+
+/// `Compartment_LoadNow` (tsp.c:455, desde `Compartments_LoadInitial`): lee el TSP del compartimento `i` (el archivo
+/// `name`). El port: [`game::nivel::ruta_compartimento`] con la escena del nivel (`SceneDef.name`) y `i + 1`, la ruta
+/// de la que `game::nivel::cargar_con` lee cada compartimento.
+#[test]
+fn compartment_load_now() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Compartment_LoadNow");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(nv) = nivel(&g) else { sin_disco!() };
+        for l in &ls {
+            let i = num(l, "i") as i32;
+            let ruta = texto(l, "name");
+            let port = game::nivel::ruta_compartimento(&nv.bsd.scene.name, i + 1);
+            assert!(
+                port.to_ascii_uppercase()
+                    .starts_with(&ruta.to_ascii_uppercase()),
+                "{g} llamada {}: {ruta} frente a {port}",
+                l.n
+            );
+            n += 1;
+        }
+    }
+    minimo("compartment_load_now", "Compartment_LoadNow", n);
+}
+
+/// `ResetLevelStats` (main_loop.c:243, desde `Player_Restart`): todas las estadísticas del nivel (`g_Level*`) y las
+/// bajas de cada arma a 0. El port: con varios jugadores, `sim::Mundo::paso` las deja en
+/// `sim::estadisticas::Estadisticas::default()` al final de cada paso (en LEVEL2P nada las suma: mundo.rs). Se
+/// comprueba que cada palabra que cambia la llamada queda en 0 y que el mundo del arranque, tras un paso, las tiene a
+/// cero.
+#[test]
+fn reset_level_stats() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "ResetLevelStats");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let mut m = p.1.clone();
+        m.paso(&p.0, &[sim::Comando::default(); 2]);
+        assert_eq!(
+            m.estadisticas,
+            sim::estadisticas::Estadisticas::default(),
+            "{g}"
+        );
+        for l in &ls {
+            for x in &l.mem {
+                assert_eq!(
+                    x.despues.numero(),
+                    Some(0),
+                    "{g} llamada {}: {}",
+                    l.n,
+                    x.nombre
+                );
+            }
+            n += 1;
+        }
+    }
+    minimo("reset_level_stats", "ResetLevelStats", n);
+}
+
+/// `Decals_Reset` (main_loop.c:368, desde `InitNewLife`): las 100 marcas de impacto vacías (`flags` 0) y la siguiente,
+/// la primera (`g_DecalIdx` −1). El port: las marcas del mundo del arranque (`sim::proyectil::Marcas`), vacías y con la
+/// siguiente en la 0.
+#[test]
+fn decals_reset() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Decals_Reset");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        for l in &ls {
+            assert!(p.1.marcas.lista.is_empty(), "{g}");
+            assert_eq!(p.1.marcas.siguiente, 0, "{g}");
+            for x in &l.mem {
+                let v = x.despues.numero();
+                if x.nombre.starts_with("g.g_DecalIdx") {
+                    assert_eq!(v, Some(-1), "{g}: g_DecalIdx");
+                } else if x.nombre.contains(".flags") {
+                    assert_eq!(v, Some(0), "{g}: {}", x.nombre);
+                }
+            }
+            n += 1;
+        }
+    }
+    minimo("decals_reset", "Decals_Reset", n);
+}
+
+/// `SoundQueue_Update` (sound.c:533, desde `MainLoop` antes de contar el paso): la cola del locutor; en el paso 0 (la
+/// única llamada que se guarda: no tiene argumentos y las demás se repiten) empieza a contar el retardo de la primera
+/// voz del anuncio del comienzo (`AnnounceMatchStart`, 0x19 pasos: `g_SoundQueueWaiting` 1 y `g_SoundQueueTime` 25).
+/// El port: `Mundo::partida_antes` en el primer paso del mundo del arranque (el locutor, `sim::partida::Locutor`).
+#[test]
+fn sound_queue_update() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "SoundQueue_Update");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let mut m = p.1.clone();
+        m.paso(&p.0, &[sim::Comando::default(); 2]);
+        let loc = &m.partida.locutor;
+        for l in ls.iter().filter(|l| l.paso == 0) {
+            let v = |nombre: &str| mem(l, nombre).and_then(|x| x.despues.numero());
+            assert_eq!(
+                v("g_SoundQueueWaiting"),
+                Some(i64::from(loc.esperando)),
+                "{g}"
+            );
+            assert_eq!(v("g_SoundQueueTime"), Some(i64::from(loc.cuando)), "{g}");
+            n += 1;
+        }
+    }
+    minimo("sound_queue_update", "SoundQueue_Update", n);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// SIN_PRUEBA: las funciones de la lista de T9 que no se comparan llamada a llamada, y por qué.
+//
+// - `Player_CountHit` (player.c:3441) y `Player_CountMelee` (player.c:3450; la llama la orden 12 de la animación,
+//   anim_cmd.c:377): solo suman `PlayerCtl.hits` y `meleeCount` (`Player_CountMelee` pone además `OBJ_HIT_COUNTED`, con
+//   el que `Obj_Hurt`, obj_collide.c:207, llama a `Player_CountHit`); en LEVEL2P nadie lee esos contadores
+//   (level.h:2726-2727). El port no los
+//   guarda por jugador: los golpes que cuenta `sim::armas` (`EntornoArma::golpes`, armas.rs) van a las estadísticas,
+//   que `Mundo::paso` pone a cero con varios jugadores (mundo.rs, `estadisticas = Default`; [`reset_level_stats`]).
+// - `Level_Respawn` (main_loop.c:577): solo llama a `Player_Respawn` con el jugador cuyo bit está en `g_LevelFlags`
+//   (`LVL_RESPAWN_P1`/`P2`); no tiene estado propio. El port lo hace en `Mundo::paso` (mundo.rs: `reaparece_antes` y
+//   `reaparecer` de cada jugador). El bit lo compara [`player_update_dead`] y la vida nueva [`player_respawn`].
+// - `InitNewLife` (main_loop.c:396): para los sonidos, borra todos los objetos menos el jugador, la cámara y la escena,
+//   reinicia los sistemas (`Decals_Reset`, …) y crea la vida (`Player_NewLife`); la llamada no trae nada que el port
+//   tenga como estado (sus efectos son la RAM del nativo entero). El port: `game::partida::crear` (el mundo nuevo) y
+//   en la aplicación el fundido (`app::fundido`). Lo que deja se compara en [`decals_reset`], [`reset_level_stats`],
+//   [`player_new_life`] y en `t9_level2p.rs` (el mundo del arranque frente a la traza desde el paso 1).
+// - `inl_PadPressed` (player.c:1021): su única llamada (player.c:1077) mira SELECT (0x100) para enseñar y quitar el
+//   marcador con un flanco de `g_PadButtons` frente a `g_PadPrevButtons`, globales que la llamada no trae (las dos
+//   llamadas guardadas solo tienen el mando y la máscara). En el port SELECT es de la aplicación (`app::lib`, el
+//   marcador del propio jugador), fuera de la simulación.
+// - `Player_OnCollide` (player.c:1372): el `onCollide` del jugador al chocar con el suelo o una pared en `Obj_Move`;
+//   para la caída (`vel.y`, `ST_BUMPED`) con el `hit` del choque. El port no tiene el choque como llamada: lo hace
+//   dentro del movimiento del jugador (`Jugador::mover`, jugador.rs, «Aterriza (y Player_OnCollide lo para…»). Lo que
+//   deja (posición, velocidad, en el suelo) se compara paso a paso en `t9_level2p.rs` (`partida_dos_jugadores`) y en
+//   `t9_jugador.rs`.
+// - `Obj_CollideAll` (obj_collide.c): la pasada de choques de todos los objetos; cada pareja va por su `onTouch` y
+//   `onDamage`. El port: `Mundo::choques` (mundo.rs) y los golpes de `sim::proyectil`. Lo que deja se compara en
+//   [`player_on_damage`], [`obj_hurt`] y en `t9_jugador.rs` (`player_on_touch`).
+// - `Ladder_Update` (builtin.c:71): el `onUpdate` de la escalera; llama a `inl_LadderCheck` con cada jugador, que se
+//   compara en [`inl_ladder_check`]; no tiene más.
+// - `Player_ClimbLadder` (player.c:2961): su única entrada es el eje de andar del mando (`CtlDigitalUpdate(pad,
+//   AXIS_WALK)` o `CtlAxisValue`, con el estado de su aceleración), que la llamada no trae; lo demás es copiarlo a
+//   `vel.y` (hasta el suelo al bajar). El port: `Jugador::trepar` (jugador.rs) con `Eje::leer`; los ejes se comparan
+//   en `t9_jugador.rs` (`CtlDigitalUpdate`) y la subida paso a paso en `t9_level2p.rs`.
+// - `CreateCamerasAndPlayers` (load_scene.c:449) y `Player_Create` (player.c:1836): crean los objetos de las dos
+//   cámaras y de los jugadores (sus handles, su `ctl` en el montón). El port crea los jugadores en
+//   `game::partida::crear` (`Mundo::add_jugador`); lo que les pone `Player_Init` se compara en `t9_level2p.rs`
+//   (`player_init`) y lo de `inl_SetupPlayer` en [`inl_setup_player`].
+// - `Level_InitSystems` (main_loop.c:93), `InitLevel` (main_loop.c:553), `MainLoop` (main_loop.c:139), `Level_Run`
+//   (main_loop.c:881) y `level2p_entry` (main_loop.c:943): el arranque y el bucle del nivel (cargar, iniciar los
+//   sistemas, un paso por vuelta); no devuelven nada que comparar y una llamada es toda la partida. El port:
+//   `game::nivel::cargar_con`, `game::partida::crear` y `Mundo::paso`; lo que dejan se compara en `t9_level2p.rs` (la
+//   traza paso a paso) y aquí la carga ([`load_extra_obj_defs`], [`obj_def_init_from_tsp`],
+//   [`compartment_load_now`]).
+// - `Pause_Update` (main_loop.c:703): el menú de pausa; su única llamada guardada es la que lo abre y solo cambia
+//   globales del menú. En el port es de la aplicación (`app::pausa`), fuera de la simulación.

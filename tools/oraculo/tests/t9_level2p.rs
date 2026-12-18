@@ -469,10 +469,11 @@ fn player_select_weapon() {
 /// la partida en la pieza 0 (0x80000) y la altura del modelo del arma. El port: el jugador del mundo que crea el juego,
 /// muerto, vuelve a la vida ([`sim::jugador::Jugador::reaparecer`]) y se rearma en su primer paso
 /// ([`sim::jugador::Jugador::rearmar`]). En las del paso 0 (al empezar) solo el culatazo: el port deja la altura de
-/// pie de `Player_Init`, que en el original llega después.
+/// pie de `Player_Init`, que en el original llega después. También la semilla, con el `rand()` del tono del sonido de
+/// sacar el arma contado aparte.
 #[test]
 fn player_restart() {
-    let (mut n, mut vueltas) = (0, 0);
+    let (mut n, mut vueltas, mut tonos) = (0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_Restart");
         if ls.is_empty() {
@@ -492,9 +493,27 @@ fn player_restart() {
                 j.muerte = 1;
                 j.reaparecer(&mut e);
             }
-            j.rearmar(&esc, &mut sim::rand::Rand::new(0));
+            // La semilla (`ram:800CA2A4`): el port no gasta nada al rearmar; el nativo gasta un `rand()` en el tono
+            // del sonido de sacar el arma (`Player_SelectWeapon`, `Sound_Play(…, 0x8000, 0x3334, …)` y
+            // `Sound_StartVoice`, sound.c:269), que el port pone en la aplicación (divergencia declarada «Dos
+            // generadores aleatorios»): se cuenta.
+            let semilla = l
+                .mem
+                .iter()
+                .find(|x| x.nombre.contains("800CA2A4"))
+                .and_then(|x| Some((x.antes.numero()? as u32, x.despues.numero()? as u32)));
+            let mut rand = sim::rand::Rand::new(semilla.map_or(0, |s| s.0));
+            j.rearmar(&esc, &mut rand);
             let p = j.armas.piezas.first().expect("pieza del culatazo");
             let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            if let Some((_, despues)) = semilla {
+                let mut con_tono = rand.clone();
+                con_tono.rand();
+                if rand.estado() != despues {
+                    assert_eq!(con_tono.estado(), despues, "{donde}: la semilla");
+                    tonos += 1;
+                }
+            }
             assert_eq!(
                 (p.dano, p.dano_base),
                 (
@@ -514,7 +533,9 @@ fn player_restart() {
             n += 1;
         }
     }
-    eprintln!("player_restart: {n} llamadas ({vueltas} al volver a la vida)");
+    eprintln!(
+        "player_restart: {n} llamadas ({vueltas} al volver a la vida, {tonos} con el rand() del tono del arma)"
+    );
     if con_datos() {
         assert!(vueltas >= 5, "{n} {vueltas}");
     }

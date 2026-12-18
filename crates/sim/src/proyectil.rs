@@ -32,11 +32,12 @@ pub mod parte {
     pub const FATAL: i32 = 12;
 }
 
-/// Vida de las balas y los perdigones, en pasos (`Bullet_Create`, `Pellet_Create`).
-pub(crate) const VIDA_BALA: u16 = 15;
-/// Vida del cohete y de la granada.
-const VIDA_COHETE: u16 = 30;
-const VIDA_GRANADA: u16 = 150;
+/// Vida de las balas y los perdigones, en pasos (`Bullet_Create`, `Pellet_Create`). Pública para las pruebas
+/// del oráculo.
+pub const VIDA_BALA: u16 = 15;
+/// Vida del cohete y de la granada. Públicas para las pruebas del oráculo.
+pub const VIDA_COHETE: u16 = 30;
+pub const VIDA_GRANADA: u16 = 150;
 /// Espoleta de la granada del jugador (`Player_ThrowGrenade`: 0x5A).
 const ESPOLETA: u16 = 0x5A;
 /// Gravedad propia de la granada por paso (`Grenade_Create`) y la que le queda tras rebotar
@@ -48,13 +49,33 @@ const GRAVEDAD_OBJETO: i32 = 0x2_0000;
 const CAIDA_MAX: i32 = 0x4B_0000;
 /// Lo menos que rueda la granada al empezar a rodar (`Projectile_OnCollide`).
 const RODAR_MIN: i32 = 0x1E_0000;
-/// Daño del perdigón, del cohete y de la granada que da de lleno.
-const DANO_PERDIGON: i32 = 0x2_0000;
-const DANO_COHETE: i32 = 0x1E_0000;
-const DANO_GRANADA: i32 = 0xA_0000;
+/// Daño del perdigón, del cohete y de la granada que da de lleno. Públicas para las pruebas del oráculo.
+pub const DANO_PERDIGON: i32 = 0x2_0000;
+pub const DANO_COHETE: i32 = 0x1E_0000;
+pub const DANO_GRANADA: i32 = 0xA_0000;
+/// En la partida a dos (LEVEL2P) la granada que da de lleno quita 0x4000 (`Grenade_Create`,
+/// projectile.c:1167) y el cohete 0x40000 (`Rocket_Create`, projectile.c:1259). Públicas para las
+/// pruebas del oráculo.
+pub const DANO_GRANADA_2P: i32 = 0x4000;
+pub const DANO_COHETE_2P: i32 = 0x4_0000;
+/// El Garand de la partida quita 0x28000 (`Player_Fire` de LEVEL2P, player.c:2457), no el daño de su
+/// arma (en LEVEL es el mismo, player.c:1713, y el del disco). Pública para las pruebas del oráculo.
+pub const DANO_GARAND: i32 = 0x2_8000;
 /// La explosión: daño por paso de su pieza (`Explosion_Create(…, 0x40000, 5)`), multiplicador del radio y
 /// dispersión de cada caso (espoleta, choque con el escenario, choque con un objeto).
 const DANO_EXPLOSION: i32 = 0x4_0000;
+/// En la partida a dos la pieza de la explosión quita 100 al nacer (`Explosion_Create`,
+/// explosion.c:491), baja 0x109555 en cada actualización hasta 0x8000 (`Explosion_Update`,
+/// explosion.c:256) y dura hasta que se apaga el fuego (explosion.c:269): crecen 3
+/// actualizaciones, se mantienen 5 y se apagan en 22 (con el brillo bajando 3 por actualización; 16
+/// si todas bajan 4, que se sortea con el azar de las imágenes, aquí aparte), y en la siguiente se le
+/// quita la pieza: daña en el paso en que nace y en sus 30 primeras actualizaciones.
+const DANO_EXPLOSION_2P: i32 = 0x64_0000;
+const BAJA_EXPLOSION_2P: i32 = 0x10_9555;
+const DANO_MIN_EXPLOSION_2P: i32 = 0x8000;
+/// Lo acumulado (`hurtAccum`) por encima de lo cual el golpe es fuerte (`PL_HURT_HARD`).
+const HERIDA_FUERTE: i32 = 0x5_FFFF;
+const FUEGO_2P: u8 = 3 + 5 + 22 + 1;
 const RADIO_EXPLOSION: i32 = 5;
 const DISPERSION_ESPOLETA: i32 = 0x55;
 const DISPERSION_ESCENARIO: i32 = 0x82;
@@ -587,6 +608,59 @@ impl Marcas {
     }
 }
 
+/// El daño que `Player_OnDamage` hace al jugador en `pos` (antes de los potenciadores del que lo causa,
+/// [`dano_con_potenciadores`]) con el daño `dano` del golpe, la clase `clase` de la pieza golpeada, el tipo
+/// `tipo` del causante y, si es una explosión, su centro y si tiene fuego: a menos de 300 de una explosión
+/// con fuego, 1000; en la partida a dos (`partida`, player.c:2073-2083), el daño de la explosión se
+/// divide por 2 cada 128 de distancia en planta (`damage >> (Obj_DistXZ >> 7)`, con el desplazamiento
+/// del R3000, que solo mira los 5 bits bajos). Con el potenciador de Aquiles (LEVEL2P; `aquiles`, las
+/// zonas de la pieza golpeada), 1, salvo en las piezas del talón (zona 0x200) con lo que no es una
+/// explosión: el doble, sin la escala de la pieza. Pública para las pruebas del oráculo.
+pub fn dano_a_jugador(
+    dano: i32,
+    clase: i32,
+    tipo: i32,
+    explosion: Option<(Vec3Fx, bool)>,
+    pos: Vec3Fx,
+    aquiles: Option<i32>,
+    partida: bool,
+) -> i32 {
+    let mut dano = dano;
+    if let Some((centro, vivo)) = explosion {
+        if partida {
+            let d = crate::jugador::distancia_xz(pos, centro) >> 7;
+            dano >>= (d & 31) as u32;
+        } else if vivo && distancia_a_explosion(pos, centro) < CERCA_EXPLOSION {
+            dano = DANO_CERCA;
+        }
+    }
+    match aquiles {
+        Some(zonas) if dano != 0 => {
+            if zonas & 0x200 != 0 && tipo != crate::enemigo::tipo::EXPLOSION {
+                dano.wrapping_mul(2)
+            } else {
+                1
+            }
+        }
+        _ => escalar(dano, clase),
+    }
+}
+
+/// `Obj_Hurt` de LEVEL2P: el daño `dano` con los potenciadores de daño (`POWER_DAMAGE_UP`,
+/// `POWER_DAMAGE_DOWN`) de lo de la partida `p` del jugador que lo causa. Pública para las pruebas del
+/// oráculo.
+pub fn dano_con_potenciadores(p: &crate::partida::DelJugador, dano: i32) -> i32 {
+    use crate::partida::Poder;
+    let mut d = dano;
+    if p.tiene(Poder::MasDano) {
+        d = d.wrapping_shl(u32::from(p.mas_dano));
+    }
+    if p.tiene(Poder::MenosDano) {
+        d >>= u32::from(p.menos_dano).min(31);
+    }
+    d
+}
+
 /// El daño según la clase de la pieza golpeada (`inl_ScaleDamage`).
 pub fn escalar(dano: i32, clase: i32) -> i32 {
     match clase {
@@ -692,9 +766,15 @@ fn angulos_mira_con(j: &Jugador, guinada: Angulo, cabeceo: Angulo) -> (i32, i32)
 /// debajo del ojo (−238 y −240: `Camera_Init`, y `Player_Update` los mueve juntos). Sin el suavizado con que
 /// `lookOff` va a `lookGoal` (`Camera_Update`).
 fn cabeceo_camara(cabeceo: Angulo) -> i32 {
+    ratan2(-altura_mira_camara(cabeceo), 200)
+}
+
+/// La altura del punto al que mira la cámara sobre el ojo con el cabeceo `cabeceo` (`Player_AimCamera`:
+/// `−(d · rsin / rcos) + lookHeight` con `d` 200 y `lookHeight` 2 por debajo del ojo), en unidades. Pública
+/// para las pruebas del oráculo.
+pub fn altura_mira_camara(cabeceo: Angulo) -> i32 {
     let a = cabeceo.unidades();
-    let abajo = -(200 * rsin(a)) / rcos(a) + 2;
-    ratan2(-abajo, 200)
+    -(200 * rsin(a)) / rcos(a) + 2
 }
 
 /// La vista de un jugador al empezar el paso: lo que ve la cámara ([`Mundo::mirar_enemigos`]).
@@ -819,8 +899,8 @@ fn largo(v: [i32; 3]) -> i32 {
     ) as i32
 }
 
-/// Un vector en unidades hecho unitario en 4.12 (0 si es nulo).
-pub(crate) fn unitario(v: [i32; 3]) -> [i16; 3] {
+/// Un vector en unidades hecho unitario en 4.12 (0 si es nulo). Pública para las pruebas del oráculo.
+pub fn unitario(v: [i32; 3]) -> [i16; 3] {
     let l = largo(v);
     if l == 0 {
         return [0; 3];
@@ -1357,14 +1437,12 @@ impl Mundo {
         match d.tipo {
             tipo::GRANADA | tipo::GRANADA_ALEMANA => {
                 let rapidez = i32::from(d.carga) * 2 + 0x37;
-                let mut p = bala(
-                    Clase::Granada,
-                    rapidez,
-                    DANO_GRANADA,
-                    lanzado,
-                    guinada,
-                    cabeceo,
-                );
+                let dano = if esc.partida.activa {
+                    DANO_GRANADA_2P
+                } else {
+                    DANO_GRANADA
+                };
+                let mut p = bala(Clase::Granada, rapidez, dano, lanzado, guinada, cabeceo);
                 p.vida = VIDA_GRANADA;
                 p.espoleta = ESPOLETA;
                 p.gravedad = GRAVEDAD_GRANADA;
@@ -1396,7 +1474,12 @@ impl Mundo {
                 } else {
                     (guinada, cabeceo)
                 };
-                let mut p = bala(Clase::Cohete, 200, DANO_COHETE, pos, g, c);
+                let dano = if esc.partida.activa {
+                    DANO_COHETE_2P
+                } else {
+                    DANO_COHETE
+                };
+                let mut p = bala(Clase::Cohete, 200, dano, pos, g, c);
                 p.vida = VIDA_COHETE;
                 nuevos.push(p);
                 ejes.push(direccion(g, c));
@@ -1414,7 +1497,14 @@ impl Mundo {
                     g += off();
                     let _giro = off();
                 }
-                nuevos.push(bala(clase, rapidez, d.dano, desde, g, c));
+                // En la partida el Garand lleva 0x28000 (player.c:2457); en LEVEL es el daño de su
+                // arma, que en el disco ya es ese.
+                let dano = if esc.partida.activa && d.tipo == tipo::GARAND {
+                    DANO_GARAND
+                } else {
+                    d.dano
+                };
+                nuevos.push(bala(clase, rapidez, dano, desde, g, c));
                 ejes.push(direccion(guinada_bala, cabeceo_bala));
             }
         }
@@ -1498,7 +1588,7 @@ impl Mundo {
     /// otras) y al final las explosiones con pieza de daño tocan lo que alcanzan (`Obj_UpdateAll` y luego
     /// `Obj_CollideAll`).
     pub fn paso_proyectiles(&mut self, esc: &Escenario) {
-        self.actualizar_explosiones();
+        self.actualizar_explosiones(esc);
         // Cada granada nueva, un objeto que ven los personajes.
         for k in 0..self.proyectiles.len() {
             let p = &self.proyectiles[k];
@@ -2158,12 +2248,17 @@ impl Mundo {
             dispersion,
             normal: normal_hacia(0x800),
         });
+        let (dano, fuego) = if esc.partida.activa {
+            (DANO_EXPLOSION_2P, FUEGO_2P)
+        } else {
+            (DANO_EXPLOSION, FUEGO)
+        };
         self.explosiones.push(Explosion {
             pos,
             radio: dispersion * RADIO_EXPLOSION,
             dispersion,
-            dano: DANO_EXPLOSION,
-            fuego: FUEGO,
+            dano,
+            fuego,
             edad: 0,
             nacio: self.paso,
             arma: None,
@@ -2208,7 +2303,7 @@ impl Mundo {
     /// `Explosion_Update` de cada explosión nacida antes de este paso: en la primera, el temblor de los
     /// jugadores cercanos; pierde una actualización de fuego; y la que lleva [`DURACION_EXPLOSION`] se
     /// borra.
-    fn actualizar_explosiones(&mut self) {
+    fn actualizar_explosiones(&mut self, esc: &Escenario) {
         for x in 0..self.explosiones.len() {
             let ex = &mut self.explosiones[x];
             if ex.nacio == self.paso {
@@ -2216,6 +2311,9 @@ impl Mundo {
             }
             ex.edad = ex.edad.saturating_add(1);
             ex.fuego = ex.fuego.saturating_sub(1);
+            if esc.partida.activa && ex.dano > 0 {
+                ex.dano = (ex.dano - BAJA_EXPLOSION_2P).max(DANO_MIN_EXPLOSION_2P);
+            }
             if ex.edad == 1 {
                 let pos = ex.pos;
                 self.sacudir_cerca(pos);
@@ -2450,21 +2548,13 @@ impl Mundo {
     /// `Obj_Hurt` de LEVEL2P: el daño sube o baja con los potenciadores de daño del jugador que lo
     /// causa.
     fn dano_del_autor(&self, autor: Option<u8>, dano: i32) -> i32 {
-        use crate::partida::Poder;
-        let Some(p) = autor
+        match autor
             .and_then(|a| self.jugadores.get(usize::from(a)))
             .map(|j| &j.partida)
-        else {
-            return dano;
-        };
-        let mut d = dano;
-        if p.tiene(Poder::MasDano) {
-            d = d.wrapping_shl(u32::from(p.mas_dano));
+        {
+            Some(p) => dano_con_potenciadores(p, dano),
+            None => dano,
         }
-        if p.tiene(Poder::MenosDano) {
-            d >>= u32::from(p.menos_dano).min(31);
-        }
-        d
     }
 
     /// `Obj_Hurt` con un perro, un objeto o un blanco: lo que dispara el jugador (no él mismo, con su
@@ -2572,30 +2662,23 @@ impl Mundo {
         let pos = e.pos;
         let rot = e.rot.map(|a| a.unidades());
         let j = &mut self.jugadores[i];
-        let mut dano = g.dano;
-        if let Some((centro, vivo)) = g.explosion
-            && vivo
-            && distancia_a_explosion(pos, centro) < CERCA_EXPLOSION
-        {
-            dano = DANO_CERCA;
-        }
         let antes = j.vida;
-        // Con el potenciador de Aquiles (LEVEL2P), 1 de daño, salvo en las piezas del talón
-        // (zona 0x200) con lo que no es una explosión: el doble, sin la escala de la pieza.
-        let dano = if j.partida.tiene(crate::partida::Poder::Aquiles) && dano != 0 {
-            let zonas = j
-                .armas
+        // Con el potenciador de Aquiles (LEVEL2P), las zonas de la pieza golpeada.
+        let aquiles = j.partida.tiene(crate::partida::Poder::Aquiles).then(|| {
+            j.armas
                 .arma(&esc.armas)
                 .and_then(|d| d.partes.get(g.pieza))
-                .map_or(0, |p| p.zonas);
-            if zonas & 0x200 != 0 && g.tipo != crate::enemigo::tipo::EXPLOSION {
-                dano.wrapping_mul(2)
-            } else {
-                1
-            }
-        } else {
-            escalar(dano, g.clase)
-        };
+                .map_or(0, |p| p.zonas)
+        });
+        let dano = dano_a_jugador(
+            g.dano,
+            g.clase,
+            g.tipo,
+            g.explosion,
+            pos,
+            aquiles,
+            esc.partida.activa,
+        );
         let dano = self.dano_del_autor(g.autor, dano);
         // `Obj_Hurt` cuenta el golpe (`Player_CountHitTaken`) hasta que `Player_Die` le quita el
         // `onDamage` (el paso siguiente al de morir); los de una pieza (la explosión), solo si hacen
@@ -2628,6 +2711,17 @@ impl Mundo {
         }
         if !j.perdio_vida(antes, g.tipo) {
             return;
+        }
+        // LEVEL2P: la salud perdida se acumula (`hurtAccum`) y, por encima de 0x5FFFF, el golpe es
+        // fuerte (`PL_HURT_HARD`); de dónde venía (`hitFrom = src->prevPos`), player.c:2088 y 2116.
+        if esc.partida.activa {
+            let perdida = antes.wrapping_sub(j.vida);
+            let p = &mut j.partida;
+            p.herida = p.herida.wrapping_add(perdida);
+            if p.herida > HERIDA_FUERTE {
+                p.herida_fuerte = true;
+            }
+            p.golpe_desde = g.previo;
         }
         j.empuje = Vec3Fx::new(Fx(g.dir[0] * 96), Fx(g.dir[1] * 96), Fx(g.dir[2] * 96));
         j.empuje_pasos = PASOS_EMPUJE;
@@ -3252,7 +3346,8 @@ pub(crate) fn es_golpe(clase: i32) -> bool {
     matches!(clase, 5 | 6 | 9)
 }
 
-fn unidades_vel(v: Vec3Fx) -> [i32; 3] {
+/// La velocidad `v` (16.16) en unidades. Pública para las pruebas del oráculo.
+pub fn unidades_vel(v: Vec3Fx) -> [i32; 3] {
     [v.x.0 >> 16, v.y.0 >> 16, v.z.0 >> 16]
 }
 

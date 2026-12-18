@@ -422,13 +422,22 @@ impl Jugador {
     /// Con varios jugadores, el muerto vuelve antes de [`ESPERA_REAPARECER`] si mantiene un botón que
     /// no sea de los hombros (`Player_UpdateDead` de LEVEL2P: `g_PadButtons & 0xF0FF`) una vez acabada
     /// su muerte (`BODY_ENDED`): la cámara de la muerte o, sin ella, los pasos del fundido. Los botones
-    /// son los de las acciones; la cruceta y los sticks, que aquí son ejes, no cuentan.
-    pub fn reaparece_antes(&self, acciones: u16) -> bool {
+    /// son los de las acciones; la cruceta y los sticks, que aquí son ejes, no cuentan. En la partida,
+    /// con su cuerpo: acabada la animación del cuerpo al empezar el paso (`BODY_ENDED`), y también la
+    /// cruceta (los ejes como botón, ±127).
+    pub fn reaparece_antes(&self, c: &Comando) -> bool {
         const BOTONES: u16 = accion::DISPARAR
             | accion::SALTAR
             | accion::ENFUNDAR
             | accion::USAR
             | accion::APUNTAR_LIBRE;
+        let acciones = c.acciones;
+        if let Some(k) = &self.partida.cuerpo {
+            let cruceta = [c.andar, c.lateral, c.girar, c.mirar]
+                .iter()
+                .any(|&v| v == 127 || v <= -127);
+            return self.muerte > 1 && k.acabada_antes && (acciones & BOTONES != 0 || cruceta);
+        }
         let acabada = match &self.camara {
             Some(c) => c.acabada(),
             None => self.fundido >= PASOS_MUERTE,
@@ -611,6 +620,7 @@ impl Jugador {
             ..Self::new(self.entidad, self.inicio)
         };
         self.armas.culatazo = culatazo;
+        self.partida.cuerpo = None;
         self.reaparecido = true;
         e.pos = self.inicio.pos;
         e.rot[1] = self.inicio.guinada;
@@ -690,6 +700,10 @@ impl Jugador {
             } else if self.camara.is_some() && self.armas.anim.canales[0].hasta == -1 {
                 // `Player_UpdateDead`: acabada la animación del arma, deja de dibujarse.
                 self.arma_caida = true;
+            }
+            // La partida: el cuerpo se anima (`PlayerBody_UpdateDead`) y se mueve (`Obj_Move`).
+            if self.muerte > 1 && self.partida.cuerpo.is_some() {
+                self.paso_cuerpo(esc, e, rand);
             }
             let amplitud = self.amplitud();
             let empieza = if let (Some(c), Some(m)) = (&mut self.camara, &esc.camara) {
@@ -803,7 +817,7 @@ impl Jugador {
             self.vel.y = Fx::CERO;
             self.en_escalera = false;
         }
-        self.mover(esc, e);
+        let _ = self.mover(esc, e);
         // Los volúmenes: al entrar en el cilindro de una escalera se crea su objeto (y se borra el de
         // la anterior).
         let dentro = esc
@@ -1189,9 +1203,207 @@ impl Jugador {
         }
     }
 
+    /// `PlayerBody_StartDeath` de LEVEL2P (player.c:521), el cuerpo del jugador `jugador` que acaba de
+    /// morir: tras un golpe fuerte (`PL_HURT_HARD`), con lo que venía (`hitFrom`) en sus ejes, derribado si
+    /// venía de más de 150 por encima de la cabeza y si no lanzado lejos de él con un impulso que crece
+    /// cuanto más cerca (un cuarto de alto con el potenciador del aire, que suena); si no, una de las
+    /// tres muertes de pie al azar (`rand() & 0x1F`). Quieto y con gravedad. Se mueve en
+    /// [`Jugador::mover_cuerpo`]. Pública para las pruebas del oráculo.
+    pub fn empezar_cuerpo(
+        &mut self,
+        esc: &Escenario,
+        e: &Entidad,
+        jugador: usize,
+        rand: &mut Rand,
+    ) {
+        use crate::partida::banim;
+        let Some(anims) = esc.partida.cuerpos.get(jugador).filter(|a| !a.is_empty()) else {
+            return;
+        };
+        self.vel = Vec3Fx::CERO;
+        self.avance = Fx::CERO;
+        self.gravedad = true;
+        let anim = if self.partida.herida_fuerte {
+            let d = self.partida.golpe_desde;
+            let v = [
+                e.pos.x.0.wrapping_sub(d.x.0) >> 16,
+                e.pos
+                    .y
+                    .0
+                    .wrapping_sub(d.y.0)
+                    .wrapping_sub(self.altura << 16)
+                    .wrapping_sub(0x96_0000)
+                    >> 16,
+                e.pos.z.0.wrapping_sub(d.z.0) >> 16,
+            ]
+            .map(|c| i32::from(c as i16));
+            // `RotMatrixY(-rot.y >> 16)`.
+            let m = crate::gte::rot_yxz([0, e.rot[1].0.wrapping_neg() >> 16, 0]);
+            let out: [i32; 3] = std::array::from_fn(|f| {
+                ((0..3)
+                    .map(|k| i64::from(m[f][k]) * i64::from(v[k]))
+                    .sum::<i64>()
+                    >> 12) as i32
+            });
+            let delante = out[2] > 0;
+            if out[1] > 0 {
+                if delante {
+                    banim::DERRIBADO_DELANTE
+                } else {
+                    banim::DERRIBADO_ATRAS
+                }
+            } else {
+                self.en_suelo = false;
+                let d = 1000 - distancia_v(out).min(1000);
+                self.vel.x = Fx(d.wrapping_mul(out[0]) << 3);
+                self.avance = Fx(d.wrapping_mul(out[2]) << 3);
+                self.vel.y = Fx(d.wrapping_mul(out[1]) << 3);
+                if self.partida.tiene(crate::partida::Poder::Aire) {
+                    self.partida.sonidos_cuerpo.push((
+                        crate::partida::snd0::AIRE,
+                        0x2_0000,
+                        0x1999,
+                    ));
+                    self.vel.y = Fx(self.vel.y.0 >> 2);
+                }
+                if delante {
+                    banim::LANZADO_DELANTE
+                } else {
+                    banim::LANZADO_ATRAS
+                }
+            }
+        } else {
+            match rand.rand() & 0x1F {
+                0..=9 | 30 => banim::MUERE_1,
+                10..=19 | 31 => banim::MUERE_2,
+                _ => banim::MUERE_3,
+            }
+        };
+        let mut c = crate::partida::Cuerpo {
+            jugador: jugador as u8,
+            ..Default::default()
+        };
+        // `PlayerBody_SetAnim` con otra animación y `PlayerBody_Advance` desde su primer fotograma.
+        if let Some(a) = anims.get(usize::from(anim)) {
+            c.anim = anim;
+            c.banderas = a.banderas;
+            c.rapidez = a.rapidez;
+            c.ultimo = a.ultimo;
+        }
+        self.partida.cuerpo = Some(c);
+    }
+
+    /// El movimiento del cuerpo (`Obj_Move`): si choca con una pared (`ST_HIT_WALL`).
+    pub(crate) fn mover_cuerpo(&mut self, esc: &Escenario, e: &mut Entidad) {
+        let pared = self.mover(esc, e);
+        if let Some(c) = &mut self.partida.cuerpo {
+            c.pared = pared;
+        }
+    }
+
+    /// `PlayerBody_UpdateDead` de LEVEL2P (player.c:604) y el movimiento del cuerpo: al tocar el suelo,
+    /// el lanzado (o el que chocó con una pared) pasa a derribado, y las muertes de pie suenan al llegar
+    /// al fotograma en que el cuerpo cae; el lanzado que choca con una pared pasa a la animación de pared.
+    /// Cada golpe suena con una de dos muestras al azar (`inl_Rand(2)`). Luego avanza la animación: con
+    /// otra, desde su primer fotograma; pasado el último, se queda en él (`BODY_ENDED`) o vuelve a
+    /// empezar.
+    fn paso_cuerpo(&mut self, esc: &Escenario, e: &mut Entidad, rand: &mut Rand) {
+        use crate::partida::{banim, cuerpo_bit};
+        let Some(mut c) = self.partida.cuerpo else {
+            return;
+        };
+        let Some(anims) = esc.partida.cuerpos.get(usize::from(c.jugador)) else {
+            return;
+        };
+        let def = |k: u8| anims.get(usize::from(k)).copied().unwrap_or_default();
+        c.acabada_antes = c.banderas & cuerpo_bit::ACABADA != 0;
+        let k = c.anim;
+        let mut golpe = 0;
+        if self.en_suelo {
+            match k {
+                banim::LANZADO_DELANTE
+                | banim::LANZADO_ATRAS_PARED
+                | banim::LANZADO_ATRAS_PARED_FIN => {
+                    golpe = 0x2_0000;
+                    c.anim = banim::DERRIBADO_DELANTE;
+                    self.vel.x = Fx::CERO;
+                    self.avance = Fx::CERO;
+                }
+                banim::LANZADO_ATRAS
+                | banim::LANZADO_DELANTE_PARED
+                | banim::LANZADO_DELANTE_PARED_FIN => {
+                    golpe = 0x2_0000;
+                    c.anim = banim::DERRIBADO_ATRAS;
+                    self.vel.x = Fx::CERO;
+                    self.avance = Fx::CERO;
+                }
+                banim::MUERE_1 if !c.sono && c.visto >= 0x31 => golpe = 0x1_0000,
+                banim::MUERE_2 if !c.sono && c.visto >= 0x3C => golpe = 0x1_0000,
+                banim::MUERE_3 if !c.sono && c.visto >= 0x17 => golpe = 0x1_0000,
+                _ => {}
+            }
+        } else if c.pared && (k == banim::LANZADO_ATRAS || k == banim::LANZADO_DELANTE) {
+            c.anim = if k == banim::LANZADO_DELANTE {
+                banim::LANZADO_DELANTE_PARED
+            } else {
+                banim::LANZADO_ATRAS_PARED
+            };
+            golpe = 0x2_0000;
+            self.vel.x = Fx::CERO;
+            self.avance = Fx::CERO;
+        } else if c.banderas & cuerpo_bit::ACABADA != 0 {
+            // `sel->anim`, la animación de pose de la que tiene.
+            match def(k).pose {
+                0x28 => c.anim = banim::LANZADO_DELANTE_PARED_FIN,
+                0x27 => c.anim = banim::LANZADO_ATRAS_PARED_FIN,
+                _ => {}
+            }
+        }
+        if golpe > 0 {
+            let n = crate::partida::snd0::CAIDA_A + rand.hasta(2) as i16;
+            self.partida.sonidos_cuerpo.push((n, golpe, 0x3333));
+            c.sono = true;
+        }
+        // `PlayerBody_SetAnim` y `PlayerBody_Advance`.
+        let nueva = c.anim != k;
+        if nueva {
+            let a = def(c.anim);
+            c.banderas = a.banderas;
+            c.rapidez = a.rapidez;
+        } else if c.banderas & cuerpo_bit::ACABADA != 0 {
+            c.rapidez = 0;
+        } else {
+            c.rapidez = def(k).rapidez;
+        }
+        c.cuadro = c.cuadro.wrapping_add(c.rapidez);
+        let f = i32::from((c.cuadro >> 16) as i16);
+        if f < c.ultimo && !nueva {
+            c.visto = c.visto.max(f);
+        } else if nueva {
+            if c.banderas & cuerpo_bit::SIN_REINICIO == 0 {
+                c.cuadro = 0;
+                c.visto = 0;
+            }
+            c.ultimo = def(c.anim).ultimo;
+        } else {
+            c.banderas &= !cuerpo_bit::BLOQUEADA;
+            if c.banderas & cuerpo_bit::QUEDA != 0 {
+                c.cuadro = c.ultimo << 16;
+                c.visto = c.ultimo;
+                c.rapidez = 0;
+                c.banderas |= cuerpo_bit::ACABADA;
+            } else {
+                c.cuadro = c.cuadro.wrapping_sub(c.visto << 16);
+                c.visto = (c.cuadro >> 16).min(c.ultimo);
+            }
+        }
+        self.partida.cuerpo = Some(c);
+        self.mover_cuerpo(esc, e);
+    }
+
     /// Un paso de movimiento (`Obj_Move`, 0x8006C83C, la parte del jugador): gravedad, velocidad girada
     /// al mundo, paredes y suelo. `Player_OnCollide` para al jugador al aterrizar.
-    fn mover(&mut self, esc: &Escenario, e: &mut Entidad) {
+    fn mover(&mut self, esc: &Escenario, e: &mut Entidad) -> bool {
         let antes_en_suelo = self.en_suelo;
         self.vel.z = self.avance;
         // El empujón del potenciador (LEVEL2P), en el mundo.
@@ -1248,10 +1460,13 @@ impl Jugador {
 
         // Suelo: encima de un objeto o apuntando (`OBJ2_NO_FLOOR`) no se busca; sin suelo debajo,
         // vuelve atrás (un borde o fuera del mapa).
+        // `ST_HIT_WALL`: atravesaba una pared (`res == 2`) o se ha deslizado por alguna; también el
+        // borde sin suelo, abajo.
+        let mut pared = r.planos > 0 || r.choque == Choque::Fuera;
         if self.sobre || self.ancla.is_some() {
             self.mov = Vec3Fx::CERO;
             self.pos_segura = e.pos;
-            return;
+            return pared;
         }
         match suelo(esc, e.pos) {
             None => {
@@ -1260,6 +1475,7 @@ impl Jugador {
                     e.pos.y = self.suelo_y;
                 }
                 self.en_suelo = true;
+                pared = true;
             }
             Some(s) => {
                 let h = s.altura;
@@ -1291,7 +1507,16 @@ impl Jugador {
         }
         self.mov = Vec3Fx::CERO;
         self.pos_segura = e.pos;
+        pared
     }
+}
+
+/// La distancia aproximada de un vector (`inl_DistV` de player.c): el eje mayor más un cuarto de los
+/// otros dos.
+fn distancia_v(v: [i32; 3]) -> i32 {
+    let mut a = v.map(i32::wrapping_abs);
+    a.sort_unstable();
+    a[2].wrapping_add(a[1].wrapping_add(a[0]) >> 2)
 }
 
 /// Distancia en planta aproximada de `Obj_DistXZ` (0x80050658): |dx| + |dz| − mín/2, en unidades.
@@ -1302,8 +1527,8 @@ pub fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
 }
 
 /// Si el jugador en `pos` está al alcance de la escalera: a menos de su radio en planta y por debajo de
-/// su tope (`Ladder_Update`, 0x800611D0).
-fn alcanza(l: &Escalera, pos: Vec3Fx) -> bool {
+/// su tope (`Ladder_Update`, 0x800611D0). Pública para las pruebas del oráculo.
+pub fn alcanza(l: &Escalera, pos: Vec3Fx) -> bool {
     let centro = Vec3Fx::de_unidades(l.pos);
     let tope = centro.y.0.wrapping_sub(i32::from(l.alto) << 16);
     i32::from(l.radio) >= distancia_xz(centro, pos) && pos.y.0 >= tope

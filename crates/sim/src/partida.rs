@@ -45,6 +45,8 @@ pub mod snd0 {
     pub const AIRE: i16 = 0x2E;
     /// El transporte, y la burla de la cruceta sin pulsar.
     pub const TRANSPORTE: i16 = 0x35;
+    /// El golpe del cuerpo al caer (una de las dos).
+    pub const CAIDA_A: i16 = 0x19;
     /// «contra» y «gana» del locutor.
     pub const CONTRA: i16 = 0x36;
     pub const GANA: i16 = 0x37;
@@ -349,6 +351,18 @@ pub struct DelJugador {
     /// Ha saltado con el potenciador del aire en este paso: suena (solo salida).
     #[serde(skip)]
     pub salto_aire: bool,
+    /// La salud perdida que se acumula (`hurtAccum`: lo que quita cada golpe, la mitad en cada paso
+    /// vivo) y si el golpe de este paso la ha dejado por encima de 0x5FFFF (`PL_HURT_HARD`, que decide
+    /// cómo cae al morir); de dónde venía el último golpe (`hitFrom`).
+    pub herida: i32,
+    pub herida_fuerte: bool,
+    pub golpe_desde: Vec3Fx,
+    /// Su cuerpo, muerto.
+    pub cuerpo: Option<Cuerpo>,
+    /// Lo que ha sonado el cuerpo en este paso (muestra del banco 0, volumen y azar del tono; solo
+    /// salida).
+    #[serde(skip)]
+    pub sonidos_cuerpo: Vec<(i16, i32, i32)>,
 }
 
 impl DelJugador {
@@ -398,6 +412,75 @@ pub struct DefPartida {
     pub limites_tiempo: [i32; 8],
     /// Los puntos de salida (`ETYPE_SPAWN`), en el orden de las entidades.
     pub salidas: Vec<Salida>,
+    /// Las animaciones del cuerpo de cada jugador (`g_BodyAnims` con el modelo de su cuerpo), por
+    /// `BANIM_*`; vacías, sin cuerpo.
+    pub cuerpos: [Vec<AnimCuerpo>; 2],
+}
+
+/// Una animación del cuerpo visible de un jugador de la partida (`BodyAnimDef` y su animación de pose
+/// en el modelo del cuerpo).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AnimCuerpo {
+    /// La animación de pose (`BodyAnimDef.anim`).
+    pub pose: u16,
+    /// El último fotograma (`numFrames − 1`, `bodyLastFrame`).
+    pub ultimo: i32,
+    /// Fotogramas por paso, 16.16 (`fixedSpeed`; las del cuerpo muerto la tienen fija).
+    pub rapidez: i32,
+    /// `BODY_*`.
+    pub banderas: u32,
+}
+
+/// Animaciones del cuerpo visible (`BANIM_*`) del jugador muerto.
+pub mod banim {
+    pub const MUERE_1: u8 = 0x20;
+    pub const MUERE_2: u8 = 0x21;
+    pub const MUERE_3: u8 = 0x22;
+    pub const DERRIBADO_ATRAS: u8 = 0x23;
+    pub const DERRIBADO_DELANTE: u8 = 0x24;
+    pub const LANZADO_ATRAS: u8 = 0x25;
+    pub const LANZADO_DELANTE: u8 = 0x26;
+    pub const LANZADO_ATRAS_PARED: u8 = 0x27;
+    pub const LANZADO_DELANTE_PARED: u8 = 0x28;
+    pub const LANZADO_ATRAS_PARED_FIN: u8 = 0x29;
+    pub const LANZADO_DELANTE_PARED_FIN: u8 = 0x2A;
+}
+
+/// `BODY_*` (`BodyAnimDef.flags`, `PlayerCtl.bodyAnimFlags`).
+pub mod cuerpo_bit {
+    /// Se queda en el último fotograma.
+    pub const QUEDA: u32 = 0x1;
+    /// Ha llegado al final.
+    pub const ACABADA: u32 = 0x2;
+    /// No se cambia hasta que acabe.
+    pub const BLOQUEADA: u32 = 0x4;
+    /// No vuelve a empezar al cambiar a ella.
+    pub const SIN_REINICIO: u32 = 0x8;
+}
+
+/// El cuerpo visible del jugador muerto de la partida (`PlayerBody_StartDeath`,
+/// `PlayerBody_UpdateDead` de LEVEL2P): su animación y su fotograma, que dicen cuándo acaba
+/// (`BODY_ENDED`, desde entonces puede volver antes con un botón), y si ya sonó al caer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Cuerpo {
+    /// De qué jugador es (sus animaciones, [`DefPartida::cuerpos`]).
+    pub jugador: u8,
+    /// `bodyAnim`.
+    pub anim: u8,
+    /// `bodyFrame` (16.16), `bodyAnimSpeed` y `bodyLastFrame`.
+    pub cuadro: i32,
+    pub rapidez: i32,
+    pub ultimo: i32,
+    /// `sel->frame`: el fotograma que se ve.
+    pub visto: i32,
+    /// `bodyAnimFlags`.
+    pub banderas: u32,
+    /// `BODY_ENDED` al empezar este paso: lo que mira `Player_UpdateDead` antes de avanzar el cuerpo.
+    pub acabada_antes: bool,
+    /// Ya sonó la caída (`PL_FALL_SOUND`).
+    pub sono: bool,
+    /// Chocó con una pared en el último movimiento (`ST_HIT_WALL`).
+    pub pared: bool,
 }
 
 /// Un punto de salida: dónde y hacia dónde.
@@ -553,8 +636,8 @@ impl Mundo {
         self.sonar(esc, s);
     }
 
-    /// `Player_AddKills`: suma `n` bajas al jugador `i`.
-    pub(crate) fn sumar_bajas(&mut self, i: usize, n: i16) {
+    /// `Player_AddKills`: suma `n` bajas al jugador `i`. Pública para las pruebas del oráculo.
+    pub fn sumar_bajas(&mut self, i: usize, n: i16) {
         if self.partida.acabada {
             return;
         }
@@ -583,8 +666,8 @@ impl Mundo {
     }
 
     /// `Match_ShowResults`: la partida acaba y el locutor dice quién gana (`AnnounceLeader`, con los
-    /// dos primeros jugadores, de los que hay voz).
-    fn resultados(&mut self) {
+    /// dos primeros jugadores, de los que hay voz). Pública para las pruebas del oráculo.
+    pub fn resultados(&mut self) {
         if self.partida.acabada {
             return;
         }
@@ -681,17 +764,22 @@ impl Mundo {
 
     /// `Player_StartDeath` del jugador `i`, muerto en `pos`: el marcador de todos los que lo
     /// enseñan y el suyo, lo que suelta, la pausa de los potenciadores de su rival y su grito.
-    fn empezar_muerte(&mut self, esc: &Escenario, i: usize, pos: Vec3Fx) {
+    /// Pública para las pruebas del oráculo.
+    pub fn empezar_muerte(&mut self, esc: &Escenario, i: usize, pos: Vec3Fx) {
+        // `PlayerBody_StartDeath`: cómo cae el cuerpo (y, de pie, una de tres al azar), antes de soltar
+        // nada.
+        let h = self.jugadores[i].entidad;
+        if esc.partida.activa
+            && let Some(e) = self.entidades.get(h)
+        {
+            self.jugadores[i].empezar_cuerpo(esc, e, i, &mut self.rand);
+        }
         if esc.partida.activa {
             self.soltar_al_morir(esc, i, pos);
         }
         self.jugadores[i].partida.marcador = true;
         if let Some(r) = self.rival(i) {
-            for x in &mut self.jugadores[r].partida.potenciadores {
-                if x.tiempo > 0 {
-                    x.tiempo = -x.tiempo;
-                }
-            }
+            self.jugadores[r].partida.pausar();
         }
         // El grito, en la voz de su personaje (los bancos 4 y 5, de los dos primeros jugadores).
         if esc.partida.activa && i < 2 {
@@ -700,22 +788,29 @@ impl Mundo {
             let s = Sonido::new(4 + i as i16, n, Some(h), pos, 0x2_0000).tono(0x8000, 0x1999);
             self.sonar(esc, s);
         }
+        // Y el cuerpo se mueve en este paso (`Obj_Move`, tras `Player_Update`).
+        if self.jugadores[i].partida.cuerpo.is_some()
+            && let Some(e) = self.entidades.get_mut(h)
+        {
+            self.jugadores[i].mover_cuerpo(esc, e);
+            let pos = e.pos;
+            for (n, v, azar) in std::mem::take(&mut self.jugadores[i].partida.sonidos_cuerpo) {
+                self.sonar(esc, Sonido::new(0, n, Some(h), pos, v).tono(0x8000, azar));
+            }
+        }
     }
 
     /// `Player_Reset` de LEVEL2P: los potenciadores que corren del jugador `i` se acaban y los que
-    /// estaban en pausa, suyos y de su rival, vuelven a contar; fuera el marcador.
-    fn reiniciar_potenciadores(&mut self, i: usize) {
+    /// estaban en pausa, suyos y de su rival, vuelven a contar; fuera el marcador. Pública para las
+    /// pruebas del oráculo.
+    pub fn reiniciar_potenciadores(&mut self, i: usize) {
+        // `Player_Reset` también borra la salud perdida acumulada (`hurtAccum`, player.c:1732).
+        self.jugadores[i].partida.herida = 0;
+        self.jugadores[i].partida.herida_fuerte = false;
         self.contar_potenciadores(i, true);
-        let reanudar = |j: &mut crate::Jugador| {
-            for x in &mut j.partida.potenciadores {
-                if x.tiempo < 0 {
-                    x.tiempo = -x.tiempo;
-                }
-            }
-        };
-        reanudar(&mut self.jugadores[i]);
+        self.jugadores[i].partida.reanudar();
         if let Some(r) = self.rival(i) {
-            reanudar(&mut self.jugadores[r]);
+            self.jugadores[r].partida.reanudar();
         }
         self.jugadores[i].partida.marcador = false;
     }
@@ -804,8 +899,9 @@ impl Mundo {
 
     /// `Player_PickSpawnPoint`: el jugador `i` (que estaba en `desde`) pasa a un punto de salida al
     /// azar de los que quedan a 2000 o más en planta de todos los jugadores o, si no hay ninguno, al
-    /// primero; posado en el suelo y mirando como él. Sin puntos de salida, a su inicio.
-    fn elegir_salida(&mut self, esc: &Escenario, i: usize, desde: Vec3Fx) {
+    /// primero; posado en el suelo y mirando como él. Sin puntos de salida, a su inicio. Pública
+    /// para las pruebas del oráculo.
+    pub fn elegir_salida(&mut self, esc: &Escenario, i: usize, desde: Vec3Fx) {
         let salidas = &esc.partida.salidas;
         if salidas.is_empty() {
             return;
@@ -917,8 +1013,9 @@ impl Mundo {
 
     /// `Player_DropPowerup`: lo que suelta el jugador `i` al morir en `pos`: la munición que llevaba
     /// o, con el truco de soltar, un potenciador al azar (1 de cada 32, la munición). El dueño
-    /// empieza siendo su rival y luego va pasando de un jugador al siguiente.
-    fn soltar_al_morir(&mut self, esc: &Escenario, i: usize, pos: Vec3Fx) {
+    /// empieza siendo su rival y luego va pasando de un jugador al siguiente. Pública para las
+    /// pruebas del oráculo.
+    pub fn soltar_al_morir(&mut self, esc: &Escenario, i: usize, pos: Vec3Fx) {
         use crate::recogible::Efecto;
         let trucos = self.partida.trucos & truco::SOLTAR != 0;
         let clase = if trucos {
@@ -1044,6 +1141,7 @@ mod tests {
                 activa: true,
                 limites_bajas: [3; 8],
                 limites_tiempo: [-1; 8],
+                cuerpos: Default::default(),
                 salidas: vec![
                     Salida {
                         pos: [0, 0, 0],

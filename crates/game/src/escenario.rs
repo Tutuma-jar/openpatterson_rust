@@ -396,7 +396,49 @@ fn partida(nivel: &Nivel) -> sim::partida::DefPartida {
         limites_bajas: nivel.tablas2p.kill_limits,
         limites_tiempo: nivel.tablas2p.time_limits,
         salidas,
+        cuerpos: if nivel.partida {
+            MODELOS_CUERPO.map(|m| cuerpo(nivel, m))
+        } else {
+            Default::default()
+        },
     }
+}
+
+/// Los modelos del cuerpo visible del primer y del segundo jugador (`Player_Init` de LEVEL2P, según
+/// `g_BodyInitCount`: el primero que se crea, el par).
+const MODELOS_CUERPO: [u32; 2] = [0xB945_37A4, 0x96FE_167F];
+
+/// Las animaciones del cuerpo (`g_BodyAnims`) con el modelo `modelo`: su animación de pose y su último
+/// fotograma (`poseAnims[anim]->numFrames − 1`). Sin el modelo, ninguna.
+fn cuerpo(nivel: &Nivel, modelo: u32) -> Vec<sim::partida::AnimCuerpo> {
+    let bsd = &nivel.bsd;
+    let Some(def) = bsd.obj_def(modelo) else {
+        return Vec::new();
+    };
+    nivel
+        .tablas2p
+        .body_anims
+        .iter()
+        .map(|b| {
+            let frames = def
+                .anim
+                .as_ref()
+                .and_then(|a| a.get(usize::from(b.anim)).copied().flatten())
+                .and_then(|i| bsd.anims.get(i))
+                .map_or(1, |a| i32::from(a.num_frames));
+            sim::partida::AnimCuerpo {
+                pose: b.anim,
+                ultimo: frames - 1,
+                // Las del cuerpo muerto tienen la velocidad fija; las demás no se usan.
+                rapidez: if b.fixed_speed >= 0 {
+                    b.fixed_speed
+                } else {
+                    0x1_0000
+                },
+                banderas: b.flags,
+            }
+        })
+        .collect()
 }
 
 /// `Powerup_InitWeaponAmmo`: en un mapa de partida, la munición con la que empieza cada arma es la de

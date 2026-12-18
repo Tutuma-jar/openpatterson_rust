@@ -239,6 +239,7 @@ impl Mundo {
         let mut usar = Vec::with_capacity(self.jugadores.len());
         let varios = self.jugadores.len() > 1;
         let mut sucesos = Vec::new();
+        let mut vivos = Vec::new();
         // Los soldados y los perros, que en el original se mueven antes que el jugador, lo ven como
         // estaba al empezar el paso.
         let jugadores_antes = self.otros_jugadores(esc);
@@ -267,6 +268,9 @@ impl Mundo {
             let pulsadas = c.acciones & !j.previo.acciones;
             // Lo que la partida atiende tras el paso: la muerte, la vuelta y la acción.
             let muerte_antes = j.muerte;
+            // Corre `Player_Update` (vivo o en el paso en que empieza a morir), que al acabar olvida el
+            // golpe fuerte y deja en la mitad la salud perdida acumulada.
+            vivos.push(muerte_antes <= 1);
             let accion = pulsadas & accion::USAR != 0 && j.muerte == 0 && !j.vuelo;
             // La burla, con el cargador lleno o sin reserva para llenarlo (`Player_Update`).
             let burla = burla
@@ -334,13 +338,19 @@ impl Mundo {
                 disparos.push((i, d));
             }
             // Con varios jugadores, el muerto puede volver antes con un botón (LEVEL2P).
-            if varios && j.reaparece_antes(c.acciones) {
+            if varios && j.reaparece_antes(&c) {
                 j.reaparecer(e);
             }
             if muerte_antes > 0 && j.muerte == 0 {
                 sucesos.push(crate::partida::SucesoJugador::Vuelve(i, antes[i]));
             }
             self.estadisticas.golpes += std::mem::take(&mut j.armas.golpes);
+            // Lo que sonó el cuerpo de la partida, del banco 0.
+            for (n, v, azar) in j.partida.sonidos_cuerpo.drain(..) {
+                sonidos.push(
+                    crate::sonido::Sonido::new(0, n, Some(j.entidad), e.pos, v).tono(0x8000, azar),
+                );
+            }
             // Lo que pidió sonar la cámara de la muerte, con el banco de su modelo.
             if let (Some(c), Some(m)) = (&mut j.camara, &esc.camara) {
                 for p in c.sonidos.drain(..) {
@@ -394,6 +404,17 @@ impl Mundo {
             self.sonar(esc, s);
         }
         self.partida_jugadores(esc, &sucesos);
+        // El final de `Player_UpdateMounted`/`Player_Update` de LEVEL2P (player.c:1342-1345).
+        if esc.partida.activa {
+            for (j, &v) in self.jugadores.iter_mut().zip(&vivos) {
+                if v {
+                    j.partida.herida_fuerte = false;
+                    if j.partida.herida > 0 {
+                        j.partida.herida >>= 1;
+                    }
+                }
+            }
+        }
         self.mirar_enemigos(esc, &esferas_antes, &vistas_antes);
         // La acción en los volúmenes donde estaba cada jugador (`Obj_NotifyTriggers`, en
         // `Player_Update` antes de `Obj_Move`: con la máscara del paso anterior) y luego los
@@ -1436,7 +1457,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x11B4_869E_8BB9_E554);
+        assert_eq!(m.huella(), 0x486F_B8C2_ED48_335C);
     }
 
     #[test]

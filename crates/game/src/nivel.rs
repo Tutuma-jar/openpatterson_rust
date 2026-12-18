@@ -41,6 +41,43 @@ pub struct Nivel {
     pub bancos: Vec<Vab>,
 }
 
+/// Los archivos (sin la extensión) de los dos personajes `personajes` y del juego de armas `armas` de un mapa de
+/// partida con el banco de sonidos desde el que van los suyos: los que `LoadScene` de LEVEL2P carga detrás del
+/// nivel (`LoadExtraObjDefs`, `SceneDef_LoadSoundBanks`). Pública para las pruebas del oráculo.
+pub fn extras_partida(tablas2p: &Tables2p, armas: u8, personajes: [u8; 2]) -> [(String, usize); 3] {
+    let char_file = |k: u8| {
+        tablas2p
+            .char_files
+            .get(usize::from(k))
+            .or(tablas2p.char_files.first())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let set = tablas2p
+        .weapon_sets
+        .get(usize::from(armas))
+        .or(tablas2p.weapon_sets.first())
+        .cloned()
+        .unwrap_or_default();
+    [
+        (
+            format!("{}{}_p1", tablas2p.players_dir, char_file(personajes[0])),
+            4,
+        ),
+        (
+            format!("{}{}_p2", tablas2p.players_dir, char_file(personajes[1])),
+            5,
+        ),
+        (format!("{}{set}", tablas2p.weapons_dir), 1),
+    ]
+}
+
+/// El archivo del compartimento `n` (de 1 a `SceneDef.num_files`) de la escena `escena` (`SceneDef.name`):
+/// el que lee `Compartment_LoadNow`. Pública para las pruebas del oráculo.
+pub fn ruta_compartimento(escena: &str, n: i32) -> String {
+    format!("{escena}{n}.tsp")
+}
+
 /// Instala en libgte la tabla de arcotangentes de `ratan2` leída del SLUS del disco (no sale de ninguna
 /// fórmula: ver [`sim::trig::instalar_tabla_atan`]). La hace [`cargar_con`] antes de nada; se puede llamar
 /// más veces.
@@ -193,31 +230,7 @@ pub fn cargar_con<R: Read + Seek>(
     let partida = es_partida(id);
     if partida {
         // Los dos personajes (bancos 4 y 5) y el juego de armas (banco 1), como `LoadScene`.
-        let char_file = |k: u8| {
-            tablas2p
-                .char_files
-                .get(usize::from(k))
-                .or(tablas2p.char_files.first())
-                .cloned()
-                .unwrap_or_default()
-        };
-        let set = tablas2p
-            .weapon_sets
-            .get(usize::from(armas))
-            .or(tablas2p.weapon_sets.first())
-            .cloned()
-            .unwrap_or_default();
-        let extras = [
-            (
-                format!("{}{}_p1", tablas2p.players_dir, char_file(personajes[0])),
-                4,
-            ),
-            (
-                format!("{}{}_p2", tablas2p.players_dir, char_file(personajes[1])),
-                5,
-            ),
-            (format!("{}{set}", tablas2p.weapons_dir), 1),
-        ];
+        let extras = extras_partida(&tablas2p, armas, personajes);
         for (base, banco) in &extras {
             let path = format!("{base}.TAF");
             let t =
@@ -246,7 +259,7 @@ pub fn cargar_con<R: Read + Seek>(
     let scene = &bsd.scene;
     let mut tsps = Vec::new();
     for n in 1..=scene.num_files.max(0) {
-        let path = format!("{}{n}.tsp", scene.name);
+        let path = ruta_compartimento(&scene.name, n);
         tsps.push(Tsp::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?);
     }
     let path = "LEVEL.BIN";

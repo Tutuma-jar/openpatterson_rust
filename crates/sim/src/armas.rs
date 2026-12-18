@@ -882,8 +882,8 @@ impl Armas {
         r
     }
 
-    /// `Player_Fire`: una bala menos y la espera al siguiente.
-    fn disparar(&mut self, d: &DefArma, fuego: u8) -> Option<Disparo> {
+    /// `Player_Fire`: una bala menos y la espera al siguiente. Pública para las pruebas del oráculo.
+    pub fn disparar(&mut self, d: &DefArma, fuego: u8) -> Option<Disparo> {
         let r = usize::from(self.ranura);
         if fuego == 0 || self.cargador[r] <= 0 {
             return None;

@@ -9,6 +9,8 @@
 //! - `g_CharFiles` (0x8009B694) y `g_CharNames` (0x8009B708): archivo y nombre de cada personaje.
 //! - `g_WeaponSetFiles` (0x8009B77C): los cinco juegos de armas.
 //! - Los textos del marcador, del final de la partida y de los potenciadores.
+//! - `g_BodyAnims` (0x8009A738): 46 `BodyAnimDef` de 0x18 bytes (`level.h:2205`), las animaciones del
+//!   cuerpo visible de cada jugador (`PlayerCtl.bodyAnim`).
 
 use crate::Error;
 use crate::armas::{cadena, h16, text};
@@ -39,6 +41,10 @@ const G_REFUSED_TEXT: u32 = 0x8009_B4B4;
 const S_SCORE_FMT: u32 = 0x8003_D1B4;
 const S_TIME_FMT: u32 = 0x8003_D1C0;
 const S_PRESS_SELECT: u32 = 0x8003_C4A8;
+/// `g_BodyAnims`: 46 de 0x18 bytes.
+const G_BODY_ANIMS: u32 = 0x8009_A738;
+pub const NUM_BODY_ANIMS: usize = 46;
+const BODY_ANIM_SIZE: u32 = 0x18;
 /// `s_PlayersDir` y `s_WeaponsDir`.
 const S_PLAYERS_DIR: u32 = 0x8003_D6CC;
 const S_WEAPONS_DIR: u32 = 0x8003_D6FC;
@@ -64,6 +70,18 @@ pub mod clase {
     pub const SALTO: u16 = 15;
     /// La munición con la que empieza un arma en la partida (`Powerup_InitWeaponAmmo`): no se crea.
     pub const MUNICION_INICIAL: u16 = 16;
+}
+
+/// Una animación del cuerpo visible de LEVEL2P (`BodyAnimDef`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BodyAnim2p {
+    /// +0x0: `BODY_*` (1, se queda en el último fotograma; 4, no se cambia hasta que acabe; 8, no
+    /// vuelve a empezar).
+    pub flags: u32,
+    /// +0x4: la animación de pose del modelo del cuerpo.
+    pub anim: u16,
+    /// +0x14: su velocidad (16.16 fotogramas por paso), si es 0 o más; si no, sale del movimiento.
+    pub fixed_speed: i32,
 }
 
 /// Una clase de recogible de LEVEL2P (`PickupKind`, rama `#else`).
@@ -110,6 +128,8 @@ pub struct Tables2p {
     pub score_fmt: String,
     pub time_fmt: String,
     pub press_select: String,
+    /// `g_BodyAnims`, por `BANIM_*`.
+    pub body_anims: Vec<BodyAnim2p>,
 }
 
 impl Tables2p {
@@ -153,6 +173,16 @@ impl Tables2p {
             score_fmt: cadena(img, S_SCORE_FMT)?,
             time_fmt: cadena(img, S_TIME_FMT)?,
             press_select: cadena(img, S_PRESS_SELECT)?,
+            body_anims: (0..NUM_BODY_ANIMS as u32)
+                .map(|i| {
+                    let at = G_BODY_ANIMS + i * BODY_ANIM_SIZE;
+                    Ok(BodyAnim2p {
+                        flags: img.u32_at(at)?,
+                        anim: h16(img, at + 4)? as u16,
+                        fixed_speed: img.u32_at(at + 0x14)? as i32,
+                    })
+                })
+                .collect::<Result<_, Error>>()?,
         })
     }
 

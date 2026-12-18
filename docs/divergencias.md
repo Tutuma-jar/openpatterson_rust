@@ -125,7 +125,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   partida. Aquí la simulación lleva el suyo en el estado y lo cosmético usa otro, con la misma
   fórmula. `Stars_Init` sí gasta el de la partida al cargar (sus 511 números, `sim::cielo`), pero las
   estrellas que se ven salen del cosmético. Siguen sin gastar el de la partida el tono y el volumen al
-  azar de los sonidos (`Sound_StartVoice`, `Sound_Play`) y el parpadeo de `Sky_DrawStars`, que en el
+  azar de los sonidos (`Sound_StartVoice`, `Sound_Play`: también el tono del sonido de sacar el arma al
+  volver a la vida, `Player_SelectWeapon`, el del grito al morir y el de los golpes del cuerpo al caer)
+  y el parpadeo de `Sky_DrawStars`, que en el
   original toma un número por estrella visible en cada fotograma. También son cosméticos el sitio de
   las chispas (`Sparks_Create`) y el giro de las nubes de polvo de los impactos (`DustPuff_Add`), que en el original salen del `rand` común. El humo, el
   estallido y la luz del V2, en cambio, corren en la simulación con el de la partida, como en el
@@ -331,8 +333,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La explosión** hace daño 9 pasos, como en el original (el paso en que nace y sus 8 primeras
   actualizaciones: lo que tardan en crecer y mantenerse sus imágenes de fuego, que no depende del
   azar), y se ve 90; en el original se borra al apagarse su humo, que sí depende del azar (unos 86
-  pasos). En dos jugadores el original le da 100 de daño, que baja cada actualización hasta 0,5, y la
-  apaga al acabar el fuego (25 o 31 actualizaciones, al azar); aquí es como en uno.
+  pasos). En dos jugadores, como en el original, la explosión da 100 de daño, que baja cada
+  actualización hasta 0,5, partido por dos cada 128 de distancia en planta, y deja de hacer daño al
+  acabar el fuego; el original lo acaba a las 25 o 31 actualizaciones según el azar de sus imágenes
+  (que aquí no gasta la simulación) y aquí siempre a las 31.
 - **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido y a la primera pieza que
   toca; la explosión, a la primera pieza de cada blanco por paso.
 - **El cohete que da en un soldado estalla una vez.** Tras `Projectile_OnTouch`, `Obj_CollideAll`
@@ -605,14 +609,20 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 - **La muerte en red es la de LEVEL.** Con más de un jugador, quien muere pasa por la cámara de la
   muerte del nivel (`MODEL_CAMERA`), no por la que mira a su propio cuerpo (`CAM_BODY`), y reaparece a
   los 300 pasos en su punto de inicio, con la salud y las armas con las que empezó el nivel; con uno
-  solo, el nivel vuelve a empezar (`InitNewLife`), como sin red. Como en LEVEL2P, puede volver antes
-  manteniendo un botón que no sea de los hombros, cuando acaba la cámara de la muerte (allí, la
-  animación de muerte del cuerpo; sin cámara, aquí, los pasos del fundido); la cruceta y los sticks,
-  que aquí son ejes, no cuentan. Al volver, su vista se funde a negro y vuelve como en LEVEL2P (5 pasos
+  solo, el nivel vuelve a empezar (`InitNewLife`), como sin red. Fuera de los mapas de partida puede
+  volver antes manteniendo un botón que no sea de los hombros, cuando acaban los pasos del fundido; la
+  cruceta y los sticks, que aquí son ejes, no cuentan (en los mapas de partida, como en LEVEL2P: ver el
+  punto siguiente). Al volver, su vista se funde a negro y vuelve como en LEVEL2P (5 pasos
   y 0x19); el fundido de la muerte de LEVEL no se ve con varios.
 - **Los demás muertos se ven tumbados** donde cayeron, girados un cuarto de vuelta sobre los pies,
-  hasta que reaparecen: sin la animación de muerte, lanzados ni derribados según de dónde vino el
-  golpe (`PlayerBody_StartDeath`).
+  hasta que reaparecen, sin la animación de muerte. En los mapas de partida el cuerpo del muerto sigue
+  `PlayerBody_StartDeath` y `PlayerBody_UpdateDead` de LEVEL2P en la simulación: de pie, una de tres
+  caídas al azar; tras un golpe fuerte, derribado o lanzado según de dónde vino, contra la pared y al
+  suelo, con el golpe de la caída (su muestra al azar de la simulación; el tono, de la aplicación).
+  Puede volver antes con cualquier botón o la cruceta cuando acaba la animación del cuerpo. El cuerpo
+  lanzado no sigue el mismo camino que en el original (llega a la pared o al suelo en otro paso, y con
+  él cambia cuándo puede volver: 5 de 11 vueltas en las corridas de T9), y la aplicación aún lo pinta
+  tumbado sin esa animación. Fuera de los mapas de partida, como antes.
 - **Dos jugadores pueden subirse a la misma ametralladora fija.** `montar` no mira si ya hay alguien,
   como el original, donde no puede pasar: en LEVEL hay un solo jugador y en LEVEL2P no hay armas
   fijas. Se quedan los dos en el mismo sitio detrás del arma.
