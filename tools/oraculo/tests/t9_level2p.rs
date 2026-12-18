@@ -703,6 +703,7 @@ fn partida_dos_jugadores() {
     let mut n = 0u64;
     let (mut en_modo_1, mut girando_1, mut resto_1) = (0, 0, 0);
     let (mut en_modo_0, mut girando_0, mut fuera_0) = (0, 0, 0);
+    let mut cabeceando = 0u64;
     for g in grabaciones() {
         let nat = jugadores_nativos(&g);
         if nat.is_empty() {
@@ -734,6 +735,8 @@ fn partida_dos_jugadores() {
                     // La guiñada de la vista (`ctl.yaw`; `obj.rot.y` es la del arma en los modos que la giran
                     // hacia la mira, `Player_UpdateAim`), en la vuelta de 4096.
                     ("ctl.yaw", i64::from(e.rot[1].0) & 0x0FFF_FFFF),
+                    // El cabeceo de la vista (`ctl.pitch`): lo que lo mueve, lo topa y lo vuelve al centro.
+                    ("ctl.pitch", i64::from(j.cabeceo.0)),
                     ("health", i64::from(j.vida)),
                     ("maxHealth", i64::from(j.vida_max)),
                     ("height", i64::from(j.altura) << 16),
@@ -753,6 +756,7 @@ fn partida_dos_jugadores() {
                     });
                     assert_eq!(Some(valor), nativo, "{g} paso {paso} jugador {k}: {campo}");
                 }
+                cabeceando += u64::from(j.cabeceo.0 != 0);
                 // En el modo 1 (`APUNTAR_AUTOMATICA`) el cuerpo gira con la mira (A5): el `girando` del port es el
                 // `spin.y` distinto de 0 del nativo (solo el del primer jugador sale en la traza).
                 if let (0, Some(&(1, s, _))) = (k, giro.get(&paso)) {
@@ -794,10 +798,11 @@ fn partida_dos_jugadores() {
     eprintln!(
         "partida_dos_jugadores: {n} pasos de jugador; en el modo 1, {en_modo_1} del primero, {girando_1} girando \
          en el port, {resto_1} con el resto de una unidad; en el modo 0, {en_modo_0} con PL_ANIM_NO_AIM, {girando_0} \
-         girando en el port ({fuera_0} sin ella, sin comparar)"
+         girando en el port ({fuera_0} sin ella, sin comparar); {cabeceando} con cabeceo"
     );
     if con_datos() {
         assert!(n > 5000, "{n}");
+        assert!(cabeceando > 0, "{cabeceando}");
         assert!(
             girando_1 > 0 && girando_1 > resto_1,
             "{girando_1} {resto_1}"
