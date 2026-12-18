@@ -1224,16 +1224,19 @@ fn palabra(l: &Llamada, dir: u32) -> Option<i64> {
 /// rival (`Powerups_Pause`, en [`powerups_pause`]) y grita (`inl_Rand(2)`). El port: [`sim::Mundo::empezar_muerte`] (lo
 /// que hace la partida con el que acaba de morir, el paso siguiente al de `Obj_Hurt`) con la semilla de antes, frente a
 /// la semilla de después (lo que gastan lo que suelta y el grito, en ese orden), el marcador, el dueño de lo que suelta
-/// (`g_pDropOwner`) y si suelta algo.
+/// (`g_pDropOwner`) y si suelta algo. Los potenciadores del rival: los de antes de su `Powerups_Pause` del mismo paso
+/// (la que llama `Player_StartDeath`), frente a los de después; tiene que pausarse alguno que corre.
 #[test]
 fn player_start_death() {
     let (mut n, mut muertes, mut de_pie, mut tono) = (0, 0, 0, 0);
+    let (mut con_pausa, mut pausa_rival) = (0, 0);
     let mut alturas = Vec::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_StartDeath");
         if ls.is_empty() {
             continue;
         }
+        let pausas = llamadas(&g, "Powerups_Pause");
         let Some(p) = partida(&g) else { sin_disco!() };
         let p0 = primer_jugador(&g);
         for l in &ls {
@@ -1304,7 +1307,21 @@ fn player_start_death() {
             if !fuerte {
                 de_pie += 1;
             }
+            let pausa = del_rival(&pausas, l.paso, k, &p0);
+            if let Some(x) = pausa {
+                m.jugadores[1 - k].partida.potenciadores = potenciadores(x, "obj", false);
+            }
             m.empezar_muerte(&p.0, k, pos_de(l, "obj", false));
+            if let Some(x) = pausa {
+                let despues_ = potenciadores(x, "obj", true);
+                assert_eq!(
+                    m.jugadores[1 - k].partida.potenciadores,
+                    despues_,
+                    "{donde}: los potenciadores del rival"
+                );
+                con_pausa += 1;
+                pausa_rival += usize::from(despues_ != potenciadores(x, "obj", false));
+            }
             // El grito sale con tono al azar (`Sound_Play(…, 0x8000, 0x1999, …)`): si tiene voz, el nativo gasta otro
             // `rand()` en `Sound_StartVoice` (sound.c:269), que el port pone en la aplicación (divergencia declarada
             // «Dos generadores aleatorios»).
@@ -1345,7 +1362,14 @@ fn player_start_death() {
     );
     alturas.sort_unstable();
     eprintln!("player_start_death: altura del golpe fuerte (out[1]) {alturas:?}");
+    eprintln!(
+        "player_start_death: {con_pausa} con la pausa del rival a la vista, {pausa_rival} en que se pausa alguno suyo"
+    );
     minimo("player_start_death", "Player_StartDeath", n);
+    assert!(
+        !con_datos() || pausa_rival > 0,
+        "no se pausa ningún potenciador del rival"
+    );
 }
 
 /// `Player_DropPowerup` (powerup.c:650): con el truco de soltar (`CHEAT_DROPS`), un potenciador al azar (`rand() &
@@ -1689,6 +1713,12 @@ fn player_update_dead() {
     assert!(distintas.is_empty(), "{}", distintas[0]);
 }
 
+/// La llamada de `ls` (a una función con el jugador en `obj`) del mismo paso que la del jugador `k`, con su rival.
+fn del_rival<'a>(ls: &'a [Llamada], paso: u32, k: usize, p0: &str) -> Option<&'a Llamada> {
+    ls.iter()
+        .find(|x| x.paso == paso && jugador_de(x, "obj", p0) == 1 - k)
+}
+
 /// El último paso de los vectores de una corrida sacados solo en unos pasos (`--vectores-pasos A-B`), de su
 /// `ventana.txt` («A B»); None si los vectores son de toda la corrida.
 fn fin_de_ventana(g: &str) -> Option<u32> {
@@ -1886,15 +1916,18 @@ fn player_new_life() {
 /// de límites a 200, el cabeceo a 0 (`inl_ResetPlayer`), los potenciadores (los suyos que corren se acaban,
 /// `Powerups_Update(obj, 1)`, y los pausados vuelven a contar, `Powerups_Resume`) y fuera el marcador. El port: el
 /// jugador del mundo del arranque, con lo de la llamada, vuelve ([`sim::jugador::Jugador::reaparecer`]) y la partida
-/// le reinicia los potenciadores ([`sim::Mundo::reiniciar_potenciadores`]).
+/// le reinicia los potenciadores ([`sim::Mundo::reiniciar_potenciadores`]). Los del rival: los de antes de su
+/// `Powerups_Resume` del mismo paso (la que llama `Player_Reset`), frente a los de después; tiene que volver a contar
+/// alguno (`vuelta_12_2_1291`).
 #[test]
 fn player_reset() {
-    let mut n = 0;
+    let (mut n, mut con_rival, mut reanuda_rival) = (0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_Reset");
         if ls.is_empty() {
             continue;
         }
+        let vueltas = llamadas(&g, "Powerups_Resume");
         let Some(p) = partida(&g) else { sin_disco!() };
         let p0 = primer_jugador(&g);
         for l in &ls {
@@ -1912,7 +1945,21 @@ fn player_reset() {
             j.armas.ranura = antes(l, "obj.ctl.slot") as u8;
             j.cabeceo = Angulo(antes(l, "obj.ctl.pitch") as i32);
             j.reaparecer(&mut e);
+            let vuelta_rival = del_rival(&vueltas, l.paso, k, &p0);
+            if let Some(x) = vuelta_rival {
+                m.jugadores[1 - k].partida.potenciadores = potenciadores(x, "obj", false);
+            }
             m.reiniciar_potenciadores(k);
+            if let Some(x) = vuelta_rival {
+                let despues_ = potenciadores(x, "obj", true);
+                assert_eq!(
+                    m.jugadores[1 - k].partida.potenciadores,
+                    despues_,
+                    "{donde}: los potenciadores del rival"
+                );
+                con_rival += 1;
+                reanuda_rival += usize::from(despues_ != potenciadores(x, "obj", false));
+            }
             let j = &m.jugadores[k];
             assert_eq!(
                 i64::from(j.causa),
@@ -1947,7 +1994,15 @@ fn player_reset() {
             n += 1;
         }
     }
+    eprintln!(
+        "player_reset: {n} llamadas, {con_rival} con la vuelta de los potenciadores del rival a la vista, \
+         {reanuda_rival} en que vuelve a contar alguno suyo"
+    );
     minimo("player_reset", "Player_Reset", n);
+    assert!(
+        !con_datos() || reanuda_rival > 0,
+        "no vuelve a contar ningún potenciador del rival"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------
