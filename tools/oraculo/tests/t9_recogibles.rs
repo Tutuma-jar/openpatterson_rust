@@ -1827,15 +1827,20 @@ fn comparar_globales(m: &sim::Mundo, l: &Llamada, donde: &str) {
 /// (`fireShift`…) y, en el empujón, `g_PushDir` al azar (`rand`); en los de mandos, `CtlLoadSchemeAltered`. El port:
 /// [`sim::Mundo::conceder`] con los potenciadores, los parámetros y la muerte de los dos jugadores del nativo (de su
 /// traza al acabar el paso anterior, con lo que la llamada cambia en la memoria) y la semilla de `rand` del nativo; se
-/// comparan a quién se lo da, los potenciadores y los parámetros de los dos después, `g_PushDir` y la semilla.
+/// comparan a quién se lo da, los potenciadores y los parámetros de los dos después, `g_PushDir` y la semilla. En los
+/// de mandos, los mandos del port son los de la `CtlLoadSchemeAltered` que llama el nativo en el mismo paso
+/// (`mandos_del_port`: al revés, o al azar con la semilla de antes de esa llamada), que `ctl_axis_set_stick` y
+/// `ctl_digital_set_buttons` comparan con los ejes y los botones que pone el nativo; tiene que haber uno al revés y uno
+/// al azar.
 #[test]
 fn powerup_grant() {
-    let mut n = 0;
+    let (mut n, mut reves, mut azar) = (0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Powerup_Grant");
         if ls.is_empty() {
             continue;
         }
+        let esquemas = llamadas(&g, "CtlLoadSchemeAltered");
         let Some((_, _, m)) = partida(&g) else {
             sin_disco!()
         };
@@ -1867,12 +1872,26 @@ fn powerup_grant() {
             if matches!(poder, Poder::Reves | Poder::Azar)
                 && let Some(a) = a
             {
-                assert!(mm.jugadores[a].partida.mandos.is_some(), "{donde}: mandos");
+                let es: Vec<&Llamada> = esquemas
+                    .iter()
+                    .filter(|e| e.paso == l.paso && num(e, "effect") != 0)
+                    .collect();
+                assert_eq!(es.len(), 1, "{donde}: el CtlLoadSchemeAltered del nativo");
+                let (mc, _) = mandos_del_port(es[0]);
+                assert_eq!(mm.jugadores[a].partida.mandos, Some(mc), "{donde}: mandos");
+                if poder == Poder::Reves {
+                    reves += 1;
+                } else {
+                    azar += 1;
+                }
             }
             n += 1;
         }
     }
-    eprintln!("powerup_grant: {n} llamadas");
+    eprintln!(
+        "powerup_grant: {n} llamadas ({reves} con los mandos al revés y {azar} al azar comparados)"
+    );
+    assert!(!con_datos() || (reves > 0 && azar > 0), "{reves} {azar}");
     if con_datos() && (hay_grabacion("mata2_12_2") || hay_grabacion("recoger_12_2")) {
         assert!(n >= 1, "{n}");
     }
