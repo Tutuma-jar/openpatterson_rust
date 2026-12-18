@@ -1428,6 +1428,8 @@ fn player_drop_powerup() {
 /// `Powerups_Pause` (powerup.c:1008): los potenciadores que corren del jugador (tiempo positivo) pasan a negativo y
 /// dejan de contar (`Player_StartDeath` la llama con el rival del que muere). El port:
 /// [`sim::partida::DelJugador::pausar`] (lo que hace `empezar_muerte` con el rival) con los del `ctl` de la llamada.
+/// Tiene que pausarse alguno que corre: el de `pausa_12_5_2075` (el rival lleva un FORCE con 1038 cuando muere el
+/// jugador 0 en el paso 2075, y queda en −1038); en las demás corridas el rival muere sin potenciadores.
 #[test]
 fn powerups_pause() {
     let (mut n, mut pausados) = (0, 0);
@@ -1449,8 +1451,12 @@ fn powerups_pause() {
             n += 1;
         }
     }
-    eprintln!("powerups_pause: {pausados} potenciadores pausados");
+    eprintln!("powerups_pause: {n} llamadas, {pausados} potenciadores pausados");
     minimo("powerups_pause", "Powerups_Pause", n);
+    assert!(
+        !con_datos() || pausados > 0,
+        "ningún potenciador que corre se pausa"
+    );
 }
 
 /// `Player_UpdateDead` (player.c:184), el `onUpdate` del jugador muerto: tirado en el suelo (`OBJ_BROKEN`) pide la vida
