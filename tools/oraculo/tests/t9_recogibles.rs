@@ -2190,14 +2190,14 @@ on_touch!(
     "Powerup_OnTouchDamageDown",
     "other",
     Efecto::Potenciador(Poder::MenosDano, 0),
-    None
+    Some("toma_12_2_633")
 );
 on_touch!(
     powerup_on_touch_air,
     "Powerup_OnTouchAir",
     "other",
     Efecto::Potenciador(Poder::Aire, 0),
-    None
+    Some("aire_12_5_2849")
 );
 on_touch!(
     powerup_on_touch_swap_ammo,
