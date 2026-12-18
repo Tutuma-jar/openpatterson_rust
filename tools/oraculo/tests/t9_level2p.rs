@@ -1046,7 +1046,7 @@ fn spin_y_por_modo() {
 /// camino de verdad, sin guiones `Pickup_CreateForEntity` o con ellos `Func_Spawn`), frente a los que crea el nativo
 /// en el paso 0 (`Entity_Spawn` → `SpawnEntityPickup`, level/spawn.c:111-123): la posición de su entidad 10 más arriba
 /// y, con `Obj_PlaceAtEntity` (spawn.c:20-29), sus ángulos. Cada recogible del nativo tiene que estar en el mundo del
-/// port, con su posición y sus tres ángulos.
+/// port, con su posición y sus tres ángulos, con los guiones y sin ellos.
 #[test]
 fn recogibles_de_la_escena() {
     let (mut n, mut girados) = (0, 0);
@@ -1055,10 +1055,15 @@ fn recogibles_de_la_escena() {
         if ls.is_empty() {
             continue;
         }
-        let Some((_, _, m)) = partida(&g) else {
+        let Some((nivel, esc, m)) = partida(&g) else {
             eprintln!("prueba saltada: falta el disco");
             return;
         };
+        // Sin guiones (`Pickup_CreateForEntity` al empezar, el otro camino de `game::partida::crear`): los mapas de
+        // la partida los tienen todos, así que se quitan para ver que salen los mismos.
+        let mut sin = esc.clone();
+        sin.guion.guiones.clear();
+        let m2 = game::partida::crear_con(&nivel, &sin, &grabacion(&g).arranque);
         for l in &ls {
             let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
             // El objeto nuevo: el que pasa a tener esta entidad (si no se crea, no hay nada que buscar).
@@ -1079,18 +1084,25 @@ fn recogibles_de_la_escena() {
                 .iter()
                 .map(|c| campo(c))
                 .collect();
-            let port = m.recogibles.iter().find_map(|r| {
-                let v: Vec<i64> = [r.pos.x.0, r.pos.y.0, r.pos.z.0]
-                    .into_iter()
-                    .chain(r.rot.iter().map(|a| a.0))
-                    .map(i64::from)
-                    .collect();
-                (v[0] == nativo[0] && v[2] == nativo[2]).then_some(v)
-            });
+            let buscar = |m: &sim::Mundo| {
+                m.recogibles.iter().find_map(|r| {
+                    let v: Vec<i64> = [r.pos.x.0, r.pos.y.0, r.pos.z.0]
+                        .into_iter()
+                        .chain(r.rot.iter().map(|a| a.0))
+                        .map(i64::from)
+                        .collect();
+                    (v[0] == nativo[0] && v[2] == nativo[2]).then_some(v)
+                })
+            };
             assert_eq!(
-                port.as_ref(),
+                buscar(&m).as_ref(),
                 Some(&nativo),
                 "{donde}: el recogible de {o}, posición y ángulos"
+            );
+            assert_eq!(
+                buscar(&m2).as_ref(),
+                Some(&nativo),
+                "{donde}: sin guiones, el recogible de {o}, posición y ángulos"
             );
             girados += usize::from(nativo[3..].iter().any(|&a| a != 0));
             n += 1;
