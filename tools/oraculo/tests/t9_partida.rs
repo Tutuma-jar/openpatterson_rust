@@ -1353,9 +1353,12 @@ fn player_start_death() {
 /// con el modelo del dueño con el truco, y su dueño (`hPlayer`, `g_pDropOwner`) es el rival la primera vez y luego
 /// pasa de un jugador al otro. El port: [`sim::Mundo::soltar_al_morir`] con la semilla de antes, frente a la semilla de
 /// después, la clase (`PickupCtl.index`), el modelo (`model`), el dueño, la vida (`timer`) y la posición del recogible.
+/// En la munición (`PICKUP_DROP`), también lo que escribe en el `DropCtl` ([`sim::recogible::Recogible::suelta`]): la
+/// munición de reserva más la del cargador de cada arma (`ammo[4]`, +0x24) y su ranura (`slots[4]`, +0x2C), o 0 en las
+/// dos si no le queda; tiene que haber alguna comparada.
 #[test]
 fn player_drop_powerup() {
-    let (mut n, mut potenciadores, mut con_ctl) = (0, 0, 0);
+    let (mut n, mut potenciadores, mut con_ctl, mut municion) = (0, 0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_DropPowerup");
         if ls.is_empty() {
@@ -1415,14 +1418,34 @@ fn player_drop_powerup() {
             if let Some(v) = palabra(l, d + 0xC) {
                 assert_eq!(r.cuenta.map_or(-1, i64::from), v, "{donde}: timer");
             }
+            if !r.suelta.is_empty() {
+                let am = |i: usize| r.suelta.get(i).map_or(0, |x| u32::from(x.1 as u16));
+                let ra = |i: usize| r.suelta.get(i).map_or(0, |x| u32::from(x.0));
+                let palabras = [
+                    am(0) | am(1) << 16,
+                    am(2) | am(3) << 16,
+                    ra(0) | ra(1) << 8 | ra(2) << 16 | ra(3) << 24,
+                ];
+                for (j, &w) in palabras.iter().enumerate() {
+                    if let Some(v) = palabra(l, d + 0x24 + 4 * j as u32) {
+                        assert_eq!(i64::from(w), v, "{donde}: DropCtl +{:#X}", 0x24 + 4 * j);
+                        municion += 1;
+                    }
+                }
+            }
             con_ctl += 1;
             n += 1;
         }
     }
     eprintln!(
-        "player_drop_powerup: {potenciadores} potenciadores, {con_ctl} con el PickupCtl a la vista"
+        "player_drop_powerup: {potenciadores} potenciadores, {con_ctl} con el PickupCtl a la vista, {municion} palabras \
+         de la munición del DropCtl"
     );
     minimo("player_drop_powerup", "Player_DropPowerup", n);
+    assert!(
+        !con_datos() || municion > 0,
+        "ninguna munición del DropCtl comparada"
+    );
 }
 
 /// `Powerups_Pause` (powerup.c:1008): los potenciadores que corren del jugador (tiempo positivo) pasan a negativo y
