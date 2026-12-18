@@ -569,6 +569,39 @@ fn jugadores_nativos(
     m
 }
 
+/// El modo de control y el `spin.y` del primer jugador (`jugador.ctl.ctlMode` y `jugador.obj.spin.y` de la traza) al
+/// final de cada paso. La traza solo apunta lo que cambia: cada campo vale lo último que apuntó.
+fn giro_del_primero(g: &str) -> std::collections::HashMap<u32, (i64, i64)> {
+    use std::io::BufRead;
+    let mut r = std::collections::HashMap::new();
+    let Some(t) = std::fs::read_dir(carpeta(g)).ok().and_then(|d| {
+        d.filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .find(|p| p.to_string_lossy().ends_with(".traza.txt"))
+    }) else {
+        return r;
+    };
+    let (mut paso, mut modo, mut giro) = (None, None, 0);
+    let mut apuntar = |paso: Option<u32>, modo: Option<i64>, giro: i64| {
+        if let (Some(p), Some(m)) = (paso, modo) {
+            r.insert(p, (m, giro));
+        }
+    };
+    for l in std::io::BufReader::new(std::fs::File::open(t).unwrap()).lines() {
+        let l = l.unwrap();
+        if let Some(p) = l.strip_prefix("@ ") {
+            apuntar(paso, modo, giro);
+            paso = p.trim().parse().ok();
+        } else if let Some(v) = l.strip_prefix("jugador.ctl.ctlMode=") {
+            modo = v.trim().parse().ok();
+        } else if let Some(v) = l.strip_prefix("jugador.obj.spin.y=") {
+            giro = v.trim().parse().unwrap_or(0);
+        }
+    }
+    apuntar(paso, modo, giro);
+    r
+}
+
 /// Hasta qué paso (sin él) van juntos el port y el nativo en una grabación (`acuerdo.txt`: el paso y el porqué de
 /// la primera diferencia, que no es de esta tanda).
 fn acuerdo(g: &str) -> u32 {
@@ -589,11 +622,13 @@ fn acuerdo(g: &str) -> u32 {
 #[test]
 fn partida_dos_jugadores() {
     let mut n = 0u64;
+    let (mut en_modo_1, mut girando_1, mut resto_1) = (0, 0, 0);
     for g in grabaciones() {
         let nat = jugadores_nativos(&g);
         if nat.is_empty() {
             continue;
         }
+        let giro = giro_del_primero(&g);
         let Some((_, esc, mut m)) = partida(&g) else {
             eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
             return;
@@ -638,13 +673,37 @@ fn partida_dos_jugadores() {
                     });
                     assert_eq!(Some(valor), nativo, "{g} paso {paso} jugador {k}: {campo}");
                 }
+                // En el modo 1 (`APUNTAR_AUTOMATICA`) el cuerpo gira con la mira (A5): el `girando` del port es el
+                // `spin.y` distinto de 0 del nativo (solo el del primer jugador sale en la traza).
+                if let (0, Some(&(1, s))) = (k, giro.get(&paso)) {
+                    // Lo único que el port no lleva: con la mira quieta, el resto de una unidad (0x10000) que le
+                    // queda al arma para llegar a donde apunta (la rama del blanco lejos, player.c:2880-2895).
+                    if !j.girando && s != 0 && s.abs() <= 0x10000 {
+                        resto_1 += 1;
+                    } else {
+                        assert_eq!(
+                            j.girando,
+                            s != 0,
+                            "{g} paso {paso}: girando en el modo 1 (spin.y {s})"
+                        );
+                    }
+                    en_modo_1 += 1;
+                    girando_1 += usize::from(j.girando);
+                }
                 n += 1;
             }
         }
     }
-    eprintln!("partida_dos_jugadores: {n} pasos de jugador");
+    eprintln!(
+        "partida_dos_jugadores: {n} pasos de jugador; en el modo 1, {en_modo_1} del primero, {girando_1} girando \
+         en el port, {resto_1} con el resto de una unidad"
+    );
     if con_datos() {
         assert!(n > 5000, "{n}");
+        assert!(
+            girando_1 > 0 && girando_1 > resto_1,
+            "{girando_1} {resto_1}"
+        );
     }
 }
 
