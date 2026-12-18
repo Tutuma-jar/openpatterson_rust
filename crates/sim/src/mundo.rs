@@ -282,9 +282,13 @@ impl Mundo {
             j.previo = original;
             j.desmontado = false;
             j.vibracion = None;
-            // Los trucos se quedan puestos con su combinación mantenida (`PlayerApplyOptions`).
-            j.truco_salto |= c.acciones & accion::TRUCO_SALTO != 0;
-            j.truco_dano |= c.acciones & accion::TRUCO_DANO != 0;
+            // Los trucos se quedan puestos con su combinación mantenida (`PlayerApplyOptions`). En la partida no
+            // los hay: su `PlayerApplyOptions` solo suelta un recogible con la combinación del salto
+            // (level2p/player.c:808-828), y solo al cambiar el tipo de mando.
+            if !self.partida.activa {
+                j.truco_salto |= c.acciones & accion::TRUCO_SALTO != 0;
+                j.truco_dano |= c.acciones & accion::TRUCO_DANO != 0;
+            }
             usar.push(pulsadas & accion::USAR != 0);
             siguiente |= pulsadas & accion::SIGUIENTE_ANIMACION != 0;
             // Al morir (`Player_Die`) o volver al inicio se baja de la ametralladora fija.
@@ -1517,6 +1521,25 @@ mod tests {
         }
         assert!(m.jugadores[0].en_suelo);
         assert_eq!(m.entidad_jugador(0).unwrap().pos.y, Fx::CERO);
+    }
+
+    /// Los trucos de salto y de daño son de LEVEL: en la partida su combinación no los pone
+    /// (level2p/player.c:808-828).
+    #[test]
+    fn en_la_partida_no_hay_trucos() {
+        let trucos = Comando {
+            acciones: accion::TRUCO_SALTO | accion::TRUCO_DANO,
+            ..Default::default()
+        };
+        let mut m = mundo(2);
+        paso(&mut m, &[trucos, trucos]);
+        assert!(m.jugadores.iter().all(|j| j.truco_salto && j.truco_dano));
+        let mut m = mundo(2);
+        m.partida.activa = true;
+        for _ in 0..3 {
+            paso(&mut m, &[trucos, trucos]);
+        }
+        assert!(m.jugadores.iter().all(|j| !j.truco_salto && !j.truco_dano));
     }
 
     #[test]
