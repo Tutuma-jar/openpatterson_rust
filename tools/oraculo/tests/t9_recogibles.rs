@@ -2082,7 +2082,14 @@ on_touch!(
     "Powerup_OnTouchAchilles",
     "other",
     Efecto::Potenciador(Poder::Aquiles, 0),
-    None
+    Some("mata2_12_5")
+);
+on_touch!(
+    powerup_on_touch_blink,
+    "Powerup_OnTouchBlink",
+    "other",
+    Efecto::Potenciador(Poder::Transporte, 0),
+    Some("muere1_12_2")
 );
 on_touch!(
     powerup_on_touch_ricochet,
