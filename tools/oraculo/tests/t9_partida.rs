@@ -918,7 +918,7 @@ fn causante(l: &Llamada, p0: &str) -> Option<usize> {
 /// `Player_CountHit` (el acierto del causante con `OBJ_HIT_COUNTED`) no tiene equivalente (`SIN_PRUEBA`).
 #[test]
 fn obj_hurt() {
-    let (mut n, mut muertes, mut invulnerables) = (0, 0, 0);
+    let (mut n, mut muertes, mut invulnerables, mut cambiado) = (0, 0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Obj_Hurt");
         if ls.is_empty() {
@@ -938,8 +938,13 @@ fn obj_hurt() {
             let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
             let autor = causante(l, &p0);
             let dmg = num(l, "dmg") as i32;
+            // Los potenciadores del causante: los del `ctl` del `other` solo si es el jugador (un proyectil no lleva
+            // `PlayerCtl`); si no, los de la traza.
             let pot = match autor {
-                Some(_) if antes_si(l, "other.ctl.powerFlags").is_some() => {
+                Some(_)
+                    if antes(l, "other.flags") & OBJ_PLAYER != 0
+                        && antes_si(l, "other.ctl.powerFlags").is_some() =>
+                {
                     con_potenciadores_de_dano(
                         antes(l, "other.ctl.powerFlags"),
                         antes(l, "other.ctl.damageUpShift"),
@@ -962,6 +967,9 @@ fn obj_hurt() {
             } else {
                 dmg
             };
+            if dano != dmg {
+                cambiado += 1;
+            }
             let mut j = m.jugadores[k].clone();
             j.vida = antes(l, "obj.health") as i32;
             j.armas.anim.invulnerable = antes(l, "obj.invulnFrames") as i32;
@@ -1004,7 +1012,9 @@ fn obj_hurt() {
             n += 1;
         }
     }
-    eprintln!("obj_hurt: {muertes} muertes, {invulnerables} invulnerables");
+    eprintln!(
+        "obj_hurt: {muertes} muertes, {invulnerables} invulnerables, {cambiado} con el daño cambiado por un potenciador"
+    );
     minimo("obj_hurt", "Obj_Hurt", n);
 }
 
@@ -2041,6 +2051,10 @@ fn player_aim_camera() {
     }
     eprintln!("player_aim_camera: {} cabeceos distintos", cabeceos.len());
     minimo("player_aim_camera", "Player_AimCamera", n);
+    if con_datos() {
+        // mirada_12_1_210: el jugador cabecea (apuntar_level2p_12_1).
+        assert!(cabeceos.iter().any(|&c| c != 0), "{cabeceos:?}");
+    }
 }
 
 /// `inl_ResetPlayer` (player.c:1669, desde `Player_Reset`): el cabeceo del cuerpo y de la vista a 0 (`rot.x`,
@@ -2049,7 +2063,7 @@ fn player_aim_camera() {
 /// ([`sim::proyectil::altura_mira_camara`]) con la `lookHeight` de la cámara.
 #[test]
 fn inl_reset_player() {
-    let mut n = 0;
+    let (mut n, mut cabeceo) = (0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "inl_ResetPlayer");
         if ls.is_empty() {
@@ -2063,6 +2077,9 @@ fn inl_reset_player() {
             let mut j = p.1.jugadores[k].clone();
             let mut e = p.1.entidad_jugador(k).unwrap().clone();
             j.cabeceo = Angulo(antes(l, "ctl.pitch") as i32);
+            if j.cabeceo.0 != 0 {
+                cabeceo += 1;
+            }
             j.reaparecer(&mut e);
             assert_eq!(
                 i64::from(j.cabeceo.0),
@@ -2081,7 +2098,12 @@ fn inl_reset_player() {
             n += 1;
         }
     }
+    eprintln!("inl_reset_player: {n} llamadas, {cabeceo} con cabeceo");
     minimo("inl_reset_player", "inl_ResetPlayer", n);
+    if con_datos() {
+        // reinicio_12_1_2524: Player_Reset con el jugador mirando arriba o abajo.
+        assert!(cabeceo > 0, "{n} {cabeceo}");
+    }
 }
 
 /// `Player_Fire` (player.c:2402): con `fire` y balas en el cargador, una menos (con 0, `PVAR_EMPTY`), el retroceso de
@@ -2091,7 +2113,7 @@ fn inl_reset_player() {
 /// mira (`PL_SCOPE`, `PL_SMOOTH_ZOOM`) y la cadencia (`POWER_FIRE_RATE`, `fireShift`).
 #[test]
 fn player_fire() {
-    let (mut n, mut disparos) = (0, 0);
+    let (mut n, mut disparos, mut ranuras) = (0, 0, std::collections::BTreeSet::new());
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_Fire");
         if ls.is_empty() {
@@ -2149,12 +2171,17 @@ fn player_fire() {
             );
             if r.is_some() {
                 disparos += 1;
+                ranuras.insert(ranura);
             }
             n += 1;
         }
     }
-    eprintln!("player_fire: {disparos} disparos");
+    eprintln!("player_fire: {disparos} disparos, de las ranuras {ranuras:?}");
     minimo("player_fire", "Player_Fire", n);
+    if con_datos() {
+        // bazuca_12_3_1432 (azar_12_3): un arma que no es la pistola.
+        assert!(ranuras.len() > 1, "{ranuras:?}");
+    }
 }
 
 /// `Projectile_Create` (projectile.c:1038) de lo que dispara un jugador (`Bullet_Create`, `Pellet_Create`,
