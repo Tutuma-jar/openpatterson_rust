@@ -1,8 +1,8 @@
 # Comprueba que cada «ruta:línea (nombre)» de equivalente_port de las filas T9 apunta a la definición de `nombre` en
 # HEAD de openpatterson_rust; si no, dice dónde está.
 import csv, re, os, sys
-REPO = r'C:\Users\Pablo\Documents\Proyectos\oraculo_moh\worktrees\T9R'
-F = r'C:\Users\Pablo\Documents\Proyectos\auditoria_openpatterson\revision\funciones.csv'
+REPO = r'C:\Proyectos\OpenPatterson\openpatterson_auditoria\oraculo_moh\worktrees\T9R'
+F = r'C:\Proyectos\OpenPatterson\openpatterson_auditoria\auditoria_openpatterson\revision\funciones.csv'
 mal = 0
 for x in csv.DictReader(open(F, encoding='utf-8')):
     if x['tanda'] != 'T9':

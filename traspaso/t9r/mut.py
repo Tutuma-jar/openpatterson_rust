@@ -1,13 +1,13 @@
 # Mutaciones de T9R sobre d8fd4ee, en worktrees/T9R_mut. Una línea por mutación en mut/resumen.txt.
 import os, subprocess, sys
-W = r'C:\Users\Pablo\Documents\Proyectos\oraculo_moh\worktrees\T9R_mut'
+W = r'C:\Proyectos\OpenPatterson\openpatterson_auditoria\oraculo_moh\worktrees\T9R_mut'
 BASE = 'd8fd4ee'
 D = os.path.dirname(os.path.abspath(__file__))
-V = r'C:\Users\Pablo\Documents\Proyectos\oraculo_moh'
+V = r'C:\Proyectos\OpenPatterson\openpatterson_auditoria\oraculo_moh'
 ENV = dict(os.environ,
            CARGO_TARGET_DIR=V + r'\target_revision_wt',
            ORACULO_VECTORES=V + r'\vectores_t9',
-           OPENPATTERSON_DISC=r'C:\Users\Pablo\Documents\Proyectos\Medal of Honor (USA)\Medal of Honor (USA).cue')
+           OPENPATTERSON_DISC=r'C:\Proyectos\OpenPatterson\MOH\Medal of Honor (USA).cue')
 J = 'crates/sim/src/jugador.rs'
 R = 'crates/sim/src/recogible.rs'
 P = 'crates/sim/src/proyectil.rs'
