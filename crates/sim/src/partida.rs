@@ -529,6 +529,16 @@ pub struct VozLocutor {
     pub tono_azar: i32,
 }
 
+/// Los pasos que tarda la cola del locutor en ver que su voz ha acabado, además de lo que suena la muestra
+/// ([`crate::escenario::Escenario::duracion`], pasos enteros por abajo). `SoundQueue_Update` espera a que
+/// `Sound_Update` (sound.c:81, al final del paso, después de la cola) ponga `g_SoundQueueVoice` a −1, y eso tarda:
+/// la voz empieza al final del paso en que se pide (`SpuSetKey`); `SpuGetAllKeysStatus`, al principio de cada
+/// `Sound_Update`, la ve acabada (estado 3) en el primer paso en que ha sonado entera (1 más: por arriba, no por
+/// abajo); la apaga (`keyoff`) y en el siguiente la ve callada y pone el −1 (1 más), y la cola, que va antes, lo ve en
+/// el otro (1 más). Con las voces del anuncio del comienzo de `locutor_12_2_25`, 26 y 19 pasos de muestra y 29 y 22
+/// hasta que la cola sigue.
+pub const FIN_DE_VOZ: u32 = 3;
+
 /// La cola del locutor (`g_SoundQueue`): ocho voces en círculo que suenan una tras otra.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Locutor {
@@ -538,7 +548,7 @@ pub struct Locutor {
     /// Ya cuenta el retardo de la voz de la cabeza, hasta el paso `cuando`.
     pub esperando: bool,
     pub cuando: u32,
-    /// La voz que suena acaba en este paso (`g_SoundQueueVoice`).
+    /// La cola ve acabada la voz que suena en este paso (`g_SoundQueueVoice`; con [`FIN_DE_VOZ`]).
     pub sonando: Option<u32>,
 }
 
@@ -650,7 +660,7 @@ impl Mundo {
         l.cabeza = (l.cabeza + 1) & 7;
         l.esperando = false;
         let dura = esc.duracion(v.banco, v.muestra, v.tono);
-        l.sonando = (dura > 0).then(|| paso.wrapping_add(dura));
+        l.sonando = (dura > 0).then(|| paso.wrapping_add(dura + FIN_DE_VOZ));
         if let Some(n) = &mut l.voces[usize::from(l.cabeza)]
             && n.retardo < 0
         {

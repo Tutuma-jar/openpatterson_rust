@@ -2528,9 +2528,12 @@ fn decals_reset() {
 /// única llamada que se guarda: no tiene argumentos y las demás se repiten) empieza a contar el retardo de la primera
 /// voz del anuncio del comienzo (`AnnounceMatchStart`, 0x19 pasos: `g_SoundQueueWaiting` 1 y `g_SoundQueueTime` 25).
 /// El port: `Mundo::partida_antes` en el primer paso del mundo del arranque (el locutor, `sim::partida::Locutor`).
+/// Además, con todas las llamadas de los pasos 1 a 200 (`locutor_12_2_25`), la cola paso a paso jugando la grabación,
+/// con las voces que toca (las tres del anuncio del comienzo, que esperan a ver acabada la anterior:
+/// [`sim::partida::FIN_DE_VOZ`]).
 #[test]
 fn sound_queue_update() {
-    let mut n = 0;
+    let (mut n, mut seguidos, mut voces) = (0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "SoundQueue_Update");
         if ls.is_empty() {
@@ -2550,8 +2553,76 @@ fn sound_queue_update() {
             assert_eq!(v("g_SoundQueueTime"), Some(i64::from(loc.cuando)), "{g}");
             n += 1;
         }
+        // Con todas las llamadas (`--vectores-repetidas`, una por paso: `locutor_12_2_25`), paso a paso: la cabeza,
+        // si cuenta el retardo y hasta cuándo, del nativo (lo que cambia cada llamada sobre lo de la anterior)
+        // frente al locutor del port tras el mismo paso de la grabación; y cuando el nativo toca la voz
+        // (`g_SoundQueueVoice` deja de ser −1), el port la toca también.
+        let seguidas: Vec<_> = ls.iter().filter(|l| l.paso > 0).collect();
+        if seguidas.len() < 2 || seguidas.windows(2).any(|w| w[1].paso != w[0].paso + 1) {
+            continue;
+        }
+        let gr = grabacion(&g);
+        let mut m = p.1.clone();
+        let mut nat = (0i64, i64::from(m.partida.locutor.esperando), 0i64);
+        // Como en el paso 0: el paso `i + 1` del port (con el comando `i`) es el `i` del nativo, en el que
+        // `SoundQueue_Update` corre antes de contarlo.
+        for (i, c) in gr.comandos.iter().enumerate() {
+            let paso = i as u32;
+            let Some(l) = seguidas.iter().find(|l| l.paso == paso) else {
+                if paso > seguidas.last().unwrap().paso {
+                    break;
+                }
+                m.paso(&p.0, c);
+                continue;
+            };
+            let antes_sonando = m.partida.locutor.sonando;
+            m.paso(&p.0, c);
+            let loc = &m.partida.locutor;
+            if paso == seguidas[0].paso {
+                nat = (
+                    i64::from(loc.cabeza),
+                    i64::from(loc.esperando),
+                    i64::from(loc.cuando),
+                );
+            }
+            let v = |nombre: &str| mem(l, nombre).and_then(|x| x.despues.numero());
+            if let Some(x) = v("g_SoundQueueHead") {
+                nat.0 = x;
+            }
+            if let Some(x) = v("g_SoundQueueWaiting") {
+                nat.1 = x;
+            }
+            if let Some(x) = v("g_SoundQueueTime") {
+                nat.2 = x;
+            }
+            let donde = format!("{g} paso {paso}");
+            assert_eq!(
+                (
+                    i64::from(loc.cabeza),
+                    i64::from(loc.esperando),
+                    i64::from(loc.cuando)
+                ),
+                nat,
+                "{donde}: cabeza, esperando, cuándo"
+            );
+            let toca = v("g_SoundQueueVoice").is_some_and(|x| x as u32 != u32::MAX);
+            if toca {
+                assert!(
+                    loc.sonando.is_some() && loc.sonando != antes_sonando,
+                    "{donde}: la voz"
+                );
+                voces += 1;
+            }
+            seguidos += 1;
+        }
     }
-    minimo("sound_queue_update", "SoundQueue_Update", n);
+    eprintln!(
+        "sound_queue_update: {n} en el paso 0, {seguidos} pasos seguidos, {voces} voces tocadas"
+    );
+    minimo("sound_queue_update", "SoundQueue_Update", n + seguidos);
+    if con_datos() {
+        assert!(voces > 0, "{seguidos} {voces}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------
