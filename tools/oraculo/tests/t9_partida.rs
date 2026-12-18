@@ -1467,7 +1467,7 @@ fn powerups_pause() {
 /// animación acaba en otro); la prueba falla con cualquier otra.
 #[test]
 fn player_update_dead() {
-    let (mut n, mut vueltas) = (0, 0);
+    let (mut n, mut vueltas, mut fuera) = (0, 0, 0);
     let mut distintas = Vec::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_UpdateDead");
@@ -1632,7 +1632,14 @@ fn player_update_dead() {
             if vuelve_nativo.is_some() {
                 vueltas += 1;
             }
-            if vuelve_port != vuelve_nativo || primera_dif.is_some() {
+            // En las corridas con los vectores de unos pocos pasos (`ventana.txt`), si el nativo no pide la vida
+            // nueva dentro de la ventana y el port vuelve después, no se sabe cuándo la pide el nativo.
+            let cortada = vuelve_nativo.is_none()
+                && primera_dif.is_none()
+                && fin_de_ventana(&g).is_some_and(|f| vuelve_port.is_none_or(|v| v > f));
+            if cortada {
+                fuera += 1;
+            } else if vuelve_port != vuelve_nativo || primera_dif.is_some() {
                 distintas.push(format!(
                     "{g} jugador {k}, muerto en el paso {}: el nativo pide la vida nueva en el paso {vuelve_nativo:?}, \
                      el port vuelve en el {vuelve_port:?} ({})",
@@ -1643,13 +1650,25 @@ fn player_update_dead() {
         }
     }
     eprintln!(
-        "player_update_dead: {n} llamadas, {vueltas} vueltas, {} distintas",
+        "player_update_dead: {n} llamadas, {vueltas} vueltas, {} distintas, {fuera} que vuelven después de la ventana \
+         de los vectores",
         distintas.len()
     );
     for x in &distintas {
         eprintln!("  {x}");
     }
     assert!(distintas.is_empty(), "{}", distintas[0]);
+}
+
+/// El último paso de los vectores de una corrida sacados solo en unos pasos (`--vectores-pasos A-B`), de su
+/// `ventana.txt` («A B»); None si los vectores son de toda la corrida.
+fn fin_de_ventana(g: &str) -> Option<u32> {
+    std::fs::read_to_string(carpeta(g).join("ventana.txt"))
+        .ok()?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
 }
 
 // ---------------------------------------------------------------------------------------------------------

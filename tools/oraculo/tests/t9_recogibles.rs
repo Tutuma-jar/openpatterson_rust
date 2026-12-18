@@ -2424,8 +2424,30 @@ fn powerups_show_list() {
             }
             let campo = |k: i64, c: &str| t.get(&format!("g.g_Texts[{k}].{c}")).cloned();
             let numero = |k: i64, c: &str| campo(k, c).and_then(|v| v.numero()).unwrap_or(0);
-            let cuantos = t["g.g_TextCount"].numero().unwrap();
-            let mut nativo: Vec<i64> = (0..cuantos).filter(|&k| numero(k, "id") == id).collect();
+            // Si la llamada no cambia `g_TextCount`, al acabar hay tantos como al empezar, y al menos uno más que el
+            // último que escribe: otra llamada del mismo paso, antes, puede haber añadido textos que la traza del paso
+            // anterior no tiene (en `pausa_12_5_2075`, paso 2075, los de la muerte del jugador 0). De los textos de más
+            // allá de los que había al acabar el paso anterior, la traza solo tiene restos viejos: cuentan los que
+            // escribe la llamada.
+            let previos = traza[&l.paso]
+                .get("g.g_TextCount")
+                .and_then(|v| v.numero())
+                .unwrap_or(0);
+            let tocados: std::collections::BTreeSet<i64> = l
+                .mem
+                .iter()
+                .filter_map(|m| {
+                    let r = nombre_mem(m).strip_prefix("g.g_Texts[")?;
+                    r[..r.find(']')?].parse::<i64>().ok()
+                })
+                .collect();
+            let mut cuantos = t["g.g_TextCount"].numero().unwrap();
+            if !l.mem.iter().any(|m| nombre_mem(m) == "g.g_TextCount") {
+                cuantos = cuantos.max(tocados.last().map_or(0, |u| u + 1));
+            }
+            let mut nativo: Vec<i64> = (0..cuantos)
+                .filter(|&k| numero(k, "id") == id && (k < previos || tocados.contains(&k)))
+                .collect();
             nativo.sort_by_key(|&k| numero(k, "x"));
             assert_eq!(nativo.len(), port.len(), "{donde}: cuántos textos");
             let ctl = direccion_ram(l.arg("obj").map_or(&Valor::Numero(0), |_| {
