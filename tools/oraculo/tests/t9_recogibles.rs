@@ -1304,10 +1304,14 @@ fn powerups_resume() {
 
 /// `Powerups_Update` (powerup.c:1052): descuenta los que corren (tiempo ≥ 0) y quita los que llegan a 0 o, con
 /// `flag`, todos los que corren; el último ocupa el hueco. El port: [`sim::Mundo::contar_potenciadores`] con los del
-/// jugador de la llamada y `flag`.
+/// jugador de la llamada y `flag`. Las llamadas con la lista llena salen de las corridas `expira_*` (los pasos en que
+/// se quita alguno: las demás corridas gastan sus 300 llamadas con la lista vacía). Tiene que haber llamadas que
+/// descuenten, alguna en que uno llegue a 0 y se quite, alguna con `flag` que quite uno que corre (`Player_Reset`) y
+/// alguna con dos.
 #[test]
 fn powerups_update() {
     let (mut n, mut con) = (0, 0);
+    let (mut cuentan, mut acaban, mut con_flag, mut dos) = (0, 0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Powerups_Update");
         if ls.is_empty() {
@@ -1321,10 +1325,13 @@ fn powerups_update() {
             let k = jugador_de(l, "obj", &p0);
             let mut mm = m.clone();
             mm.jugadores[k].partida.potenciadores = potenciadores(l, false);
-            if !mm.jugadores[k].partida.potenciadores.is_empty() {
+            let antes = mm.jugadores[k].partida.potenciadores.clone();
+            if !antes.is_empty() {
                 con += 1;
             }
-            mm.contar_potenciadores(k, num(l, "flag") != 0);
+            let corren = antes.iter().filter(|p| p.tiempo >= 0).count();
+            let flag = num(l, "flag") != 0;
+            mm.contar_potenciadores(k, flag);
             assert_eq!(
                 mm.jugadores[k].partida.potenciadores,
                 potenciadores(l, true),
@@ -1333,10 +1340,29 @@ fn powerups_update() {
                 l.paso,
                 num(l, "flag")
             );
+            let quedan = mm.jugadores[k].partida.potenciadores.len();
+            if corren > 0 {
+                cuentan += 1;
+                if quedan < antes.len() {
+                    if flag {
+                        con_flag += 1;
+                    } else {
+                        acaban += 1;
+                    }
+                }
+            }
+            dos += usize::from(antes.len() >= 2);
             n += 1;
         }
     }
-    eprintln!("powerups_update: {n} llamadas ({con} con potenciadores)");
+    eprintln!(
+        "powerups_update: {n} llamadas ({con} con potenciadores, {cuentan} con alguno que corre, {acaban} en que \
+         uno llega a 0, {con_flag} con flag que quitan uno que corre, {dos} con dos o más)"
+    );
+    assert!(
+        !con_datos() || (cuentan > 0 && acaban > 0 && con_flag > 0 && dos > 0),
+        "{cuentan} {acaban} {con_flag} {dos}"
+    );
     if con_datos() {
         let hay: usize = grabaciones()
             .iter()
