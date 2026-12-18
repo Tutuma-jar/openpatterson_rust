@@ -56,3 +56,11 @@ opt-level = 2
 
 [profile.release]
 lto = "thin"
+
+# Las pruebas frente al nativo (`tools/oraculo/verificar.sh`): optimizadas como release, pero sin LTO, que alarga el
+# enlace de cada binario de prueba, e incrementales, que al cambiar `sim` o `game` recompilan solo lo cambiado. El
+# comportamiento es el mismo: sin overflow-checks ni debug_assertions, como release.
+[profile.pruebas]
+inherits = "release"
+lto = false
+incremental = true
