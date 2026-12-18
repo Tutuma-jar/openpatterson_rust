@@ -285,8 +285,9 @@ pub struct Jugador {
     pub ojo: i32,
     pub ojo_meta: i32,
     pub ejes: [EjeDigital; 4],
-    /// Si giró en el paso anterior (el `spin.y` que mira la altura del ojo): solo en los modos en que corre
-    /// `Player_UpdateAim`, los de tiro a tiro y automática apuntando o no (0, 1, 7 y 8).
+    /// Si giró en el paso anterior (el `spin.y` que mira la altura del ojo): la vista o, con la mira móvil (0 y 1), a
+    /// donde apunta con ella. Solo en los modos en que corre `Player_UpdateAim`, los de tiro a tiro y automática
+    /// apuntando o no (0, 1, 7 y 8).
     pub girando: bool,
     /// La escalera cuyo objeto existe: la última en cuyo cilindro ha entrado (índice en
     /// `Escenario::escaleras`).
@@ -1022,12 +1023,26 @@ impl Jugador {
         {
             p = self.ejes[CABECEO].stick(c.andar);
         }
+        // Lo que el cuerpo apunta en guiñada antes de mover la mira: la vista más, en los modos de la mira móvil
+        // con tiro a tiro y automática, su desvío (`yaw + aimYaw * 8`, player.c:2722-2726).
+        let objetivo = |j: &Self, m: u8| {
+            if matches!(m, modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA) {
+                j.desvio[0].wrapping_mul(8)
+            } else {
+                0
+            }
+        };
+        let antes = objetivo(self, self.modo_previo);
         let (g, p) = if m < modo::APUNTAR_PRECISION {
             self.mira_movil(m, c, g, p)
         } else {
             self.mira_fija(m, c, g, p)
         };
         self.girar(e, c, g, p);
+        // `spin.y` es lo que el cuerpo gira para seguir a donde apunta (`Player_UpdateAim`): con la mira móvil
+        // también cuando solo se mueve la mira, por lo que cambia su desvío.
+        let mira = objetivo(self, m).wrapping_sub(antes);
+        self.girando = g.wrapping_add(c.guinada).wrapping_add(mira) != 0;
         if !gira_con_la_mira(m) {
             self.girando = false;
         }
