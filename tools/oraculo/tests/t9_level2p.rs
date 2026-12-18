@@ -339,6 +339,16 @@ fn player_set_crouching() {
             // La única entrada: si cuelga de otro objeto.
             j.sobre = antes(l, "obj.hParent") != 0;
             j.agacharse(esc.altura_agachado);
+            assert_eq!(
+                (j.agachado, false),
+                (
+                    despues(l, "obj.ctl.flags") & 2 != 0,
+                    despues(l, "obj.ctl.flags") & 0x10 != 0
+                ),
+                "{g} llamada {} paso {}: PL_CROUCHED, PL_PITCH_LOCK",
+                l.n,
+                l.paso
+            );
             let centro = sim::objetos::limites(&j, &e)[1] - sim::objetos::unidades(e.pos)[1];
             assert_eq!(
                 (j.altura << 16, i64::from(centro), esc.ojo_agachado),
@@ -396,6 +406,17 @@ fn player_set_standing() {
                     despues(l, "obj.boundLocal.vy")
                 ),
                 "{g} llamada {} paso {}",
+                l.n,
+                l.paso
+            );
+            // `PL_CROUCHED` (2) y `PL_PITCH_LOCK` (0x10) quitados: el port, de pie y sin cabeceo bloqueado.
+            assert_eq!(
+                (j.agachado, false),
+                (
+                    despues(l, "obj.ctl.flags") & 2 != 0,
+                    despues(l, "obj.ctl.flags") & 0x10 != 0
+                ),
+                "{g} llamada {} paso {}: PL_CROUCHED, PL_PITCH_LOCK",
                 l.n,
                 l.paso
             );
