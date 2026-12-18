@@ -1029,10 +1029,12 @@ fn comparar_paso(l: &Llamada, mm: &sim::Mundo, donde: &str) {
 }
 
 /// `Powerup_Update` (powerup.c:9): sin fin (−1), nada; si no, descuenta la vida y al llegar a 0 `Powerup_Taken`. El
-/// port: [`sim::Mundo::paso_recogibles`] con un recogible a la vista con el `PickupCtl` de la llamada.
+/// port: [`sim::Mundo::paso_recogibles`] con un recogible a la vista con el `PickupCtl` de la llamada. Los recogibles
+/// del mapa no caducan y llenan las 300 llamadas de cada corrida: la vida que cuenta y llega a 0 sale en
+/// `caduca_12_1_301` (pasos 1795 a 1806, alrededor del `Powerup_Taken` desde `Powerup_Update` del 1805), y se exige.
 #[test]
 fn powerup_update() {
-    let (mut n, mut cuentan) = (0, 0);
+    let (mut n, mut cuentan, mut acaban) = (0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Powerup_Update");
         if ls.is_empty() {
@@ -1046,18 +1048,29 @@ fn powerup_update() {
             let Some(r) = recogible_ctl(l, false) else {
                 continue;
             };
-            if r.cuenta.is_some() {
-                cuentan += 1;
-            }
+            let cuenta = r.cuenta.is_some();
+            cuentan += usize::from(cuenta);
             let mut mm = m.clone();
             mm.recogibles = vec![r];
             mm.paso = l.paso;
             mm.paso_recogibles(&esc);
             comparar_paso(l, &mm, &donde);
+            if cuenta && despues(l, "obj.ctl.timer") == 0 {
+                // Llega a 0: `Powerup_Taken` lo esconde o lo borra (lo compara `comparar_paso`).
+                assert!(
+                    mm.recogibles.is_empty() || mm.recogibles[0].oculto > 0,
+                    "{donde}: al llegar a 0 sigue a la vista"
+                );
+                acaban += 1;
+            }
             n += 1;
         }
     }
-    eprintln!("powerup_update: {n} llamadas ({cuentan} con vida que cuenta)");
+    eprintln!("powerup_update: {n} llamadas ({cuentan} con vida que cuenta, {acaban} llegan a 0)");
+    assert!(
+        !con_datos() || (cuentan > 0 && acaban > 0),
+        "{cuentan} {acaban}"
+    );
     if con_datos() {
         let hay: usize = grabaciones()
             .iter()
