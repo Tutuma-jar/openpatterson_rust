@@ -98,7 +98,9 @@ su estado está en el `ctl` de cada objeto y en las banderas de cada `ent[i]`.
 
 El tipo del `ctl` de un objeto sale de su `onUpdate`: se busca el prefijo de la función (`Enemy_Update` → `Enemy`) en
 la tabla `nat_clases_ctl` (sacada de los comentarios «la reserva Obj_Create en X_Create» de `level.h`); si no está, se
-prueba `<Prefijo>Ctl`. Sin tipo conocido no se escribe el `ctl`.
+prueba `<Prefijo>Ctl`. Los `Powerup_*` de LEVEL2P (`Powerup_Update`, `Powerup_UpdateFalling`,
+`Powerup_UpdateHidden`) son de los recogibles que crea `Pickup_Create`: su `ctl` es el `PickupCtl`. Sin tipo conocido
+no se escribe el `ctl`.
 
 Globales que no entran (`FUERA`, en `src/traza.rs`): `g_SectorBuf` (búfer del CD), `g_PrimNext` (puntero de
 primitivas), `g_GteSaveStack` y `g_GteSaveTop` (pila del GTE), `g_LastVSync` (reloj del arnés), `g_DrawCtx` (contexto

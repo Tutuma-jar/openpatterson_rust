@@ -193,10 +193,19 @@ pub fn lista(cat: &Catalogo) -> impl Iterator<Item = u32> {
     })
 }
 
+/// Prefijos de `onUpdate` que no son el de su creadora: en LEVEL2P, `Pickup_Create` pone `Powerup_Update` o
+/// `Powerup_UpdateFalling` (level2p/pickup.c:49 y :71), y luego corren `Powerup_UpdateHidden` y los demás: su `ctl` es
+/// el `PickupCtl` de `Pickup_Create`.
+const OTRO_PREFIJO: &[(&str, &str)] = &[("Powerup", "Pickup")];
+
 /// La estructura del `ctl` de un objeto: la de la creadora de su `onUpdate` (`Player_Update` -> `PlayerCtl`).
 pub fn tipo_ctl(cat: &Catalogo, obj: u32) -> Option<usize> {
     let f = cat.funcion(mem::r32(obj + cat.campo("Obj", "onUpdate")))?;
     let pre = f.nombre.split('_').next()?;
+    let pre = OTRO_PREFIJO
+        .iter()
+        .find(|(a, _)| *a == pre)
+        .map_or(pre, |(_, b)| b);
     cat.clases_ctl
         .get(pre)
         .copied()
