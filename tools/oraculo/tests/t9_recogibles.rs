@@ -1212,7 +1212,8 @@ fn powerup_update_falling_partida() {
 
 /// `Powerup_UpdateHidden` (powerup.c:42): descuenta la reaparición y al llegar a 0 se ve otra vez, con el temporizador
 /// a su vida (`life`). El port: [`sim::Mundo::paso_recogibles`] con un recogible escondido con el `PickupCtl` de la
-/// llamada.
+/// llamada. Tiene que haber alguno que vuelva a verse (las corridas `oculto_*`, sacadas en los pasos en que pasa: las
+/// demás gastan sus 300 llamadas descontando).
 #[test]
 fn powerup_update_hidden() {
     let (mut n, mut vuelven) = (0, 0);
@@ -1241,6 +1242,7 @@ fn powerup_update_hidden() {
         }
     }
     eprintln!("powerup_update_hidden: {n} llamadas ({vuelven} vuelven a verse)");
+    assert!(!con_datos() || vuelven > 0, "ninguno vuelve a verse");
     if con_datos() {
         let hay: usize = grabaciones()
             .iter()
@@ -1986,6 +1988,7 @@ fn powerup_expire() {
 /// del muerto y las que lo cogen.
 fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, usize, usize) {
     let (mut n, mut muertos, mut cogidos, mut anunciados) = (0, 0, 0, 0);
+    let mut a_otro = 0;
     for g in grabaciones() {
         let ls = llamadas(&g, funcion);
         if ls.is_empty() {
@@ -2084,6 +2087,7 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
                     "{donde}: a quién se anuncia"
                 );
                 anunciados += 1;
+                a_otro += usize::from(js.de_arg(a, "obj") != k);
             }
             // Divergencia que se descuenta (docs/divergencias.md, «Dos generadores aleatorios»): al cogerlo, la voz
             // del anuncio (`Powerup_Announce` → `Sound_Play`) gasta un `rand` del nativo para el tono
@@ -2106,7 +2110,8 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
         }
     }
     eprintln!(
-        "{funcion}: {n} llamadas ({muertos} con el que lo toca muerto, {cogidos} lo cogen, {anunciados} con su anuncio)"
+        "{funcion}: {n} llamadas ({muertos} con el que lo toca muerto, {cogidos} lo cogen, {anunciados} con su anuncio, \
+         {a_otro} anunciados al otro)"
     );
     // Los vectores de `Powerup_Announce` llegan hasta 300 llamadas por corrida (`--vectores-max`): en las largas, las
     // cogidas del final pueden quedarse sin la suya.
