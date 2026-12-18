@@ -24,17 +24,59 @@ use sim::rand::Rand;
 // ---------------------------------------------------------------------------------------------------------
 // Vectores, disco y modelos.
 
+/// Las corridas con vectores de una función: la carpeta de cada una, por nombre de la carpeta (el nivel). Los
+/// vectores de cada corrida se leen al llegar a ella y se sueltan al pasar a la siguiente: leídos todos a la vez, las
+/// pruebas que corren juntas no caben en la memoria (cientos de MB de texto por función y nivel).
+struct Corridas {
+    nombre: String,
+    carpetas: Vec<(String, PathBuf)>,
+}
+
+impl Corridas {
+    fn is_empty(&self) -> bool {
+        self.carpetas.is_empty()
+    }
+}
+
+impl<'a> IntoIterator for &'a Corridas {
+    type Item = (&'a String, Vectores);
+    type IntoIter = Box<dyn Iterator<Item = Self::Item> + 'a>;
+    fn into_iter(self) -> Self::IntoIter {
+        Box::new(
+            self.carpetas
+                .iter()
+                .map(|(c, d)| (c, Vectores::de_carpeta(d, &self.nombre).unwrap())),
+        )
+    }
+}
+
+impl IntoIterator for Corridas {
+    type Item = (String, Vectores);
+    type IntoIter = Box<dyn Iterator<Item = Self::Item>>;
+    fn into_iter(self) -> Self::IntoIter {
+        let nombre = self.nombre;
+        Box::new(
+            self.carpetas
+                .into_iter()
+                .map(move |(c, d)| (c, Vectores::de_carpeta(&d, &nombre).unwrap())),
+        )
+    }
+}
+
 /// Las corridas con vectores de `nombre` (el archivo `nombre.txt`), por nombre de la carpeta (el nivel).
-fn vectores(nombre: &str) -> Vec<(String, Vectores)> {
+fn vectores(nombre: &str) -> Corridas {
+    let mut out = Corridas {
+        nombre: nombre.to_string(),
+        carpetas: Vec::new(),
+    };
     let Some(raiz) = std::env::var_os("ORACULO_VECTORES") else {
         eprintln!("prueba saltada: falta ORACULO_VECTORES");
-        return Vec::new();
+        return out;
     };
     if std::env::var_os("OPENPATTERSON_DISC").is_none() {
         eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
-        return Vec::new();
+        return out;
     }
-    let mut out = Vec::new();
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(&raiz)
         .map(|r| r.filter_map(|e| Some(e.ok()?.path())).collect())
         .unwrap_or_default();
@@ -42,8 +84,8 @@ fn vectores(nombre: &str) -> Vec<(String, Vectores)> {
     for d in dirs {
         for sub in [d.join("vectores"), d.clone()] {
             if sub.join(format!("{nombre}.txt")).is_file() {
-                let v = Vectores::de_carpeta(&sub, nombre).unwrap();
-                out.push((d.file_name().unwrap().to_string_lossy().into_owned(), v));
+                let corrida = d.file_name().unwrap().to_string_lossy().into_owned();
+                out.carpetas.push((corrida, sub));
                 break;
             }
         }
