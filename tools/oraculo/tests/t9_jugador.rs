@@ -339,7 +339,7 @@ fn player_scale() {
 /// mira, a la mitad o a la cuarta parte. El port: [`sim::jugador::Jugador::escala_movil`].
 #[test]
 fn player_scale_aim() {
-    let mut n = 0;
+    let (mut n, mut lejos) = (0, 0);
     for g in grabaciones() {
         for l in llamadas(&g, "PlayerScaleAim") {
             let flags = antes(&l, "ctl.flags");
@@ -349,6 +349,9 @@ fn player_scale_aim() {
             let sale = s32(bytes(&l, "v", true), 0);
             let mut j = jugador();
             j.sobre_enemigo = bajo_la_mira(flags);
+            if j.sobre_enemigo & bajo_mira::LEJOS != 0 {
+                lejos += 1;
+            }
             assert_eq!(
                 j.escala_movil(entra),
                 sale,
@@ -357,9 +360,11 @@ fn player_scale_aim() {
             n += 1;
         }
     }
-    eprintln!("player_scale_aim: {n} llamadas");
+    eprintln!("player_scale_aim: {n} llamadas, {lejos} con un enemigo lejos bajo la mira");
     if con_datos() {
         assert!(n >= 1400, "{n}");
+        // lejos_12_3_6219 (pot_12_3_303): PL_ENEMY_FAR.
+        assert!(lejos > 0, "{n} {lejos}");
     }
 }
 
@@ -430,6 +435,8 @@ struct Ejes {
     stick: usize,
     /// Las que quedan desde que el port deja de ir con el nativo.
     fuera: usize,
+    /// Las comparadas con un valor distinto de 0.
+    no_cero: usize,
 }
 
 /// Compara las llamadas de uno de los `PlayerAxis*` (player.c:2996-3025) con el port jugando la grabación: tras cada
@@ -512,6 +519,9 @@ fn ejes_jugando(funcion: &str, eje: impl Fn(&Llamada) -> usize) -> Option<Ejes> 
                     "{g} {funcion} llamada {} (paso {paso}): mando {pad}, eje {a}, comando {e}",
                     l.n
                 );
+                if valor != 0 {
+                    r.no_cero += 1;
+                }
                 r.n += 1;
             }
         }
@@ -522,8 +532,8 @@ fn ejes_jugando(funcion: &str, eje: impl Fn(&Llamada) -> usize) -> Option<Ejes> 
 /// Lo que deja [`ejes_jugando`], para el registro de la prueba.
 fn informe_ejes(prueba: &str, r: &Ejes) {
     eprintln!(
-        "{prueba}: {} llamadas ({} con stick y {} con el port fuera, sin comparar)",
-        r.n, r.stick, r.fuera
+        "{prueba}: {} llamadas, {} distintas de 0 ({} con stick y {} con el port fuera, sin comparar)",
+        r.n, r.no_cero, r.stick, r.fuera
     );
 }
 
@@ -552,6 +562,8 @@ fn player_axis_with() {
     informe_ejes("player_axis_with", &r);
     if con_datos() {
         assert!(r.n >= 50, "{}", r.n);
+        // mirada_12_1_210 (apuntar_level2p_12_1): el cabeceo digital.
+        assert!(r.no_cero > 0, "{} {}", r.n, r.no_cero);
     }
 }
 
@@ -860,7 +872,7 @@ fn comparar_armas(l: &Llamada, j: &Jugador, ctl: &str, donde: &str) {
 /// jugador muerto (`ST_DIED`) no se comparan: el port no corre el arma de un jugador muerto (solo borra el disparo).
 #[test]
 fn player_use_weapon() {
-    let (mut n, mut muertos, mut disparos) = (0, 0, 0);
+    let (mut n, mut muertos, mut disparos, mut granadas) = (0, 0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_UseWeapon");
         if ls.is_empty() {
@@ -895,6 +907,8 @@ fn player_use_weapon() {
                 .is_some_and(sim::armas::DefArma::es_granada);
             if !granada {
                 assert_eq!(disparo.is_some() || antes_, despues_, "{donde}: PL_FIRED");
+            } else {
+                granadas += 1;
             }
             if disparo.is_some() {
                 disparos += 1;
@@ -903,10 +917,12 @@ fn player_use_weapon() {
         }
     }
     eprintln!(
-        "player_use_weapon: {n} llamadas ({disparos} disparos), {muertos} con el jugador muerto"
+        "player_use_weapon: {n} llamadas ({disparos} disparos, {granadas} con granada), {muertos} con el jugador muerto"
     );
     if con_datos() {
         assert!(n >= 2000 && disparos >= 25, "{n} {disparos}");
+        // granada_12_2_186 (centro_12_2): la granada en la mano.
+        assert!(granadas > 0, "{n} {granadas}");
     }
 }
 
