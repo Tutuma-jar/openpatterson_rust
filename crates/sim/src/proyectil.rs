@@ -2798,15 +2798,19 @@ impl Mundo {
         j.empuje_pasos = PASOS_EMPUJE;
         j.sacudir(SACUDIDA.0, SACUDIDA.1);
         j.vibrar(true, 0xFF, 2, 0);
-        // Un quejido el 30 % de las veces y el golpe.
+        // Un quejido el 30 % de las veces y el golpe. En LEVEL2P, una de las tres primeras muestras del banco del
+        // jugador (`pad + 4`, player.c:2103).
         let h = j.entidad;
         use crate::sonido::{Sonido, snd0};
         if self.rand.hasta(100) < 30 {
-            let n = snd0::DOLOR_A + i16::from(self.rand.hasta(100) < 51);
-            self.sonar(
-                esc,
-                Sonido::new(0, n, Some(h), pos, 0x2_0000).tono(0x8000, 0x1000),
-            );
+            let s = if esc.partida.activa {
+                let n = self.rand.hasta(3) as i16;
+                Sonido::new(4 + i as i16, n, Some(h), pos, 0x1_0000).tono(0x8000, 0x1999)
+            } else {
+                let n = snd0::DOLOR_A + i16::from(self.rand.hasta(100) < 51);
+                Sonido::new(0, n, Some(h), pos, 0x2_0000).tono(0x8000, 0x1000)
+            };
+            self.sonar(esc, s);
         }
         if g.culatazo {
             self.sonar(
