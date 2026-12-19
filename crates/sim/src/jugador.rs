@@ -1024,7 +1024,7 @@ impl Jugador {
             && c.andar != 0
             && c.andar.unsigned_abs() < 127
         {
-            p = self.ejes[CABECEO].stick(c.andar);
+            p = self.cabeceo_del_andar(c.andar);
         }
         // Lo que el cuerpo apunta en guiñada antes de mover la mira: la vista más, en los modos de la mira móvil
         // con tiro a tiro y automática, su desvío (`yaw + aimYaw * 8`). Es la fórmula del C mientras la animación
@@ -1346,6 +1346,12 @@ impl Jugador {
     /// Pública para las pruebas del oráculo.
     pub fn choca(&self) -> bool {
         !self.vuelo && self.muerte <= 1 && self.camara.is_none()
+    }
+
+    /// El cabeceo que da el stick de andar `andar` cuando se lee como cabeceo (`CtlAxisValueWith(pad, 0, 2, 1)`: el
+    /// stick de andar con la configuración del cabeceo). Pública para las pruebas del oráculo.
+    pub fn cabeceo_del_andar(&self, andar: i8) -> i32 {
+        self.ejes[CABECEO].stick(andar)
     }
 
     /// El empujón del último golpe en cada paso (`Player_Update`, player.c:1286-1301), tras los mandos:
