@@ -238,6 +238,158 @@ fn temporizador(m: &sim::Mundo) -> Option<i64> {
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Las voces que encienden (`g_Voices`).
+
+/// Los campos de una voz de `g_Voices` que escribe `Sound_Play` (sound.c:299-320) y que el port lleva en su
+/// [`sim::sonido::Sonido`]. Lo demás es de la voz y no del sonido: `volume` es `baseVolume << 7` con tope
+/// (sound.c:301-304); `age`, `fadeN`, `fadeOut` y `fadeI` se ponen a 0, o a lo que dice la voz libre
+/// (`Sound_FindFreeVoice`); `x`, `y` y `z` son la posición del emisor (`pos >> 16`, sound.c:323), que `Sound_Update`
+/// vuelve a tomar de él en cada paso (sound.c:111-115).
+const CAMPOS_VOZ: [&str; 10] = [
+    "snd",
+    "bank",
+    "baseVolume",
+    "volRand",
+    "pitch",
+    "pitchRand",
+    "loop",
+    "range",
+    "flags",
+    "obj",
+];
+
+/// Las voces que hace sonar la llamada (las de los bits que enciende en `g_KeyOnMask` o, sin ellos, las entradas de
+/// `g_Voices` cuya muestra cambia), cada una con los [`CAMPOS_VOZ`] que trae la memoria: solo lo que cambia, así que
+/// una voz que vuelve a sonar con la misma muestra no trae `snd`.
+fn voces_escritas(l: &Llamada) -> Vec<Vec<(&'static str, i64)>> {
+    let nombre = |x: &oraculo::vectores::Mem| x.nombre.split(" (").next().unwrap_or("").to_string();
+    let mascara = l
+        .mem
+        .iter()
+        .find(|x| nombre(x) == "g.g_KeyOnMask")
+        .and_then(|x| Some(x.despues.numero()? & !x.antes.numero()?))
+        .unwrap_or(0);
+    let mut indices: Vec<String> = (0..32)
+        .filter(|i| mascara >> i & 1 != 0)
+        .map(|i| i.to_string())
+        .collect();
+    if indices.is_empty() {
+        indices = l
+            .mem
+            .iter()
+            .filter_map(|x| {
+                nombre(x)
+                    .strip_prefix("g.g_Voices[")?
+                    .strip_suffix("].snd")
+                    .map(str::to_string)
+            })
+            .collect();
+    }
+    indices
+        .iter()
+        .map(|i| {
+            let prefijo = format!("g.g_Voices[{i}].");
+            l.mem
+                .iter()
+                .filter_map(|x| {
+                    let n = nombre(x);
+                    let c = CAMPOS_VOZ
+                        .iter()
+                        .find(|&&c| n.strip_prefix(&prefijo) == Some(c))?;
+                    Some((*c, x.despues.numero()?))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Compara las voces que enciende el nativo en la llamada ([`voces_escritas`]) con los sonidos del port `port`: tantas
+/// como sonidos, y cada voz con un sonido distinto en todos los campos que trae (el orden de las voces en `g_Voices`
+/// no es el de los `Sound_Play`: se busca el emparejamiento). El emisor (`obj`, el handle del objeto) se compara como
+/// el jugador: el del nativo con `jugador_nativo` y el del port, el de `entidades` (la entidad de cada jugador) que
+/// es su emisor. Suma a `campos` los campos comparados y devuelve las voces.
+fn comparar_voces(
+    port: &[sim::sonido::Sonido],
+    l: &Llamada,
+    entidades: &[sim::entidad::Handle],
+    jugador_nativo: &dyn Fn(i64) -> usize,
+    donde: &str,
+    campos: &mut std::collections::BTreeMap<&'static str, usize>,
+) -> usize {
+    let nativo: Vec<Vec<(&str, i64)>> = voces_escritas(l)
+        .into_iter()
+        .map(|v| {
+            v.into_iter()
+                .map(|(c, x)| {
+                    if c == "obj" {
+                        (c, jugador_nativo(x) as i64)
+                    } else {
+                        (c, x)
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let del_port: Vec<[(&str, i64); 10]> = port
+        .iter()
+        .map(|s| {
+            let j = s
+                .emisor
+                .and_then(|h| entidades.iter().position(|&e| e == h))
+                .map_or(-1, |j| j as i64);
+            [
+                ("snd", i64::from(s.muestra)),
+                ("bank", i64::from(s.banco)),
+                ("baseVolume", i64::from(s.volumen)),
+                ("volRand", i64::from(s.volumen_azar)),
+                ("pitch", i64::from(s.tono)),
+                ("pitchRand", i64::from(s.tono_azar)),
+                ("loop", i64::from(s.bucle)),
+                ("range", i64::from(s.alcance)),
+                ("flags", i64::from(s.banderas)),
+                ("obj", j),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        nativo.len(),
+        del_port.len(),
+        "{donde}: las voces del nativo {nativo:?} y los sonidos del port {del_port:?}"
+    );
+    let casa = |i: usize, j: usize| {
+        nativo[i]
+            .iter()
+            .all(|(c, x)| del_port[j].iter().any(|(k, p)| k == c && p == x))
+    };
+    fn emparejar(i: usize, asig: &mut Vec<usize>, casa: &dyn Fn(usize, usize) -> bool) -> bool {
+        let n = asig.len();
+        if i == n {
+            return true;
+        }
+        for j in 0..n {
+            if !asig[..i].contains(&j) && casa(i, j) {
+                asig[i] = j;
+                if emparejar(i + 1, asig, casa) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    let mut asig = vec![usize::MAX; nativo.len()];
+    assert!(
+        emparejar(0, &mut asig, &casa),
+        "{donde}: las voces del nativo {nativo:?} no casan con los sonidos del port {del_port:?}"
+    );
+    for v in &nativo {
+        for &(c, _) in v {
+            *campos.entry(c).or_insert(0) += 1;
+        }
+    }
+    nativo.len()
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Al tocarlos: `Powerup_OnTouchHealth`, `Powerup_OnTouchAmmo`, `Powerup_CanTake`, `Powerup_Taken`,
 // `Powerup_Announce`.
 
@@ -248,11 +400,15 @@ fn temporizador(m: &sim::Mundo) -> Option<i64> {
 /// recogible de la clase del de la llamada; lo coge si lo esconde o lo borra (`Powerup_Taken`), y entonces su
 /// temporizador es la reaparición del `ctl`. Los muertos no llegan a tocarlo en el port
 /// ([`sim::recogible::puede_coger`] en `Mundo::recoger`). Se exige que haya llamadas que lo cogen, alguna que llega
-/// al tope y alguna con la salud llena.
+/// al tope y alguna con la salud llena. Y la voz del anuncio (la del `Powerup_Announce` anidado) que suena en el port
+/// al tocarlo frente a la que enciende el nativo en `g_Voices` ([`comparar_voces`], todos los campos que trae la
+/// memoria), o que ninguno suena si no lo coge (con el muerto, que el nativo no suena); tiene que haber 10 o más.
 #[test]
 fn powerup_on_touch_health() {
     let (mut n, mut cogidos, mut topes, mut llenos, mut muertos, mut sin_clase) =
         (0, 0, 0, 0, 0, 0);
+    let mut voces = 0;
+    let mut campos = std::collections::BTreeMap::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Powerup_OnTouchHealth");
         if ls.is_empty() {
@@ -280,6 +436,7 @@ fn powerup_on_touch_health() {
                     (0, vida),
                     "{donde}: muerto"
                 );
+                assert!(voces_escritas(l).is_empty(), "{donde}: muerto, sin voz");
                 muertos += 1;
                 n += 1;
                 continue;
@@ -317,12 +474,24 @@ fn powerup_on_touch_health() {
             mm.recogibles = vec![r];
             let j = &mut mm.jugadores[k];
             (j.vida, j.vida_max, j.muerte) = (vida as i32, vida_max as i32, 0);
+            mm.sonidos.clear();
             let sigue = mm.tocar_partida(&esc, k, 0);
             let cogido = !sigue || mm.recogibles[0].oculto > 0;
             assert_eq!(
                 (i64::from(cogido), i64::from(mm.jugadores[k].vida)),
                 (vuelve, despues(l, "other.health")),
                 "{donde}: salud {vida:#x}/{vida_max:#x} + {s:#x} (clase {clase})"
+            );
+            // La voz del anuncio (`Powerup_Announce` anidado), o ninguna si no lo coge.
+            let h = antes(l, "other.handle");
+            let entidades: Vec<_> = mm.jugadores.iter().map(|j| j.entidad).collect();
+            voces += comparar_voces(
+                &mm.sonidos,
+                l,
+                &entidades,
+                &|x| if x == h { k } else { 1 - k },
+                &donde,
+                &mut campos,
             );
             if cogido && let Some(rs) = respawn {
                 if rs == -1 {
@@ -349,12 +518,23 @@ fn powerup_on_touch_health() {
     }
     eprintln!(
         "powerup_on_touch_health: {n} llamadas ({cogidos} lo cogen, {topes} llegan al tope, {llenos} con la salud \
-         llena, {muertos} muertos; {sin_clase} sin clase)"
+         llena, {muertos} muertos; {sin_clase} sin clase; {voces} voces comparadas); campos de la voz escritos y \
+         comparados: {campos:?}"
     );
     if con_datos() {
         assert!(
             n >= 90 && cogidos >= 1 && topes >= 1 && llenos >= 50,
             "{n} {cogidos} {topes} {llenos}"
+        );
+        let c = |k: &str| campos.get(k).copied().unwrap_or(0);
+        assert!(
+            voces >= 10
+                && c("snd") >= 10
+                && c("bank") >= 5
+                && c("baseVolume") >= 8
+                && c("pitchRand") >= 10
+                && c("obj") >= 10,
+            "{voces} {campos:?}"
         );
     }
 }
@@ -362,10 +542,16 @@ fn powerup_on_touch_health() {
 /// `Powerup_OnTouchAmmo` (powerup.c:145): da la munición de la clase (`u.ammo.count`) a la ranura de la partida con su
 /// arma (`Player_AddAmmo`: sin el arma, la cantidad tal cual; con ella, sumada hasta el máximo), aunque esté llena, y
 /// lo coge. El port: [`sim::Mundo::tocar_partida`] con la munición, la munición máxima, los cargadores y la ranura del
-/// jugador de antes de la llamada; se comparan la vuelta y la munición de todas las ranuras después.
+/// jugador de antes de la llamada; se comparan la vuelta y la munición de todas las ranuras después. Y las voces que
+/// suenan en el port al tocarlo (la de recargar el arma de esa ranura, de `Player_AddAmmo`: `Sound_Play(bank,
+/// reloadSnd, obj, 0x10000, 0, 0x7FFF, 0, 0, 0, 0, flags)`, projectile.c:72; y la del anuncio, del `Powerup_Announce`
+/// anidado) frente a las que enciende el nativo en `g_Voices` ([`comparar_voces`], todos los campos que trae la
+/// memoria); tiene que haber 300 o más. La recarga es la del `g_Weapons` de LEVEL2P (`Tables2p::weapons`): con la de
+/// LEVEL, las armas 6 y 8 sonaban la muestra 1 del banco del modelo y no la 11 o la 3 del banco 2.
 #[test]
 fn powerup_on_touch_ammo() {
-    let (mut n, mut cogidos, mut sin_clase) = (0, 0, 0);
+    let (mut n, mut cogidos, mut sin_clase, mut voces) = (0, 0, 0, 0);
+    let mut campos = std::collections::BTreeMap::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Powerup_OnTouchAmmo");
         if ls.is_empty() {
@@ -384,6 +570,7 @@ fn powerup_on_touch_ammo() {
                     "{donde}"
                 );
                 assert_eq!(vuelve, 0, "{donde}: muerto");
+                assert!(voces_escritas(l).is_empty(), "{donde}: muerto, sin voz");
                 n += 1;
                 continue;
             }
@@ -418,9 +605,20 @@ fn powerup_on_touch_ammo() {
             }
             a.ranura = antes(l, "other.ctl.slot") as u8;
             mm.jugadores[k].muerte = 0;
+            mm.sonidos.clear();
             let sigue = mm.tocar_partida(&esc, k, 0);
             let cogido = !sigue || mm.recogibles[0].oculto > 0;
             assert_eq!(i64::from(cogido), vuelve, "{donde}");
+            let h = antes(l, "other.handle");
+            let entidades: Vec<_> = mm.jugadores.iter().map(|j| j.entidad).collect();
+            voces += comparar_voces(
+                &mm.sonidos,
+                l,
+                &entidades,
+                &|x| if x == h { k } else { 1 - k },
+                &donde,
+                &mut campos,
+            );
             let a = &mm.jugadores[k].armas;
             for (i, &m) in a.municion.iter().enumerate() {
                 assert_eq!(
@@ -435,9 +633,24 @@ fn powerup_on_touch_ammo() {
             n += 1;
         }
     }
-    eprintln!("powerup_on_touch_ammo: {n} llamadas ({cogidos} lo cogen; {sin_clase} sin clase)");
+    eprintln!(
+        "powerup_on_touch_ammo: {n} llamadas ({cogidos} lo cogen; {sin_clase} sin clase; {voces} voces comparadas); \
+         campos de la voz escritos y comparados: {campos:?}"
+    );
     if con_datos() {
         assert!(n >= 8 && cogidos >= 5, "{n} {cogidos}");
+        let c = |k: &str| campos.get(k).copied().unwrap_or(0);
+        assert!(
+            voces >= 300
+                && c("snd") >= 280
+                && c("bank") >= 150
+                && c("baseVolume") >= 250
+                && c("pitch") >= 200
+                && c("pitchRand") >= 240
+                && c("range") >= 60
+                && c("obj") >= 290,
+            "{voces} {campos:?}"
+        );
     }
 }
 
@@ -520,11 +733,15 @@ fn powerup_taken() {
 /// y a la derecha por cada potenciador que ya lleva el jugador menos uno; y su voz (`announceSnd` del bloque) si la
 /// tiene. El port: [`sim::Mundo::anunciar`] con la clase del `pickup` de la llamada y tantos potenciadores como
 /// `numPowerups`; se comparan el sitio del texto con el que deja el nativo en `g_Texts` (la entrada cuyo `src` pasa a
-/// ser el nombre del bloque, si cambia) y la voz con la de la clase y su tono, si el nativo lo escribe (`pitch` de su
-/// voz en `g_Voices`).
+/// ser el nombre del bloque, si cambia), la voz con la de la clase y su tono, y la voz que suena en el port frente a
+/// la que enciende el nativo en `g_Voices` ([`comparar_voces`]: `snd`, `bank`, `baseVolume`, `volRand`, `pitch`,
+/// `pitchRand`, `loop`, `range`, `flags` y `obj`, los que trae la memoria); tiene que haber 180 o más. Esta voz es
+/// también la que encienden los `Powerup_OnTouch*` por su `Powerup_Announce` anidado, que la comparan otra vez con
+/// lo que suena en el port al tocar.
 #[test]
 fn powerup_announce() {
     let (mut n, mut textos, mut voces, mut bajados) = (0, 0, 0, 0);
+    let mut campos = std::collections::BTreeMap::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Powerup_Announce");
         if ls.is_empty() {
@@ -583,28 +800,45 @@ fn powerup_announce() {
                 } else {
                     0x8000
                 };
-                let pitch = l.mem.iter().find_map(|x| {
-                    let r = x.nombre.strip_prefix("g.g_Voices[")?;
-                    r.ends_with("].pitch").then(|| x.despues.numero())?
-                });
-                if let Some(p) = pitch {
-                    assert_eq!(i64::from(s.tono), p, "{donde}: el tono");
-                    voces += 1;
-                }
                 assert_eq!(s.tono, tono, "{donde}: el tono de la clase");
             } else {
                 assert!(mm.sonidos.is_empty(), "{donde}: sin voz");
             }
+            // La voz (`Sound_Play(0, announceSnd, obj, 0x20000, 0, pitch, 0x1999, 0, 0, 0, 0)`, powerup.c:95): la del
+            // port frente a la que enciende el nativo, campo a campo; el emisor, el jugador `obj` de la llamada.
+            let h = antes(l, "obj.handle");
+            let entidades: Vec<_> = mm.jugadores.iter().map(|j| j.entidad).collect();
+            voces += comparar_voces(
+                &mm.sonidos,
+                l,
+                &entidades,
+                &|x| if x == h { k } else { 1 - k },
+                &donde,
+                &mut campos,
+            );
             n += 1;
         }
     }
     eprintln!(
-        "powerup_announce: {n} llamadas ({textos} con el texto, {bajados} bajado por la lista, {voces} con el tono)"
+        "powerup_announce: {n} llamadas ({textos} con el texto, {bajados} bajado por la lista, {voces} voces \
+         comparadas); campos de la voz escritos y comparados: {campos:?}"
     );
     if con_datos() {
         assert!(n >= 9 && textos >= 5, "{n} {textos}");
         // pausa_12_5_2075: el que coge lleva ya dos.
         assert!(bajados > 0, "{n} {bajados}");
+        let c = |k: &str| campos.get(k).copied().unwrap_or(0);
+        assert!(
+            voces >= 180
+                && c("snd") >= 170
+                && c("bank") >= 50
+                && c("baseVolume") >= 140
+                && c("pitch") >= 80
+                && c("pitchRand") >= 170
+                && c("range") >= 40
+                && c("obj") >= 170,
+            "{voces} {campos:?}"
+        );
     }
 }
 
@@ -1998,10 +2232,17 @@ fn powerup_expire() {
 /// (`*obj.ctl.drop.*`), los dos jugadores del nativo (el que lo toca, de la llamada; el otro, de la traza) con sus
 /// potenciadores y sus armas, la semilla de `rand` y el truco de la grabación; se comparan si lo coge, los
 /// potenciadores y los parámetros de los dos después, la reserva, el cargador, la ranura y el guardar el arma de los
-/// dos, a quién se anuncia (el `obj` de su `Powerup_Announce`), `g_PushDir` y la semilla. Devuelve las llamadas, las
-/// del muerto y las que lo cogen.
-fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, usize, usize) {
+/// dos, a quién se anuncia (el `obj` de su `Powerup_Announce`), `g_PushDir` y la semilla. Y las voces que suenan en
+/// el port al tocarlo (la del anuncio, del `Powerup_Announce` anidado; en lo que se suelta, la de recargar de cada
+/// `Player_AddAmmo`, `Sound_Play(bank, reloadSnd, obj, 0x10000, 0, 0x7FFF, 0, 0, 0, 0, flags)`, projectile.c:72; en el
+/// cambio de munición, la de guardar el arma de `Player_HolsterWeapon` de quien la guarda, que el port hace sonar en
+/// su paso: [`sim::mundo::sonidos_guardar_recargar`]) frente a las que enciende el nativo en `g_Voices`
+/// ([`comparar_voces`], todos los campos que trae la memoria), o que ninguno suena (el muerto y el rechazo). Devuelve
+/// las llamadas, las del muerto, las que lo cogen y las voces comparadas.
+fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, usize, usize, usize) {
     let (mut n, mut muertos, mut cogidos, mut anunciados) = (0, 0, 0, 0);
+    let mut voces = 0;
+    let mut campos = std::collections::BTreeMap::new();
     let mut a_otro = 0;
     for g in grabaciones() {
         let ls = llamadas(&g, funcion);
@@ -2010,7 +2251,7 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
         }
         let Some((_, esc, m)) = partida(&g) else {
             eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
-            return (0, 0, 0);
+            return (0, 0, 0, 0);
         };
         let js = Jugadores::de(&g);
         let anuncios = llamadas(&g, "Powerup_Announce");
@@ -2034,6 +2275,7 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
                     !l.mem.iter().any(|x| x.nombre.contains(".ctl.powerups")),
                     "{donde}: muerto, no da nada"
                 );
+                assert!(voces_escritas(l).is_empty(), "{donde}: muerto, sin voz");
                 muertos += 1;
                 n += 1;
                 continue;
@@ -2071,9 +2313,36 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
                     .collect();
             }
             mm.recogibles = vec![r];
+            mm.sonidos.clear();
+            for j in &mut mm.jugadores {
+                j.armas.guardada = false;
+            }
             let sigue = mm.tocar_partida(&esc, k, 0);
             let cogido = !sigue || mm.recogibles.first().is_some_and(|r| r.oculto > 0);
             assert_eq!(i64::from(cogido), vuelve, "{donde}: lo coge");
+            let mut sonidos = mm.sonidos.clone();
+            for j in &mm.jugadores {
+                if j.armas.guardada
+                    && let Some(d) = j.armas.arma(&esc.armas)
+                {
+                    sonidos.extend(sim::mundo::sonidos_guardar_recargar(
+                        d,
+                        true,
+                        false,
+                        j.entidad,
+                        Vec3Fx::CERO,
+                    ));
+                }
+            }
+            let entidades: Vec<_> = mm.jugadores.iter().map(|j| j.entidad).collect();
+            voces += comparar_voces(
+                &sonidos,
+                l,
+                &entidades,
+                &|x| js.de_handle(x),
+                &donde,
+                &mut campos,
+            );
             let despues_ = con_mem(antes_, l, true);
             comparar_jugadores(&mm, &js, &despues_, &donde);
             let ranuras = comparar_municion(&mm, &js, &despues_, &donde);
@@ -2125,7 +2394,7 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
     }
     eprintln!(
         "{funcion}: {n} llamadas ({muertos} con el que lo toca muerto, {cogidos} lo cogen, {anunciados} con su anuncio, \
-         {a_otro} anunciados al otro)"
+         {a_otro} anunciados al otro, {voces} voces comparadas); campos de la voz escritos y comparados: {campos:?}"
     );
     // Los vectores de `Powerup_Announce` llegan hasta 300 llamadas por corrida (`--vectores-max`): en las largas, las
     // cogidas del final pueden quedarse sin la suya.
@@ -2133,24 +2402,27 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
         cogidos == 0 || anunciados >= 1,
         "{funcion}: ninguna cogida con su Powerup_Announce"
     );
-    (n, muertos, cogidos)
+    (n, muertos, cogidos, voces)
 }
 
 /// Las pruebas de los `Powerup_OnTouch*`: la función, su argumento del que lo toca, el efecto de su clase y lo que se
 /// exige con los datos de T9: con llamadas, alguna con el que lo toca muerto y, si está la grabación `$viva`, alguna
-/// que lo coge.
+/// que lo coge y `$voces` voces comparadas o más.
 macro_rules! on_touch {
-    ($prueba:ident, $funcion:literal, $otro:literal, $efecto:expr, $viva:expr) => {
-        #[doc = concat!("`", $funcion, "`: ver `on_touch_potenciador`.")]
+    ($prueba:ident, $funcion:literal, $otro:literal, $efecto:expr, $viva:expr, $voces:expr) => {
+        #[doc = concat!(
+            "`", $funcion, "`: ver `on_touch_potenciador`; con los datos, ", stringify!($voces),
+            " voces comparadas o más."
+        )]
         #[test]
         fn $prueba() {
-            let (n, muertos, cogidos) = on_touch_potenciador($funcion, $otro, $efecto);
+            let (n, muertos, cogidos, voces) = on_touch_potenciador($funcion, $otro, $efecto);
             if con_datos() {
                 let viva: Option<&str> = $viva;
                 assert!(n == 0 || muertos >= 1, "{n} {muertos}");
                 assert!(
-                    viva.is_none_or(|g| !hay_grabacion(g) || cogidos >= 1),
-                    "{cogidos}"
+                    viva.is_none_or(|g| !hay_grabacion(g) || (cogidos >= 1 && voces >= $voces)),
+                    "{cogidos} {voces}"
                 );
             }
         }
@@ -2162,98 +2434,112 @@ on_touch!(
     "Powerup_OnTouchDrop",
     "other",
     Efecto::Suelta,
-    Some("suelta_12_2")
+    Some("suelta_12_2"),
+    10
 );
 on_touch!(
     powerup_on_touch_fire_rate,
     "Powerup_OnTouchFireRate",
     "other",
     Efecto::Potenciador(Poder::Cadencia, 0),
-    Some("mata2_12_2")
+    Some("mata2_12_2"),
+    1
 );
 on_touch!(
     powerup_on_touch_achilles,
     "Powerup_OnTouchAchilles",
     "other",
     Efecto::Potenciador(Poder::Aquiles, 0),
-    Some("mata2_12_5")
+    Some("mata2_12_5"),
+    1
 );
 on_touch!(
     powerup_on_touch_blink,
     "Powerup_OnTouchBlink",
     "other",
     Efecto::Potenciador(Poder::Transporte, 0),
-    Some("muere1_12_2")
+    Some("muere1_12_2"),
+    1
 );
 on_touch!(
     powerup_on_touch_ricochet,
     "Powerup_OnTouchRicochet",
     "other",
     Efecto::Potenciador(Poder::Rebote, 0),
-    Some("rebote_12_2")
+    Some("rebote_12_2"),
+    1
 );
 on_touch!(
     powerup_on_touch_damage_up,
     "Powerup_OnTouchDamageUp",
     "other",
     Efecto::Potenciador(Poder::MasDano, 0),
-    Some("recoger_12_3")
+    Some("recoger_12_3"),
+    2
 );
 on_touch!(
     powerup_on_touch_damage_down,
     "Powerup_OnTouchDamageDown",
     "other",
     Efecto::Potenciador(Poder::MenosDano, 0),
-    Some("toma_12_2_633")
+    Some("toma_12_2_633"),
+    1
 );
 on_touch!(
     powerup_on_touch_air,
     "Powerup_OnTouchAir",
     "other",
     Efecto::Potenciador(Poder::Aire, 0),
-    Some("aire_12_5_2849")
+    Some("aire_12_5_2849"),
+    1
 );
 on_touch!(
     powerup_on_touch_swap_ammo,
     "Powerup_OnTouchSwapAmmo",
     "player",
     Efecto::Potenciador(Poder::CambioMunicion, 0),
-    Some("cambio_12_2")
+    Some("cambio_12_2"),
+    1
 );
 on_touch!(
     powerup_on_touch_freeze,
     "Powerup_OnTouchFreeze",
     "other",
     Efecto::Potenciador(Poder::Parado, 0),
-    Some("parado_12_2")
+    Some("parado_12_2"),
+    1
 );
 on_touch!(
     powerup_on_touch_slow,
     "Powerup_OnTouchSlow",
     "other",
     Efecto::Potenciador(Poder::Lento, 0),
-    Some("lento_12_2")
+    Some("lento_12_2"),
+    1
 );
 on_touch!(
     powerup_on_touch_reverse,
     "Powerup_OnTouchReverse",
     "other",
     Efecto::Potenciador(Poder::Reves, 0),
-    Some("mata2_12_5")
+    Some("mata2_12_5"),
+    1
 );
 on_touch!(
     powerup_on_touch_random,
     "Powerup_OnTouchRandom",
     "other",
     Efecto::Potenciador(Poder::Azar, 0),
-    Some("recoger_12_2")
+    Some("recoger_12_2"),
+    2
 );
 on_touch!(
     powerup_on_touch_force,
     "Powerup_OnTouchForce",
     "other",
     Efecto::Potenciador(Poder::Empuje, 0),
-    Some("mata2_12_2")
+    Some("mata2_12_2"),
+    1
 );
 
 /// Los mandos que tiene el port tras una llamada a `CtlLoadSchemeAltered` (control.c:514) con el efecto `effect`:

@@ -451,11 +451,16 @@ fn player_set_standing() {
 /// `PL_SMOOTH_ZOOM`: el zum a la cuarta parte, 400 como mínimo), deja de apuntar (`PL_AIMING`), toma el arma de la
 /// ranura (`weapon`, `fireDelay`), `PVAR_EMPTY` (`vars[16]`) según el cargador, `PVAR_NEXT_WEAPON` (`vars[17]`) a 0 y
 /// `switching` a 0. El port: [`sim::armas::Armas::seleccionar`] con las armas del jugador puestas como antes de la
-/// llamada (ranura, cargadores, zum, banderas, esas dos variables y `switching`).
+/// llamada (ranura, cargadores, zum, banderas, esas dos variables y `switching`). Y el sonido de sacar el arma
+/// ([`sim::mundo::sonido_sacar`] con el arma que saca el port) frente a la voz que enciende el nativo (`g_Voices`):
+/// `snd`, `bank`, `baseVolume`, `volRand`, `pitch`, `pitchRand`, `loop`, `range`, `flags` y `obj`, los que trae la
+/// memoria; tiene que haber 540 o más. `Player_NewLife`, `Player_Restart` y `Player_Respawn` encienden la misma voz
+/// por la `Player_SelectWeapon` anidada: la compara esta prueba, en esa llamada anidada.
 #[test]
 fn player_select_weapon() {
     let mut n = 0;
-    let (mut altos, mut agachado, mut con_mira, mut vacias) = (0, 0, 0, 0);
+    let (mut altos, mut agachado, mut con_mira, mut vacias, mut suenan) = (0, 0, 0, 0, 0);
+    let mut campos = std::collections::BTreeMap::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_SelectWeapon");
         if ls.is_empty() {
@@ -543,19 +548,117 @@ fn player_select_weapon() {
             assert_eq!(port, bits(despues(l, "obj.ctl.flags")), "{donde}: flags");
             con_mira += usize::from(flags & PL_SCOPE != 0);
             vacias += usize::from(despues(l, "obj.vars[16]") != 0);
+            // El sonido de sacar el arma (`Sound_Play(bank, drawSnd, obj, 0x10000, 0, 0x8000, 0x3334, 0, 0, 0, fl)`,
+            // player.c:2601): lo que suena en el port al sacarla ([`sim::mundo::sonido_sacar`], lo que hace
+            // `Mundo::paso` con `sacada`) frente a la voz que escribe el nativo en `g_Voices` ([`voz_escrita`]).
+            assert!(a.sacada, "{donde}: el port saca el arma");
+            let h = m.jugadores[k].entidad;
+            let s = sim::mundo::sonido_sacar(d, h, sim::fijo::Vec3Fx::CERO);
+            match voz_escrita(l) {
+                Some(v) => {
+                    let s = s.unwrap_or_else(|| panic!("{donde}: el port no suena"));
+                    // El emisor: el nativo, el objeto del jugador (su handle); el port, su entidad.
+                    assert_eq!(s.emisor, Some(h), "{donde}: el emisor del port");
+                    for (c, p) in campos_de_la_voz(&s, antes(l, "obj.handle")) {
+                        if let Some(x) = v.campo(c) {
+                            assert_eq!(p, x, "{donde}: {c} de la voz");
+                            *campos.entry(c).or_insert(0) += 1;
+                        }
+                    }
+                    suenan += 1;
+                }
+                None => assert!(s.is_none(), "{donde}: el port suena y el nativo no"),
+            }
             n += 1;
         }
     }
     eprintln!(
         "player_select_weapon: {n} llamadas ({altos} de pie y {agachado} agachado, {con_mira} con la mira telescópica, \
-         {vacias} con el cargador vacío)"
+         {vacias} con el cargador vacío, {suenan} con su sonido comparado); campos de la voz escritos y comparados: \
+         {campos:?}"
     );
     if con_datos() {
         assert!(
             n >= 50 && altos >= 50 && agachado >= 20 && con_mira >= 2 && vacias >= 5,
             "{n} {altos} {agachado} {con_mira} {vacias}"
         );
+        let c = |k: &str| campos.get(k).copied().unwrap_or(0);
+        assert!(
+            suenan >= 540
+                && c("snd") >= 520
+                && c("bank") >= 100
+                && c("baseVolume") >= 400
+                && c("pitch") >= 400
+                && c("pitchRand") >= 400
+                && c("range") >= 70
+                && c("obj") >= 520,
+            "{suenan} {campos:?}"
+        );
     }
+}
+
+/// Los campos de la voz que lleva el port en su [`sim::sonido::Sonido`], con el nombre del campo de `g_Voices` del
+/// nativo; `obj` (el handle del emisor) es el del objeto del jugador de la llamada, `h`.
+fn campos_de_la_voz(s: &sim::sonido::Sonido, h: i64) -> [(&'static str, i64); 10] {
+    [
+        ("snd", i64::from(s.muestra)),
+        ("bank", i64::from(s.banco)),
+        ("baseVolume", i64::from(s.volumen)),
+        ("volRand", i64::from(s.volumen_azar)),
+        ("pitch", i64::from(s.tono)),
+        ("pitchRand", i64::from(s.tono_azar)),
+        ("loop", i64::from(s.bucle)),
+        ("range", i64::from(s.alcance)),
+        ("flags", i64::from(s.banderas)),
+        ("obj", h),
+    ]
+}
+
+/// La voz que hace sonar la llamada (la del bit que enciende en `g_KeyOnMask` o, sin él, la entrada de `g_Voices`
+/// cuya muestra cambia), con lo que escribe de ella `Sound_Play` (sound.c:299-320) y la memoria trae: solo lo que
+/// cambia, así que una voz que vuelve a sonar con la misma muestra no trae `snd`.
+///
+/// Lo que se compara es lo que el port lleva en su [`sim::sonido::Sonido`] ([`campos_de_la_voz`]). Lo demás es de
+/// la voz y no del sonido:
+/// - `volume` es `baseVolume << 7` con tope (sound.c:301-304);
+/// - `age`, `fadeN`, `fadeOut` y `fadeI` se ponen a 0, o a lo que dice la voz libre (`Sound_FindFreeVoice`); las
+///   demás voces del jugador que cambian en `Player_SelectWeapon` son las que apaga `Sound_FadeOutObj(obj, 0xA)`
+///   (player.c:2590), y no son de este sonido;
+/// - `x`, `y` y `z` son la posición del emisor (`pos >> 16`, sound.c:323), que `Sound_Update` vuelve a tomar de él en
+///   cada paso (sound.c:111-115).
+struct Voz(Vec<(String, i64)>);
+
+impl Voz {
+    fn campo(&self, c: &str) -> Option<i64> {
+        self.0.iter().find(|(k, _)| k == c).map(|&(_, v)| v)
+    }
+}
+
+fn voz_escrita(l: &Llamada) -> Option<Voz> {
+    let mascara = l
+        .mem
+        .iter()
+        .find(|x| x.nombre.split(" (").next() == Some("g.g_KeyOnMask"))
+        .and_then(|x| Some(x.despues.numero()? & !x.antes.numero()?))
+        .filter(|&m| m != 0)
+        .map(|m| m.trailing_zeros().to_string());
+    let i = mascara.or_else(|| {
+        l.mem.iter().find_map(|x| {
+            let n = x.nombre.split(" (").next()?;
+            n.strip_prefix("g.g_Voices[")?
+                .strip_suffix("].snd")
+                .map(str::to_string)
+        })
+    })?;
+    let prefijo = format!("g.g_Voices[{i}].");
+    Some(Voz(l
+        .mem
+        .iter()
+        .filter_map(|x| {
+            let c = x.nombre.split(" (").next()?.strip_prefix(&prefijo)?;
+            Some((c.to_string(), x.despues.numero()?))
+        })
+        .collect()))
 }
 
 /// `Player_Restart` (main_loop.c:282) al volver a la vida: saca el arma (`Player_SelectWeapon`), con el culatazo de
@@ -565,7 +668,8 @@ fn player_select_weapon() {
 /// pie de `Player_Init`, que en el original llega después. También la semilla, con el `rand()` del tono del sonido de
 /// sacar el arma contado aparte. Al volver a la vida, además, la salud llena, la munición de cada ranura (`ammo`,
 /// `ammoMax`; sin el truco de munición, la de la tabla de armas), el cargador vacío y la ranura en la mano (la primera
-/// con munición) del jugador del port frente a los del nativo después.
+/// con munición) del jugador del port frente a los del nativo después. La voz de sacar el arma que enciende la
+/// `Player_SelectWeapon` anidada no se compara aquí: la compara `player_select_weapon` en esa llamada.
 #[test]
 fn player_restart() {
     let (mut n, mut vueltas, mut tonos) = (0, 0, 0);
