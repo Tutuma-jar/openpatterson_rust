@@ -989,7 +989,12 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                 zoom: w.aim_zoom,
                 banderas: w.flags,
                 dano: w.damage,
-                escala_disparo: 0x1_0000,
+                escala_disparo: if k == usize::from(sim::armas::tipo::BAZOOKA) {
+                    bsd.obj_def(sim::proyectil::MODELO_COHETE)
+                        .map_or(0x1_0000, |c| c.scale[2])
+                } else {
+                    0x1_0000
+                },
                 fogonazo_hueso: w.flash_joint,
                 fogonazo_pos: w.flash_pos,
                 anim: modelo(bsd, d),
