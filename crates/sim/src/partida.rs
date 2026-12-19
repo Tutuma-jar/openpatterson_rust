@@ -750,15 +750,7 @@ impl Mundo {
         for s in sucesos {
             match *s {
                 SucesoJugador::Muere(i, pos) => self.empezar_muerte(esc, i, pos),
-                SucesoJugador::Vuelve(i, pos) => {
-                    self.reiniciar_potenciadores(i);
-                    if let Some(r) = self.rival(i) {
-                        self.jugadores[r].partida.burla = false;
-                    }
-                    if activa {
-                        self.elegir_salida(esc, i, pos);
-                    }
-                }
+                SucesoJugador::Vuelve(i, pos) => self.volver(esc, i, pos),
                 SucesoJugador::Accion { jugador, burla } => {
                     if burla {
                         self.burla(jugador);
@@ -775,20 +767,7 @@ impl Mundo {
             }
         }
         for i in 0..self.jugadores.len() {
-            if self.jugadores[i].partida.salto_aire {
-                let h = self.jugadores[i].entidad;
-                let pos = self.pos_jugador(i);
-                let s = Sonido::new(0, snd0::AIRE, Some(h), pos, 0x2_0000).tono(0x8000, 0x1999);
-                self.sonar(esc, s);
-            }
-            self.contar_potenciadores(i, false);
-            let p = &mut self.jugadores[i].partida;
-            if let Some(a) = &mut p.anuncio {
-                a.pasos += 1;
-                if a.pasos >= a.dura {
-                    p.anuncio = None;
-                }
-            }
+            self.cerrar_paso_jugador(esc, i);
         }
         // `MainLoop`: con límite de tiempo, al llegar a él, los resultados.
         if !self.partida.acabada
@@ -796,6 +775,40 @@ impl Mundo {
             && self.paso >= self.partida.limite_tiempo as u32
         {
             self.resultados();
+        }
+    }
+
+    /// El final del paso del jugador `i` en la partida: el sonido del salto con el potenciador del
+    /// aire, la cuenta de sus potenciadores (`Powerups_Update(obj, 0)`, al final de `Player_Update`) y
+    /// el tiempo de su anuncio. Pública para las pruebas del oráculo.
+    pub fn cerrar_paso_jugador(&mut self, esc: &Escenario, i: usize) {
+        if self.jugadores[i].partida.salto_aire {
+            let h = self.jugadores[i].entidad;
+            let pos = self.pos_jugador(i);
+            let s = Sonido::new(0, snd0::AIRE, Some(h), pos, 0x2_0000).tono(0x8000, 0x1999);
+            self.sonar(esc, s);
+        }
+        self.contar_potenciadores(i, false);
+        let p = &mut self.jugadores[i].partida;
+        if let Some(a) = &mut p.anuncio {
+            a.pasos += 1;
+            if a.pasos >= a.dura {
+                p.anuncio = None;
+            }
+        }
+    }
+
+    /// Lo de la partida con el jugador `i` que acaba de volver a la vida (`Jugador::reaparecer`) desde
+    /// `pos`: sus potenciadores (`Player_Reset`), el rival ya no puede burlarse (`PL_CAN_TAUNT`, que
+    /// quita `Player_UpdateDead` al pedir la vida nueva) y, en el mapa de partida, un punto de salida
+    /// (`Player_PickSpawnPoint` desde `Player_NewLife`). Pública para las pruebas del oráculo.
+    pub fn volver(&mut self, esc: &Escenario, i: usize, pos: Vec3Fx) {
+        self.reiniciar_potenciadores(i);
+        if let Some(r) = self.rival(i) {
+            self.jugadores[r].partida.burla = false;
+        }
+        if esc.partida.activa {
+            self.elegir_salida(esc, i, pos);
         }
     }
 

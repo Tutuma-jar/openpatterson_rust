@@ -90,6 +90,34 @@ pub struct Alerta {
     pub pos: [i32; 3],
 }
 
+/// Lo que suena al empezar a guardar el arma `d` (`guardada`, `Player_HolsterWeapon`) y al recargarla
+/// (`recargada`, `Player_Reload`) del jugador del objeto `h`, en `pos`: de su banco o del de su modelo, el
+/// de guardar como el de sacarla y el de recargar más fuerte y sin azar en el tono; calladas con las armas
+/// silenciosas. Pública para las pruebas del oráculo.
+pub fn sonidos_guardar_recargar(
+    d: &crate::armas::DefArma,
+    guardada: bool,
+    recargada: bool,
+    h: Handle,
+    pos: Vec3Fx,
+) -> Vec<crate::sonido::Sonido> {
+    let mut sonidos = Vec::new();
+    let banderas = ((d.banderas >> 3) & 2) as u8;
+    if guardada && d.sonido_guardar[0] >= 0 {
+        let [n, b] = d.sonido_guardar;
+        let b = crate::sonido::banco(i32::from(b), d.banco);
+        let s = crate::sonido::Sonido::new(b, n, Some(h), pos, 0x1_0000);
+        sonidos.push(s.tono(0x8000, 0x3334).banderas(banderas));
+    }
+    if recargada && d.sonido_recarga[0] >= 0 {
+        let [n, b] = d.sonido_recarga;
+        let b = crate::sonido::banco(i32::from(b), d.banco);
+        let s = crate::sonido::Sonido::new(b, n, Some(h), pos, 0x2_0000);
+        sonidos.push(s.tono(0x7FFF, 0).banderas(banderas));
+    }
+    sonidos
+}
+
 /// `Enemy_AlertOthers`: mientras le dan (`ST_HIT_FRONT` o `ST_HIT_BACK`), el personaje `yo` rehace la voz de alerta
 /// con su posición y los compañeros que pueden oírla ([`enemigo::cola_de_alerta`]); si no, no la toca (`None`).
 pub fn voz_de_alerta(
@@ -368,19 +396,9 @@ impl Mundo {
             let guardada = std::mem::take(&mut j.armas.guardada);
             let recargada = std::mem::take(&mut j.armas.recargada);
             if let Some(d) = j.armas.arma(&esc.armas) {
-                let banderas = ((d.banderas >> 3) & 2) as u8;
-                if guardada && d.sonido_guardar[0] >= 0 {
-                    let [n, b] = d.sonido_guardar;
-                    let b = crate::sonido::banco(i32::from(b), d.banco);
-                    let s = crate::sonido::Sonido::new(b, n, Some(j.entidad), e.pos, 0x1_0000);
-                    sonidos.push(s.tono(0x8000, 0x3334).banderas(banderas));
-                }
-                if recargada && d.sonido_recarga[0] >= 0 {
-                    let [n, b] = d.sonido_recarga;
-                    let b = crate::sonido::banco(i32::from(b), d.banco);
-                    let s = crate::sonido::Sonido::new(b, n, Some(j.entidad), e.pos, 0x2_0000);
-                    sonidos.push(s.tono(0x7FFF, 0).banderas(banderas));
-                }
+                sonidos.extend(sonidos_guardar_recargar(
+                    d, guardada, recargada, j.entidad, e.pos,
+                ));
             }
             // Y la de sacar el arma nueva, de su banco o del de su modelo; callada con las armas
             // silenciosas.
@@ -488,11 +506,7 @@ impl Mundo {
             .iter()
             .map(|j| {
                 let e = self.entidades.get(j.entidad)?;
-                // Muerto, el jugador no choca (`Player_Die` le pone `OBJ2_NO_TOUCH`; en LEVEL2P,
-                // `OBJ_DEAD` y sin `onTouch`) desde el paso en que lo procesa (`muerte` 2): con la
-                // cámara de la muerte, choca ella.
-                (!j.vuelo && j.muerte <= 1 && j.camara.is_none())
-                    .then(|| (objetos::limites(j, e), e.pos))
+                j.choca().then(|| (objetos::limites(j, e), e.pos))
             })
             .collect();
         // `Obj_Touches` de la cámara de la muerte con los objetos (`collideMask` `OBJ_PROP | OBJ_SCENE`).

@@ -236,6 +236,19 @@ impl EjeDigital {
     }
 }
 
+/// Si, sin cabeceo, el stick de andar sube y baja la mira o la vista en el modo de control `m`: con la
+/// mira móvil siempre (`PlayerAxisWith`) y en los demás modos solo `apuntando` (`PlayerAxisWithFlag`,
+/// `PL_AIMING`). Pública para las pruebas del oráculo.
+pub fn cabeceo_con_andar(m: u8, apuntando: bool) -> bool {
+    m < modo::APUNTAR_PRECISION || apuntando
+}
+
+/// La muestra del golpe del cuerpo de la partida contra el suelo o la pared (`PlayerBody_UpdateDead`): una
+/// de las dos de la caída al azar (`inl_Rand(2)`). Pública para las pruebas del oráculo.
+pub fn muestra_caida(rand: &mut Rand) -> i16 {
+    crate::partida::snd0::CAIDA_A + rand.hasta(2) as i16
+}
+
 /// Los ejes del jugador: andar, de lado, guiñada y cabeceo.
 const ANDAR: usize = 0;
 const LATERAL: usize = 1;
@@ -819,17 +832,7 @@ impl Jugador {
             self.gravedad = true;
         }
         let en_marcha = self.avance != Fx::CERO || self.vel.x != Fx::CERO;
-        // El empujón del último golpe (agachado, no).
-        if self.empuje_pasos > 0 {
-            if self.agachado {
-                self.empuje_pasos = 0;
-            } else {
-                self.mov.x = self.mov.x - Fx(self.vel.x.0 >> 2) + self.empuje.x;
-                self.mov.y = self.mov.y - Fx(self.vel.y.0 >> 2) + self.empuje.y;
-                self.mov.z = self.mov.z - Fx(self.vel.z.0 >> 2) + self.empuje.z;
-                self.empuje_pasos -= 1;
-            }
-        }
+        self.empujon();
         let s = self
             .armas
             .sistema(&esc.armas, mandos.disparar, self.agachado);
@@ -1017,7 +1020,7 @@ impl Jugador {
         // en el comando es lo de en medio (±127 son botones, [`crate::mando::STICK_MAX`]), leído como
         // los demás sticks.
         if p == 0
-            && (m < modo::APUNTAR_PRECISION || self.armas.apuntando)
+            && cabeceo_con_andar(m, self.armas.apuntando)
             && c.andar != 0
             && c.andar.unsigned_abs() < 127
         {
@@ -1337,6 +1340,30 @@ impl Jugador {
         self.partida.cuerpo = Some(c);
     }
 
+    /// Si choca con los demás en la pasada de choques (`Obj_CollideAll`): el que vuela no, y muerto
+    /// tampoco (`Player_Die` le pone `OBJ2_NO_TOUCH`; en LEVEL2P, `OBJ_DEAD` y `Player_OnTouch` no lo
+    /// separa) desde el paso en que lo procesa (`muerte` 2): con la cámara de la muerte, choca ella.
+    /// Pública para las pruebas del oráculo.
+    pub fn choca(&self) -> bool {
+        !self.vuelo && self.muerte <= 1 && self.camara.is_none()
+    }
+
+    /// El empujón del último golpe en cada paso (`Player_Update`, player.c:1286-1301), tras los mandos:
+    /// mientras le quedan pasos (`knockFrames`), el movimiento pierde un cuarto de la velocidad y gana el
+    /// empujón (`knock`); agachado, se acaba. Pública para las pruebas del oráculo.
+    pub fn empujon(&mut self) {
+        if self.empuje_pasos > 0 {
+            if self.agachado {
+                self.empuje_pasos = 0;
+            } else {
+                self.mov.x = self.mov.x - Fx(self.vel.x.0 >> 2) + self.empuje.x;
+                self.mov.y = self.mov.y - Fx(self.vel.y.0 >> 2) + self.empuje.y;
+                self.mov.z = self.mov.z - Fx(self.vel.z.0 >> 2) + self.empuje.z;
+                self.empuje_pasos -= 1;
+            }
+        }
+    }
+
     /// El movimiento del cuerpo (`Obj_Move`): si choca con una pared (`ST_HIT_WALL`). Pública para las
     /// pruebas del oráculo.
     pub fn mover_cuerpo(&mut self, esc: &Escenario, e: &mut Entidad) {
@@ -1406,7 +1433,7 @@ impl Jugador {
             }
         }
         if golpe > 0 {
-            let n = crate::partida::snd0::CAIDA_A + rand.hasta(2) as i16;
+            let n = muestra_caida(rand);
             self.partida.sonidos_cuerpo.push((n, golpe, 0x3333));
             c.sono = true;
         }

@@ -504,7 +504,7 @@ fn vista_lejos(camera: &Camera, view_dist: i32) -> impl Fn(Vec3, f32) -> bool + 
 
 /// Los modelos de la granada, la granada alemana (`Player_ThrowGrenade`: MODEL_GRENADE,
 /// MODEL_GERMAN_GRENADE) y el cohete (`Rocket_Create`).
-const MODELOS_PROYECTIL: [u32; 3] = [0x55A5_1DAB, 0x6128_2777, 0x9EED_43D5];
+const MODELOS_PROYECTIL: [u32; 3] = [0x55A5_1DAB, 0x6128_2777, sim::proyectil::MODELO_COHETE];
 
 /// El giro con que se ve una granada (`Projectile_Draw`: `Matrix_FromPosRotScale` con su `spin`), a
 /// `alpha` del paso: el del paso anterior es el de ahora menos lo que ha girado (`spinVel`).

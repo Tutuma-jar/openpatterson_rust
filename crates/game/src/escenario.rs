@@ -989,6 +989,7 @@ pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
                 zoom: w.aim_zoom,
                 banderas: w.flags,
                 dano: w.damage,
+                escala_disparo: 0x1_0000,
                 fogonazo_hueso: w.flash_joint,
                 fogonazo_pos: w.flash_pos,
                 anim: modelo(bsd, d),

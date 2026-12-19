@@ -35,6 +35,9 @@ pub mod parte {
 /// Vida de las balas y los perdigones, en pasos (`Bullet_Create`, `Pellet_Create`). Pública para las pruebas
 /// del oráculo.
 pub const VIDA_BALA: u16 = 15;
+/// El modelo del cohete (`Rocket_Create`), cuya escala lleva el retroceso de `WEAPON_PULL_BACK`
+/// ([`crate::armas::DefArma::escala_disparo`]).
+pub const MODELO_COHETE: u32 = 0x9EED_43D5;
 /// Vida del cohete y de la granada. Públicas para las pruebas del oráculo.
 pub const VIDA_COHETE: u16 = 30;
 pub const VIDA_GRANADA: u16 = 150;
@@ -796,6 +799,28 @@ fn lejos_mira(c: i32, zoom: i32) -> i32 {
 }
 
 /// `inl_DistVec`: el eje mayor más un cuarto de los otros dos.
+/// Si el disparo del jugador en el modo de control `modo` va hacia la mira (`alt` de `Player_Fire`:
+/// los modos de mira libre 0, 1, 7 y 8) y no por el eje del arma. Pública para las pruebas del oráculo.
+pub fn a_la_mira(modo: u8) -> bool {
+    matches!(
+        modo,
+        modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA | modo::TIRO | modo::AUTOMATICA
+    )
+}
+
+/// El retroceso de `WEAPON_PULL_BACK` (`Projectile_Create`): el proyectil en `pos` vuelve tres cuartos
+/// de lo que dista en planta del `cuerpo` del que dispara ([`distancia_aprox`]) por la columna de su
+/// eje en su matriz (`eje`, [`direccion`] de su giro), que lleva la escala de su modelo (`escala`,
+/// 16.16: `Obj_UpdateMatrix` la aplica con `ScaleMatrix`; la del cohete es 1,8). Pública para las
+/// pruebas del oráculo.
+pub fn retrasar(pos: Vec3Fx, eje: [i32; 3], escala: i32, cuerpo: Vec3Fx) -> Vec3Fx {
+    let (a, b) = (unidades(pos), unidades(cuerpo));
+    let mut dist = distancia_aprox([a[0] - b[0], 0, a[2] - b[2]]);
+    dist -= dist >> 2;
+    let n = eje.map(|c| (c * (escala >> 4)) >> 12);
+    mas(pos, n.map(|c| ((-c * dist) >> 12) << 16))
+}
+
 pub fn distancia_aprox(v: [i32; 3]) -> i32 {
     let mut a = v.map(i32::wrapping_abs);
     a.sort_unstable();
@@ -1358,11 +1383,10 @@ impl Mundo {
         };
         let boca = def.and_then(|a| al_mundo(&a.boca));
         let trasera = def.and_then(|a| al_mundo(&a.cola));
-        let retrasar = def.is_some_and(|a| a.banderas & crate::armas::banderas::RETRASAR != 0);
-        let libre = matches!(
-            j.modo_previo,
-            modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA | modo::TIRO | modo::AUTOMATICA
-        );
+        let retraso = def
+            .filter(|a| a.banderas & crate::armas::banderas::RETRASAR != 0)
+            .map(|a| a.escala_disparo);
+        let libre = a_la_mira(j.modo_previo);
         let visor = j.armas.zoom > crate::armas::ZOOM_NORMAL && !j.armas.zoom_suave;
         // `Player_UpdateAim`: la boca si la mira queda lejos (`camDist >= gunDist + 0x140000`, en
         // 16.16 / 4), salvo con el zum suave.
@@ -1519,15 +1543,12 @@ impl Mundo {
             .then(|| self.objetivos(esc));
         for (mut p, eje) in nuevos.into_iter().zip(ejes) {
             // `Projectile_Create`: con el truco del daño, el del proyectil por cuatro, y con
-            // `WEAPON_PULL_BACK`, tres cuartos de lo que dista del cuerpo en planta hacia atrás por su eje.
+            // `WEAPON_PULL_BACK`, hacia atrás por su eje ([`retrasar`]).
             if truco_dano {
                 p.dano = p.dano.wrapping_mul(4);
             }
-            if retrasar {
-                let (a, b) = (unidades(p.pos), unidades(pos_jugador));
-                let mut dist = distancia_aprox([a[0] - b[0], 0, a[2] - b[2]]);
-                dist -= dist >> 2;
-                p.pos = mas(p.pos, eje.map(|c| ((-c * dist) >> 12) << 16));
+            if let Some(escala) = retraso {
+                p.pos = retrasar(p.pos, eje, escala, pos_jugador);
                 p.previo = p.pos;
             }
             if libre && p.clase != Clase::Granada && p.clase != Clase::Cohete {
@@ -3532,12 +3553,12 @@ fn tipo_de(p: &Proyectil) -> i32 {
     }
 }
 
-/// El punto del tramo de `desde` a `hasta` más cercano a `c` (unidades): donde el proyectil toca la
-/// `Player_ThrowGrenade` tras crear la granada en la mano: que no nazca bajo el suelo (a 0x20 sobre
+/// Lo que hace `Player_ThrowGrenade` tras crear la granada en la mano: que no nazca bajo el suelo (a 0x20 sobre
 /// él, con la subida limitada a 0x37), ni detrás de una pared (se traza de la mano hacia atrás tanto
 /// como la mano dista del cuerpo y, si choca, se pone 5/1024 del eje más atrás del choque) ni al otro
 /// lado de alguien (si hay alguien entre ese punto de atrás y la mano, empieza en el de atrás).
-fn colocar_granada(
+/// Pública para las pruebas del oráculo.
+pub fn colocar_granada(
     esc: &Escenario,
     objetivos: &[Objetivo],
     p: &mut Proyectil,
@@ -3573,6 +3594,7 @@ fn colocar_granada(
     }
 }
 
+/// El punto del tramo de `desde` a `hasta` más cercano a `c` (unidades): donde el proyectil toca la
 /// pieza.
 fn mas_cercano(desde: Vec3Fx, hasta: Vec3Fx, c: [i32; 3]) -> Vec3Fx {
     let a = unidades(desde).map(i64::from);

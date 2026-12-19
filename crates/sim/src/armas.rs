@@ -106,6 +106,10 @@ pub struct DefArma {
     pub banderas: u16,
     /// Daño por proyectil, 16.16.
     pub dano: i32,
+    /// La escala (16.16) del modelo de lo que dispara, con la que [`banderas::RETRASAR`] lo retrocede
+    /// (`Obj_UpdateMatrix` la pone en su matriz): la del cohete en el bazooka (`Rocket_Create`); las
+    /// balas no tienen modelo (0x10000).
+    pub escala_disparo: i32,
     /// Fogonazo: articulación y posición respecto a ella.
     pub fogonazo_hueso: u16,
     pub fogonazo_pos: [i16; 3],
@@ -752,6 +756,28 @@ impl Armas {
         if c.usar && !self.cambiando && !d.sin_cargador() && !self.recargar(defs) {
             self.anim.poner_var(i32::from(pvar::VACIO), 1);
         }
+        self.retroceder();
+        self.fogonazo = false;
+        // Granadas: mantener carga y soltar lanza. Las demás: con `auto` positivo, mientras se
+        // mantiene; si no, una vez por pulsación.
+        let d = self.arma(defs).map(DefArma::es_granada);
+        if d == Some(true) {
+            self.gatillo_granada(c.disparar);
+        } else if self.espera > 0 {
+            self.espera -= 1;
+        } else if if self.auto > 0 {
+            c.disparar
+        } else {
+            c.disparar_pulsado
+        } {
+            self.anim.peticion |= req::DISPARAR;
+        }
+    }
+
+    /// El retroceso de la vista en cada paso (`Player_Update`): `recoil` sube lo que pide `recoilAdd`
+    /// hasta 0xF0000 y luego baja 0x7FFF (sube 0x1FFF por debajo de −0x2000, y si no, queda en
+    /// 0), y `recoilAdd` baja 0x2000. Pública para las pruebas del oráculo.
+    pub fn retroceder(&mut self) {
         self.retroceso = (self.retroceso + self.retroceso_add).min(RETROCESO_MAX);
         if self.retroceso > 0 {
             self.retroceso -= 0x7FFF;
@@ -765,37 +791,30 @@ impl Armas {
         } else {
             0
         };
-        self.fogonazo = false;
-        // Granadas: mantener carga y soltar lanza. Las demás: con `auto` positivo, mientras se
-        // mantiene; si no, una vez por pulsación.
-        let d = self.arma(defs).map(DefArma::es_granada);
-        if d == Some(true) {
-            if self.espera > 0 {
-                self.espera -= 1;
-                self.mantenido = false;
-            } else if self.lanzamiento == 0 {
-                if c.disparar {
-                    if self.mantenido {
-                        if self.carga < CARGA_MAX {
-                            self.carga += 1;
-                        }
-                    } else {
-                        self.carga = 0;
-                    }
-                }
-                if !c.disparar && self.mantenido {
-                    self.anim.peticion |= req::DISPARAR;
-                }
-                self.mantenido = c.disparar;
-            }
-        } else if self.espera > 0 {
+    }
+
+    /// El gatillo de la granada en cada paso (`Player_Update`): mientras corre la espera (`fireWait`) no
+    /// carga; sin un lanzamiento en marcha (`throwTimer`), mantener el disparo sube la carga
+    /// (`throwCharge`, hasta 30; desde 0 al pulsarlo) y soltarlo pide el lanzamiento
+    /// (`REQ_FIRE`). Pública para las pruebas del oráculo.
+    pub fn gatillo_granada(&mut self, disparar: bool) {
+        if self.espera > 0 {
             self.espera -= 1;
-        } else if if self.auto > 0 {
-            c.disparar
-        } else {
-            c.disparar_pulsado
-        } {
-            self.anim.peticion |= req::DISPARAR;
+            self.mantenido = false;
+        } else if self.lanzamiento == 0 {
+            if disparar {
+                if self.mantenido {
+                    if self.carga < CARGA_MAX {
+                        self.carga += 1;
+                    }
+                } else {
+                    self.carga = 0;
+                }
+            }
+            if !disparar && self.mantenido {
+                self.anim.peticion |= req::DISPARAR;
+            }
+            self.mantenido = disparar;
         }
     }
 
@@ -1029,6 +1048,7 @@ pub(crate) mod pruebas {
             zoom: 0,
             banderas,
             dano: 0x2_0000,
+            escala_disparo: 0x1_0000,
             fogonazo_hueso: 0,
             fogonazo_pos: [0; 3],
             anim: modelo(),
