@@ -382,6 +382,168 @@ impl Traza {
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Las voces que enciende el nativo (`g_Voices`, lo que escribe `Sound_Play`, sound.c:283-337).
+
+/// Los campos de una voz que escribe la llamada (los que cambian: en los vectores solo sale lo que cambia).
+struct Voz(Vec<(String, i64)>);
+
+impl Voz {
+    fn campo(&self, c: &str) -> Option<i64> {
+        self.0.iter().find(|(k, _)| k == c).map(|&(_, v)| v)
+    }
+}
+
+/// Las voces que enciende la llamada, en el orden en que suenan: las de los bits nuevos de `g_KeyOnMask` (los
+/// enciende `Sound_StartVoice`) y las que tienen algún campo escrito, por su número (`Sound_FindFreeVoice` da la
+/// primera libre, así que la segunda que suena en la llamada va detrás de la primera).
+fn voces_escritas(l: &Llamada) -> Vec<Voz> {
+    let mut is = std::collections::BTreeSet::new();
+    if let Some(x) = mem(l, "g.g_KeyOnMask")
+        && let (Some(a), Some(d)) = (x.antes.numero(), x.despues.numero())
+    {
+        let nuevos = d & !a;
+        is.extend((0..32).filter(|b| nuevos & (1 << b) != 0));
+    }
+    for x in &l.mem {
+        if let Some(i) = x
+            .nombre
+            .split(" (")
+            .next()
+            .and_then(|n| n.strip_prefix("g.g_Voices["))
+            .and_then(|n| n.split_once(']'))
+            .and_then(|(i, _)| i.parse::<i64>().ok())
+        {
+            is.insert(i);
+        }
+    }
+    is.into_iter()
+        .map(|i| {
+            let prefijo = format!("g.g_Voices[{i}].");
+            Voz(l
+                .mem
+                .iter()
+                .filter_map(|x| {
+                    let c = x.nombre.split(" (").next()?.strip_prefix(&prefijo)?;
+                    Some((c.to_string(), x.despues.numero()?))
+                })
+                .collect())
+        })
+        .collect()
+}
+
+/// El handle (el número de `obj[H]`) del objeto de un argumento.
+fn handle_de(l: &Llamada, arg: &str) -> i64 {
+    match &l.arg(arg).unwrap().valor {
+        Valor::Puntero(t) => i64::from_str_radix(&t[4..12], 16).unwrap(),
+        v => panic!("paso {}: {arg} no es un objeto: {v:?}", l.paso),
+    }
+}
+
+/// Las voces comparadas de una prueba: cuántas, cuántas veces cada campo y las diferencias.
+#[derive(Default)]
+struct Voces {
+    n: usize,
+    campos: BTreeMap<&'static str, usize>,
+    distintas: Vec<String>,
+}
+
+impl Voces {
+    /// Compara las voces que enciende la llamada `l` con los sonidos del port (en el orden en que suenan), campo a
+    /// campo con los que trae la memoria: `snd` (muestra), `bank` (banco), `baseVolume` (volumen), `volRand`, `pitch`
+    /// (tono), `pitchRand`, `loop` (bucle), `range` (alcance), `flags` (banderas) y `obj` (el handle del emisor; `obj`
+    /// da el del nativo para cada emisor del port). No se comparan `volume` (sale de `baseVolume`), `age`, `fadeN`,
+    /// `fadeOut`, `fadeI` (los de la voz libre) ni `x`/`y`/`z` (la posición del emisor, que `Sound_Update` vuelve a
+    /// tomar en cada paso). `salta` dice qué campo de qué voz del nativo (en su orden) no se compara.
+    fn comparar(
+        &mut self,
+        donde: &str,
+        l: &Llamada,
+        port: &[sim::sonido::Sonido],
+        obj: impl Fn(Option<sim::entidad::Handle>) -> i64,
+        salta: impl Fn(usize, &str) -> bool,
+    ) {
+        let nat = voces_escritas(l);
+        if nat.len() != port.len() {
+            // Sin saber qué voz del nativo es qué sonido del port, no se comparan sus campos.
+            let port: Vec<String> = port
+                .iter()
+                .map(|s| {
+                    format!(
+                        "snd {} bank {} baseVolume {} pitch {} pitchRand {}",
+                        s.muestra, s.banco, s.volumen, s.tono, s.tono_azar
+                    )
+                })
+                .collect();
+            let nat: Vec<_> = nat.iter().map(|v| &v.0).collect();
+            self.distintas.push(format!(
+                "{donde}: {} voces en el nativo {nat:?}, {} en el port {port:?}",
+                nat.len(),
+                port.len()
+            ));
+            return;
+        }
+        // Cada voz del nativo con el primer sonido del port aún sin pareja de su muestra y su banco (si la memoria los
+        // trae; si no, el primero sin pareja): el port puede tocarlos en otro orden.
+        let mut usados = vec![false; port.len()];
+        for (k, v) in nat.iter().enumerate() {
+            let libres = || (0..port.len()).filter(|&j| !usados[j]);
+            let j = libres()
+                .find(|&j| {
+                    v.campo("snd")
+                        .is_none_or(|n| n == i64::from(port[j].muestra))
+                        && v.campo("bank")
+                            .is_none_or(|b| b == i64::from(port[j].banco))
+                })
+                .or_else(|| libres().next())
+                .unwrap();
+            usados[j] = true;
+            let s = &port[j];
+            let campos = [
+                ("snd", i64::from(s.muestra)),
+                ("bank", i64::from(s.banco)),
+                ("baseVolume", i64::from(s.volumen)),
+                ("volRand", i64::from(s.volumen_azar)),
+                ("pitch", i64::from(s.tono)),
+                ("pitchRand", i64::from(s.tono_azar)),
+                ("loop", i64::from(s.bucle)),
+                ("range", i64::from(s.alcance)),
+                ("flags", i64::from(s.banderas)),
+                ("obj", obj(s.emisor)),
+            ];
+            for (c, p) in campos {
+                let Some(n) = v.campo(c) else { continue };
+                if salta(k, c) {
+                    continue;
+                }
+                if p != n {
+                    self.distintas
+                        .push(format!("{donde}: voz {k}, {c}: nativo {n}, port {p}"));
+                }
+                *self.campos.entry(c).or_insert(0) += 1;
+            }
+            self.n += 1;
+        }
+    }
+
+    /// Saca cuántas voces y campos se han comparado y las diferencias, y falla con la primera.
+    fn acabar(&self, nombre: &str, minimo: usize) {
+        eprintln!(
+            "{nombre}: {} voces comparadas, por campo {:?}, {} diferencias",
+            self.n,
+            self.campos,
+            self.distintas.len()
+        );
+        for d in &self.distintas {
+            eprintln!("  {d}");
+        }
+        assert!(self.distintas.is_empty(), "{}", self.distintas[0]);
+        if con_datos() {
+            assert!(self.n >= minimo, "{nombre}: {} voces", self.n);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Constantes del decomp (`src/level/level.h`).
 
 const OBJ_PLAYER: i64 = 0x1;
@@ -393,6 +555,8 @@ const PL_CROUCHED: i64 = 0x2;
 const PL_SCOPE: i64 = 0x40;
 const PL_HURT_HARD: i64 = 0x400;
 const PL_FALL_SOUND: i64 = 0x4000_0000;
+const ST_HIT_WALL: i64 = 0x8000;
+const ST_SNAP_FLOOR: i64 = 0x1_0000;
 const PL_SMOOTH_ZOOM: i64 = 0x20_0000;
 const PL_CAN_TAUNT: i64 = 0x800_0000;
 const LVL_RESPAWN_P1: i64 = 0x200;
@@ -575,6 +739,11 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Golpe
     use sim::proyectil::{Clase, Explosion, Proyectil, Tirador, parte};
     let esc = &pa.0;
     let mut m = pa.1.clone();
+    // Con la semilla de `rand` de antes de la llamada (la de los sonidos), y sin sonidos de antes.
+    if let Some((s, _)) = semilla(l) {
+        m.rand = sim::rand::Rand::new(s);
+    }
+    m.sonidos.clear();
     let (hb, ha) = (
         antes(l, "self.health") as i32,
         despues(l, "self.health") as i32,
@@ -703,6 +872,7 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Golpe
     );
     let bajas = [0, 1].map(|i| m.jugadores.get(i).map_or(0, |j| j.partida.bajas) - bajas_antes[i]);
     Some(Golpe {
+        sonidos: m.sonidos.clone(),
         desde: j.partida.golpe_desde,
         bajas,
         murio: j.muerte > 0,
@@ -722,6 +892,8 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Golpe
 
 /// Lo que deja en el port un golpe de [`golpe_del_port`].
 struct Golpe {
+    /// Lo que suena (`Mundo::sonidos`), con la semilla de `rand` de antes de la llamada.
+    sonidos: Vec<sim::sonido::Sonido>,
     /// De dónde venía (`golpe_desde`, el `hitFrom`).
     desde: Vec3Fx,
     /// Cuánto cambian las bajas de cada jugador.
@@ -732,6 +904,63 @@ struct Golpe {
     empuje_pasos: i64,
     /// Con el otro jugador, la clase en que queda la pieza que le dio.
     pieza_otro: Option<i64>,
+}
+
+/// Las voces de `Player_OnDamage` (player.c:2101-2114) cuando el golpe quita salud: un quejido el 30 % de las veces
+/// (`Sound_Play(ctl->pad + 4, (rand() * 3) >> 15, self, 0x10000, 0, 0x8000, 0x1999, …)`, la voz del personaje) y el
+/// golpe: el de cuerpo a cuerpo si lo da el otro jugador (`SND0_MELEE`, 0x20000, 0x10000, 0x3333) o, si no, uno de los
+/// dos de la carne al azar (`SND0_HIT_A`/`B`, 0x20000, 0x10000, 0x7FFF); sin perder salud (y con su propio proyectil),
+/// ninguna. El port: lo que suena por el camino del juego ([`golpe_del_port`], `danar_jugador`, con la semilla de
+/// `rand` de antes de la llamada) frente a las voces que enciende el nativo, campo a campo ([`Voces::comparar`]). Con
+/// las dos voces, la muestra de la segunda no se compara: el nativo gasta un `rand()` más en el tono al azar de la
+/// primera (`Sound_StartVoice`, sound.c:268), que el port pone en la aplicación (divergencia declarada «Dos
+/// generadores aleatorios»), así que la elige con otro.
+#[test]
+fn player_on_damage_voces() {
+    let (mut n, mut golpes, mut sin_camino, mut segunda) = (0, 0, 0, 0);
+    let mut voces = Voces::default();
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_OnDamage");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(pa) = partida(&g) else { sin_disco!() };
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "self", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let h = pa.1.jugadores[k].entidad;
+            let obj = handle_de(l, "self");
+            let pierde = vuelta(l) != 0 && despues(l, "self.health") != antes(l, "self.health");
+            let sonidos = if pierde {
+                let Some(gp) = golpe_del_port(&pa, l, k, &p0) else {
+                    // Lo que el camino del juego no reproduce lo cuenta `player_on_damage_herida`.
+                    sin_camino += 1;
+                    continue;
+                };
+                golpes += 1;
+                gp.sonidos
+            } else {
+                Vec::new()
+            };
+            let dos = voces_escritas(l).len() == 2;
+            segunda += usize::from(dos);
+            voces.comparar(
+                &donde,
+                l,
+                &sonidos,
+                |e| if e == Some(h) { obj } else { 0 },
+                |k, c| dos && k == 1 && c == "snd",
+            );
+            n += 1;
+        }
+    }
+    eprintln!(
+        "player_on_damage_voces: {n} llamadas, {golpes} golpes con daño por el camino del juego ({sin_camino} sin \
+         él), {segunda} con dos voces"
+    );
+    // 172 llamadas encienden voz, algunas dos.
+    voces.acabar("player_on_damage_voces", 220);
 }
 
 /// La salud perdida que se acumula (`hurtAccum`) y el golpe fuerte (`PL_HURT_HARD`), que deciden cómo cae el cuerpo al
@@ -840,6 +1069,7 @@ fn player_on_damage_herida() {
                     empuje,
                     empuje_pasos,
                     pieza_otro,
+                    ..
                 }) => {
                     // El empujón y sus pasos, y la pieza del otro jugador, por el camino del juego. El empujón
                     // solo con el otro jugador: el de un proyectil sale de su velocidad, que aquí no lleva (la
@@ -1396,11 +1626,16 @@ fn palabra(l: &Llamada, dir: u32) -> Option<i64> {
 /// que hace la partida con el que acaba de morir, el paso siguiente al de `Obj_Hurt`) con la semilla de antes, frente a
 /// la semilla de después (lo que gastan lo que suelta y el grito, en ese orden), el marcador, el dueño de lo que suelta
 /// (`g_pDropOwner`) y si suelta algo. Los potenciadores del rival: los de antes de su `Powerups_Pause` del mismo paso
-/// (la que llama `Player_StartDeath`), frente a los de después; tiene que pausarse alguno que corre.
+/// (la que llama `Player_StartDeath`), frente a los de después; tiene que pausarse alguno que corre. Y lo que suena:
+/// el grito (`Sound_Play(ctl->pad + 4, inl_Rand(2) + 3, obj, 0x20000, 0, 0x8000, 0x1999, …)`, player.c:317, en el
+/// banco de la voz de su personaje) y, si `PlayerBody_StartDeath` lanza el cuerpo con el potenciador del aire,
+/// `SND0_AIR` (player.c:579): lo que deja en `Mundo::sonidos` el port ([`sim::Mundo::empezar_muerte`]) frente a las
+/// voces que enciende el nativo, campo a campo ([`Voces::comparar`]; sin morir, ninguna).
 #[test]
 fn player_start_death() {
     let (mut n, mut muertes, mut de_pie, mut tono) = (0, 0, 0, 0);
     let (mut con_pausa, mut pausa_rival) = (0, 0);
+    let mut voces = Voces::default();
     let mut alturas = Vec::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_StartDeath");
@@ -1415,7 +1650,10 @@ fn player_start_death() {
             let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
             let murio = antes(l, "obj.state") & ST_DIED != 0;
             assert_eq!(vuelta(l), i64::from(murio), "{donde}");
+            let h = p.1.jugadores[k].entidad;
+            let obj = handle_de(l, "obj");
             if !murio {
+                voces.comparar(&donde, l, &[], |_| 0, |_, _| false);
                 n += 1;
                 continue;
             }
@@ -1482,7 +1720,16 @@ fn player_start_death() {
             if let Some(x) = pausa {
                 m.jugadores[1 - k].partida.potenciadores = potenciadores(x, "obj", false);
             }
+            m.sonidos.clear();
             m.empezar_muerte(&p.0, k, pos_de(l, "obj", false));
+            // Lo que suena: el grito y, con el potenciador del aire y el cuerpo lanzado, `SND0_AIR`.
+            voces.comparar(
+                &donde,
+                l,
+                &m.sonidos,
+                |e| if e == Some(h) { obj } else { 0 },
+                |_, _| false,
+            );
             if let Some(x) = pausa {
                 let despues_ = potenciadores(x, "obj", true);
                 assert_eq!(
@@ -1541,6 +1788,8 @@ fn player_start_death() {
         !con_datos() || pausa_rival > 0,
         "no se pausa ningún potenciador del rival"
     );
+    // 49 llamadas encienden el grito.
+    voces.acabar("player_start_death", 49);
 }
 
 /// `Player_DropPowerup` (powerup.c:650): con el truco de soltar (`CHEAT_DROPS`), un potenciador al azar (`rand() &
@@ -1866,37 +2115,74 @@ fn player_update_empujon() {
 }
 
 /// `PlayerBody_UpdateDead` (player.c:604) cuando el cuerpo da contra el suelo o la pared: suena una de las dos muestras
-/// de la caída al azar (`inl_Rand(2)`, con la semilla de antes de la llamada). El port:
-/// [`sim::jugador::muestra_caida`] con el `rand` sembrado con esa semilla, frente a la muestra de la voz que escribe la
-/// llamada (`g_Voices[i].snd`). Las ventanas `caida_*` traen la llamada del golpe con la memoria.
+/// de la caída al azar (`Sound_Play(0, inl_Rand(2) + SND0_FALL_A, obj, imp, 0, 0x8000, 0x3333, …)`, player.c:669-672,
+/// con la semilla de antes de la llamada), con `imp` 0x20000 si el lanzado toca el suelo o la pared y 0x10000 en las
+/// muertes de pie (una vez, `PL_FALL_SOUND`). El port: [`sim::jugador::Jugador::paso_cuerpo`] con el cuerpo de la
+/// llamada (`bodyAnim`, `bodyAnimFlags`, `bodyFrame`, `bodyAnimSpeed`, `bodyLastFrame`, el fotograma que se ve
+/// `body.sel[0].frame`, `PL_FALL_SOUND`, si toca el suelo `onGround` y si chocó con una pared `ST_HIT_WALL` o
+/// `ST_SNAP_FLOOR`) y el `rand` sembrado con esa semilla; lo que suena ([`sim::jugador::muestra_caida`] y su volumen,
+/// en `sonidos_cuerpo`, con [`sim::partida::sonido_cuerpo`]) frente a la voz que enciende el nativo, campo a campo
+/// ([`Voces::comparar`]; en las llamadas sin golpe, ninguna). Las ventanas `caida_*` traen la llamada del golpe con la
+/// memoria.
 #[test]
 fn player_body_update_dead_caida() {
     let mut muestras = BTreeMap::new();
+    let mut voces = Voces::default();
+    let mut n = 0;
     for g in grabaciones() {
-        for l in llamadas(&g, "PlayerBody_UpdateDead") {
-            let Some(snd) = l.mem.iter().find_map(|m| {
-                let i = m.nombre.strip_prefix("g.g_Voices[")?;
-                i.split_once(']').filter(|(_, c)| *c == ".snd")?;
-                m.despues.numero()
-            }) else {
-                continue;
-            };
-            let Some((s, _)) = semilla(&l) else {
-                continue;
-            };
-            let mut rand = sim::rand::Rand::new(s);
-            let port = sim::jugador::muestra_caida(&mut rand);
-            assert_eq!(
-                i64::from(port),
-                snd,
-                "{g} llamada {} paso {}: la muestra de la caída",
-                l.n,
-                l.paso
+        let ls = llamadas(&g, "PlayerBody_UpdateDead");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let esc = &p.0;
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let mut j = p.1.jugadores[k].clone();
+            let h = j.entidad;
+            let mut e = p.1.entidades.get(h).unwrap().clone();
+            e.pos = pos_de(l, "obj", false);
+            j.en_suelo = antes(l, "obj.onGround") != 0;
+            j.partida.cuerpo = Some(sim::partida::Cuerpo {
+                jugador: k as u8,
+                anim: antes(l, "ctl.bodyAnim") as u8,
+                cuadro: antes(l, "ctl.bodyFrame") as i32,
+                rapidez: antes(l, "ctl.bodyAnimSpeed") as i32,
+                ultimo: antes(l, "ctl.bodyLastFrame") as i32,
+                visto: antes(l, "ctl.body.sel[0].frame") as i32,
+                banderas: antes(l, "ctl.bodyAnimFlags") as u32,
+                sono: antes(l, "obj.ctl.flags") & PL_FALL_SOUND != 0,
+                pared: antes(l, "obj.state") & (ST_HIT_WALL | ST_SNAP_FLOOR) != 0,
+                ..Default::default()
+            });
+            j.partida.sonidos_cuerpo.clear();
+            let mut rand = sim::rand::Rand::new(semilla(l).map_or(0x1234_5678, |s| s.0));
+            j.paso_cuerpo(esc, &mut e, &mut rand);
+            let sonidos: Vec<_> = j
+                .partida
+                .sonidos_cuerpo
+                .drain(..)
+                .map(|c| sim::partida::sonido_cuerpo(c, h, e.pos))
+                .collect();
+            let obj = handle_de(l, "obj");
+            voces.comparar(
+                &donde,
+                l,
+                &sonidos,
+                |x| if x == Some(h) { obj } else { 0 },
+                |_, _| false,
             );
-            *muestras.entry(snd).or_insert(0) += 1;
+            for s in &sonidos {
+                *muestras.entry(s.muestra).or_insert(0) += 1;
+            }
+            n += 1;
         }
     }
-    eprintln!("player_body_update_dead_caida: muestra → golpes {muestras:?}");
+    eprintln!("player_body_update_dead_caida: {n} llamadas, muestra → golpes {muestras:?}");
+    // Cuatro golpes (uno en cada ventana `caida_*`).
+    voces.acabar("player_body_update_dead_caida", 4);
     if con_datos() {
         // caida_12_2_1647 y caida_12_5_1607 suenan la primera; caida_12_2_1418 y caida_12_2_1684, la segunda.
         assert!(muestras.len() == 2, "{muestras:?}");
@@ -1914,11 +2200,15 @@ fn player_body_update_dead_caida() {
 /// del muerto) se compara además paso a paso con la traza (`bodyAnim` y `BODY_ENDED`). Las vueltas distintas cuentan
 /// como del vuelo cuando la primera diferencia del cuerpo es con el lanzado (`BANIM_BLOWN_*`, 0x25-0x2A en uno de los
 /// dos): el cuerpo lanzado no sigue el mismo camino que en el nativo (llega a la pared o al suelo en otro paso, y su
-/// animación acaba en otro); la prueba falla con cualquier otra.
+/// animación acaba en otro); la prueba falla con cualquier otra. Y lo que suena el cuerpo en cada paso
+/// (`PlayerBody_UpdateDead`, la caída: `sonidos_cuerpo` con [`sim::partida::sonido_cuerpo`], con la semilla de `rand`
+/// de antes de la llamada que la gasta) frente a las voces que enciende la llamada de ese paso, campo a campo
+/// ([`Voces::comparar`]), mientras el cuerpo va igual que en el nativo.
 #[test]
 fn player_update_dead() {
     let (mut n, mut vueltas, mut fuera) = (0, 0, 0);
     let mut distintas = Vec::new();
+    let (mut voces, mut sin_comparar) = (Voces::default(), 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_UpdateDead");
         if ls.is_empty() {
@@ -1986,11 +2276,40 @@ fn player_update_dead() {
                     m.jugadores[k].partida.potenciadores = potenciadores(l, "obj", false);
                 }
                 let cm = m.partida_mandos(k, c);
+                let llamada = suyas.iter().find(|l| l.paso == paso);
+                // La caída del cuerpo sale al azar (`inl_Rand(2)`): con la semilla de antes de la llamada que la
+                // gasta.
+                if let Some((s, _)) = llamada.and_then(|l| semilla(l)) {
+                    m.rand = sim::rand::Rand::new(s);
+                }
                 {
                     let j = &mut m.jugadores[k];
                     let e = m.entidades.get_mut(h).unwrap();
                     j.previo = cm;
+                    j.partida.sonidos_cuerpo.clear();
                     j.paso(esc, e, &cm, pulsadas, &mut m.rand);
+                    // Lo que suena el cuerpo (`PlayerBody_UpdateDead`, anidada) frente a las voces que enciende la
+                    // llamada, mientras el cuerpo va igual que en el nativo.
+                    let sonidos: Vec<_> = j
+                        .partida
+                        .sonidos_cuerpo
+                        .drain(..)
+                        .map(|x| sim::partida::sonido_cuerpo(x, h, e.pos))
+                        .collect();
+                    if let Some(l) = llamada {
+                        if primera_dif.is_none() {
+                            let obj = handle_de(l, "obj");
+                            voces.comparar(
+                                &format!("{g} llamada {} paso {paso}", l.n),
+                                l,
+                                &sonidos,
+                                |x| if x == Some(h) { obj } else { 0 },
+                                |_, _| false,
+                            );
+                        } else if !voces_escritas(l).is_empty() || !sonidos.is_empty() {
+                            sin_comparar += 1;
+                        }
+                    }
                     if j.reaparece_antes(&c) {
                         j.reaparecer(e);
                     }
@@ -2108,6 +2427,11 @@ fn player_update_dead() {
         eprintln!("  {x}");
     }
     assert!(distintas.is_empty(), "{}", distintas[0]);
+    eprintln!(
+        "player_update_dead: {sin_comparar} llamadas con voz con el cuerpo ya distinto (sin comparar)"
+    );
+    // 20 llamadas encienden la caída del cuerpo.
+    voces.acabar("player_update_dead", 18);
 }
 
 /// La llamada de `ls` (a una función con el jugador en `obj`) del mismo paso que la del jugador `k`, con su rival.
@@ -2548,10 +2872,16 @@ fn inl_reset_player() {
 /// los subfusiles (`recoilAdd`, hasta 0x10000) y la espera al siguiente (`autoFire`, `fireWait`: `fireDelay`, acortada
 /// `>> fireShift` con el potenciador de cadencia). El port: [`sim::armas::Armas::disparar`] con el arma de la ranura de
 /// la llamada (`esc.armas[slot]`, cuya espera tiene que ser el `fireDelay` del nativo), su cargador, el retroceso, la
-/// mira (`PL_SCOPE`, `PL_SMOOTH_ZOOM`) y la cadencia (`POWER_FIRE_RATE`, `fireShift`).
+/// mira (`PL_SCOPE`, `PL_SMOOTH_ZOOM`) y la cadencia (`POWER_FIRE_RATE`, `fireShift`). Y el sonido del disparo
+/// (`Sound_Play(fireBank o el banco del modelo, fireSnd, obj, vol, 0, 0x10000, 0x1800, 0, 0, 0, (flags >> 3) & 2)`,
+/// player.c:2508-2520; `vol` 0x20000 con la escopeta, el francotirador y el BAR, si no 0x17FFF): el que suena en el port
+/// al disparar ([`sim::proyectil::sonido_de_disparo`], lo que hace `Mundo::sonido_disparo` tras crear los proyectiles;
+/// suena si su muestra existe, `Escenario::duracion`) frente a la voz que enciende el nativo, campo a campo
+/// ([`Voces::comparar`]). La espera de los casquillos (`DelayedSound_Create`) no enciende voz en la llamada.
 #[test]
 fn player_fire() {
     let (mut n, mut disparos, mut ranuras) = (0, 0, std::collections::BTreeSet::new());
+    let mut voces = Voces::default();
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_Fire");
         if ls.is_empty() {
@@ -2585,6 +2915,26 @@ fn player_fire() {
                 .then(|| antes(l, "obj.ctl.fireShift") as u8);
             let fuego = (num(l, "fire") & 0xFF) as u8;
             let r = a.disparar(d, fuego);
+            let h = p.1.jugadores[k].entidad;
+            let sonidos: Vec<_> = r
+                .iter()
+                .map(|_| sim::proyectil::sonido_de_disparo(d, d.tipo, h, pos_de(l, "obj", false)))
+                .filter(|s| esc.duracion(s.banco, s.muestra, s.tono) > 0)
+                .collect();
+            let obj = handle_de(l, "obj");
+            voces.comparar(
+                &format!(
+                    "{donde} (arma del nativo {}, del port {}, su sonido {:?} y el banco del modelo {})",
+                    antes(l, "obj.ctl.weapon"),
+                    d.tipo,
+                    d.sonido_disparo,
+                    d.banco
+                ),
+                l,
+                &sonidos,
+                |e| if e == Some(h) { obj } else { 0 },
+                |_, _| false,
+            );
             let nativo = despues(l, &format!("obj.ctl.clip[{ranura}]"));
             assert_eq!(i64::from(a.cargador[ranura]), nativo, "{donde}: clip");
             assert_eq!(
@@ -2616,6 +2966,8 @@ fn player_fire() {
     }
     eprintln!("player_fire: {disparos} disparos, de las ranuras {ranuras:?}");
     minimo("player_fire", "Player_Fire", n);
+    // 81 llamadas encienden la voz del disparo.
+    voces.acabar("player_fire", 80);
     if con_datos() {
         // bazuca_12_3_1432 (azar_12_3): un arma que no es la pistola.
         assert!(ranuras.len() > 1, "{ranuras:?}");
@@ -2848,6 +3200,52 @@ fn player_throw_grenade_colocar() {
         // azar_12_1 paso 2413 y azar_12_2 paso 3199: nacen bajo el suelo.
         assert!(n >= 10 && bajo_suelo >= 2, "{n} {bajo_suelo}");
     }
+}
+
+/// El sonido de lanzar la granada de `Player_ThrowGrenade` (player.c:2387-2394: `Sound_Play(fireBank o el banco del
+/// modelo, fireSnd, obj, 0x20000, 0, 0x10000, 0x1800, 0, 0, 0, 0)`), en las llamadas en que sale de la mano (acaba la
+/// espera, `throwTimer` pasa a 0; en las demás no suena). El port: [`sim::proyectil::sonido_de_disparo`] con el arma de
+/// la ranura de la llamada (`esc.armas[slot]`), lo que hace `Mundo::sonido_disparo` tras crear la granada (suena si
+/// su muestra existe, `Escenario::duracion`), frente a la voz que enciende el nativo, campo a campo
+/// ([`Voces::comparar`]).
+#[test]
+fn player_throw_grenade_voz() {
+    let (mut n, mut lanzadas) = (0, 0);
+    let mut voces = Voces::default();
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_ThrowGrenade");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let esc = &p.0;
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            let k = jugador_de(l, "obj", &p0);
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let sale = antes(l, "obj.ctl.throwTimer") != 0 && despues(l, "obj.ctl.throwTimer") == 0;
+            let d = &esc.armas[antes(l, "obj.ctl.slot") as usize];
+            let h = p.1.jugadores[k].entidad;
+            let sonidos: Vec<_> = sale
+                .then(|| sim::proyectil::sonido_de_disparo(d, d.tipo, h, pos_de(l, "obj", false)))
+                .into_iter()
+                .filter(|s| esc.duracion(s.banco, s.muestra, s.tono) > 0)
+                .collect();
+            let obj = handle_de(l, "obj");
+            voces.comparar(
+                &donde,
+                l,
+                &sonidos,
+                |e| if e == Some(h) { obj } else { 0 },
+                |_, _| false,
+            );
+            lanzadas += usize::from(sale);
+            n += 1;
+        }
+    }
+    eprintln!("player_throw_grenade_voz: {n} llamadas, {lanzadas} lanzadas");
+    // 15 llamadas encienden la voz de lanzar.
+    voces.acabar("player_throw_grenade_voz", 15);
 }
 
 /// El `alt` con que `Player_Fire` (player.c:2427-2442) crea las balas y los perdigones: en los modos de mira libre (0,
@@ -3227,10 +3625,13 @@ fn decals_reset() {
 /// El port: `Mundo::partida_antes` en el primer paso del mundo del arranque (el locutor, `sim::partida::Locutor`).
 /// Además, con todas las llamadas de los pasos 1 a 200 (`locutor_12_2_25`), la cola paso a paso jugando la grabación,
 /// con las voces que toca (las tres del anuncio del comienzo, que esperan a ver acabada la anterior:
-/// [`sim::partida::FIN_DE_VOZ`]).
+/// [`sim::partida::FIN_DE_VOZ`]). Cada voz (`Sound_Play` con lo de la entrada de la cola y sin objeto: plana,
+/// `VOICE_NOT_3D`, sound.c:323-327), campo a campo con la que deja el port en `Mundo::sonidos` (la plana y sin emisor
+/// del locutor) ([`Voces::comparar`]; en los demás pasos, ninguna).
 #[test]
 fn sound_queue_update() {
     let (mut n, mut seguidos, mut voces) = (0, 0, 0);
+    let mut comparadas = Voces::default();
     for g in grabaciones() {
         let ls = llamadas(&g, "SoundQueue_Update");
         if ls.is_empty() {
@@ -3302,6 +3703,15 @@ fn sound_queue_update() {
                 nat,
                 "{donde}: cabeza, esperando, cuándo"
             );
+            // Las voces que toca la cola: los sonidos planos y sin emisor del paso del port (los del locutor,
+            // `Mundo::partida_antes`), frente a las que enciende el nativo, campo a campo.
+            let del_locutor: Vec<_> = m
+                .sonidos
+                .iter()
+                .filter(|s| s.emisor.is_none() && s.banderas & sim::sonido::voz::PLANO != 0)
+                .copied()
+                .collect();
+            comparadas.comparar(&donde, l, &del_locutor, |_| 0, |_, _| false);
             let toca = v("g_SoundQueueVoice").is_some_and(|x| x as u32 != u32::MAX);
             if toca {
                 assert!(
@@ -3320,6 +3730,8 @@ fn sound_queue_update() {
     if con_datos() {
         assert!(voces > 0, "{seguidos} {voces}");
     }
+    // Las tres voces del anuncio del comienzo.
+    comparadas.acabar("sound_queue_update", 3);
 }
 
 // ---------------------------------------------------------------------------------------------------------
