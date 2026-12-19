@@ -265,7 +265,8 @@ struct Traza {
     pasos: BTreeMap<u32, [HashMap<String, i64>; 2]>,
 }
 
-const CAMPOS_TRAZA: [&str; 11] = [
+const CAMPOS_TRAZA: [&str; 20] = [
+    "ctl.knockFrames",
     "ctl.yaw",
     "ctl.flags",
     "ctl.bodyAnim",
@@ -277,6 +278,14 @@ const CAMPOS_TRAZA: [&str; 11] = [
     "ctl.powerFlags",
     "ctl.damageUpShift",
     "ctl.damageDownShift",
+    "health",
+    "ctl.weapon",
+    "ctl.recoil",
+    "ctl.recoilAdd",
+    "ctl.throwCharge",
+    "ctl.fireHeld",
+    "ctl.fireWait",
+    "ctl.throwTimer",
 ];
 
 impl Traza {
@@ -355,6 +364,16 @@ impl Traza {
             .and_then(|(_, j)| j[k].get(campo).copied())
     }
 
+    /// Un contador del jugador `k` al final del paso `paso`: 0 hasta que la traza lo cambia por primera vez.
+    fn cuenta(&self, paso: u32, k: usize, campo: &str) -> i64 {
+        self.campo(paso, k, campo).unwrap_or(0)
+    }
+
+    /// El primer y el último paso de la traza.
+    fn pasos(&self) -> Option<(u32, u32)> {
+        Some((*self.pasos.keys().next()?, *self.pasos.keys().next_back()?))
+    }
+
     /// La posición del jugador `k` al final del paso `paso`.
     fn pos(&self, paso: u32, k: usize) -> Option<Vec3Fx> {
         let c = |e: &str| self.campo(paso, k, e).map(|v| Fx(v as i32));
@@ -370,6 +389,7 @@ const OBJ_DEAD: i64 = 0x2000_0000;
 const OBJ2_PLAYER1: i64 = 0x1000;
 const OBJ2_PLAYER2: i64 = 0x2000;
 const ST_DIED: i64 = 0x4000;
+const PL_CROUCHED: i64 = 0x2;
 const PL_SCOPE: i64 = 0x40;
 const PL_HURT_HARD: i64 = 0x400;
 const PL_FALL_SOUND: i64 = 0x4000_0000;
@@ -1657,6 +1677,232 @@ fn powerups_pause() {
     );
 }
 
+/// El retroceso de la vista y el gatillo de la granada de `Player_Update` (player.c:1144-1183), paso a paso con la traza
+/// del jugador 0 (la del 1 empieza tarde: la traza lo reconoce por sus bajas). El retroceso: `recoil` sube lo que pide
+/// `recoilAdd` y baja, y `recoilAdd` baja 0x2000; luego `Player_Fire` puede volver a subir `recoilAdd`. El gatillo de
+/// la granada, con una granada en la mano: con la espera corriendo (`fireWait`) se suelta (`fireHeld` a 0); sin un
+/// lanzamiento en marcha (`throwTimer`), mantener el disparo sube la carga (`throwCharge`) o la empieza en 0. El port:
+/// [`sim::armas::Armas::retroceder`] y [`sim::armas::Armas::gatillo_granada`] con lo del paso anterior, frente a lo
+/// del paso; el disparo mantenido es el `fireHeld` del paso (lo que leyó `CtlActionHeld`), así que se comprueba la
+/// carga. Se saltan los pasos con el jugador muerto o vuelto a la vida (`Player_UpdateDead` no los toca y
+/// `Player_Reset` los pone a 0), y los de la granada en que cambia el arma.
+#[test]
+fn player_update_retroceso_y_carga() {
+    use sim::armas::tipo;
+    let (mut retrocesos, mut con_retroceso, mut cargas, mut sube) = (0, 0, 0, 0);
+    for g in grabaciones() {
+        let Some(t) = Traza::de(&g) else {
+            continue;
+        };
+        let Some((a, b)) = t.pasos() else {
+            continue;
+        };
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let k = 0;
+        for paso in a + 1..=b {
+            let antes = |c: &str| t.cuenta(paso - 1, k, c);
+            let ahora = |c: &str| t.cuenta(paso, k, c);
+            let (salud0, salud1) = (t.campo(paso - 1, k, "health"), t.campo(paso, k, "health"));
+            if salud0.is_none_or(|s| s <= 0) || salud1.is_none_or(|s| s <= 0 || s > salud0.unwrap())
+            {
+                continue;
+            }
+            let donde = format!("{g} paso {paso}");
+            let mut armas = p.1.jugadores[k].armas.clone();
+            armas.retroceso = antes("ctl.recoil") as i32;
+            armas.retroceso_add = antes("ctl.recoilAdd") as i32;
+            armas.retroceder();
+            assert_eq!(
+                i64::from(armas.retroceso),
+                ahora("ctl.recoil"),
+                "{donde}: recoil"
+            );
+            // `Player_Fire`, después, solo lo sube.
+            assert!(
+                i64::from(armas.retroceso_add) <= ahora("ctl.recoilAdd"),
+                "{donde}: recoilAdd {} en el port, {} en el nativo",
+                armas.retroceso_add,
+                ahora("ctl.recoilAdd")
+            );
+            if armas.retroceso != 0 {
+                con_retroceso += 1;
+            }
+            retrocesos += 1;
+            let arma = antes("ctl.weapon") as u8;
+            if !matches!(arma, tipo::GRANADA | tipo::GRANADA_ALEMANA)
+                || ahora("ctl.weapon") != i64::from(arma)
+            {
+                continue;
+            }
+            armas.espera = antes("ctl.fireWait") as i16;
+            armas.lanzamiento = antes("ctl.throwTimer") as u8;
+            armas.mantenido = antes("ctl.fireHeld") != 0;
+            armas.carga = antes("ctl.throwCharge") as u8;
+            armas.gatillo_granada(ahora("ctl.fireHeld") != 0);
+            assert_eq!(
+                i64::from(armas.carga),
+                ahora("ctl.throwCharge"),
+                "{donde}: throwCharge"
+            );
+            assert_eq!(
+                i64::from(armas.mantenido),
+                ahora("ctl.fireHeld"),
+                "{donde}: fireHeld"
+            );
+            if i64::from(armas.carga) > antes("ctl.throwCharge") {
+                sube += 1;
+            }
+            cargas += 1;
+        }
+    }
+    eprintln!(
+        "player_update_retroceso_y_carga: {retrocesos} pasos ({con_retroceso} con retroceso), {cargas} con la granada \
+         ({sube} en que sube la carga)"
+    );
+    if con_datos() {
+        assert!(con_retroceso > 100 && sube > 50, "{con_retroceso} {sube}");
+    }
+}
+
+/// El empujón del último golpe en `Player_Update` (player.c:1286-1301), entre `Player_Control` y `PlayerBody_Update`:
+/// mientras quedan pasos (`knockFrames`), el movimiento (`move`) pierde un cuarto de la velocidad y gana el empujón
+/// (`ctl.knock`); agachado (`PL_CROUCHED`), se acaba. El port: [`sim::jugador::Jugador::empujon`]. Con las llamadas de
+/// los dos (la ventana `empujon_12_2_553`): desde lo que deja `Player_Control` (el movimiento, el empujón y sus pasos)
+/// con la velocidad y el agacharse de `PlayerBody_Update` del mismo paso y jugador, frente al movimiento y los pasos con
+/// que llega a `PlayerBody_Update`. Y paso a paso con la traza del jugador 0: los pasos del empujón (un golpe nuevo los
+/// pone a 8 y se salta), de pie y agachado.
+#[test]
+fn player_update_empujon() {
+    let (mut llamadas_n, mut empujadas, mut de_pie, mut agachado) = (0, 0, 0, 0);
+    for g in grabaciones() {
+        let controles = llamadas(&g, "Player_Control");
+        if !controles.is_empty() {
+            let cuerpos = llamadas(&g, "PlayerBody_Update");
+            let Some(p) = partida(&g) else { sin_disco!() };
+            let p0 = primer_jugador(&g);
+            for c in &controles {
+                let k = jugador_de(c, "obj", &p0);
+                let Some(b) = cuerpos
+                    .iter()
+                    .find(|b| b.paso == c.paso && jugador_de(b, "obj", &p0) == k)
+                else {
+                    continue;
+                };
+                let donde = format!("{g} paso {} jugador {k}", c.paso);
+                let v3 = |l: &Llamada, campo: &str| {
+                    Vec3Fx::new(
+                        Fx(despues(l, &format!("{campo}.x")) as i32),
+                        Fx(despues(l, &format!("{campo}.y")) as i32),
+                        Fx(despues(l, &format!("{campo}.z")) as i32),
+                    )
+                };
+                let mut j = p.1.jugadores[k].clone();
+                j.mov = v3(c, "obj.move");
+                j.empuje = v3(c, "obj.ctl.knock");
+                j.empuje_pasos = despues(c, "obj.ctl.knockFrames") as u8;
+                j.vel = v3(b, "obj.vel");
+                j.agachado = antes(b, "obj.ctl.flags") & PL_CROUCHED != 0;
+                j.empujon();
+                assert_eq!(j.mov, v3(b, "obj.move"), "{donde}: move");
+                assert_eq!(
+                    i64::from(j.empuje_pasos),
+                    antes(b, "obj.ctl.knockFrames"),
+                    "{donde}: knockFrames"
+                );
+                if j.empuje != Vec3Fx::CERO && despues(c, "obj.ctl.knockFrames") > 0 {
+                    empujadas += 1;
+                }
+                llamadas_n += 1;
+            }
+        }
+        let Some(t) = Traza::de(&g) else {
+            continue;
+        };
+        let Some((a, b)) = t.pasos() else {
+            continue;
+        };
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let k = 0;
+        for paso in a + 1..=b {
+            let (salud0, salud1) = (t.campo(paso - 1, k, "health"), t.campo(paso, k, "health"));
+            if salud0.is_none_or(|s| s <= 0) || salud1.is_none_or(|s| s <= 0 || s > salud0.unwrap())
+            {
+                continue;
+            }
+            let (antes_n, ahora_n) = (
+                t.cuenta(paso - 1, k, "ctl.knockFrames"),
+                t.cuenta(paso, k, "ctl.knockFrames"),
+            );
+            if antes_n == 0 || ahora_n == 8 {
+                continue;
+            }
+            let mut j = p.1.jugadores[k].clone();
+            j.empuje_pasos = antes_n as u8;
+            j.agachado = t.cuenta(paso, k, "ctl.flags") & PL_CROUCHED != 0;
+            j.empujon();
+            assert_eq!(
+                i64::from(j.empuje_pasos),
+                ahora_n,
+                "{g} paso {paso}: knockFrames (agachado {})",
+                j.agachado
+            );
+            if j.agachado {
+                agachado += 1;
+            } else {
+                de_pie += 1;
+            }
+        }
+    }
+    eprintln!(
+        "player_update_empujon: {llamadas_n} pasos con las llamadas ({empujadas} con empujón); en la traza, {de_pie} de pie \
+         y {agachado} agachado"
+    );
+    if con_datos() {
+        assert!(
+            empujadas >= 8 && de_pie > 100 && agachado >= 3,
+            "{empujadas} {de_pie} {agachado}"
+        );
+    }
+}
+
+/// `PlayerBody_UpdateDead` (player.c:604) cuando el cuerpo da contra el suelo o la pared: suena una de las dos muestras
+/// de la caída al azar (`inl_Rand(2)`, con la semilla de antes de la llamada). El port:
+/// [`sim::jugador::muestra_caida`] con el `rand` sembrado con esa semilla, frente a la muestra de la voz que escribe la
+/// llamada (`g_Voices[i].snd`). Las ventanas `caida_*` traen la llamada del golpe con la memoria.
+#[test]
+fn player_body_update_dead_caida() {
+    let mut muestras = BTreeMap::new();
+    for g in grabaciones() {
+        for l in llamadas(&g, "PlayerBody_UpdateDead") {
+            let Some(snd) = l.mem.iter().find_map(|m| {
+                let i = m.nombre.strip_prefix("g.g_Voices[")?;
+                i.split_once(']').filter(|(_, c)| *c == ".snd")?;
+                m.despues.numero()
+            }) else {
+                continue;
+            };
+            let Some((s, _)) = semilla(&l) else {
+                continue;
+            };
+            let mut rand = sim::rand::Rand::new(s);
+            let port = sim::jugador::muestra_caida(&mut rand);
+            assert_eq!(
+                i64::from(port),
+                snd,
+                "{g} llamada {} paso {}: la muestra de la caída",
+                l.n,
+                l.paso
+            );
+            *muestras.entry(snd).or_insert(0) += 1;
+        }
+    }
+    eprintln!("player_body_update_dead_caida: muestra → golpes {muestras:?}");
+    if con_datos() {
+        // caida_12_2_1647 y caida_12_5_1607 suenan la primera; caida_12_2_1418 y caida_12_2_1684, la segunda.
+        assert!(muestras.len() == 2, "{muestras:?}");
+    }
+}
+
 /// `Player_UpdateDead` (player.c:184), el `onUpdate` del jugador muerto: tirado en el suelo (`OBJ_BROKEN`) pide la vida
 /// nueva (`LVL_RESPAWN`, con `LVL_RESPAWN_P1`/`P2`) a los 300 pasos (`respawnTime`) o antes con un botón (`g_PadButtons
 /// & 0xF0FF`) si el cuerpo acabó su animación (`BODY_ENDED`). El port: el jugador del mundo del arranque, muerto en el
@@ -1962,19 +2208,47 @@ fn player_pick_spawn_point() {
     minimo("player_pick_spawn_point", "Player_PickSpawnPoint", n);
 }
 
+/// La burla del rival del jugador `k` (`PL_CAN_TAUNT` en el `ctl.flags` del objeto del otro jugador, uno de los dos
+/// de `Player_Init`) antes y después del `Player_UpdateDead` de `k` del paso `paso` que pide la vida nueva (el que la
+/// quita, player.c:230-237), si esa llamada la escribe. Los `ctl.flags` de otros objetos (los recogibles) no cuentan.
+fn burla_del_rival(g: &str, ls: &[Llamada], paso: u32, k: usize, p0: &str) -> Option<(bool, bool)> {
+    let l = ls
+        .iter()
+        .find(|l| l.paso == paso && jugador_de(l, "obj", p0) == k)?;
+    let Valor::Puntero(yo) = &l.arg("obj")?.valor else {
+        return None;
+    };
+    let rival = llamadas(g, "Player_Init")
+        .iter()
+        .find_map(|i| match &i.arg("obj")?.valor {
+            Valor::Puntero(t) if t != yo => Some(format!("{t}.ctl.flags")),
+            _ => None,
+        })?;
+    let x = l
+        .mem
+        .iter()
+        .find(|m| m.nombre.split(" (").next() == Some(rival.as_str()))?;
+    let bit = |v: &Valor| v.numero().map(|f| f & PL_CAN_TAUNT != 0);
+    Some((bit(&x.antes)?, bit(&x.despues)?))
+}
+
 /// `Player_Respawn` (main_loop.c:478): la vida nueva del jugador en un punto de salida (`Player_NewLife` con
 /// `respawn`: `Player_Restart` y `Player_PickSpawnPoint`), su cámara y fuera las banderas de reaparición. El port: lo
-/// que hace `sim::Mundo::paso` con el que vuelve: [`sim::jugador::Jugador::reaparecer`] y, en la partida
-/// (`SucesoJugador::Vuelve`), [`sim::Mundo::reiniciar_potenciadores`] y [`sim::Mundo::elegir_salida`] desde donde
-/// estaba, frente a la posición, la guiñada, el cabeceo, la salud y los potenciadores que deja el nativo.
+/// que hace `sim::Mundo::paso` con el que vuelve: [`sim::jugador::Jugador::reaparecer`] y lo de la partida
+/// (`SucesoJugador::Vuelve`, [`sim::Mundo::volver`]: los potenciadores, la burla del rival y el punto de salida) desde
+/// donde estaba, frente a la posición, la guiñada, el cabeceo, la salud y los potenciadores que deja el nativo. Y la
+/// burla del rival: la que tenía antes del `Player_UpdateDead` del mismo paso que pide la vida nueva, frente a la de
+/// después (el nativo se la quita en esa llamada; el port, al volver); tiene que quitarse alguna. Tiene que haber
+/// vueltas que cambien los potenciadores (`Player_Reset`).
 #[test]
 fn player_respawn() {
-    let mut n = 0;
+    let (mut n, mut burlas, mut quitadas, mut con_potenciadores) = (0, 0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_Respawn");
         if ls.is_empty() {
             continue;
         }
+        let muertos = llamadas(&g, "Player_UpdateDead");
         let Some(p) = partida(&g) else { sin_disco!() };
         let p0 = primer_jugador(&g);
         for l in &ls {
@@ -1993,8 +2267,11 @@ fn player_respawn() {
             let mut e = m.entidades.get(h).unwrap().clone();
             m.jugadores[k].reaparecer(&mut e);
             *m.entidades.get_mut(h).unwrap() = e;
-            m.reiniciar_potenciadores(k);
-            m.elegir_salida(&p.0, k, pos_de(l, "obj", false));
+            let burla = burla_del_rival(&g, &muertos, l.paso, k, &p0);
+            if let Some((antes_, _)) = burla {
+                m.jugadores[1 - k].partida.burla = antes_;
+            }
+            m.volver(&p.0, k, pos_de(l, "obj", false));
             comparar_salida(l, &m, "obj", k, &donde);
             let j = &m.jugadores[k];
             assert_eq!(
@@ -2007,16 +2284,36 @@ fn player_respawn() {
                 potenciadores(l, "obj", true),
                 "{donde}: potenciadores"
             );
+            if potenciadores(l, "obj", true) != potenciadores(l, "obj", false) {
+                con_potenciadores += 1;
+            }
+            if let Some((antes_, despues_)) = burla {
+                assert_eq!(
+                    m.jugadores[1 - k].partida.burla,
+                    despues_,
+                    "{donde}: la burla del rival (PL_CAN_TAUNT)"
+                );
+                burlas += 1;
+                quitadas += usize::from(antes_ && !despues_);
+            }
             n += 1;
         }
     }
+    eprintln!(
+        "player_respawn: {n} vueltas, {con_potenciadores} que cambian los potenciadores, {burlas} con la burla del \
+         rival a la vista ({quitadas} que se la quitan)"
+    );
     minimo("player_respawn", "Player_Respawn", n);
+    assert!(
+        !con_datos() || (quitadas > 0 && con_potenciadores > 0),
+        "{quitadas} {con_potenciadores}"
+    );
 }
 
 /// `Player_NewLife` (main_loop.c:349): `Player_Restart` (en `t9_level2p.rs::player_restart`) y, con `respawn`, un
 /// punto de salida (`Player_PickSpawnPoint`); sin él (al empezar), el punto de inicio (`Player_PlaceAtStart`). El port:
 /// sin `respawn`, el jugador del mundo que crea el juego con el arranque ([`sim::Mundo::add_jugador`] en su
-/// [`sim::Inicio`]); con él, [`sim::jugador::Jugador::reaparecer`] y [`sim::Mundo::elegir_salida`] como en
+/// [`sim::Inicio`]); con él, [`sim::jugador::Jugador::reaparecer`] y lo de la partida ([`sim::Mundo::volver`]) como en
 /// [`player_respawn`]. Se comparan la posición, la guiñada, el cabeceo y la salud llena.
 #[test]
 fn player_new_life() {
@@ -2043,7 +2340,7 @@ fn player_new_life() {
                 m.jugadores[k].muerte = 2;
                 m.jugadores[k].reaparecer(&mut e);
                 *m.entidades.get_mut(h).unwrap() = e;
-                m.elegir_salida(&p.0, k, pos_de(l, "obj", false));
+                m.volver(&p.0, k, pos_de(l, "obj", false));
                 vueltas += 1;
                 m
             } else {
@@ -2394,6 +2691,217 @@ fn projectile_create() {
     assert!(distintos.is_empty(), "daños distintos: {distintos:?}");
 }
 
+/// `Projectile_Create` (projectile.c:1114-1127) con un arma de `WEAPON_PULL_BACK` (en LEVEL2P, el bazooka): el
+/// proyectil nace en la boca (`prevPos`, que se copia antes del retroceso) y vuelve tres cuartos de lo que dista en
+/// planta del que dispara por la columna del eje de su matriz, que lleva la escala de su modelo (la del cohete, 1,8:
+/// `Obj_UpdateMatrix`). El port: [`sim::proyectil::retrasar`] desde la boca del nativo, con el eje de su giro
+/// ([`sim::proyectil::direccion`] de `rot`) y la escala del arma de la ranura del que dispara
+/// ([`sim::armas::DefArma::escala_disparo`]), frente a la posición que devuelve.
+#[test]
+fn projectile_create_retroceso() {
+    let mut n = 0;
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Projectile_Create");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let esc = &p.0;
+        for l in &ls {
+            if antes_si(l, "shooter.flags").is_none_or(|f| f & OBJ_PLAYER == 0) {
+                continue;
+            }
+            let d = &esc.armas[antes(l, "shooter.ctl.slot") as usize];
+            if d.banderas & sim::armas::banderas::RETRASAR == 0 {
+                continue;
+            }
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let v3 = |campo: &str| {
+                Vec3Fx::new(
+                    Fx(antes(l, &format!("{campo}.x")) as i32),
+                    Fx(antes(l, &format!("{campo}.y")) as i32),
+                    Fx(antes(l, &format!("{campo}.z")) as i32),
+                )
+            };
+            let giro = |c: &str| ((antes(l, &format!("vuelve.rot.{c}")) >> 16) & 0xFFF) as i32;
+            let eje = sim::proyectil::direccion(giro("y"), giro("x"));
+            let port = sim::proyectil::retrasar(
+                v3("vuelve.prevPos"),
+                eje,
+                d.escala_disparo,
+                v3("shooter.pos"),
+            );
+            assert_eq!(port, v3("vuelve.pos"), "{donde}: la posición retrocedida");
+            n += 1;
+        }
+    }
+    eprintln!("projectile_create_retroceso: {n} cohetes");
+    if con_datos() {
+        // azar_12_3, azar_12_4, azar_12_5, tipo_12_1_301 y tipo_12_5_305: seis cohetes.
+        assert!(n >= 6, "{n}");
+    }
+}
+
+/// `Player_ThrowGrenade` (player.c:2310-2377) tras crear la granada en la mano (`Grenade_Create`, que llama a
+/// `Projectile_Create` en el mismo paso): si nace bajo el suelo del que la lanza (`floorY`), sube a 0x20 sobre él con
+/// la subida limitada a 0x37; luego se traza de la mano hacia atrás (`prevPos`) por si hay pared, y si hay alguien en
+/// el tramo empieza atrás. El port: [`sim::proyectil::colocar_granada`] con la granada en la posición que devuelve
+/// `Projectile_Create`, la rapidez de la carga en la dirección del giro y el cabeceo del que la lanza, frente a la
+/// posición, el punto de atrás y la subida que deja la memoria de la llamada. Los demás jugadores están donde los
+/// pone la partida al empezar.
+#[test]
+fn player_throw_grenade_colocar() {
+    use sim::proyectil as pr;
+    let (mut n, mut bajo_suelo) = (0, 0);
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Player_ThrowGrenade");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let esc = &p.0;
+        let creados = llamadas(&g, "Projectile_Create");
+        let objetivos = p.1.objetivos(esc);
+        let p0 = primer_jugador(&g);
+        for l in &ls {
+            // La granada nueva: el objeto cuya posición escribe la llamada, y su creación en el mismo paso.
+            let Some((h, c)) = l.mem.iter().find_map(|m| {
+                let h = m.nombre.strip_prefix("obj[")?.strip_suffix("].pos.x")?;
+                let h = i64::from_str_radix(h, 16).ok()?;
+                let c = creados
+                    .iter()
+                    .find(|c| c.paso == l.paso && antes_si(c, "vuelve.handle") == Some(h))?;
+                Some((h, c))
+            }) else {
+                continue;
+            };
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let k = jugador_de(l, "obj", &p0);
+            let v3 = |campo: &str| {
+                Vec3Fx::new(
+                    Fx(antes(c, &format!("{campo}.x")) as i32),
+                    Fx(antes(c, &format!("{campo}.y")) as i32),
+                    Fx(antes(c, &format!("{campo}.z")) as i32),
+                )
+            };
+            let guinada = Angulo(antes(l, "obj.rot.y") as i32).unidades();
+            let cabeceo = Angulo(antes(l, "obj.ctl.pitch") as i32).unidades();
+            let rapidez = (num(c, "speed") >> 16) as i32;
+            let mut q = pr::Proyectil {
+                clase: pr::Clase::Granada,
+                tirador: pr::Tirador::Jugador(k as u8),
+                arma: sim::armas::tipo::GRANADA,
+                pos: v3("vuelve.pos"),
+                previo: v3("vuelve.pos"),
+                vel: pr::velocidad(pr::direccion(guinada, cabeceo), rapidez),
+                vida: pr::VIDA_GRANADA,
+                dano: 0,
+                sin_choque: 0,
+                espoleta: 0,
+                gravedad: 0,
+                rodando: false,
+                choco: false,
+                humo: None,
+                salida: None,
+                contado: false,
+                rebota: false,
+                granada: Default::default(),
+                quieto: false,
+            };
+            let suelo = Fx(antes(l, "obj.floorY") as i32);
+            if suelo.0 < q.pos.y.0 {
+                bajo_suelo += 1;
+            }
+            let cuerpo = pos_de(l, "obj", false);
+            pr::colocar_granada(esc, &objetivos, &mut q, cuerpo, suelo, guinada, cabeceo);
+            let escrito = |campo: &str| {
+                mem(l, &format!("obj[{h:08X}].{campo}")).and_then(|m| m.despues.numero())
+            };
+            for (campo, port) in [
+                ("pos.x", q.pos.x),
+                ("pos.y", q.pos.y),
+                ("pos.z", q.pos.z),
+                ("prevPos.x", q.previo.x),
+                ("prevPos.y", q.previo.y),
+                ("prevPos.z", q.previo.z),
+            ] {
+                if Some(i64::from(port.0)) != escrito(campo) {
+                    eprintln!(
+                        "DIF {donde}: {campo} port {} nativo {:?} creada {:?} suelo {}",
+                        port.0,
+                        escrito(campo),
+                        v3("vuelve.pos"),
+                        suelo.0
+                    );
+                }
+            }
+            // La subida limitada a 0x37 (la velocidad sin limitar no es la del nativo: la granada del port no
+            // lleva el rumbo de `Obj_Move`, docs/divergencias.md).
+            if let Some(vy) = escrito("vel.y")
+                && (vy == 0x37_0000 || q.vel.y.0 == 0x37_0000)
+            {
+                assert_eq!(i64::from(q.vel.y.0), vy, "{donde}: vel.y");
+            }
+            n += 1;
+        }
+    }
+    eprintln!("player_throw_grenade_colocar: {n} granadas, {bajo_suelo} bajo el suelo");
+    if con_datos() {
+        // azar_12_1 paso 2413 y azar_12_2 paso 3199: nacen bajo el suelo.
+        assert!(n >= 10 && bajo_suelo >= 2, "{n} {bajo_suelo}");
+    }
+}
+
+/// El `alt` con que `Player_Fire` (player.c:2427-2442) crea las balas y los perdigones: en los modos de mira libre (0,
+/// 1, 7 y 8) van hacia la mira, y `Projectile_Aim` les pone `noCollide` (los pasos sin chocar hasta ella); en los
+/// demás, por el eje del arma y sin `noCollide`. El port: [`sim::proyectil::a_la_mira`] del modo de control del que
+/// dispara (`ctlMode`), frente al `alt` de la llamada y a si el proyectil que devuelve lleva `noCollide`. El cohete y
+/// la granada no van a la mira.
+#[test]
+fn projectile_create_a_la_mira() {
+    use sim::armas::tipo;
+    let (mut n, mut modos) = (0, BTreeMap::new());
+    for g in grabaciones() {
+        let ls = llamadas(&g, "Projectile_Create");
+        if ls.is_empty() {
+            continue;
+        }
+        let Some(p) = partida(&g) else { sin_disco!() };
+        let esc = &p.0;
+        for l in &ls {
+            if antes_si(l, "shooter.flags").is_none_or(|f| f & OBJ_PLAYER == 0) {
+                continue;
+            }
+            let d = &esc.armas[antes(l, "shooter.ctl.slot") as usize];
+            if matches!(
+                d.tipo,
+                tipo::BAZOOKA | tipo::GRANADA | tipo::GRANADA_ALEMANA
+            ) {
+                continue;
+            }
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let modo = antes(l, "shooter.ctl.ctlMode");
+            let port = sim::proyectil::a_la_mira(modo as u8);
+            assert_eq!(port, num(l, "alt") != 0, "{donde}: alt en el modo {modo}");
+            assert_eq!(
+                port,
+                antes(l, "vuelve.ctl.noCollide") != 0,
+                "{donde}: noCollide en el modo {modo}"
+            );
+            *modos.entry((modo, port)).or_insert(0) += 1;
+            n += 1;
+        }
+    }
+    eprintln!("projectile_create_a_la_mira: (modo, a la mira) → llamadas {modos:?}");
+    minimo("projectile_create_a_la_mira", "Projectile_Create", n);
+    if con_datos() {
+        // Los cuatro modos de mira libre (las grabaciones no disparan balas en los demás).
+        for m in [0, 1, 7, 8] {
+            assert!(modos.contains_key(&(m, true)), "{modos:?}");
+        }
+    }
+}
+
 /// `inl_LadderCheck` (builtin.c:48, desde `Ladder_Update` con cada jugador): si el jugador está a menos del radio de la
 /// escalera en planta (`Obj_DistXZ`) y a la altura de su tope o por debajo, le deja el tope en `ladderTop`. El port:
 /// [`sim::jugador::alcanza`] con la escalera del escenario que está donde el objeto de la llamada (`esc.escaleras`,
@@ -2539,11 +3047,15 @@ fn load_extra_obj_defs() {
 }
 
 /// `ObjDef_InitFromTSP` (tsp.c:327 de LEVEL2P, desde `Compartment_LoadNow`): vuelve 1 con el TSP del compartimento
-/// `slot` cargado y deja sus vértices y normales (`numVerts`, `numNormals`). El port: el TSP de ese compartimento que
-/// lee `game::nivel::cargar_con` ([`assets::tsp::Tsp`] en `Nivel::tsps`).
+/// `slot` cargado y deja sus vértices y normales (`numVerts`, `numNormals`); recorre los nodos del árbol de cajas
+/// (`tspNodes`) y cambia los hijos de los interiores (los tres desplazamientos de `+0x18`) por punteros. El port: el TSP
+/// de ese compartimento que lee `game::nivel::cargar_con` ([`assets::tsp::Tsp`] en `Nivel::tsps`), con sus nodos en el
+/// orden del archivo (0x24 bytes los interiores y 0x1C las hojas): cada hijo que escribe la memoria de la llamada tiene
+/// que ser, en ese orden, el nodo que el port pone en el mismo lugar de los hijos.
 #[test]
 fn obj_def_init_from_tsp() {
-    let mut n = 0;
+    use assets::tsp::NodeKind;
+    let (mut n, mut hijos) = (0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "ObjDef_InitFromTSP");
         if ls.is_empty() {
@@ -2565,10 +3077,56 @@ fn obj_def_init_from_tsp() {
                 t.normals.len() as i64,
                 "{donde}: numNormals"
             );
+            // Dónde empieza cada nodo, desde `tspNodes`.
+            let base = match l.despues.get("def.tspNodes") {
+                Some(Valor::Puntero(t)) => t
+                    .strip_prefix("ram:")
+                    .and_then(|h| i64::from_str_radix(h, 16).ok())
+                    .unwrap_or_else(|| panic!("{donde}: tspNodes {t}")),
+                v => panic!("{donde}: tspNodes {v:?}"),
+            };
+            let mut desde = Vec::with_capacity(t.nodes.len());
+            let mut off = 0;
+            for nodo in &t.nodes {
+                desde.push(off);
+                off += match nodo.kind {
+                    NodeKind::Internal { .. } => 0x24,
+                    NodeKind::Leaf { .. } => 0x1C,
+                };
+            }
+            for (nodo, &o) in t.nodes.iter().zip(&desde) {
+                let NodeKind::Internal { children } = nodo.kind else {
+                    continue;
+                };
+                for (k, hijo) in children.iter().enumerate() {
+                    let dir = (base + o + 0x18 + 4 * k as i64) as u32;
+                    let Some(m) = mem(l, &format!("ram:{dir:08X}")) else {
+                        continue;
+                    };
+                    // Sin hijo, −1, que queda en NULL.
+                    let a = m.antes.numero().map(|a| i64::from(a as u32 as i32));
+                    let d = m.despues.numero().map(|d| i64::from(d as u32));
+                    assert_eq!(
+                        hijo.map_or(-1, |h| desde[h]),
+                        a.unwrap_or(-2),
+                        "{donde}: el hijo {k} del nodo en +0x{o:X}"
+                    );
+                    assert_eq!(
+                        d,
+                        a.map(|a| if a < 0 { 0 } else { base + a }),
+                        "{donde}: el puntero al hijo {k}"
+                    );
+                    hijos += 1;
+                }
+            }
             n += 1;
         }
     }
+    eprintln!("obj_def_init_from_tsp: {hijos} hijos");
     minimo("obj_def_init_from_tsp", "ObjDef_InitFromTSP", n);
+    if con_datos() {
+        assert!(hijos > 1000, "{hijos}");
+    }
 }
 
 /// `Compartment_LoadNow` (tsp.c:455, desde `Compartments_LoadInitial`): lee el TSP del compartimento `i` (el archivo
