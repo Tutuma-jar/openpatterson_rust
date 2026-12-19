@@ -968,15 +968,22 @@ fn centros(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Vec<[i16; 3]> 
 const TYPE_PLAYER: i32 = 1;
 
 /// Las ranuras de arma del nivel (`LoadScene`, `g_SlotWeapons`): cada modelo del jugador de la escena,
-/// en su orden, que sea el de un arma de la tabla; con la munición de partida nueva (−1, sin ella).
+/// en su orden, que sea el de un arma de la tabla (`g_Weapons`, la de LEVEL2P en los mapas de partida); con la
+/// munición de partida nueva (−1, sin ella).
 pub fn armas(nivel: &Nivel) -> Vec<DefArma> {
     let bsd = &nivel.bsd;
     bsd.obj_defs
         .iter()
         .filter(|d| d.kind == TYPE_PLAYER)
         .filter_map(|d| {
-            let k = nivel.tablas.weapon_by_def(d.id)?;
-            let w = &nivel.tablas.weapons[k];
+            // En un mapa de partida, la tabla de LEVEL2P (otros sonidos de disparo y de recarga y otro daño).
+            let tabla = if nivel.partida && !nivel.tablas2p.weapons.is_empty() {
+                &nivel.tablas2p.weapons
+            } else {
+                &nivel.tablas.weapons
+            };
+            let k = tabla.iter().position(|w| w.def_id == d.id)?;
+            let w = &tabla[k];
             Some(DefArma {
                 tipo: k as u8,
                 modelo: d.id,

@@ -21,7 +21,7 @@ use crate::reader::cstr;
 pub const G_WEAPONS: u32 = 0x8009_3640;
 /// Armas de la tabla (`WPN_*`).
 pub const NUM_WEAPONS: usize = 13;
-const WEAPON_SIZE: u32 = 0x44;
+pub(crate) const WEAPON_SIZE: u32 = 0x44;
 /// `g_PickupKinds` en LEVEL.
 pub const G_PICKUP_KINDS: u32 = 0x8009_E8E8;
 /// Clases de recogible (`Pickup_FindKind` busca en 0x14).
@@ -258,7 +258,13 @@ impl Tables {
     /// Lee las tablas de la imagen de `LEVEL.BIN`.
     pub fn read(img: &Image) -> Result<Tables, Error> {
         let weapons = (0..NUM_WEAPONS)
-            .map(|i| weapon(img, G_WEAPONS + i as u32 * WEAPON_SIZE, G_AMMO_TEXTS[i]))
+            .map(|i| {
+                weapon(
+                    img,
+                    G_WEAPONS + i as u32 * WEAPON_SIZE,
+                    Some(G_AMMO_TEXTS[i]),
+                )
+            })
             .collect::<Result<_, _>>()?;
         let pickups = (0..NUM_PICKUP_KINDS)
             .map(|i| pickup_kind(img, i))
@@ -371,7 +377,8 @@ pub(crate) fn text(img: &Image, addr: u32) -> Result<String, Error> {
     Ok(cstr(&img.bytes[off..end]))
 }
 
-fn weapon(img: &Image, at: u32, ammo_text: u32) -> Result<WeaponDef, Error> {
+/// El `WeaponDef` en `at`, con el texto de su munición en el puntero `ammo_text` (sin él, vacío).
+pub(crate) fn weapon(img: &Image, at: u32, ammo_text: Option<u32>) -> Result<WeaponDef, Error> {
     let h = |o: u32| h16(img, at + o);
     Ok(WeaponDef {
         def_id: img.u32_at(at)?,
@@ -390,7 +397,10 @@ fn weapon(img: &Image, at: u32, ammo_text: u32) -> Result<WeaponDef, Error> {
         damage: img.u32_at(at + 0x2C)? as i32,
         flash_joint: h(0x34)? as u16,
         flash_pos: [h(0x36)?, h(0x38)?, h(0x3A)?],
-        ammo_text: text(img, ammo_text)?,
+        ammo_text: match ammo_text {
+            Some(a) => text(img, a)?,
+            None => String::new(),
+        },
     })
 }
 

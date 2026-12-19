@@ -13,13 +13,15 @@
 //!   cuerpo visible de cada jugador (`PlayerCtl.bodyAnim`).
 
 use crate::Error;
-use crate::armas::{cadena, h16, text};
+use crate::armas::{NUM_WEAPONS, WEAPON_SIZE, WeaponDef, cadena, h16, text, weapon};
 use crate::exe::Image;
 
 /// `g_PickupKinds` en LEVEL2P.
 pub const G_PICKUP_KINDS: u32 = 0x8009_ABF8;
 /// Clases de recogible (`Pickup_FindKind` busca en 0x2B).
 pub const NUM_PICKUP_KINDS: usize = 0x2B;
+/// `g_Weapons` en LEVEL2P (symbols.level2p.txt:375).
+pub const G_WEAPONS_2P: u32 = 0x8008_F920;
 const PICKUP_KIND_SIZE: u32 = 0x34;
 /// `g_KillLimits` y `g_TimeLimits`: 8 opciones de la shell.
 const G_KILL_LIMITS: u32 = 0x8009_6928;
@@ -106,6 +108,9 @@ pub struct PickupKind2p {
 /// Las tablas de `LEVEL2P.BIN`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Tables2p {
+    /// `g_Weapons` de LEVEL2P (0x8008F920): la misma tabla que la de LEVEL con otros sonidos de disparo y de recarga
+    /// y otro daño en varias armas. Sin el texto de la munición.
+    pub weapons: Vec<WeaponDef>,
     pub pickups: Vec<PickupKind2p>,
     /// Bajas para ganar y pasos que dura la partida por opción; −1, sin límite.
     pub kill_limits: [i32; NUM_LIMITS],
@@ -159,7 +164,11 @@ impl Tables2p {
                 k += 1;
             }
         }
+        let weapons = (0..NUM_WEAPONS as u32)
+            .map(|i| weapon(img, G_WEAPONS_2P + i * WEAPON_SIZE, None))
+            .collect::<Result<_, _>>()?;
         Ok(Tables2p {
+            weapons,
             pickups,
             kill_limits: limits(G_KILL_LIMITS)?,
             time_limits: limits(G_TIME_LIMITS)?,
