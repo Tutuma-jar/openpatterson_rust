@@ -447,11 +447,15 @@ fn player_set_standing() {
 /// lo está (player.c:2606). El port: [`sim::armas::Armas::reiniciar`] (que saca el arma con `seleccionar`) sobre las
 /// armas del jugador que crea el juego en el mapa de partida, y la altura que toma el jugador con ellas
 /// ([`sim::jugador::Jugador::alto_del_arma`] con [`sim::armas::Armas::alto_nuevo`]), agachado o no como en la llamada
-/// (`PL_CROUCHED`, 2, en `ctl.flags`).
+/// (`PL_CROUCHED`, 2, en `ctl.flags`). Y lo que deja la llamada en el jugador: sale de la mira (`PL_SCOPE`,
+/// `PL_SMOOTH_ZOOM`: el zum a la cuarta parte, 400 como mínimo), deja de apuntar (`PL_AIMING`), toma el arma de la
+/// ranura (`weapon`, `fireDelay`), `PVAR_EMPTY` (`vars[16]`) según el cargador, `PVAR_NEXT_WEAPON` (`vars[17]`) a 0 y
+/// `switching` a 0. El port: [`sim::armas::Armas::seleccionar`] con las armas del jugador puestas como antes de la
+/// llamada (ranura, cargadores, zum, banderas, esas dos variables y `switching`).
 #[test]
 fn player_select_weapon() {
     let mut n = 0;
-    let (mut altos, mut agachado) = (0, 0);
+    let (mut altos, mut agachado, mut con_mira, mut vacias) = (0, 0, 0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_SelectWeapon");
         if ls.is_empty() {
@@ -496,14 +500,60 @@ fn player_select_weapon() {
             } else {
                 altos += 1;
             }
+            // Lo que deja la llamada, desde las armas como estaban antes.
+            let donde = format!("{g} llamada {} paso {}", l.n, l.paso);
+            let mut a = m.jugadores[k].armas.clone();
+            a.ranura = antes(l, "obj.ctl.slot") as u8;
+            a.cargador = (0..esc.armas.len())
+                .map(|i| antes(l, &format!("obj.ctl.clip[{i}]")) as i16)
+                .collect();
+            a.zoom = antes(l, "obj.ctl.zoom") as i32;
+            let flags = antes(l, "obj.ctl.flags");
+            a.mira = flags & PL_SCOPE != 0;
+            a.zoom_suave = flags & PL_SMOOTH_ZOOM != 0;
+            a.apuntando = flags & PL_AIMING != 0;
+            a.cambiando = antes(l, "obj.ctl.switching") != 0;
+            for v in [sim::anim::pvar::VACIO, sim::anim::pvar::SIGUIENTE_ARMA] {
+                a.anim
+                    .poner_var(i32::from(v), antes(l, &format!("obj.vars[{v}]")) as i32);
+            }
+            let s = a.sistema(&esc.armas, false, false);
+            a.seleccionar(&esc.armas, &s, &mut rand);
+            let d = a.arma(&esc.armas).expect("el arma de la ranura");
+            for (campo, port) in [
+                (
+                    "obj.vars[16]",
+                    a.anim.var(i32::from(sim::anim::pvar::VACIO), &s),
+                ),
+                (
+                    "obj.vars[17]",
+                    a.anim.var(i32::from(sim::anim::pvar::SIGUIENTE_ARMA), &s),
+                ),
+                ("obj.ctl.zoom", a.zoom),
+                ("obj.ctl.weapon", i32::from(d.tipo)),
+                ("obj.ctl.fireDelay", i32::from(d.espera)),
+                ("obj.ctl.switching", i32::from(a.cambiando)),
+            ] {
+                assert_eq!(i64::from(port), despues(l, campo), "{donde}: {campo}");
+            }
+            let bits = |f: i64| f & (PL_SCOPE | PL_SMOOTH_ZOOM | PL_AIMING);
+            let port = i64::from(a.mira) * PL_SCOPE
+                + i64::from(a.zoom_suave) * PL_SMOOTH_ZOOM
+                + i64::from(a.apuntando) * PL_AIMING;
+            assert_eq!(port, bits(despues(l, "obj.ctl.flags")), "{donde}: flags");
+            con_mira += usize::from(flags & PL_SCOPE != 0);
+            vacias += usize::from(despues(l, "obj.vars[16]") != 0);
             n += 1;
         }
     }
-    eprintln!("player_select_weapon: {n} llamadas ({altos} de pie y {agachado} agachado)");
+    eprintln!(
+        "player_select_weapon: {n} llamadas ({altos} de pie y {agachado} agachado, {con_mira} con la mira telescópica, \
+         {vacias} con el cargador vacío)"
+    );
     if con_datos() {
         assert!(
-            n >= 50 && altos >= 50 && agachado >= 20,
-            "{n} {altos} {agachado}"
+            n >= 50 && altos >= 50 && agachado >= 20 && con_mira >= 2 && vacias >= 5,
+            "{n} {altos} {agachado} {con_mira} {vacias}"
         );
     }
 }
@@ -680,6 +730,13 @@ fn giro_del_primero(g: &str) -> std::collections::HashMap<u32, (i64, i64, i64)> 
 
 /// `PL_ANIM_NO_AIM` (level.h): la animación del arma suelta la mira (al levantarla).
 const PL_ANIM_NO_AIM: i64 = 0x80_0000;
+/// `PL_SCOPE` y `PL_ON_ENEMY` (level.h): la mira telescópica puesta y un enemigo bajo la mira.
+const PL_SCOPE: i64 = 0x40;
+const PL_ON_ENEMY: i64 = 0x10_0000;
+/// `PL_SMOOTH_ZOOM` (level.h): el zum suave de apuntar.
+const PL_SMOOTH_ZOOM: i64 = 0x20_0000;
+/// `PL_AIMING` (level.h): apuntando.
+const PL_AIMING: i64 = 0x20;
 
 /// Hasta qué paso (sin él) van juntos el port y el nativo en una grabación (`acuerdo.txt`: el paso y el porqué de
 /// la primera diferencia, que no es de esta tanda).
@@ -694,8 +751,10 @@ fn acuerdo(g: &str) -> u32 {
 /// `Player_UpdateDead`, `Player_StartDeath`, `Player_Respawn`, `Player_Restart`, `Player_AddKills`, los recogibles de
 /// la partida…): el juego juega las grabaciones sin sticks (`dig_*`, solo botones y cruceta, con CHEAT_DROPS) desde su
 /// arranque y, al final de cada paso, los dos jugadores tienen la posición, la guiñada, la salud, la salud llena, la
-/// altura, las bajas, la ranura del arma y, si `jugadores.txt` lo trae, la altura del ojo que tienen en el nativo (la
-/// guiñada, la de la vista), hasta el paso de `acuerdo.txt` (la primera diferencia, de otra tanda o de una divergencia
+/// altura, las bajas, la ranura del arma, la mira telescópica (`PL_SCOPE`) y, si `jugadores.txt` los trae, la altura
+/// del ojo y el zum (`ctl.zoom`) que tienen en el nativo (la guiñada, la de la vista); tras un paso con el zum de la
+/// mira por encima de 0x190, el enemigo bajo la mira (`PL_ON_ENEMY`) no cambia en ninguno de los dos; hasta el paso de
+/// `acuerdo.txt` (la primera diferencia, de otra tanda o de una divergencia
 /// declarada). Las corridas `ojo_*` se agachan girando apuntando (modos 0 y 1) y sin apuntar (modo 7): el vaivén del
 /// ojo (A5). El `girando` del port frente al `spin.y` del nativo, en el modo 1 y en el 0 (ver dentro).
 #[test]
@@ -704,6 +763,7 @@ fn partida_dos_jugadores() {
     let (mut en_modo_1, mut girando_1, mut resto_1) = (0, 0, 0);
     let (mut en_modo_0, mut girando_0, mut fuera_0) = (0, 0, 0);
     let mut cabeceando = 0u64;
+    let (mut con_zum, mut con_mira, mut con_zum_marca) = (0u64, 0u64, 0u64);
     for g in grabaciones() {
         let nat = jugadores_nativos(&g);
         if nat.is_empty() {
@@ -716,6 +776,8 @@ fn partida_dos_jugadores() {
         };
         let gr = grabacion(&g);
         let hasta = acuerdo(&g);
+        // La marca del enemigo bajo la mira del paso anterior (port, nativo) y si tenía el zum de la mira.
+        let mut marcas: [Option<(bool, bool, bool)>; 2] = [None; 2];
         for (i, c) in gr.comandos.iter().enumerate() {
             m.paso(&esc, c);
             let paso = i as u32 + 1;
@@ -724,6 +786,7 @@ fn partida_dos_jugadores() {
             }
             for k in 0..2 {
                 let Some(v) = nat.get(&(paso, k)) else {
+                    marcas[k] = None;
                     continue;
                 };
                 let j = &m.jugadores[k];
@@ -756,6 +819,43 @@ fn partida_dos_jugadores() {
                     });
                     assert_eq!(Some(valor), nativo, "{g} paso {paso} jugador {k}: {campo}");
                 }
+                // El zum (`ctl.zoom`, si `jugadores.txt` lo trae: las `modos_*`), la mira telescópica (`PL_SCOPE`) y el
+                // enemigo bajo la mira (`PL_ON_ENEMY`).
+                if let Some(&z) = v.get("ctl.zoom") {
+                    assert_eq!(
+                        i64::from(j.armas.zoom),
+                        z,
+                        "{g} paso {paso} jugador {k}: ctl.zoom"
+                    );
+                    con_zum += u64::from(z != 0x190);
+                }
+                let flags = v["ctl.flags"];
+                assert_eq!(
+                    j.armas.mira,
+                    flags & PL_SCOPE != 0,
+                    "{g} paso {paso} jugador {k}: PL_SCOPE"
+                );
+                // Con la mira telescópica a más de 0x190 (`Player_UpdateAim`) el enemigo bajo la mira no se vuelve a
+                // buscar: la marca del paso anterior se queda, en el nativo y en el port.
+                let marca = (
+                    j.sobre_enemigo & sim::jugador::bajo_mira::ENEMIGO != 0,
+                    flags & PL_ON_ENEMY != 0,
+                );
+                if let Some((port, nativo, true)) = marcas[k] {
+                    assert_eq!(
+                        nativo, marca.1,
+                        "{g} paso {paso} jugador {k}: PL_ON_ENEMY con zum"
+                    );
+                    assert_eq!(
+                        port, marca.0,
+                        "{g} paso {paso} jugador {k}: la marca del port con zum"
+                    );
+                    con_zum_marca += 1;
+                }
+                let zum =
+                    v.get("ctl.zoom").is_some_and(|&z| z > 0x190) && flags & PL_SMOOTH_ZOOM == 0;
+                marcas[k] = Some((marca.0, marca.1, zum));
+                con_mira += u64::from(j.armas.mira);
                 cabeceando += u64::from(j.cabeceo.0 != 0);
                 // En el modo 1 (`APUNTAR_AUTOMATICA`) el cuerpo gira con la mira (A5): el `girando` del port es el
                 // `spin.y` distinto de 0 del nativo (solo el del primer jugador sale en la traza).
@@ -798,10 +898,16 @@ fn partida_dos_jugadores() {
     eprintln!(
         "partida_dos_jugadores: {n} pasos de jugador; en el modo 1, {en_modo_1} del primero, {girando_1} girando \
          en el port, {resto_1} con el resto de una unidad; en el modo 0, {en_modo_0} con PL_ANIM_NO_AIM, {girando_0} \
-         girando en el port ({fuera_0} sin ella, sin comparar); {cabeceando} con cabeceo"
+         girando en el port ({fuera_0} sin ella, sin comparar); {cabeceando} con cabeceo; {con_zum} con zum y \
+         {con_mira} con la mira telescópica ({con_zum_marca} tras uno con el zum de la mira)"
     );
     if con_datos() {
         assert!(n > 5000, "{n}");
+        // modos_12_2 y modos_12_3: el francotirador entra y sale de la mira.
+        assert!(
+            con_zum > 40 && con_mira > 40 && con_zum_marca > 40,
+            "{con_zum} {con_mira} {con_zum_marca}"
+        );
         assert!(cabeceando > 0, "{cabeceando}");
         assert!(
             girando_1 > 0 && girando_1 > resto_1,
