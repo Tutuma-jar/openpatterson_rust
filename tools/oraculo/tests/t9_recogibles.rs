@@ -1313,11 +1313,12 @@ fn powerups_resume() {
 }
 
 /// `Powerups_Update` (powerup.c:1052): descuenta los que corren (tiempo ≥ 0) y quita los que llegan a 0 o, con
-/// `flag`, todos los que corren; el último ocupa el hueco. El port: [`sim::Mundo::contar_potenciadores`] con los del
-/// jugador de la llamada y `flag`. Las llamadas con la lista llena salen de las corridas `expira_*` (los pasos en que
-/// se quita alguno: las demás corridas gastan sus 300 llamadas con la lista vacía). Tiene que haber llamadas que
-/// descuenten, alguna en que uno llegue a 0 y se quite, alguna con `flag` que quite uno que corre (`Player_Reset`) y
-/// alguna con dos.
+/// `flag`, todos los que corren; el último ocupa el hueco. El port, con los del jugador de la llamada: con `flag`
+/// (`Player_Reset`), [`sim::Mundo::contar_potenciadores`]; sin él (al final de `Player_Update`), lo que hace la partida
+/// al cerrar el paso del jugador, [`sim::Mundo::cerrar_paso_jugador`]. Las llamadas con la lista llena salen de las
+/// corridas `expira_*` (los pasos en que se quita alguno: las demás corridas gastan sus 300 llamadas con la lista
+/// vacía). Tiene que haber llamadas que descuenten, alguna en que uno llegue a 0 y se quite, alguna con `flag` que
+/// quite uno que corre (`Player_Reset`) y alguna con dos.
 ///
 /// Se compara también lo que deshace `Powerup_Expire` (powerup.c:957) dentro de la llamada
 /// ([`sim::Mundo::acabar_potenciador`]): el jugador del port empieza con los mandos cambiados si su lista tiene un
@@ -1334,7 +1335,7 @@ fn powerups_update() {
         if ls.is_empty() {
             continue;
         }
-        let Some((_, _, m)) = partida(&g) else {
+        let Some((_, esc, m)) = partida(&g) else {
             sin_disco!()
         };
         let p0 = primer_jugador(&g);
@@ -1356,7 +1357,12 @@ fn powerups_update() {
             }
             let empuje = mem_antes(l, "g_PushDir").unwrap_or(0);
             mm.partida.empuje = empuje as u8;
-            mm.contar_potenciadores(k, flag);
+            // Sin `flag`, la del final de `Player_Update`: lo que hace la partida al cerrar el paso del jugador.
+            if flag {
+                mm.contar_potenciadores(k, true);
+            } else {
+                mm.cerrar_paso_jugador(&esc, k);
+            }
             let donde = format!(
                 "{g} llamada {} paso {} (flag {})",
                 l.n,
