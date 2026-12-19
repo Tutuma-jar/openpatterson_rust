@@ -213,16 +213,17 @@ impl EjeDigital {
     /// con su aceleración); lo de en medio, un stick (`CtlAxisValue`, que solo se mira con el digital
     /// a 0), con [`EjeDigital::stick`].
     pub(crate) fn leer(&mut self, e: i8, acel: i32) -> i32 {
-        let dir = match e {
-            127 => 1,
-            -128 | -127 => -1,
-            _ => 0,
-        };
-        let v = self.paso(dir, acel);
-        if v == 0 && dir == 0 && e != 0 {
+        self.paso(direccion(e), acel);
+        self.lectura(e)
+    }
+
+    /// Lo que da el eje con la entrada `e` tras su paso: el valor del control digital o, si es 0 y `e` no es un
+    /// botón, el del stick (lo de [`EjeDigital::leer`], sin el paso). Pública para las pruebas del oráculo.
+    pub fn lectura(&self, e: i8) -> i32 {
+        if self.valor == 0 && direccion(e) == 0 && e != 0 {
             self.stick(e)
         } else {
-            v
+            self.valor
         }
     }
 
@@ -233,6 +234,15 @@ impl EjeDigital {
     pub(crate) fn stick(&self, e: i8) -> i32 {
         let tope = i64::from(crate::mando::STICK_MAX) * 256;
         (i64::from(e) * i64::from(self.max) * 255 / tope) as i32
+    }
+}
+
+/// El botón de una entrada de un [`Comando`]: 1 o −1 con ±127 (−128 cuenta como −127), 0 si es un stick o nada.
+fn direccion(e: i8) -> i32 {
+    match e {
+        127 => 1,
+        -128 | -127 => -1,
+        _ => 0,
     }
 }
 
