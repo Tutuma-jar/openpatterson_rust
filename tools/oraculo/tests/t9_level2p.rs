@@ -752,7 +752,7 @@ fn acuerdo(g: &str) -> u32 {
 /// la partida…): el juego juega las grabaciones sin sticks (`dig_*`, solo botones y cruceta, con CHEAT_DROPS) desde su
 /// arranque y, al final de cada paso, los dos jugadores tienen la posición, la guiñada, la salud, la salud llena, la
 /// altura, las bajas, la ranura del arma, la mira telescópica (`PL_SCOPE`) y, si `jugadores.txt` los trae, la altura
-/// del ojo y el zum (`ctl.zoom`) que tienen en el nativo (la guiñada, la de la vista); tras un paso con el zum de la
+/// del ojo, el zum y su meta (`ctl.zoom`, `ctl.zoomGoal`) que tienen en el nativo (la guiñada, la de la vista); tras un paso con el zum de la
 /// mira por encima de 0x190, el enemigo bajo la mira (`PL_ON_ENEMY`) no cambia en ninguno de los dos; hasta el paso de
 /// `acuerdo.txt` (la primera diferencia, de otra tanda o de una divergencia
 /// declarada). Las corridas `ojo_*` se agachan girando apuntando (modos 0 y 1) y sin apuntar (modo 7): el vaivén del
@@ -763,7 +763,7 @@ fn partida_dos_jugadores() {
     let (mut en_modo_1, mut girando_1, mut resto_1) = (0, 0, 0);
     let (mut en_modo_0, mut girando_0, mut fuera_0) = (0, 0, 0);
     let mut cabeceando = 0u64;
-    let (mut con_zum, mut con_mira, mut con_zum_marca) = (0u64, 0u64, 0u64);
+    let (mut con_zum, mut con_mira, mut con_zum_marca, mut con_meta) = (0u64, 0u64, 0u64, 0u64);
     for g in grabaciones() {
         let nat = jugadores_nativos(&g);
         if nat.is_empty() {
@@ -828,6 +828,15 @@ fn partida_dos_jugadores() {
                         "{g} paso {paso} jugador {k}: ctl.zoom"
                     );
                     con_zum += u64::from(z != 0x190);
+                }
+                // La meta del zum (`ctl.zoomGoal`: 0x98F al poner la mira telescópica, y se queda), si la trae.
+                if let Some(&z) = v.get("ctl.zoomGoal") {
+                    assert_eq!(
+                        i64::from(j.armas.zoom_meta),
+                        z,
+                        "{g} paso {paso} jugador {k}: ctl.zoomGoal"
+                    );
+                    con_meta += u64::from(z != 0);
                 }
                 let flags = v["ctl.flags"];
                 assert_eq!(
@@ -899,14 +908,15 @@ fn partida_dos_jugadores() {
         "partida_dos_jugadores: {n} pasos de jugador; en el modo 1, {en_modo_1} del primero, {girando_1} girando \
          en el port, {resto_1} con el resto de una unidad; en el modo 0, {en_modo_0} con PL_ANIM_NO_AIM, {girando_0} \
          girando en el port ({fuera_0} sin ella, sin comparar); {cabeceando} con cabeceo; {con_zum} con zum y \
-         {con_mira} con la mira telescópica ({con_zum_marca} tras uno con el zum de la mira)"
+         {con_mira} con la mira telescópica ({con_zum_marca} tras uno con el zum de la mira); {con_meta} con la meta \
+         del zum"
     );
     if con_datos() {
         assert!(n > 5000, "{n}");
         // modos_12_2 y modos_12_3: el francotirador entra y sale de la mira.
         assert!(
-            con_zum > 40 && con_mira > 40 && con_zum_marca > 40,
-            "{con_zum} {con_mira} {con_zum_marca}"
+            con_zum > 40 && con_mira > 40 && con_zum_marca > 40 && con_meta > 40,
+            "{con_zum} {con_mira} {con_zum_marca} {con_meta}"
         );
         assert!(cabeceando > 0, "{cabeceando}");
         assert!(
