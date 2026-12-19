@@ -2744,8 +2744,8 @@ fn projectile_create_retroceso() {
 
 /// `Player_ThrowGrenade` (player.c:2310-2377) tras crear la granada en la mano (`Grenade_Create`, que llama a
 /// `Projectile_Create` en el mismo paso): si nace bajo el suelo del que la lanza (`floorY`), sube a 0x20 sobre él con
-/// la subida limitada a 0x37; luego se traza de la mano hacia atrás (`prevPos`) por si hay pared, y si hay alguien en
-/// el tramo empieza atrás. El port: [`sim::proyectil::colocar_granada`] con la granada en la posición que devuelve
+/// la subida limitada a 0x37; luego se traza desde el punto de atrás (`prevPos`) hacia la mano por si hay pared
+/// (`World_TraceLine(&grenade->pos, &pos, …)` mide desde `pos`), y si hay alguien en el tramo empieza atrás. El port: [`sim::proyectil::colocar_granada`] con la granada en la posición que devuelve
 /// `Projectile_Create`, la rapidez de la carga en la dirección del giro y el cabeceo del que la lanza, frente a la
 /// posición, el punto de atrás y la subida que deja la memoria de la llamada. Los demás jugadores están donde los
 /// pone la partida al empezar.
@@ -2825,15 +2825,13 @@ fn player_throw_grenade_colocar() {
                 ("prevPos.y", q.previo.y),
                 ("prevPos.z", q.previo.z),
             ] {
-                if Some(i64::from(port.0)) != escrito(campo) {
-                    eprintln!(
-                        "DIF {donde}: {campo} port {} nativo {:?} creada {:?} suelo {}",
-                        port.0,
-                        escrito(campo),
-                        v3("vuelve.pos"),
-                        suelo.0
-                    );
-                }
+                assert_eq!(
+                    Some(i64::from(port.0)),
+                    escrito(campo),
+                    "{donde}: {campo} (creada en {:?}, suelo {})",
+                    v3("vuelve.pos"),
+                    suelo.0
+                );
             }
             // La subida limitada a 0x37 (la velocidad sin limitar no es la del nativo: la granada del port no
             // lleva el rumbo de `Obj_Move`, docs/divergencias.md).
