@@ -118,6 +118,24 @@ pub fn sonidos_guardar_recargar(
     sonidos
 }
 
+/// Lo que suena al sacar el arma `d` (`Player_SelectWeapon`) del jugador del objeto `h`, en `pos`: de su banco
+/// o del de su modelo; callada con las armas silenciosas; nada si no tiene. Pública para las pruebas del
+/// oráculo.
+pub fn sonido_sacar(
+    d: &crate::armas::DefArma,
+    h: Handle,
+    pos: Vec3Fx,
+) -> Option<crate::sonido::Sonido> {
+    if d.sonido_sacar[0] < 0 {
+        return None;
+    }
+    let [n, b] = d.sonido_sacar;
+    let b = crate::sonido::banco(i32::from(b), d.banco);
+    let banderas = ((d.banderas >> 3) & 2) as u8;
+    let s = crate::sonido::Sonido::new(b, n, Some(h), pos, 0x1_0000);
+    Some(s.tono(0x8000, 0x3334).banderas(banderas))
+}
+
 /// `Enemy_AlertOthers`: mientras le dan (`ST_HIT_FRONT` o `ST_HIT_BACK`), el personaje `yo` rehace la voz de alerta
 /// con su posición y los compañeros que pueden oírla ([`enemigo::cola_de_alerta`]); si no, no la toca (`None`).
 pub fn voz_de_alerta(
@@ -375,10 +393,8 @@ impl Mundo {
             }
             self.estadisticas.golpes += std::mem::take(&mut j.armas.golpes);
             // Lo que sonó el cuerpo de la partida, del banco 0.
-            for (n, v, azar) in j.partida.sonidos_cuerpo.drain(..) {
-                sonidos.push(
-                    crate::sonido::Sonido::new(0, n, Some(j.entidad), e.pos, v).tono(0x8000, azar),
-                );
+            for c in j.partida.sonidos_cuerpo.drain(..) {
+                sonidos.push(crate::partida::sonido_cuerpo(c, j.entidad, e.pos));
             }
             // Lo que pidió sonar la cámara de la muerte, con el banco de su modelo.
             if let (Some(c), Some(m)) = (&mut j.camara, &esc.camara) {
@@ -401,16 +417,11 @@ impl Mundo {
                 ));
             }
             // Y la de sacar el arma nueva, de su banco o del de su modelo; callada con las armas
-            // silenciosas.
+            // silenciosas ([`sonido_sacar`]).
             if std::mem::take(&mut j.armas.sacada)
                 && let Some(d) = j.armas.arma(&esc.armas)
-                && d.sonido_sacar[0] >= 0
             {
-                let [n, b] = d.sonido_sacar;
-                let b = crate::sonido::banco(i32::from(b), d.banco);
-                let banderas = ((d.banderas >> 3) & 2) as u8;
-                let s = crate::sonido::Sonido::new(b, n, Some(j.entidad), e.pos, 0x1_0000);
-                sonidos.push(s.tono(0x8000, 0x3334).banderas(banderas));
+                sonidos.extend(sonido_sacar(d, j.entidad, e.pos));
             }
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
             j.sobre = false;

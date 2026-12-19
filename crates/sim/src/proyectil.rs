@@ -1579,31 +1579,45 @@ impl Mundo {
         let Some(d) = j.armas.arma(&esc.armas) else {
             return;
         };
-        let [muestra, banco] = d.sonido_disparo;
         let granada = d.es_granada();
         let callada = d.banderas & crate::armas::banderas::SILENCIOSA != 0;
-        let banco = crate::sonido::banco(i32::from(banco), d.banco);
-        let volumen = match tipo {
-            _ if granada => 0x2_0000,
-            tipo::FRANCOTIRADOR | tipo::BAR | tipo::ESCOPETA => 0x2_0000,
-            _ => 0x1_7FFF,
-        };
-        let banderas = if callada && !granada {
-            crate::sonido::voz::CALLADO
-        } else {
-            0
-        };
-        self.sonar(
-            esc,
-            crate::sonido::Sonido::new(banco, muestra, Some(h), pos, volumen)
-                .tono(0x1_0000, 0x1800)
-                .banderas(banderas),
-        );
+        let s = sonido_de_disparo(d, tipo, h, pos);
+        self.sonar(esc, s);
         if !granada && tipo != tipo::SALUDO && !callada && self.rand.hasta(100) > 0x32 {
             self.casquillo(pos, 0x1_4000);
         }
     }
+}
 
+/// El sonido del arma `d` (de tipo `tipo`) al disparar desde el objeto `h` en `pos` (lo que hace
+/// `Mundo::sonido_disparo`): de su banco o del de su modelo, más fuerte con el francotirador, el BAR, la
+/// escopeta y la granada, y callado con las armas silenciosas. Pública para las pruebas del oráculo.
+pub fn sonido_de_disparo(
+    d: &crate::armas::DefArma,
+    tipo: u8,
+    h: Handle,
+    pos: Vec3Fx,
+) -> crate::sonido::Sonido {
+    let [muestra, banco] = d.sonido_disparo;
+    let granada = d.es_granada();
+    let callada = d.banderas & crate::armas::banderas::SILENCIOSA != 0;
+    let banco = crate::sonido::banco(i32::from(banco), d.banco);
+    let volumen = match tipo {
+        _ if granada => 0x2_0000,
+        tipo::FRANCOTIRADOR | tipo::BAR | tipo::ESCOPETA => 0x2_0000,
+        _ => 0x1_7FFF,
+    };
+    let banderas = if callada && !granada {
+        crate::sonido::voz::CALLADO
+    } else {
+        0
+    };
+    crate::sonido::Sonido::new(banco, muestra, Some(h), pos, volumen)
+        .tono(0x1_0000, 0x1800)
+        .banderas(banderas)
+}
+
+impl Mundo {
     /// Un paso de los proyectiles y las explosiones, después de mover a los jugadores: primero se
     /// actualizan las explosiones de antes de este paso, luego avanzan los proyectiles (que pueden crear
     /// otras) y al final las explosiones con pieza de daño tocan lo que alcanzan (`Obj_UpdateAll` y luego

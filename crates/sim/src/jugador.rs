@@ -1395,8 +1395,8 @@ impl Jugador {
     /// Cada golpe suena con una de dos muestras al azar (`inl_Rand(2)`). Luego avanza la animación: con
     /// otra, desde su primer fotograma; pasado el último, se queda en él (`BODY_ENDED`) o vuelve a
     /// empezar. Con la misma, el cuerpo se mueve además lo que la raíz de los fotogramas por los que
-    /// pasa (player.c:676-695).
-    fn paso_cuerpo(&mut self, esc: &Escenario, e: &mut Entidad, rand: &mut Rand) {
+    /// pasa (player.c:676-695). Pública para las pruebas del oráculo.
+    pub fn paso_cuerpo(&mut self, esc: &Escenario, e: &mut Entidad, rand: &mut Rand) {
         use crate::partida::{banim, cuerpo_bit};
         let Some(mut c) = self.partida.cuerpo else {
             return;

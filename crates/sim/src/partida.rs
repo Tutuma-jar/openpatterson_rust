@@ -606,6 +606,16 @@ pub fn distancia_xz(a: Vec3Fx, b: Vec3Fx) -> i32 {
     dx.wrapping_add(dz).wrapping_sub(dx.min(dz) >> 1)
 }
 
+/// El sonido de uno de los [`DelJugador::sonidos_cuerpo`] (muestra, volumen y azar del tono) del cuerpo
+/// del objeto `h` en `pos`: del banco 0 y a medio tono. Pública para las pruebas del oráculo.
+pub fn sonido_cuerpo(
+    (n, v, azar): (i16, i32, i32),
+    h: crate::entidad::Handle,
+    pos: Vec3Fx,
+) -> Sonido {
+    Sonido::new(0, n, Some(h), pos, v).tono(0x8000, azar)
+}
+
 impl Mundo {
     /// Pone los límites y los trucos de la partida de las opciones `o`.
     pub fn configurar_partida(&mut self, esc: &Escenario, o: &crate::OpcionesPartida) {
@@ -844,8 +854,8 @@ impl Mundo {
         {
             self.jugadores[i].mover_cuerpo(esc, e);
             let pos = e.pos;
-            for (n, v, azar) in std::mem::take(&mut self.jugadores[i].partida.sonidos_cuerpo) {
-                self.sonar(esc, Sonido::new(0, n, Some(h), pos, v).tono(0x8000, azar));
+            for c in std::mem::take(&mut self.jugadores[i].partida.sonidos_cuerpo) {
+                self.sonar(esc, sonido_cuerpo(c, h, pos));
             }
         }
     }
