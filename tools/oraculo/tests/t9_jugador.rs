@@ -785,16 +785,29 @@ fn pose_blend() {
 
 /// `Player_OnTouch` (player.c:1948) entre los dos jugadores: lo resuelve solo `g_pPlayerObj` (el jugador 0) y, si
 /// ninguno está muerto (`OBJ_DEAD`) y están a menos de 300 en planta, los separa por igual (`move.x`, `move.z`) y
-/// devuelve 1. El port: [`sim::objetos::separar`] con el jugador 0 primero (como lo llama `Mundo`, una vez por
-/// pareja), las posiciones y el `move` de antes de los dos, si los dos chocan ([`sim::jugador::Jugador::choca`], con
-/// `muerte` 2 el muerto). Con el jugador 1 como `obj`, el port no hace nada.
+/// devuelve 1. El port decide una vez por pareja (`Mundo::choques`): [`sim::objetos::separar`] con el jugador 0
+/// primero, las posiciones y el `move` de antes de los dos, si los dos chocan ([`sim::jugador::Jugador::choca`]).
 ///
-/// Las llamadas con otros objetos (los recogibles, tipo 101, y los objetos del escenario) van por el choque general
-/// (`Obj_Collide`, player.c:2018) y no se comparan aquí.
+/// - Con el jugador 0 como `obj`, la llamada es la de la pareja: se compara la decisión del port con la del nativo.
+/// - Con el jugador 1 como `obj` y el 0 muerto, esta es la única llamada de la pareja: el muerto no llama a nada
+///   (`Player_StartDeath` le quita el `onTouch`, player.c:286), y la del 1 vuelve sin tocarlos (`obj !=
+///   g_pPlayerObj2`). Se compara la decisión del port para la pareja (el 0, muerto, primero) con lo que deja el nativo:
+///   no los separa. Son 24 llamadas, 19 a menos de 300: toque_12_2_1663 (pasos 1660-1670) y pausa_12_5_2075 (2075-2082).
+/// - Con el jugador 1 como `obj` y los dos vivos, la pareja la decide la llamada del 0, aparte: aquí, nada.
+///
+/// El muerto (`OBJ_DEAD`) es `muerte` 2 en el port también en el primer paso en que sale muerto: el golpe llega en la
+/// pasada de choques del paso anterior, después de su `Player_OnTouch` (las 4 muertes con choque de `vectores_t9`), y en
+/// el port en `paso_proyectiles`, después de `choques`; en el paso siguiente `Jugador::paso` lo pasa a 2 antes de
+/// `choques`.
+///
+/// Las llamadas con otros objetos (los recogibles, tipo 101, y los objetos del escenario, 49 y 5107) van por el choque
+/// general (`Obj_Collide`, player.c:2018): el nativo vuelve 0 y no cambia el `move` de ninguno, como el port, que no
+/// los separa del jugador.
 #[test]
 fn player_on_touch() {
     const OBJ_DEAD: i64 = 0x2000_0000;
     let (mut n, mut separados, mut otros, mut muertos) = (0, 0, 0, 0);
+    let (mut muerto_primero, mut muerto_primero_cerca) = (0, 0);
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_OnTouch");
         if ls.is_empty() {
@@ -802,7 +815,20 @@ fn player_on_touch() {
         }
         let p0 = primer_jugador(&g);
         for l in &ls {
+            let donde = format!("{g} llamada {} (paso {})", l.n, l.paso);
+            let mov = |a: &str, despues_: bool| {
+                let f = if despues_ { despues } else { antes };
+                ["x", "y", "z"].map(|c| f(l, &format!("{a}.move.{c}")) as i32)
+            };
             if antes(l, "other.type") != 1 {
+                assert_eq!(vuelta(l), 0, "{donde}: con otro objeto");
+                for o in ["obj", "other"] {
+                    assert_eq!(
+                        mov(o, true),
+                        mov(o, false),
+                        "{donde}: {o}.move con otro objeto"
+                    );
+                }
                 otros += 1;
                 continue;
             }
@@ -810,41 +836,54 @@ fn player_on_touch() {
                 let k = |c: &str| sim::fijo::Fx(antes(l, &format!("{a}.{c}")) as i32);
                 sim::fijo::Vec3Fx::new(k("pos.x"), k("pos.y"), k("pos.z"))
             };
-            let mov = |a: &str, despues_: bool| {
-                let f = if despues_ { despues } else { antes };
-                ["x", "y", "z"].map(|c| f(l, &format!("{a}.move.{c}")) as i32)
+            let muerto = |o: &str| antes(l, &format!("{o}.flags")) & OBJ_DEAD != 0;
+            // La pareja en el orden del port (el jugador 0 primero), si esta llamada es la que la decide.
+            let pareja = match jugador_de(l, "obj", &p0) {
+                0 => Some(("obj", "other")),
+                _ if muerto("other") => Some(("other", "obj")),
+                _ => None,
             };
             let (mut a, mut b) = (jugador(), jugador());
-            for (j, o) in [(&mut a, "obj"), (&mut b, "other")] {
-                let m = mov(o, false);
-                j.mov = sim::fijo::Vec3Fx::new(
-                    sim::fijo::Fx(m[0]),
-                    sim::fijo::Fx(m[1]),
-                    sim::fijo::Fx(m[2]),
-                );
-            }
-            // Muerto (`OBJ_DEAD`), el jugador del port ya lo ha procesado (`muerte` 2).
-            for (j, o) in [(&mut a, "obj"), (&mut b, "other")] {
-                j.muerte = if antes(l, &format!("{o}.flags")) & OBJ_DEAD != 0 {
-                    2
-                } else {
-                    0
-                };
-                muertos += usize::from(j.muerte > 0);
-            }
-            let hit = if jugador_de(l, "obj", &p0) == 0 && a.choca() && b.choca() {
-                sim::objetos::separar(&mut a, &mut b, pos("obj"), pos("other"))
+            let hit = if let Some((o0, o1)) = pareja {
+                for (j, o) in [(&mut a, o0), (&mut b, o1)] {
+                    let m = mov(o, false);
+                    j.mov = sim::fijo::Vec3Fx::new(
+                        sim::fijo::Fx(m[0]),
+                        sim::fijo::Fx(m[1]),
+                        sim::fijo::Fx(m[2]),
+                    );
+                    // Muerto (`OBJ_DEAD`), el jugador del port ya lo ha procesado (`muerte` 2).
+                    j.muerte = if muerto(o) { 2 } else { 0 };
+                    muertos += usize::from(j.muerte > 0);
+                }
+                if o0 == "other" {
+                    muerto_primero += 1;
+                    let d = |c: &str| {
+                        (antes(l, &format!("obj.pos.{c}")) - antes(l, &format!("other.pos.{c}")))
+                            >> 16
+                    };
+                    muerto_primero_cerca += usize::from(d("x").abs() < 300 && d("z").abs() < 300);
+                }
+                a.choca() && b.choca() && sim::objetos::separar(&mut a, &mut b, pos(o0), pos(o1))
             } else {
                 false
             };
-            let donde = format!("{g} llamada {} (paso {})", l.n, l.paso);
             assert_eq!(i64::from(hit), vuelta(l), "{donde}");
-            for (j, o) in [(&a, "obj"), (&b, "other")] {
-                assert_eq!(
-                    [j.mov.x.0, j.mov.y.0, j.mov.z.0],
-                    mov(o, true),
-                    "{donde}: {o}.move"
-                );
+            match pareja {
+                Some((o0, o1)) => {
+                    for (j, o) in [(&a, o0), (&b, o1)] {
+                        assert_eq!(
+                            [j.mov.x.0, j.mov.y.0, j.mov.z.0],
+                            mov(o, true),
+                            "{donde}: {o}.move"
+                        );
+                    }
+                }
+                None => {
+                    for o in ["obj", "other"] {
+                        assert_eq!(mov(o, true), mov(o, false), "{donde}: {o}.move");
+                    }
+                }
             }
             if hit {
                 separados += 1;
@@ -853,13 +892,18 @@ fn player_on_touch() {
         }
     }
     eprintln!(
-        "player_on_touch: {n} llamadas entre jugadores ({separados} separándolos, {muertos} con un muerto), {otros} con \
+        "player_on_touch: {n} llamadas entre jugadores ({separados} separándolos, {muertos} con un muerto; \
+         {muerto_primero} del jugador 1 con el 0 muerto, {muerto_primero_cerca} de ellas a menos de 300), {otros} con \
          otros objetos"
     );
     if con_datos() {
         assert!(
-            n >= 70 && separados >= 6 && muertos >= 8,
-            "{n} {separados} {muertos}"
+            n >= 70
+                && separados >= 6
+                && muertos >= 8
+                && muerto_primero_cerca >= 19
+                && otros >= 1000,
+            "{n} {separados} {muertos} {muerto_primero_cerca} {otros}"
         );
     }
 }
@@ -1058,7 +1102,8 @@ fn player_throw_grenade() {
 /// sonido de guardar el arma, frente a la voz que escribe el nativo (ver dentro); tiene que haber 45 o más.
 #[test]
 fn player_holster_weapon() {
-    let (mut n, mut guardan, mut suenan, mut con_muestra) = (0, 0, 0, 0);
+    let (mut n, mut guardan, mut suenan) = (0, 0, 0);
+    let mut campos = std::collections::BTreeMap::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_HolsterWeapon");
         if ls.is_empty() {
@@ -1096,9 +1141,9 @@ fn player_holster_weapon() {
             if j.armas.guardada {
                 guardan += 1;
             }
-            // El sonido de guardar (`Sound_Play(bank, holsterSnd, obj, 0x10000, 0, 0x8000, 0x3334, …)`): lo que
-            // suena en el port al guardar ([`sim::mundo::sonidos_guardar_recargar`], lo que hace `Mundo::paso` con
-            // `guardada`) frente a la voz que escribe el nativo en `g_Voices` (muestra, banco, tono y su azar).
+            // El sonido de guardar (`Sound_Play(bank, holsterSnd, obj, 0x10000, 0, 0x8000, 0x3334, 0, 0, 0, fl)`,
+            // player.c:3478): lo que suena en el port al guardar ([`sim::mundo::sonidos_guardar_recargar`], lo que hace
+            // `Mundo::paso` con `guardada`) frente a la voz que escribe el nativo en `g_Voices` ([`voz_escrita`]).
             let d = j.armas.arma(&esc.armas).expect("el arma de la ranura");
             let s = sim::mundo::sonidos_guardar_recargar(
                 d,
@@ -1112,22 +1157,27 @@ fn player_holster_weapon() {
                     let s = s
                         .first()
                         .unwrap_or_else(|| panic!("{donde}: el port no suena"));
+                    // El emisor: el nativo, el objeto del jugador (su handle); el port, su entidad.
+                    assert_eq!(s.emisor, Some(j.entidad), "{donde}: el emisor del port");
                     let port = [
-                        i64::from(s.muestra),
-                        i64::from(s.banco),
-                        i64::from(s.tono),
-                        i64::from(s.tono_azar),
+                        ("snd", i64::from(s.muestra)),
+                        ("bank", i64::from(s.banco)),
+                        ("baseVolume", i64::from(s.volumen)),
+                        ("volRand", i64::from(s.volumen_azar)),
+                        ("pitch", i64::from(s.tono)),
+                        ("pitchRand", i64::from(s.tono_azar)),
+                        ("loop", i64::from(s.bucle)),
+                        ("range", i64::from(s.alcance)),
+                        ("flags", i64::from(s.banderas)),
+                        ("obj", antes(l, "obj.handle")),
                     ];
-                    for (c, (p, n)) in ["snd", "bank", "pitch", "pitchRand"]
-                        .iter()
-                        .zip(port.iter().zip(v))
-                    {
-                        if let Some(n) = n {
-                            assert_eq!(*p, n, "{donde}: {c} de la voz");
+                    for (c, p) in port {
+                        if let Some(n) = v.campo(c) {
+                            assert_eq!(p, n, "{donde}: {c} de la voz");
+                            *campos.entry(c).or_insert(0) += 1;
                         }
                     }
                     suenan += 1;
-                    con_muestra += usize::from(v[0].is_some());
                 }
                 None => assert!(s.is_empty(), "{donde}: el port suena y el nativo no"),
             }
@@ -1135,21 +1185,42 @@ fn player_holster_weapon() {
         }
     }
     eprintln!(
-        "player_holster_weapon: {n} llamadas ({guardan} guardando, {suenan} con su sonido comparado, {con_muestra} con la muestra escrita)"
+        "player_holster_weapon: {n} llamadas ({guardan} guardando, {suenan} con su sonido comparado); campos de la voz \
+         escritos y comparados: {campos:?}"
     );
     if con_datos() {
+        let c = |k: &str| campos.get(k).copied().unwrap_or(0);
         assert!(
-            n >= 45 && guardan >= 45 && suenan >= 45 && con_muestra >= 10,
-            "{n} {guardan} {suenan} {con_muestra}"
+            n >= 45
+                && guardan >= 45
+                && suenan >= 45
+                && c("snd") >= 10
+                && c("baseVolume") >= 70
+                && c("obj") >= 100,
+            "{n} {guardan} {suenan} {campos:?}"
         );
     }
 }
 
-/// La voz que hace sonar la llamada: la del bit que enciende en `g_KeyOnMask` (o, sin él, la entrada de `g_Voices` cuya
-/// muestra cambia). Una voz que vuelve a sonar con la misma muestra no cambia `snd`, y una libre puede no cambiar
-/// `age`. Devuelve su muestra, su banco, su tono y el azar del tono (`snd`, `bank`, `pitch`, `pitchRand`; None los que
-/// no cambian, que la memoria no trae).
-fn voz_escrita(l: &Llamada) -> Option<[Option<i64>; 4]> {
+/// La voz que hace sonar la llamada (la del bit que enciende en `g_KeyOnMask` o, sin él, la entrada de `g_Voices`
+/// cuya muestra cambia), con lo que escribe de ella `Sound_Play` (sound.c:299-320) y la memoria trae: solo lo que
+/// cambia, así que una voz que vuelve a sonar con la misma muestra no trae `snd`.
+///
+/// Lo que se compara es lo que el port lleva en su [`sim::sonido::Sonido`]: `snd`, `bank`, `baseVolume`, `volRand`,
+/// `pitch`, `pitchRand`, `loop`, `range`, `flags` y `obj` (el emisor). Lo demás es de la voz y no del sonido:
+/// - `volume` es `baseVolume << 7` con tope (sound.c:301-304);
+/// - `age`, `fadeN`, `fadeOut` y `fadeI` se ponen a 0, o a lo que dice la voz libre (`Sound_FindFreeVoice`);
+/// - `x`, `y` y `z` son la posición del emisor (`pos >> 16`, sound.c:323), que `Sound_Update` vuelve a tomar de él en
+///   cada paso (sound.c:111-115).
+struct Voz(Vec<(String, i64)>);
+
+impl Voz {
+    fn campo(&self, c: &str) -> Option<i64> {
+        self.0.iter().find(|(k, _)| k == c).map(|&(_, v)| v)
+    }
+}
+
+fn voz_escrita(l: &Llamada) -> Option<Voz> {
     let mascara = l
         .mem
         .iter()
@@ -1165,14 +1236,15 @@ fn voz_escrita(l: &Llamada) -> Option<[Option<i64>; 4]> {
                 .map(str::to_string)
         })
     })?;
-    let campo = |c: &str| {
-        let x = l
-            .mem
-            .iter()
-            .find(|x| x.nombre.split(" (").next() == Some(&format!("g.g_Voices[{i}].{c}")))?;
-        x.despues.numero()
-    };
-    Some(["snd", "bank", "pitch", "pitchRand"].map(campo))
+    let prefijo = format!("g.g_Voices[{i}].");
+    Some(Voz(l
+        .mem
+        .iter()
+        .filter_map(|x| {
+            let c = x.nombre.split(" (").next()?.strip_prefix(&prefijo)?;
+            Some((c.to_string(), x.despues.numero()?))
+        })
+        .collect()))
 }
 
 // ---------------------------------------------------------------------------------------------------------
