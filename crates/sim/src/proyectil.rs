@@ -3554,8 +3554,8 @@ fn tipo_de(p: &Proyectil) -> i32 {
 }
 
 /// Lo que hace `Player_ThrowGrenade` tras crear la granada en la mano: que no nazca bajo el suelo (a 0x20 sobre
-/// él, con la subida limitada a 0x37), ni detrás de una pared (se traza de la mano hacia atrás tanto
-/// como la mano dista del cuerpo y, si choca, se pone 5/1024 del eje más atrás del choque) ni al otro
+/// él, con la subida limitada a 0x37), ni detrás de una pared (se traza hacia la mano desde un punto
+/// tan atrás como la mano dista del cuerpo y, si choca, se pone 5/1024 del eje más atrás del choque) ni al otro
 /// lado de alguien (si hay alguien entre ese punto de atrás y la mano, empieza en el de atrás).
 /// Pública para las pruebas del oráculo.
 pub fn colocar_granada(
@@ -3583,7 +3583,8 @@ pub fn colocar_granada(
     let (dx, dz) = ((a[0] - b[0]).abs(), (a[2] - b[2]).abs());
     let dist = dx.max(dz) + (dx.min(dz) >> 2);
     let atras = mas(p.pos, dir.map(|c| ((-c * dist) >> 12) << 16));
-    if let Some(c) = rayo::mundo(esc, p.pos, atras) {
+    // `World_TraceLine(&grenade->pos, &pos, …)`: desde el punto de atrás hacia la mano.
+    if let Some(c) = rayo::mundo(esc, atras, p.pos) {
         let q: [i32; 3] = std::array::from_fn(|k| i32::from(c.punto[k]) + ((-dir[k] * 5) >> 10));
         p.pos = Vec3Fx::de_unidades(q.map(|c| c as i16));
         bajo_suelo(p);
