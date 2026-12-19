@@ -271,12 +271,17 @@ impl Mundo {
             let j = self.jugadores.len();
             self.add_jugador(esc.inicio(j));
         }
+        // El locutor (`SoundQueue_Update`) va lo primero del paso: sus voces son de este paso y no se las lleva la
+        // limpieza de `paso_sonidos`.
+        let previos = self.sonidos.len();
         self.partida_antes(esc);
+        let locutor: Vec<_> = self.sonidos.drain(previos..).collect();
         self.paso = self.paso.wrapping_add(1);
         self.impactos.clear();
         self.restos.clear();
         self.estallidos.clear();
         self.paso_sonidos(esc);
+        self.sonidos.splice(0..0, locutor);
         let mut siguiente = false;
         let mut antes = Vec::with_capacity(self.jugadores.len());
         let mut disparos = Vec::new();
