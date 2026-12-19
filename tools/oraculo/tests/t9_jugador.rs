@@ -439,6 +439,8 @@ struct Ejes {
     no_cero: usize,
     /// Las del stick de andar con el cabeceo suelto que el original no lee (deja 0).
     sin_leer: usize,
+    /// Las del stick de andar con el cabeceo suelto que el original lee: se compara el signo.
+    con_andar: usize,
 }
 
 /// Compara las llamadas de uno de los `PlayerAxis*` (player.c:2996-3025) con el port jugando la grabación: tras cada
@@ -522,7 +524,16 @@ fn ejes_jugando(funcion: &str, eje: impl Fn(&Llamada) -> usize) -> Option<Ejes> 
                             antes(l, "ctl.flags") & pl::AIMING != 0,
                         );
                     if lee {
+                        // La magnitud sigue la curva del mando (divergencia declarada); el signo, el del port.
+                        let port = m.jugadores[pad].cabeceo_del_andar(c[pad].andar) * signo;
+                        assert_eq!(
+                            port.signum(),
+                            s32(bytes(l, "v", true), 0).signum(),
+                            "{g} {funcion} llamada {} (paso {paso}): mando {pad}, el signo del stick de andar",
+                            l.n
+                        );
                         r.stick += 1;
+                        r.con_andar += 1;
                     } else {
                         assert_eq!(
                             s32(bytes(l, "v", true), 0),
@@ -558,9 +569,9 @@ fn ejes_jugando(funcion: &str, eje: impl Fn(&Llamada) -> usize) -> Option<Ejes> 
 /// Lo que deja [`ejes_jugando`], para el registro de la prueba.
 fn informe_ejes(prueba: &str, r: &Ejes) {
     eprintln!(
-        "{prueba}: {} llamadas, {} distintas de 0, {} con el stick de andar sin leer ({} con stick y {} con el port \
-         fuera, sin comparar)",
-        r.n, r.no_cero, r.sin_leer, r.stick, r.fuera
+        "{prueba}: {} llamadas, {} distintas de 0, {} con el stick de andar sin leer, {} con el stick de andar leído \
+         (su signo) ({} con stick y {} con el port fuera, sin comparar los demás)",
+        r.n, r.no_cero, r.sin_leer, r.con_andar, r.stick, r.fuera
     );
 }
 
@@ -589,8 +600,14 @@ fn player_axis_with() {
     informe_ejes("player_axis_with", &r);
     if con_datos() {
         assert!(r.n >= 50, "{}", r.n);
-        // mirada_12_1_210 (apuntar_level2p_12_1): el cabeceo digital.
-        assert!(r.no_cero > 0, "{} {}", r.n, r.no_cero);
+        // mirada_12_1_210 (apuntar_level2p_12_1): el cabeceo digital; level2p_12_1 paso 308: el stick de andar.
+        assert!(
+            r.no_cero > 0 && r.con_andar > 0,
+            "{} {} {}",
+            r.n,
+            r.no_cero,
+            r.con_andar
+        );
     }
 }
 
