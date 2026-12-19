@@ -441,6 +441,8 @@ struct Ejes {
     sin_leer: usize,
     /// Las del stick de andar con el cabeceo suelto que el original lee: se compara el signo.
     con_andar: usize,
+    /// Las de un stick que el original no deja en 0 (fuera de la zona muerta): se compara el signo.
+    stick_signo: usize,
 }
 
 /// Compara las llamadas de uno de los `PlayerAxis*` (player.c:2996-3025) con el port jugando la grabación: tras cada
@@ -546,6 +548,20 @@ fn ejes_jugando(funcion: &str, eje: impl Fn(&Llamada) -> usize) -> Option<Ejes> 
                     continue;
                 }
                 if !digital(e) {
+                    // Un stick: la magnitud sigue la curva del mando, con su zona muerta (divergencia declarada);
+                    // si el original no da 0, el signo es el de lo que lee el port
+                    // ([`sim::jugador::EjeDigital::lectura`]: el stick si el digital está a 0).
+                    let nativo = s32(bytes(l, "v", true), 0);
+                    if nativo != 0 {
+                        let port = m.jugadores[pad].ejes[k].lectura(e) * signo;
+                        assert_eq!(
+                            port.signum(),
+                            nativo.signum(),
+                            "{g} {funcion} llamada {} (paso {paso}): mando {pad}, eje {a}, el signo del stick {e}",
+                            l.n
+                        );
+                        r.stick_signo += 1;
+                    }
                     r.stick += 1;
                     continue;
                 }
@@ -570,8 +586,8 @@ fn ejes_jugando(funcion: &str, eje: impl Fn(&Llamada) -> usize) -> Option<Ejes> 
 fn informe_ejes(prueba: &str, r: &Ejes) {
     eprintln!(
         "{prueba}: {} llamadas, {} distintas de 0, {} con el stick de andar sin leer, {} con el stick de andar leído \
-         (su signo) ({} con stick y {} con el port fuera, sin comparar los demás)",
-        r.n, r.no_cero, r.sin_leer, r.con_andar, r.stick, r.fuera
+         ({} con stick, {} de ellas con su signo; {} con el port fuera, sin comparar)",
+        r.n, r.no_cero, r.sin_leer, r.con_andar, r.stick, r.stick_signo, r.fuera
     );
 }
 
