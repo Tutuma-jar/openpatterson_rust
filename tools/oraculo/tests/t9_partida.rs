@@ -2877,10 +2877,18 @@ fn inl_reset_player() {
 /// player.c:2508-2520; `vol` 0x20000 con la escopeta, el francotirador y el BAR, si no 0x17FFF): el que suena en el port
 /// al disparar ([`sim::proyectil::sonido_de_disparo`], lo que hace `Mundo::sonido_disparo` tras crear los proyectiles;
 /// suena si su muestra existe, `Escenario::duracion`) frente a la voz que enciende el nativo, campo a campo
-/// ([`Voces::comparar`]). La espera de los casquillos (`DelayedSound_Create`) no enciende voz en la llamada.
+/// ([`Voces::comparar`]). Y el ruido de los casquillos (`DelayedSound_Create(obj, &obj->pos, 0x14000)` si el arma no es
+/// el saludo ni silenciosa y `(rand() * 100) >> 15 > 0x32`, player.c:2521-2524; como mucho 5 a la vez): si el nativo
+/// lo crea (`g_NumDelayedSounds` sube), el disparo del port tiene que poder soltarlo
+/// ([`sim::proyectil::casquillo_al_disparar`]) y había menos de 5; con un arma que no puede, nunca sube. La tirada
+/// no se compara: antes de ella el nativo gasta un `rand()` en el tono al azar de la voz del disparo
+/// (`Sound_StartVoice`, sound.c:268), que el port pone en la aplicación (divergencia declarada «Dos generadores
+/// aleatorios»); se exige que salgan las dos cosas, con casquillo y sin él. La espera (8 a 23 pasos) tampoco: es
+/// otra tirada. El casquillo no enciende voz en la llamada.
 #[test]
 fn player_fire() {
     let (mut n, mut disparos, mut ranuras) = (0, 0, std::collections::BTreeSet::new());
+    let (mut casquillos, mut sin_casquillo, mut no_pueden) = (0, 0, 0);
     let mut voces = Voces::default();
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_Fire");
@@ -2957,6 +2965,25 @@ fn player_fire() {
                 despues(l, "obj.ctl.recoilAdd"),
                 "{donde}: recoilAdd"
             );
+            let cola = mem(l, "g_NumDelayedSounds");
+            let cola_antes = cola.and_then(|m| m.antes.numero());
+            let creado =
+                cola.and_then(|m| Some(m.despues.numero()? - m.antes.numero()?)) == Some(1);
+            let puede = sim::proyectil::casquillo_al_disparar(d, d.tipo);
+            if creado {
+                assert!(
+                    r.is_some() && puede && cola_antes.is_some_and(|c| c < 5),
+                    "{donde}: el nativo suelta casquillo (cola {cola_antes:?}) y el port no puede (arma {}, \
+                     dispara {})",
+                    d.tipo,
+                    r.is_some()
+                );
+                casquillos += 1;
+            } else if r.is_some() && puede {
+                sin_casquillo += 1;
+            } else if r.is_some() {
+                no_pueden += 1;
+            }
             if r.is_some() {
                 disparos += 1;
                 ranuras.insert(ranura);
@@ -2964,13 +2991,20 @@ fn player_fire() {
             n += 1;
         }
     }
-    eprintln!("player_fire: {disparos} disparos, de las ranuras {ranuras:?}");
+    eprintln!(
+        "player_fire: {disparos} disparos, de las ranuras {ranuras:?}; casquillos: {casquillos} sueltos, \
+         {sin_casquillo} sin soltar pudiendo, {no_pueden} con un arma que no puede"
+    );
     minimo("player_fire", "Player_Fire", n);
     // 81 llamadas encienden la voz del disparo.
     voces.acabar("player_fire", 80);
     if con_datos() {
         // bazuca_12_3_1432 (azar_12_3): un arma que no es la pistola.
         assert!(ranuras.len() > 1, "{ranuras:?}");
+        assert!(
+            casquillos >= 30 && sin_casquillo >= 10,
+            "{casquillos} {sin_casquillo}"
+        );
     }
 }
 
