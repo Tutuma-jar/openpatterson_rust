@@ -1579,14 +1579,20 @@ impl Mundo {
         let Some(d) = j.armas.arma(&esc.armas) else {
             return;
         };
-        let granada = d.es_granada();
-        let callada = d.banderas & crate::armas::banderas::SILENCIOSA != 0;
         let s = sonido_de_disparo(d, tipo, h, pos);
         self.sonar(esc, s);
-        if !granada && tipo != tipo::SALUDO && !callada && self.rand.hasta(100) > 0x32 {
+        if casquillo_al_disparar(d, tipo) && self.rand.hasta(100) > 0x32 {
             self.casquillo(pos, 0x1_4000);
         }
     }
+}
+
+/// Si el disparo del arma `d` (de tipo `tipo`) puede soltar el ruido de los casquillos (`DelayedSound_Create`,
+/// la mitad de las veces): ni la granada, ni el saludo, ni las armas silenciosas. Pública para las pruebas del
+/// oráculo.
+pub fn casquillo_al_disparar(d: &crate::armas::DefArma, tipo: u8) -> bool {
+    let callada = d.banderas & crate::armas::banderas::SILENCIOSA != 0;
+    !d.es_granada() && tipo != tipo::SALUDO && !callada
 }
 
 /// El sonido del arma `d` (de tipo `tipo`) al disparar desde el objeto `h` en `pos` (lo que hace
