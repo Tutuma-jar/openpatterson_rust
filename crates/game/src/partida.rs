@@ -60,6 +60,11 @@ fn crear_seguido(
         } else {
             a.partida.trucos
         };
+        // `Player_NewLife` (main_loop.c:312-318), solo en LEVEL: con el código de medalla, la salud guardada del nivel.
+        if let (false, Some(v)) = (esc.partida.activa, a.partida.salud) {
+            m.jugadores[i].salud_vida = Some(v);
+            m.jugadores[i].vida = v;
+        }
         if j == 0 && a.vista.is_some() {
             m.jugadores[i].vuelo = true;
         }

@@ -12,7 +12,7 @@ use crate::mundo::Mundo;
 
 /// Versión del formato de [`Grabacion`]. Sube cuando cambia el formato o la simulación de forma que
 /// las grabaciones viejas ya no dan lo mismo.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// Firma del principio de un archivo de grabación (`.opgrab`).
 const FIRMA: &[u8; 8] = b"OPGRAB\r\n";
@@ -56,6 +56,50 @@ pub struct OpcionesPartida {
     pub personajes: [u8; 2],
     /// Los trucos encendidos (`g_GameOpts.cheatsOn`, bits de [`truco`]).
     pub trucos: u32,
+    /// Con el código de medalla de la shell (`GameOpts.medalCode`, la contraseña `Code_SetMedalCode`), la salud con
+    /// que empieza cada vida del jugador: la guardada para el nivel (`LevelRec.health`; `Player_NewLife`,
+    /// main_loop.c:312-318). Sin él, la llena. Solo en LEVEL. Desde la versión 7.
+    pub salud: Option<i32>,
+}
+
+/// [`OpcionesPartida`] de las versiones 5 y 6, sin [`OpcionesPartida::salud`].
+#[derive(Deserialize)]
+struct OpcionesPartidaV6 {
+    limite: Option<u8>,
+    armas: u8,
+    personajes: [u8; 2],
+    trucos: u32,
+}
+
+impl From<OpcionesPartidaV6> for OpcionesPartida {
+    fn from(o: OpcionesPartidaV6) -> Self {
+        Self {
+            limite: o.limite,
+            armas: o.armas,
+            personajes: o.personajes,
+            trucos: o.trucos,
+            salud: None,
+        }
+    }
+}
+
+/// [`Arranque`] de la versión 6.
+#[derive(Deserialize)]
+struct ArranqueV6 {
+    nivel: String,
+    semilla: u32,
+    jugadores: u8,
+    animacion: Option<u16>,
+    vista: Option<[i32; 5]>,
+    partida: OpcionesPartidaV6,
+}
+
+/// [`Grabacion`] de la versión 6.
+#[derive(Deserialize)]
+struct GrabacionV6 {
+    _version: u32,
+    arranque: ArranqueV6,
+    comandos: Vec<Vec<Comando>>,
 }
 
 /// Bits de [`OpcionesPartida::trucos`] (`CHEAT_*`, decomp: `level.h:400-407`). [`TAF`](truco::TAF) y
@@ -94,6 +138,7 @@ impl Default for OpcionesPartida {
             armas: 0,
             personajes: [1, 0],
             trucos: 0,
+            salud: None,
         }
     }
 }
@@ -107,7 +152,7 @@ struct ArranqueV5 {
     animacion: Option<u16>,
     vista: Option<[i32; 5]>,
     municion_llena: bool,
-    partida: OpcionesPartida,
+    partida: OpcionesPartidaV6,
 }
 
 /// [`Grabacion`] de la versión 5.
@@ -166,16 +211,34 @@ impl Grabacion {
         let datos = bytes
             .strip_prefix(FIRMA)
             .ok_or("no es una grabación (falta la firma OPGRAB)")?;
-        // La versión va la primera: las de la 4 y la 5 se leen con su forma. La 4 pasa con las
-        // opciones de partida por defecto (la simulación de un jugador no ha cambiado); en las dos, la
-        // munición llena pasa a ser el truco de munición ([`truco::MUNICION`]).
+        // La versión va la primera: las de la 4, la 5 y la 6 se leen con su forma. La 4 pasa con las
+        // opciones de partida por defecto (la simulación de un jugador no ha cambiado); en la 4 y la 5, la
+        // munición llena pasa a ser el truco de munición ([`truco::MUNICION`]); hasta la 6, sin la salud
+        // del código de medalla.
         let (version, _) = postcard::take_from_bytes::<u32>(datos)
             .map_err(|e| format!("grabación dañada: {e}"))?;
+        if version == 6 {
+            let g: GrabacionV6 =
+                postcard::from_bytes(datos).map_err(|e| format!("grabación dañada: {e}"))?;
+            let a = g.arranque;
+            return Ok(Self {
+                version: VERSION,
+                arranque: Arranque {
+                    nivel: a.nivel,
+                    semilla: a.semilla,
+                    jugadores: a.jugadores,
+                    animacion: a.animacion,
+                    vista: a.vista,
+                    partida: a.partida.into(),
+                },
+                comandos: g.comandos,
+            });
+        }
         if version == 5 {
             let g: GrabacionV5 =
                 postcard::from_bytes(datos).map_err(|e| format!("grabación dañada: {e}"))?;
             let a = g.arranque;
-            let mut partida = a.partida;
+            let mut partida: OpcionesPartida = a.partida.into();
             if a.municion_llena {
                 partida.trucos |= truco::MUNICION;
             }
@@ -363,6 +426,59 @@ mod tests {
         let mut vieja = grabacion();
         vieja.version = 0;
         assert!(Grabacion::from_bytes(&vieja.to_bytes()).is_err());
+    }
+
+    /// Las grabaciones de la versión 6 (sin la salud del código de medalla) se siguen leyendo, sin ella; la 7 la
+    /// guarda.
+    #[test]
+    fn lee_la_version_6() {
+        #[derive(Serialize)]
+        struct V6 {
+            version: u32,
+            nivel: String,
+            semilla: u32,
+            jugadores: u8,
+            animacion: Option<u16>,
+            vista: Option<[i32; 5]>,
+            limite: Option<u8>,
+            armas: u8,
+            personajes: [u8; 2],
+            trucos: u32,
+            comandos: Vec<Vec<Comando>>,
+        }
+        let g = grabacion();
+        let a = &g.arranque;
+        let v6 = V6 {
+            version: 6,
+            nivel: a.nivel.clone(),
+            semilla: a.semilla,
+            jugadores: a.jugadores,
+            animacion: a.animacion,
+            vista: a.vista,
+            limite: Some(2),
+            armas: 3,
+            personajes: [4, 5],
+            trucos: truco::INVENCIBLE,
+            comandos: g.comandos.clone(),
+        };
+        let mut bytes = FIRMA.to_vec();
+        bytes.extend(postcard::to_allocvec(&v6).unwrap());
+        let leida = Grabacion::from_bytes(&bytes).unwrap();
+        assert_eq!(leida.version, VERSION);
+        assert_eq!(
+            leida.arranque.partida,
+            OpcionesPartida {
+                limite: Some(2),
+                armas: 3,
+                personajes: [4, 5],
+                trucos: truco::INVENCIBLE,
+                salud: None,
+            }
+        );
+        assert_eq!(leida.comandos, g.comandos);
+        let mut nueva = g.clone();
+        nueva.arranque.partida.salud = Some(0x30_0000);
+        assert_eq!(Grabacion::from_bytes(&nueva.to_bytes()), Ok(nueva));
     }
 
     #[test]

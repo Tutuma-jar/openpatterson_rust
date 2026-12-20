@@ -415,6 +415,9 @@ pub struct Jugador {
     /// La munición con la que empieza cada arma de `g_Weapons` (vacía: la del escenario), la que
     /// dejó el nivel anterior de la misión ([`crate::armas::Armas::dotacion`]).
     pub dotacion: Vec<i16>,
+    /// Con el código de medalla, la salud con que empieza cada vida ([`crate::OpcionesPartida::salud`],
+    /// `Player_NewLife`); sin él, la llena ([`Jugador::vida_max`]).
+    pub salud_vida: Option<i32>,
     /// Subido a una ametralladora fija (`PL_MOUNTED`, `hMount`).
     pub montado: Option<crate::arma_fija::Montado>,
     /// Se ha bajado de ella en este paso (`dismountStamp`): no se vuelve a subir hasta el siguiente.
@@ -551,6 +554,7 @@ impl Jugador {
             aviso: None,
             trucos: 0,
             dotacion: Vec::new(),
+            salud_vida: None,
             montado: None,
             desmontado: false,
             partida: Default::default(),
@@ -653,8 +657,10 @@ impl Jugador {
         let dotacion = std::mem::take(&mut self.dotacion);
         let culatazo = self.armas.culatazo;
         *self = Self {
-            vida: self.vida_max,
+            // `Player_NewLife` (main_loop.c:312-318): con el código de medalla, la salud guardada del nivel.
+            vida: self.salud_vida.unwrap_or(self.vida_max),
             vida_max: self.vida_max,
+            salud_vida: self.salud_vida,
             previo: self.previo,
             vuelo,
             trucos: self.trucos,
@@ -2105,6 +2111,25 @@ mod tests {
             m.paso(&esc, &[fuego]);
         }
         assert!(m.jugadores[0].muerte > 0);
+    }
+
+    /// Con el código de medalla, cada vida empieza con la salud guardada del nivel (`Player_NewLife`,
+    /// main_loop.c:312-318), no con la llena.
+    #[test]
+    fn reaparece_con_la_salud_del_codigo_de_medalla() {
+        let esc = Escenario::default();
+        let mut m = mundo(0, 0, 0);
+        m.jugadores[0].salud_vida = Some(0x40_0000);
+        m.entidades.get_mut(m.jugadores[0].entidad).unwrap().pos.y = Fx(FUERA_DEL_MUNDO + 1);
+        m.paso(&esc, &[Comando::default()]);
+        assert_eq!(m.jugadores[0].vida, 0);
+        for _ in 0..ESPERA_REAPARECER {
+            m.paso(&esc, &[Comando::default()]);
+        }
+        assert_eq!(m.jugadores[0].muerte, 0);
+        assert_eq!(m.jugadores[0].vida, 0x40_0000);
+        assert_eq!(m.jugadores[0].vida_max, crate::armas::VIDA_MAX);
+        assert_eq!(m.jugadores[0].salud_vida, Some(0x40_0000));
     }
 
     #[test]
