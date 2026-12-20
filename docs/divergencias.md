@@ -439,7 +439,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   el radio de pieza de cada efecto, y la grande (efecto 4) no alcanza a los jugadores. Como las de los
   proyectiles, tocan lo que está en su máscara sin mirar el orden de la lista de objetos (en el
   original, de una pareja manda la máscara del que va antes), y a los blancos (`TYPE_TARGET`) sin su
-  esfera de límites. Las fuentes de humo (efecto 2) no se crean.
+  esfera de límites.
+- **Las fuentes de humo de los guiones** (efecto 2, `SmokeSource_Create`) echan humo como en el
+  original, con el azar de la partida, pero todas antes que los objetos del escenario en cada paso (en
+  el original se mezclan con ellos por orden de creación). Sus bocanadas cambian de imagen cada 5
+  pasos de su vida, no cada 5 dibujos.
 - **Los recogibles de mensaje** (clases 15–19) mandan su mensaje con su entidad como emisor: el objeto
   del recogible, que es el emisor en el original, aquí no existe.
 - **Los objetos del escenario** (`PROP`, `ANIM_PROP`, `SOLID_PROP`, `V2`, `FIXED_GUN`…) los crean los

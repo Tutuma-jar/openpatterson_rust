@@ -323,10 +323,75 @@ pub struct Humo {
     pub bocanadas: [Bocanada; BOCANADAS],
 }
 
+/// Los parámetros de un emisor de humo que no cambian (`Smoke_Init`): los de la estela del cohete
+/// ([`HUMO_COHETE`]) y los de las fuentes de humo de los guiones ([`HUMO_FUENTE`]). Todos sueltan una
+/// bocanada menos por bocanada (`SMOKE_PER_PUFF`), sin aceleración en planta ni freno a lo largo de la
+/// velocidad (sin `SMOKE_ACCEL` ni `SMOKE_DRAG`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DefHumo {
+    /// La dispersión va centrada en el emisor (`SMOKE_CENTERED`).
+    pub centrada: bool,
+    /// Pasos entre tandas (`emitDelay`, sin parte al azar).
+    pub espera: i16,
+    /// Bocanadas por tanda: base y parte al azar (`burstCount`, `burstCountRand`).
+    pub tanda: (i32, i32),
+    /// Lo que se añade al azar a la velocidad de salida en cada eje (`velRand`).
+    pub vel_azar: [i32; 3],
+    /// La dispersión del punto de salida en cada eje (`spread`).
+    pub dispersion: [i32; 3],
+    /// Rapidez: base y parte al azar, en unidades (`speed >> 16`, `speedRand >> 16`).
+    pub rapidez: (i32, i32),
+    /// Vida en pasos: base y parte al azar (`life`, `lifeRand`).
+    pub vida: (i32, i32),
+    /// La subida (`accelY`), el freno en planta (`drag`) y el tope de la vertical (`maxSpeed`), 16.16.
+    pub subida: i32,
+    pub freno: i32,
+    pub tope: i32,
+}
+
+/// `Smoke_Init(…, 2, 100, 1, 0, 3, 3, vel, 0xC, 0x14, 0xC, 5, 5, 5, 5, 0x19, 6, 8, 0, −0x2000, 0,
+/// 0x50000, 0x230000, …)` de `Rocket_Create`.
+pub const HUMO_COHETE: DefHumo = DefHumo {
+    centrada: false,
+    espera: 1,
+    tanda: (3, 3),
+    vel_azar: [0xC, 0x14, 0xC],
+    dispersion: [5, 5, 5],
+    rapidez: (5, 0x19),
+    vida: (6, 8),
+    subida: -0x2000,
+    freno: 0x5_0000,
+    tope: 0x23_0000,
+};
+
+/// `Smoke_Init(smoke, 0x42, 0x7FFF, 0, 0, 1, 0, −0x32, −0x64, −0x32, 0x64, 0x14, 0x64, 0xF, 0, 0xF, 0,
+/// 0x70000, 0x14, 0, 0, −0x800, 0, 0x18000, 0xF0000, …)` de `SmokeObj_Create(0xF, …)` (debris.c:522-523,
+/// con la dispersión de `SmokeSource_Create`, :538): una bocanada por paso, centrada en ±7 en planta, que
+/// sube despacio y dura 20 pasos.
+pub const HUMO_FUENTE: DefHumo = DefHumo {
+    centrada: true,
+    espera: 0,
+    tanda: (1, 0),
+    vel_azar: [0x64, 0x14, 0x64],
+    dispersion: [0xF, 0, 0xF],
+    rapidez: (0, 7),
+    vida: (0x14, 0),
+    subida: -0x800,
+    freno: 0x1_8000,
+    tope: 0xF_0000,
+};
+
+/// La velocidad de salida de las bocanadas de una fuente de humo (`vel` de su `Smoke_Init`).
+const VEL_FUENTE: [i32; 3] = [-0x32, -0x64, -0x32];
+
+/// `RAND(n)`: solo gasta un número si `n` no es 0.
+fn azar(rand: &mut crate::rand::Rand, n: i32) -> i32 {
+    if n != 0 { rand.hasta(n) } else { 0 }
+}
+
 impl Humo {
-    /// `Smoke_Init(…, 2, 100, 1, 0, 3, 3, vel, 0xC, 0x14, 0xC, 5, 5, 5, 5, 0x19, 6, 8, 0, −0x2000, 0,
-    /// 0x50000, 0x230000, …)`: una por bocanada (`SMOKE_PER_PUFF`), sin aceleración en planta ni freno
-    /// a lo largo de la velocidad.
+    /// La estela del cohete ([`HUMO_COHETE`]): sale con la velocidad del cohete, un poco hacia arriba,
+    /// y suelta 100 bocanadas.
     pub fn nuevo(vel: Vec3Fx) -> Self {
         let u = |c: Fx| i32::from((c.0 >> 16) as i16);
         Self {
@@ -341,12 +406,25 @@ impl Humo {
         }
     }
 
-    /// `Smoke_SetPos` y `Smoke_Update`: mueve las bocanadas y suelta las nuevas desde `pos`. Devuelve si
-    /// queda alguna o le quedan por soltar.
+    /// La de una fuente de humo ([`HUMO_FUENTE`]), con 0x7FFF bocanadas, que `SmokeSource_Update` repone
+    /// en cada paso.
+    pub fn fuente() -> Self {
+        Self {
+            vel: VEL_FUENTE,
+            quedan: 0x7FFF,
+            espera: 0,
+            bocanadas: [Bocanada::default(); BOCANADAS],
+        }
+    }
+
+    /// [`Self::paso_con`] de la estela del cohete.
     pub fn paso(&mut self, pos: Vec3Fx, rand: &mut crate::rand::Rand) -> bool {
-        const SUBIDA: i32 = -0x2000;
-        const FRENO: i32 = 0x5_0000;
-        const TOPE: i32 = 0x23_0000;
+        self.paso_con(&HUMO_COHETE, pos, rand)
+    }
+
+    /// `Smoke_SetPos` y `Smoke_Update` (particles.c:323-571) con los parámetros `d`: mueve las
+    /// bocanadas y suelta las nuevas desde `pos`. Devuelve si queda alguna o le quedan por soltar.
+    pub fn paso_con(&mut self, d: &DefHumo, pos: Vec3Fx, rand: &mut crate::rand::Rand) -> bool {
         let mut sigue = false;
         for b in &mut self.bocanadas {
             if !b.viva {
@@ -361,13 +439,13 @@ impl Humo {
                 b.vida -= 1;
             }
             b.pos += Vec3Fx::new(Fx(b.vel[0]), Fx(b.vel[1]), Fx(b.vel[2]));
-            if b.vel[1].wrapping_abs() < TOPE || (b.vel[1] ^ SUBIDA) < 0 {
-                b.vel[1] = b.vel[1].wrapping_add(SUBIDA);
+            if b.vel[1].wrapping_abs() < d.tope || (b.vel[1] ^ d.subida) < 0 {
+                b.vel[1] = b.vel[1].wrapping_add(d.subida);
             }
             for k in [0, 2] {
                 let v = &mut b.vel[k];
-                *v = if v.wrapping_abs() > FRENO {
-                    if *v > 0 { *v - FRENO } else { *v + FRENO }
+                *v = if v.wrapping_abs() > d.freno {
+                    if *v > 0 { *v - d.freno } else { *v + d.freno }
                 } else {
                     0
                 };
@@ -380,27 +458,30 @@ impl Humo {
             self.espera -= 1;
             return true;
         }
-        let cuantas = 3 + rand.hasta(3);
+        let cuantas = d.tanda.0 + azar(rand, d.tanda.1);
         let mut desde = 0;
         for _ in 0..cuantas {
             let Some(k) = (desde..BOCANADAS).find(|&k| !self.bocanadas[k].viva) else {
                 break;
             };
             desde = k + 1;
-            let base =
-                |c: Fx, rand: &mut crate::rand::Rand| Fx(((c.0 >> 16) + rand.hasta(5)) << 16);
-            let x = base(pos.x, rand);
-            let y = base(pos.y, rand);
-            let z = base(pos.z, rand);
+            // Sin centrar, de 0 a la dispersión; centrada, de −dispersión/2 en adelante.
+            let base = |c: Fx, n: i32, rand: &mut crate::rand::Rand| {
+                let medio = if d.centrada { n >> 1 } else { 0 };
+                Fx(((c.0 >> 16) - medio + azar(rand, n)) << 16)
+            };
+            let x = base(pos.x, d.dispersion[0], rand);
+            let y = base(pos.y, d.dispersion[1], rand);
+            let z = base(pos.z, d.dispersion[2], rand);
             let v = [
-                self.vel[0] + rand.hasta(0xC),
-                self.vel[1] + rand.hasta(0x14),
-                self.vel[2] + rand.hasta(0xC),
+                self.vel[0] + azar(rand, d.vel_azar[0]),
+                self.vel[1] + azar(rand, d.vel_azar[1]),
+                self.vel[2] + azar(rand, d.vel_azar[2]),
             ];
             // `VectorNormalS`: la de la tabla de `1/√` de libgte (4095 en un eje), no la división exacta.
             let n = crate::trig::vector_normal(v).0;
-            let rapidez = ((5 + rand.hasta(0x19)) << 16) >> 12;
-            let vida = 6 + rand.hasta(8);
+            let rapidez = ((d.rapidez.0 + azar(rand, d.rapidez.1)) << 16) >> 12;
+            let vida = d.vida.0 + azar(rand, d.vida.1);
             self.bocanadas[k] = Bocanada {
                 pos: Vec3Fx::new(x, y, z),
                 vel: n.map(|c| c * rapidez),
@@ -408,9 +489,28 @@ impl Humo {
                 viva: true,
             };
             self.quedan -= 1;
-            self.espera = 1;
+            self.espera = d.espera;
         }
         true
+    }
+}
+
+/// Una fuente de humo de los guiones (`SmokeSource_Create`, el efecto 2 de `SpawnEffect`): quieta donde
+/// se crea, suelta humo mientras dura el nivel.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FuenteHumo {
+    pub pos: Vec3Fx,
+    pub humo: Humo,
+    /// El paso en que se creó: en ese no se actualiza (entra delante en la lista de objetos,
+    /// `ObjList_InsertAfterCamera`).
+    pub nacio: u32,
+}
+
+impl FuenteHumo {
+    /// `SmokeSource_Update`: le repone las bocanadas (`remaining = 0x7FFF`) y `SmokeObj_Update`.
+    pub fn paso(&mut self, rand: &mut crate::rand::Rand) {
+        self.humo.quedan = 0x7FFF;
+        self.humo.paso_con(&HUMO_FUENTE, self.pos, rand);
     }
 }
 
@@ -3741,6 +3841,84 @@ mod tests {
     use crate::fijo::Angulo;
     use crate::jugador::Inicio;
     use crate::suelo::pruebas::{suelo_plano, zona};
+
+    /// La fuente de humo (`SmokeObj_Create`, `SmokeSource_Update`, `Smoke_Update`): una bocanada por
+    /// paso, con x y z de `pos − 7 + RAND(15)` y la y de `pos` (centrada, sin dispersión en y), velocidad
+    /// `(−0x32 + RAND(0x64), −0x64 + RAND(0x14), −0x32 + RAND(0x64))` normalizada por `RAND(7)` y vida
+    /// 0x14, en ese orden de números; sube 0x800 por paso y frena 0x18000 en planta. Con las 20
+    /// ocupadas no suelta más, y nunca se acaba.
+    #[test]
+    fn la_fuente_de_humo_suelta_una_bocanada_por_paso() {
+        let pos = Vec3Fx::de_unidades([100, -50, 300]);
+        let mut f = FuenteHumo {
+            pos,
+            humo: Humo::fuente(),
+            nacio: 0,
+        };
+        let mut r = crate::rand::Rand::new(7);
+        let mut esperado = r.clone();
+        f.paso(&mut r);
+        let vivas = |f: &FuenteHumo| f.humo.bocanadas.iter().filter(|b| b.viva).count();
+        assert_eq!(vivas(&f), 1);
+        let x = 100 - 7 + esperado.hasta(15);
+        let z = 300 - 7 + esperado.hasta(15);
+        let v = [
+            -0x32 + esperado.hasta(0x64),
+            -0x64 + esperado.hasta(0x14),
+            -0x32 + esperado.hasta(0x64),
+        ];
+        let rapidez = (esperado.hasta(7) << 16) >> 12;
+        let n = crate::trig::vector_normal(v).0;
+        let b = f.humo.bocanadas[0];
+        assert_eq!(b.pos, Vec3Fx::de_unidades([x as i16, -50, z as i16]));
+        assert_eq!(b.vel, n.map(|c| c * rapidez));
+        assert_eq!(b.vida, 0x14);
+        assert_eq!(r, esperado);
+        // Al paso siguiente avanza, sube y frena.
+        f.paso(&mut r);
+        let b1 = f.humo.bocanadas[0];
+        assert_eq!(b1.vida, 0x13);
+        let frena = |v: i32| {
+            if v.abs() > 0x1_8000 {
+                v - v.signum() * 0x1_8000
+            } else {
+                0
+            }
+        };
+        let sube = if b.vel[1].abs() < 0xF_0000 || (b.vel[1] ^ -0x800) < 0 {
+            b.vel[1] - 0x800
+        } else {
+            b.vel[1]
+        };
+        assert_eq!(b1.vel, [frena(b.vel[0]), sube, frena(b.vel[2])]);
+        assert_eq!(vivas(&f), 2);
+        for _ in 0..100 {
+            f.paso(&mut r);
+        }
+        assert_eq!(vivas(&f), BOCANADAS);
+        assert_eq!(f.humo.quedan, 0x7FFF - 1);
+    }
+
+    /// El efecto 2 de los guiones crea una fuente de humo quieta en la entidad (`SpawnEffect`,
+    /// event.c:147-151), sin explosión ni sonido, que empieza a echar humo en el paso siguiente.
+    #[test]
+    fn el_efecto_2_crea_una_fuente_de_humo() {
+        let mut esc = escenario();
+        esc.guion.entidades = vec![crate::guion::DefEntidad {
+            clase: 1,
+            pos: [10, -20, 30],
+            ..Default::default()
+        }];
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.efecto(&esc, None, Some(0), 2);
+        assert!(m.explosiones.is_empty());
+        assert_eq!(m.fuentes_humo.len(), 1);
+        assert_eq!(m.fuentes_humo[0].pos, Vec3Fx::de_unidades([10, -20, 30]));
+        m.paso(&esc, &[Comando::default()]);
+        m.paso(&esc, &[Comando::default()]);
+        assert!(m.fuentes_humo[0].humo.bocanadas.iter().any(|b| b.viva));
+    }
 
     #[test]
     fn el_humo_del_cohete_se_acaba() {

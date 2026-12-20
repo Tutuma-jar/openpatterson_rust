@@ -1027,7 +1027,7 @@ impl Mundo {
     }
 
     /// `SpawnEffect` (event.c:102-175): en el objeto o en el punto de la entidad, explosiones (que
-    /// dañan como las de los proyectiles, con su radio y su daño), restos y sonidos.
+    /// dañan como las de los proyectiles, con su radio y su daño), restos, fuentes de humo y sonidos.
     pub(crate) fn efecto(
         &mut self,
         esc: &Escenario,
@@ -1050,6 +1050,15 @@ impl Mundo {
                 .push((pos, Restos::Explosion { escala: 0x1_7FFF })),
             1 | 6 | 7 | 8 => self.restos.push((pos, Restos::Esquirlas)),
             3 => self.restos.push((pos, Restos::Trozos)),
+            // `SmokeSource_Create` en el sitio, sin sonido (event.c:147-151).
+            2 => {
+                self.fuentes_humo.push(crate::proyectil::FuenteHumo {
+                    pos,
+                    humo: crate::proyectil::Humo::fuente(),
+                    nacio: self.paso,
+                });
+                return;
+            }
             _ => {}
         }
         // Suenan la 0, la 4 y la 7 (sin objeto, sin posición), y la 1 la mitad de las veces con un

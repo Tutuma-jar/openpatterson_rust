@@ -85,6 +85,20 @@ const CUARTO: u8 = 3;
 const RESTA: u8 = 2;
 /// La CLUT de la luz de la tobera del V2, en (0x3F0, 0xF8).
 const LUZ_V2_CLUT: u16 = (0x3F0 >> 4) | (0xF8 << 6);
+/// Las bocanadas de las fuentes de humo de los guiones (`Smoke_SetTexture(smoke, 0x360, 0x1C0, 0x1F,
+/// 0x1F, 0x370, 0x1FD, 2)`, debris.c:524): cuatro imágenes de 32 × 32 en 4 bits desde (0x360, 0x1C0),
+/// la página (0x340, 0x100), sumando (`blend` 2: el modo 1), con la CLUT en (0x370, 0x1FD).
+const HUMO_FUENTE_UV: [u8; 2] = [((0x360u16 & 0x3F) << 2) as u8, 0xC0];
+const HUMO_FUENTE_CLUT: u16 = (0x370 >> 4) | (0x1FD << 6);
+const HUMO_FUENTE_TPAGE: u16 = (0x340 >> 6) | (0x100 >> 4) | (SUMA as u16) << 5;
+/// Sus imágenes (`texFrames`) y los dibujos que dura cada una (`texFrameTime`).
+const HUMO_FUENTE_IMAGENES: i16 = 4;
+const HUMO_FUENTE_DIBUJOS: i16 = 5;
+/// Su medio tamaño en el mundo (`SmokeObj_DrawPuffs`): `puffSizeX` (0x1F) por la fila x de la matriz
+/// de la cámara (× 2) y `puffSizeY · 0x600 / 960` (49) por la fila y (× 5/4).
+const HUMO_FUENTE_MEDIO: [f32; 2] = [62.0, 61.25];
+/// Lo que se adelanta en la tabla de orden (`sz − 0x80`).
+const ADELANTO_HUMO: i32 = 0x80;
 
 /// La pantalla del original vista con la cámara del port: 240 líneas de alto y la x a 1,6 por unidad
 /// de la y (512 de ancho en 4:3), en píxeles enteros como los da la GTE.
@@ -503,6 +517,35 @@ impl Efectos {
             let gris = (b.vida * 2 + 10).clamp(0, 0xFF) as u8;
             cuadro(&mut m, p + v * 0.5, u, v * 0.5, [gris; 3], SUMA);
         }
+        // Las fuentes de humo de los guiones (`SmokeObj_DrawPuffs`): cada bocanada viva, su imagen de
+        // cara a la cámara, con el gris de 16 · la vida que le queda en un byte (con más de 15 da la
+        // vuelta, como en el original). La imagen cambia cada 5 dibujos: aquí, cada 5 pasos de su vida.
+        for b in mundo
+            .fuentes_humo
+            .iter()
+            .flat_map(|f| f.humo.bocanadas.iter().filter(|b| b.viva))
+        {
+            let p = Vec3::from(b.pos.to_f32());
+            let z = vista.sz(p) - ADELANTO_HUMO;
+            if z < 0 || (z >> 4) >= 0x200 {
+                continue;
+            }
+            let edad = (sim::proyectil::HUMO_FUENTE.vida.0 as i16 - b.vida).max(0);
+            let k = (edad / HUMO_FUENTE_DIBUJOS) % HUMO_FUENTE_IMAGENES;
+            let uv = [HUMO_FUENTE_UV[0] + (k as u8) * 0x20, HUMO_FUENTE_UV[1]];
+            let gris = ((b.vida as i32) << 4) as u8;
+            let [mx, my] = HUMO_FUENTE_MEDIO;
+            imagen_en(
+                &mut m,
+                p,
+                derecha * mx,
+                arriba * my,
+                uv,
+                LADO_IMAGEN,
+                (HUMO_FUENTE_CLUT, HUMO_FUENTE_TPAGE),
+                [gris; 3],
+            );
+        }
         // Las marcas: el agujero de bala (`Decal_InitPrim`: 28×32 en (0x3E0, 0xC0), CLUT en (0x3E0,
         // 0xFC), gris 0x50, opaco) en sus esquinas, un poco fuera de la pared. Solo por delante y no
         // más lejos de lo que pinta `Decals_Draw` (`(3·máx + mín) / 16` de la profundidad de las
@@ -606,6 +649,22 @@ fn imagen(
     clut: u16,
     color: [u8; 3],
 ) {
+    imagen_en(m, c, u, v, uv0, lado, (clut, TPAGE_IMAGENES), color);
+}
+
+/// [`imagen`] de cualquier página: `textura` es su CLUT y su página (`tpage`).
+#[allow(clippy::too_many_arguments)]
+fn imagen_en(
+    m: &mut MeshData,
+    c: Vec3,
+    u: Vec3,
+    v: Vec3,
+    uv0: [u8; 2],
+    lado: u8,
+    textura: (u16, u16),
+    color: [u8; 3],
+) {
+    let (clut, tpage) = textura;
     let q = [c - u + v, c + u + v, c + u - v, c - u - v].map(a_i16);
     let [u0, v0] = uv0;
     let (u1, v1) = (u0 + lado, v0 + lado);
@@ -617,7 +676,7 @@ fn imagen(
             tex: Some(TriTex {
                 uv: t.map(|i| uv[i]),
                 clut,
-                tpage: TPAGE_IMAGENES,
+                tpage,
             }),
             blend: Some(SUMA),
         });

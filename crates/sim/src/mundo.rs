@@ -27,6 +27,9 @@ pub struct Mundo {
     pub colores: Option<ColoresAnimados>,
     pub proyectiles: Vec<Proyectil>,
     pub explosiones: Vec<Explosion>,
+    /// Las fuentes de humo que han creado los guiones (efecto 2), en el orden en que se crearon.
+    #[serde(default)]
+    pub fuentes_humo: Vec<crate::proyectil::FuenteHumo>,
     pub marcas: Marcas,
     pub recogibles: Vec<Recogible>,
     /// Los soldados y los perros, en el orden en que se crearon.
@@ -203,6 +206,7 @@ impl Mundo {
             colores: None,
             proyectiles: Vec::new(),
             explosiones: Vec::new(),
+            fuentes_humo: Vec::new(),
             marcas: Marcas::default(),
             recogibles: Vec::new(),
             enemigos: Vec::new(),
@@ -665,6 +669,15 @@ impl Mundo {
     /// disparadores y un paso de su programa.
     /// Del más nuevo al más viejo, como en la lista del original (`ObjList_InsertAfterCamera`).
     fn paso_objetos(&mut self, esc: &Escenario) {
+        // Las fuentes de humo (`SmokeSource_Update`), de la más nueva a la más vieja, salvo las de este
+        // paso. Van todas antes que los objetos del escenario: divergencia, en el original se mezclan con
+        // ellos por orden de creación.
+        let paso = self.paso;
+        for f in self.fuentes_humo.iter_mut().rev() {
+            if f.nacio != paso {
+                f.paso(&mut self.rand);
+            }
+        }
         let hs: Vec<Handle> = self
             .objetos
             .iter()
@@ -1480,7 +1493,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x81BE_7B29_3DA7_37C4);
+        assert_eq!(m.huella(), 0x2757_CD8E_BB22_9CC8);
     }
 
     #[test]

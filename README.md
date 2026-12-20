@@ -201,7 +201,9 @@ las del jugador), dan la voz de alerta a los demás y pierden el casco o el arma
 guiones abren puertas, cuentan objetivos y terminan el nivel al llegar a la salida; entonces se pasa al
 siguiente (1_1, 1_2, 1_3) con los mismos jugadores. Suenan los efectos (disparos, casquillos, rebotes,
 explosiones, voces, golpes y recogidas), con el volumen por distancia y el paneo del original, y la
-música del nivel. Se ven las explosiones, los fogonazos de los soldados y las marcas de bala.
+música del nivel. Se ven las explosiones, los fogonazos de los soldados y las marcas de bala. Las
+explosiones de los guiones dañan como las de las granadas, sus fuentes de humo echan humo y el V2 de
+9_4 cae en espiral, como en el original.
 
 El jugador es el 0 de la simulación
 determinista (`crates/sim`), que avanza con los comandos que salen del teclado y el ratón, así que cada
