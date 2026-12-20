@@ -3,7 +3,7 @@
 // propio, que arranca directamente un nivel (o la shell) y corre sin pantalla. Ver tools/nativo/README.md.
 //
 // Uso: `nativo_level --disco <imagen.cue> [--mision 1] [--nivel 1] [--dificultad 1] [--semilla 0] [--pasos 10000]
-//       [--entrada <archivo>] [--volcado <archivo>] [--registro <archivo>]`
+//       [--entrada <archivo>] [--volcado <archivo>] [--registro <archivo>] [--trucos 0]`
 //      `nativo_level2p ... [--escenario 0-6] [--personaje1 1] [--personaje2 0] [--limite 0] [--armas 0] [--trucos 0]`
 //      `nativo_shell ... [--semilla 0] [--pasos 10000]` (sin misión ni nivel: arranca la shell vacía)
 
@@ -97,8 +97,8 @@ struct Opciones {
     personaje2: u32,
     limite: u32,
     armas: u32,
-    /// LEVEL2P: `g_GameOpts.cheatsOn` (`CHEAT_*`, `level.h`), los trucos encendidos (`CHEAT_DROPS` 0x1: lo que suelta
-    /// el que muere es un potenciador al azar).
+    /// LEVEL y LEVEL2P: `g_GameOpts.cheatsOn` (`CHEAT_*`, `level.h`), los trucos encendidos (`CHEAT_DROPS` 0x1: lo que
+    /// suelta el que muere es un potenciador al azar; `CHEAT_AMMO` 0x40, `CHEAT_INVINCIBLE` 0x80…).
     trucos: u32,
     /// Shell: la vuelta de un nivel (`--vuelta`), como pares (clave, valor) de [`VUELTA`].
     vuelta: Option<Vec<i32>>,
@@ -283,7 +283,7 @@ fn opciones() -> Result<Opciones, String> {
             "--personaje2" if PROGRAMA == Programa::Level2p => o.personaje2 = num(v()?)?,
             "--limite" if PROGRAMA == Programa::Level2p => o.limite = num(v()?)?,
             "--armas" if PROGRAMA == Programa::Level2p => o.armas = num(v()?)?,
-            "--trucos" if PROGRAMA == Programa::Level2p => o.trucos = num(v()?)?,
+            "--trucos" if PROGRAMA != Programa::Shell => o.trucos = num(v()?)?,
             "--sdk-prueba" => {
                 let x = v()?;
                 let (n, f) = x.split_once(':').ok_or("--sdk-prueba N:ARCHIVO")?;
@@ -362,8 +362,12 @@ fn main() {
             t,
             &match PROGRAMA {
                 Programa::Level => format!(
-                    "mision={} nivel={} dificultad={} semilla={}",
-                    o.mision, o.nivel, o.dificultad, o.semilla
+                    "mision={} nivel={}{} dificultad={} semilla={}",
+                    o.mision,
+                    o.nivel,
+                    if o.trucos != 0 { format!(" trucos={:#x}", o.trucos) } else { String::new() },
+                    o.dificultad,
+                    o.semilla
                 ),
                 // Los trucos solo si hay alguno: la cabecera de las trazas de antes no cambia.
                 Programa::Level2p => format!(
@@ -542,7 +546,8 @@ mod arranque {
         unsafe {
             match PROGRAMA {
                 Programa::Level => {
-                    nat_arranque_opciones(o.mision as i32 - 1, o.nivel as i32 - 1, o.dificultad as i32)
+                    nat_arranque_opciones(o.mision as i32 - 1, o.nivel as i32 - 1, o.dificultad as i32);
+                    mem::w32(G_CHEATS_ON, o.trucos);
                 }
                 Programa::Level2p => {
                     // Misión 10 desde 0: la ranura 11 (Game_SetLaunch pone 0xB en multijugador).
