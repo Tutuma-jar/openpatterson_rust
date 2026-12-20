@@ -106,12 +106,13 @@ Cada `shell_X` compara el estado de los menús, el progreso y las opciones fotog
 `tools/nativo/README.md`) y no hay tarjeta de memoria. Desde el arranque: `shell_1_1` (los vídeos de
 EA, DWI y MOH, START en el título, el vídeo de la misión y las tres páginas del informe hasta lanzar
 1_1), `shell_opciones` (opciones, sonido y créditos), `shell_guerra` (sala de guerra, condecoraciones,
-cargar) y `shell_titulo` (el vídeo de espera y la opción 3). Desde la vuelta de un nivel
+cargar), `shell_titulo` (el vídeo de espera y la opción 3) y `shell_enigma` (F4: las contraseñas, con el
+teclado arriba y abajo, borrar, una mala, ocho buenas y los créditos del equipo a los que lleva la de
+todas; la entrada la hace `gen.py` de `oraculo_moh\f4`). Desde la vuelta de un nivel
 (`shell_vuelta_*`, con su `.vuelta`): continuar, repetir, la pregunta de salir, el nivel incompleto, el
 abandonado, el último de una misión (1_3), el 8_2, una medalla de misión, las de la campaña, el registro
 de misiones y guardar. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
-el cursor de las opciones (sin contraseñas ni mando), el de guardar y cargar (sin tarjeta) y el
-progreso que el port apunta al guardar sin tarjeta. Regenerar una:
+el cursor de guardar y cargar (sin tarjeta) y el progreso que el port apunta al guardar sin tarjeta. Regenerar una:
 
 ```text
 nativo_shell --pasos N --entrada grabaciones/oraculo/shell_X.entrada [--vuelta grabaciones/oraculo/shell_X.vuelta] --volcado <carpeta>/shell.vol

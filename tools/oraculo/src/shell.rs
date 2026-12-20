@@ -324,6 +324,8 @@ pub fn port<R: std::io::Read + std::io::Seek>(
 ) -> Result<Vec<EstadoShell>, String> {
     let menus = game::shell::cargar(disco, 1)?;
     let mut s = Shell::new(menus, 1);
+    // Las contraseñas de la pantalla Enigma, como la aplicación (`g_Codes` de SHELL.BIN).
+    s.contrasenas = game::shell::enigma::Contrasenas::leer(disco)?;
     if let Some(t) = vuelta {
         self::vuelta(&mut s, t)?;
     }
