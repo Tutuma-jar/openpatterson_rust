@@ -128,6 +128,11 @@ fn al_mundo(pos: Vec3Fx, rot: [Angulo; 3], v: [i16; 3]) -> [i32; 3] {
     std::array::from_fn(|k| p[k] + w[k])
 }
 
+/// El centro de su esfera de límites en el mundo (`bound`: `boundLocal` con su matriz).
+pub(crate) fn centro_limites(pos: Vec3Fx, rot: [Angulo; 3]) -> [i16; 3] {
+    al_mundo(pos, rot, [0, CENTRO_LIMITES, 0]).map(|c| c as i16)
+}
+
 /// La guiñada y el cabeceo (en unidades) de `desde` hacia `hasta` (`Vec_AnglesTo`).
 pub fn angulos(desde: [i32; 3], hasta: [i32; 3]) -> (i32, i32) {
     // `Vec_AnglesTo` resta los puntos en 16.16 de 32 bits y desplaza (`(to->vx - from->vx) >> 16`,
@@ -225,7 +230,7 @@ impl crate::Mundo {
                 .iter()
                 .filter_map(|&(h, d, clase)| {
                     let g = self.entidades.get(h)?;
-                    let centro = al_mundo(g.pos, g.rot, [0, CENTRO_LIMITES, 0]).map(|c| c as i16);
+                    let centro = centro_limites(g.pos, g.rot);
                     if clase == PIEZA_APAGADA
                         || !crate::objetos::se_tocan(
                             limites,

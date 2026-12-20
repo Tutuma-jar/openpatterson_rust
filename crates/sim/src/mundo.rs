@@ -1119,6 +1119,45 @@ impl Mundo {
                 bits: en.anim.bits,
             });
         }
+        // Las ametralladoras fijas (`TYPE_FIXED_GUN`), a las que los soldados buscan (`QRY_OBJECT` del
+        // tipo 0x1772) y piden que disparen (`AnimCmd_RequestTo`). Su instancia es su número entre ellas
+        // (`g_FixedGunInstances`, `FixedGun_Create`, prop.c:456-464).
+        let mut instancia = 0;
+        for o in &self.objetos {
+            if esc
+                .objetos
+                .get(usize::from(o.def))
+                .is_none_or(|d| d.arma_fija.is_none())
+            {
+                continue;
+            }
+            let Some(e) = self.entidades.get(o.entidad) else {
+                continue;
+            };
+            otros.push(Otro {
+                h: o.entidad,
+                tipo: crate::arma_fija::TIPO,
+                instancia,
+                pos: e.pos,
+                centro: crate::arma_fija::centro_limites(e.pos, e.rot),
+                rot_y: e.rot[1].0,
+                alto: 0,
+                vida: o.vida,
+                vivo: !o.muerto,
+                roto: o.roto,
+                sin_toques: 0,
+                invulnerable: 0,
+                agachado: false,
+                flags2: 0,
+                banco: 0,
+                jugador: None,
+                cabeceo: 0,
+                arma: 0,
+                anim_arma: -1,
+                bits: 0,
+            });
+            instancia += 1;
+        }
         // Las granadas, detrás en la lista de objetos (`TYPE_GRENADE`).
         for p in &self.proyectiles {
             let Some(h) = p.granada.entidad else {
@@ -1304,6 +1343,19 @@ impl Mundo {
                     .map(|j| &mut j.armas.anim)
             };
             if let Some(a) = anim {
+                if estado {
+                    a.estado |= bits;
+                } else {
+                    a.peticion |= bits;
+                }
+            } else if let Some(a) = self
+                .objetos
+                .iter_mut()
+                .find(|o| o.entidad == h)
+                .and_then(|o| o.anim.as_mut())
+            {
+                // La ametralladora fija las ve en su paso, detrás de los personajes (`AnimCmd_RequestTo` y
+                // `AnimCmd_StateTo`, anim_cmd.c:1642-1661, sobre cualquier objeto; `FixedGun_Update`).
                 if estado {
                     a.estado |= bits;
                 } else {

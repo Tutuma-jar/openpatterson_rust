@@ -197,7 +197,8 @@ reaparece.
 Los soldados y los perros los crean los guiones del nivel cuando el jugador pisa sus volúmenes, y
 juegan con los programas de animación de su modelo, como en el original: ven y oyen al jugador, se
 cubren, avanzan por los puntos y caminos del escenario, disparan ráfagas, lanzan granadas (y devuelven
-las del jugador), dan la voz de alerta a los demás y pierden el casco o el arma al recibir un tiro. Los
+las del jugador), ponen a disparar las ametralladoras fijas, dan la voz de alerta a los demás y pierden
+el casco o el arma al recibir un tiro. Los
 guiones abren puertas, cuentan objetivos y terminan el nivel al llegar a la salida; entonces se pasa al
 siguiente (1_1, 1_2, 1_3) con los mismos jugadores. Suenan los efectos (disparos, casquillos, rebotes,
 explosiones, voces, golpes y recogidas), con el volumen por distancia y el paneo del original, y la

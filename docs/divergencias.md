@@ -327,7 +327,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   llega con el choque con el que empieza a rodar o con el primero contra una pared ya rodando: aquí la
   granada que rueda sigue el suelo sin chocar con él. Al despedirla o devolverla sale con el giro del
   personaje y su rapidez en línea recta, sin el reparto de `Obj_Move`. Las búsquedas por tipo de los programas (`Obj_FindNearestOfType`, órdenes
-  46 y 50) ven a los jugadores, los soldados, los perros y las granadas, no a los demás objetos.
+  46 y 50) ven a los jugadores, los soldados, los perros, las ametralladoras fijas y las granadas, no a
+  los demás objetos.
 - **El giro con que se dibuja la granada** (`spin`, `spinVel`) va en la simulación y se sortea con el
   `rand` de la partida al lanzarla, despedirla o devolverla, como en el original. Al rebotar, el rumbo
   nuevo con el que se compara (`rot`) es el de la velocidad reflejada en planta, no el eje de su
@@ -402,8 +403,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   `AnimCmd_RequestTo`, `AnimCmd_StateTo`, `Msg_SendMessageDirectly` de `AnimCmd_SendMsg`,
   `AnimCmd_Alarm`) se atienden al acabar el paso del soldado o el perro que los manda, no a media
   orden. Los que se mueven después ya los ven, pero el resto del programa del que los manda, en ese
-  paso, todavía no. Las peticiones y los estados llegan a soldados, perros, jugadores y granadas; a
-  los demás objetos no.
+  paso, todavía no. Las peticiones y los estados llegan a soldados, perros, jugadores, ametralladoras
+  fijas y granadas; a los demás objetos no, porque los programas no los ven.
 - **Lo que comparten los de un mismo modelo.** La tabla de disparadores del modelo
   (`Anim_SetTrigger`, `def->triggers`) y la probabilidad de cada programa (`AnimCmd_SetAnimChance`,
   `AnimDef.chance`) son en el original una sola para todos los objetos del modelo; aquí cada uno lleva
@@ -457,8 +458,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   las explosiones lo dañan si su esfera toca la caja.
 - **La ametralladora fija** (`FIXED_GUN`) se monta, gira, cabecea y dispara como en el original
   (`Player_OnDamage`, `Player_UpdateMounted`, `FixedGun_Update`), con estas diferencias:
-  - nadie más la maneja: las peticiones de los soldados (orden 63) solo llegan a los personajes y a
-    las granadas, así que nunca pasa a sus programas 2 y 3 ni dispara sola al jugador;
+  - los soldados la encuentran (consulta 8 del tipo 0x1772) y le piden que pase a sus programas 2 y
+    3 y que dispare o pare (orden 63, `AnimCmd_RequestTo`), y entonces dispara sola al jugador 0 como
+    en el original; pero sus programas no corren la orden de conducta (`AnimCmd_SetBehaviour`, 47), y
+    las peticiones le llegan siempre en el mismo paso, porque los soldados se mueven antes que los
+    objetos del escenario (en el original depende de su orden en la lista de objetos);
+    ninguna grabación llega a eso: en ninguna hay un arma creada mientras se mueven los soldados;
   - lleva una sola pieza de golpe, la primera del modelo, con una sola clase (que cambia su orden 12
     y vuelve a la de partida al arrancar otra animación);
   - no va encima de otro objeto (`RIDE_ON`): ni se borra cuando se va lo de debajo (`ST_GOT_OFF`) ni

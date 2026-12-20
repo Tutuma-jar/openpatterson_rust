@@ -1709,6 +1709,64 @@ fn la_ametralladora_fija_de_1_1() {
     assert_ne!(m.entidades.get(yo).unwrap().pos, antes, "vuelve a andar");
 }
 
+/// Los soldados de 1_1 buscan la ametralladora fija más cercana (`QRY_OBJECT` del tipo 0x1772 en su
+/// programa 122, al que llama el 126 con la orden 0x38) y le piden que pase a su programa 2
+/// (`AnimCmd_RequestTo` con 0x200, anim_cmd.c:1642-1649): el disparador del programa 1 del arma salta
+/// con esa petición (`Obj_CheckAnimTriggers` en `FixedGun_Update`, prop.c:245). Antes el arma no estaba
+/// entre lo que ven los soldados, la búsqueda daba 0 y el arma se quedaba en el 1.
+#[test]
+fn los_soldados_piden_a_la_ametralladora_fija() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "1_1".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        partida: Default::default(),
+    };
+    let mut m = partida::crear(&nivel, &a);
+    let def = esc
+        .objetos
+        .iter()
+        .position(|d| d.arma_fija.is_some())
+        .expect("1_1 tiene ametralladoras fijas") as u16;
+    let h = m.add_objeto(&esc, def).expect("crear el arma");
+    let programa = |m: &sim::Mundo| {
+        m.objetos
+            .iter()
+            .find(|o| o.entidad == h)
+            .and_then(|o| o.anim.as_ref())
+            .and_then(|a| a.programa(0))
+    };
+    assert_eq!(programa(&m), Some(1));
+    // Un soldado de 1_1 a 60 del arma, con su programa 126.
+    const SOLDADO: u32 = 0xE38A_5F80;
+    let sd = esc
+        .soldados
+        .iter()
+        .position(|d| d.modelo == SOLDADO)
+        .expect("el soldado está en 1_1") as u16;
+    let s = m.add_enemigo(&esc, sd).expect("crear el soldado");
+    let g = m.entidades.get(h).unwrap().pos;
+    let actor = esc.actor(SOLDADO).unwrap();
+    let en = m.enemigos.iter_mut().find(|e| e.entidad == s).unwrap();
+    en.c.pos = Vec3Fx::new(sim::fijo::Fx(g.x.0 + (60 << 16)), g.y, g.z);
+    assert!(en.anim.poner(&actor.anim, 126, true, 0));
+    m.paso(&esc, &[Comando::default()]);
+    assert_eq!(
+        programa(&m),
+        Some(2),
+        "el arma atiende la petición del soldado"
+    );
+}
+
 /// Tocar la ametralladora fija la deja de causa (`Player_OnDamage`, `TYPE_FIXED_GUN`), pero el muerto ya no la
 /// toca: `Player_Die` le quita `onDamage` (`player.c:221`). En el port, `montar` solo mira a los jugadores de
 /// `Mundo::objetivos`, que deja fuera a los muertos.
