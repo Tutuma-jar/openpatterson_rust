@@ -202,7 +202,8 @@ el casco o el arma al recibir un tiro. Los
 guiones abren puertas, cuentan objetivos y terminan el nivel al llegar a la salida; entonces se pasa al
 siguiente (1_1, 1_2, 1_3) con los mismos jugadores. Suenan los efectos (disparos, casquillos, rebotes,
 explosiones, voces, golpes y recogidas), con el volumen por distancia y el paneo del original, y la
-música del nivel. Se ven las explosiones, los fogonazos de los soldados y las marcas de bala. Las
+música del nivel, con los volúmenes y el estéreo de las opciones de la shell; al cambiar de arma se
+apagan las voces del jugador, y en la pausa suenan los de mover y aceptar. Se ven las explosiones, los fogonazos de los soldados y las marcas de bala. Las
 explosiones de los guiones dañan como las de las granadas, sus fuentes de humo echan humo y el V2 de
 9_4 cae en espiral, como en el original.
 

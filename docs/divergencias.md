@@ -559,7 +559,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   suenan igual; el silencio no calla los vídeos (el `SsSetMute` de la SPU no toca la entrada del CD).
   Como en el original, en la pantalla de sonido solo los volúmenes se aplican en el acto: el estéreo y
   el silencio esperan a la siguiente vez (otro volumen, cargar una partida o volver de un nivel).
-  Los niveles aún usan sus volúmenes por defecto.
+  Al lanzar un nivel desde la shell, el nivel toma el volumen de efectos, el de la música y el estéreo
+  (`Level_ReadOptions`; ver **Sonido**). El silencio de `sfxStatus` 2 no llega al nivel: el nivel solo
+  mira `sfxStatus == 0` para el estéreo (cd.c:739), así que suena en mono; si el `SsSetMute(1)` de la
+  shell sigue después de `SpuInitHot` depende de libsnd y libspu, sin decompilar.
 - **La salud entre niveles** no pasa: cada nivel empieza con 128 (el original lleva la que quedaba,
   `Progress_SaveWeapons`); la munición sí.
 - **El tono de los efectos de la shell** sale de la tabla de notas de LEVEL (`k_VabPitch`, 0x80090FD0)
@@ -579,12 +582,18 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **El azar del tono y del volumen es cosmético**: lo pone la aplicación con su generador, no el de la
   partida (ver **Simulación**).
 - **El volumen se recalcula cada paso** y se suaviza dentro de él; el original lo hace cada cuatro
-  fotogramas. El de los efectos y el de la música son los de las opciones por defecto (4 de 6).
+  fotogramas. El de los efectos, el de la música y el estéreo son los de las opciones de la shell
+  (`Level_ReadOptions`); un nivel que no se lanza desde la shell (`nivel`, `reproducir`) usa
+  los de por defecto (4 de 6, estéreo).
 - **La música empieza de una vez**: se decodifica la pista entera al pedirla el guion, sin el flujo del
   CD por medios búferes; en la vida nueva vuelve a empezar desde la copia ya decodificada.
-- **En la pausa** todo calla y se queda donde estaba, sin los sonidos de mover y aceptar del menú.
-- **Al cambiar de arma** no se apagan las voces del jugador (`Sound_FadeOutObj`): solo suena la de
-  sacar la nueva.
+- **En la pausa** todo calla y se queda donde estaba, salvo los sonidos de mover y aceptar del menú,
+  que suenan desde el jugador; las voces siguen envejeciendo (las que no son de bucle se cortan a los
+  351 pasos) y las que se estaban apagando acaban, como con `Sound_Update` corriendo en la pausa. Si un
+  sonido del menú sigue sonando al volver, sigue igual; el original le pone a su voz el volumen y el
+  tono que tenía al abrir la pausa (`g_PauseVoiceVol`), que dependen de lo que sonó antes en ella.
+- **El apagado de las voces al cambiar de arma** (`Sound_FadeOutObj`) baja una vez por paso; el
+  original, una vez por fotograma dibujado (`Sound_Update`), que con el juego a su ritmo es lo mismo.
 - **Los sonidos en bucle** se cortan cuando desaparece quien los emite; en el original siguen hasta que
   alguien para su voz.
 - **La interpolación de las muestras** es lineal entre dos muestras; la SPU usa un filtro gaussiano de

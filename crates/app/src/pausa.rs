@@ -19,6 +19,27 @@ pub enum Salida {
     Salir,
 }
 
+/// Lo que suena en un paso de la pausa: `Sound_Play` del banco 0 desde el jugador (`Pause_Update`,
+/// `main_loop.c`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Efecto {
+    /// Cambiar de opción: `Sound_Play(0, SND0_PAUSE_MOVE, g_pPlayerObj, 0x10000, 0, 0x10000, …)`.
+    Mover,
+    /// Pulsar la X: `Sound_Play(0, SND0_CLICK, g_pPlayerObj, 0x20000, 0, 0x8000, …)`.
+    Aceptar,
+}
+
+impl Efecto {
+    /// La muestra del banco 0 (`SND0_PAUSE_MOVE` 0x21, `SND0_CLICK` 0x13, `level.h`), el volumen y el tono
+    /// (16.16) que pide.
+    pub fn sonido(self) -> (i16, i32, i32) {
+        match self {
+            Efecto::Mover => (0x21, 0x1_0000, 0x1_0000),
+            Efecto::Aceptar => (0x13, 0x2_0000, 0x8000),
+        }
+    }
+}
+
 /// Lo que el jugador ha tocado en un paso, para [`Pausa::paso`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Teclas {
@@ -87,8 +108,10 @@ pub struct Pausa {
     /// Elegido «continuar» en el menú (`g_PauseResumeSel`) y «no» en la confirmación (`g_PauseNoSel`).
     continuar: bool,
     no: bool,
-    /// La X se ha pulsado y se espera a que se suelte para actuar (`g_PauseKeyHeld`).
+    /// La X se ha pulsado y se espera a que se suelte para actuar (`g_PauseKeyHeld`), y ya ha sonado
+    /// su clic (`g_PauseKeySound`).
     sostenida: bool,
+    sonada: bool,
     /// START ya cierra la pausa (`g_PauseStartArmed`) y los pasos que lleva esperando
     /// (`g_PauseStartDelay`).
     armada: bool,
@@ -96,6 +119,8 @@ pub struct Pausa {
     /// El último lado de los ejes lateral y de giro que cambió la opción (`g_PauseStrafePrev`, `g_PauseYawPrev`).
     lateral_previo: i32,
     giro_previo: i32,
+    /// Lo que suena en el último paso ([`Efecto`]): como mucho uno.
+    pub efecto: Option<Efecto>,
 }
 
 impl Default for Pausa {
@@ -113,10 +138,12 @@ impl Pausa {
             continuar: true,
             no: true,
             sostenida: false,
+            sonada: false,
             armada: false,
             espera: 1,
             lateral_previo: 0,
             giro_previo: 0,
+            efecto: None,
         }
     }
 
@@ -127,14 +154,18 @@ impl Pausa {
 
     /// Un paso de `Pause_Update`: izquierda y derecha (o los ejes, [`Teclas::analogico`]) cambian la opción; la X actúa al soltarla
     /// (continuar, pedir la confirmación, o «sí» y «no» en ella); START vuelve a la partida, pero
-    /// solo pasados [`ESPERA_START`] pasos desde que se abrió (la misma pulsación no la cierra).
+    /// solo pasados [`ESPERA_START`] pasos desde que se abrió (la misma pulsación no la cierra). Cambiar
+    /// de opción suena, y la X al pulsarla, una vez hasta soltarla ([`Self::efecto`]).
     pub fn paso(&mut self, t: Teclas) -> Salida {
+        self.efecto = None;
         if self.confirmar {
             if t.aceptar || self.sostenida {
                 self.sostenida = true;
+                self.clic();
                 if t.aceptar_abajo {
                     return Salida::Nada;
                 }
+                self.sonada = false;
                 self.sostenida = false;
                 if self.no {
                     return Salida::Continuar;
@@ -142,6 +173,7 @@ impl Pausa {
                 return Salida::Salir;
             }
             if self.movido(t) {
+                self.efecto = Some(Efecto::Mover);
                 self.no = !self.no;
             } else if self.start_cierra(t.start) {
                 return Salida::Continuar;
@@ -149,10 +181,13 @@ impl Pausa {
             return Salida::Nada;
         }
         if self.movido(t) {
+            self.efecto = Some(Efecto::Mover);
             self.continuar = !self.continuar;
         } else if t.aceptar || self.sostenida {
             self.sostenida = true;
+            self.clic();
             if !t.aceptar_abajo {
+                self.sonada = false;
                 self.sostenida = false;
                 if self.continuar {
                     return Salida::Continuar;
@@ -166,6 +201,14 @@ impl Pausa {
             return Salida::Continuar;
         }
         Salida::Nada
+    }
+
+    /// El clic de la X, si aún no ha sonado en esta pulsación (`g_PauseKeySound`).
+    fn clic(&mut self) {
+        if !self.sonada {
+            self.efecto = Some(Efecto::Aceptar);
+            self.sonada = true;
+        }
     }
 
     /// `PAUSE_MOVED`: izquierda o derecha pulsadas o, con mando analógico, un eje que pasa a un lado
@@ -279,14 +322,15 @@ mod tests {
     /// La pausa del nativo del decomp (`grabaciones/oraculo/pausa_salir_1_1.pausa`: `nativo_level --pausa` con
     /// `tools/nativo/entradas/pausa_salir_1_1.txt`, que pausa, continúa, vuelve a pausar, mueve la opción con la
     /// cruceta y las dos palancas y sale confirmando): llamada a llamada, con lo que `Pause_Update` leyó de los
-    /// mandos, la de aquí tiene que dejar la pausa igual.
+    /// mandos, la de aquí tiene que dejar la pausa igual y pedir los mismos sonidos (desde la v2 del volcado).
     #[test]
     fn igual_que_la_del_nativo() {
         let texto = include_str!("../../../grabaciones/oraculo/pausa_salir_1_1.pausa");
         let mut p: Option<Pausa> = None;
         let mut n = 0;
+        let mut efectos = 0;
         for l in texto.lines().filter(|l| !l.starts_with('#')) {
-            // Las tres primeras partes (la cuarta, los sonidos de la v2 del volcado, no se mira aquí).
+            // Las tres primeras partes (la cuarta, los sonidos, va aparte).
             let cuerpo: String = l.split('|').take(3).collect::<Vec<_>>().join("|");
             let c: Vec<i32> = cuerpo
                 .split_whitespace()
@@ -321,6 +365,18 @@ mod tests {
             else {
                 panic!("{l}")
             };
+            // Los `Sound_Play` de la llamada (v2): `muestra:volumen:tono` o `-`.
+            let sonidos: Vec<(i16, i32, i32)> = l
+                .rsplit('|')
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .filter(|x| *x != "-")
+                .map(|x| {
+                    let v: Vec<i32> = x.split(':').map(|n| n.parse().unwrap()).collect();
+                    (v[0] as i16, v[1], v[2])
+                })
+                .collect();
             let t = Teclas {
                 start: start != 0,
                 mover: lados != 0,
@@ -339,6 +395,9 @@ mod tests {
             };
             let s = q.paso(t);
             n += 1;
+            let suena: Vec<_> = q.efecto.map(Efecto::sonido).into_iter().collect();
+            assert_eq!(suena, sonidos, "sonidos del fotograma {fot}: {l}");
+            efectos += suena.len();
             let esperada = if vuelve != 0 {
                 Salida::Salir
             } else if pausa == 0 {
@@ -376,6 +435,7 @@ mod tests {
             );
         }
         assert_eq!(n, 202, "llamadas con la pausa abierta");
+        assert_eq!(efectos, 6, "sonidos de la pausa");
     }
 
     #[test]
@@ -390,9 +450,26 @@ mod tests {
             aceptar_abajo: true,
             ..NADA
         };
+        // El clic suena al pulsarla y no otra vez mientras sigue abajo.
         assert_eq!(p.paso(pulsa), Salida::Nada);
+        assert_eq!(p.efecto, Some(Efecto::Aceptar));
         assert_eq!(p.paso(abajo), Salida::Nada);
+        assert_eq!(p.efecto, None);
         assert_eq!(p.paso(NADA), Salida::Continuar);
+        assert_eq!(p.efecto, None);
+    }
+
+    #[test]
+    fn cambiar_de_opcion_suena() {
+        let mut p = Pausa::new();
+        let mueve = Teclas {
+            mover: true,
+            ..NADA
+        };
+        assert_eq!(p.paso(mueve), Salida::Nada);
+        assert_eq!(p.efecto, Some(Efecto::Mover));
+        assert_eq!(Efecto::Mover.sonido(), (0x21, 0x1_0000, 0x1_0000));
+        assert_eq!(Efecto::Aceptar.sonido(), (0x13, 0x2_0000, 0x8000));
     }
 
     #[test]

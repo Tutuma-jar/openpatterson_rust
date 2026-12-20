@@ -22,17 +22,59 @@ const VOCES: usize = 23;
 const VOCES_SHELL: usize = 12;
 /// Pasos que suena como mucho una voz que no está en bucle.
 const PASOS_MAX: u32 = 351;
-/// Volumen de efectos de las opciones (`g_LevelParams.sound = sfxVolume · 0x2A`; por defecto, 4:
-/// `Opts_SetDefaults`).
+/// Volumen de efectos de las opciones por defecto (`g_LevelParams.sound = sfxVolume · 0x2A`, cd.c:735;
+/// `sfxVolume` 4: `Opts_SetDefaults`).
 const VOLUMEN_EFECTOS: i32 = 4 * 0x2A;
-/// Volumen de la música con el de las opciones por defecto, 4 (`Music_KeyOn`).
-const VOLUMEN_MUSICA: f32 = 0x3000 as f32 / VOL_SPU;
 /// Frecuencia de la música (tono 0x800).
 const HZ_MUSICA: f64 = 22_050.0;
 /// Volumen máximo de una voz de la SPU.
 const VOL_SPU: f32 = 0x3FFF as f32;
 /// Frecuencia de una muestra a tono 0x1000.
 const HZ_SPU: f64 = 44_100.0;
+
+/// Las opciones de sonido que lee el nivel al empezar (`Level_ReadOptions`, cd.c:722-743): el volumen de
+/// efectos (`g_LevelParams.sound`), el de la música (`g_GameOpts.musicVolume`, `Music_KeyOn`) y el estéreo
+/// (`g_LevelParams.stereo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpcionesSonido {
+    /// `sfxVolume · 0x2A` (cd.c:735).
+    pub efectos: i32,
+    /// `musicVolume`, 0–6.
+    pub musica: u8,
+    /// `sfxStatus == 0` (cd.c:739): con 1 (mono) o 2 (sin efectos en la shell), mono.
+    pub estereo: bool,
+}
+
+impl Default for OpcionesSonido {
+    /// Las de `Opts_SetDefaults`: volúmenes 4 y estéreo.
+    fn default() -> Self {
+        Self::de(4, 4, 0)
+    }
+}
+
+impl OpcionesSonido {
+    /// Las del progreso de la shell (`g_GameOpts.sfxVolume`, `musicVolume` y `sfxStatus`).
+    pub fn de(volumen_efectos: u8, volumen_musica: u8, sfx_status: u8) -> Self {
+        Self {
+            efectos: i32::from(volumen_efectos) * 0x2A,
+            musica: volumen_musica,
+            estereo: sfx_status == 0,
+        }
+    }
+
+    /// El volumen de la voz de la música (`Music_KeyOn`, music.c:122-139), de 0x3FFF.
+    pub fn volumen_musica(self) -> i32 {
+        match self.musica {
+            1 => 0x800,
+            2 => 0x1000,
+            3 => 0x2000,
+            4 => 0x3000,
+            5 => 0x3800,
+            6 => 0x3FFF,
+            _ => 0,
+        }
+    }
+}
 
 /// Una voz tal como la mezcla el hilo de audio.
 #[derive(Clone)]
@@ -47,6 +89,8 @@ struct VozAudio {
     actual: [f32; 2],
     /// La muestra se acabó: la voz queda libre.
     acabada: bool,
+    /// Empezó con la pausa abierta (los sonidos del menú): suena aunque todo lo demás calle.
+    en_pausa: bool,
 }
 
 /// Lo que comparte el hilo de audio.
@@ -95,15 +139,16 @@ impl Flujo {
 impl Mezcla {
     fn rellenar(&mut self, salida: &mut [f32]) {
         salida.fill(0.0);
-        if self.pausa {
-            return;
-        }
-        if let Some(f) = &mut self.flujo {
+        if !self.pausa
+            && let Some(f) = &mut self.flujo
+        {
             f.rellenar(salida);
         }
         let n = salida.len() / 2;
+        let pausa = self.pausa;
         for v in self.voces.iter_mut().chain([&mut self.musica]).flatten() {
-            if v.acabada || v.pcm.is_empty() {
+            // En la pausa, solo las voces que empezaron en ella.
+            if v.acabada || v.pcm.is_empty() || (pausa && !v.en_pausa) {
                 continue;
             }
             let largo = v.pcm.len() as f64;
@@ -149,6 +194,10 @@ struct Voz {
     edad: u32,
     /// Lo que se pidió: una voz en bucle vuelve a sonar con ello al acabar la muestra.
     pedido: Sonido,
+    /// Pasos que le quedan al apagado pedido (`fadeOut`, `Sound_FadeOutObj`), 0 sin él, y el último
+    /// volumen por lado que se le puso (el que lee `SpuGetVoiceVolume` para bajarlo).
+    fundido: u8,
+    lados: Option<[i32; 2]>,
 }
 
 /// Las muestras de un banco: decodificadas la primera vez que suenan, y su tono.
@@ -171,6 +220,8 @@ pub struct Sonidos {
     pista: Option<Arc<[i16]>>,
     /// Sonidos que no vienen del mundo (el trueno), para el paso siguiente.
     pendientes: Vec<sim::sonido::Sonido>,
+    /// Las opciones de sonido del nivel ([`Self::opciones`]).
+    opciones: OpcionesSonido,
 }
 
 impl Sonidos {
@@ -199,7 +250,14 @@ impl Sonidos {
             con_musica: false,
             pista: None,
             pendientes: Vec::new(),
+            opciones: OpcionesSonido::default(),
         }
+    }
+
+    /// Toma las opciones de sonido para los niveles que empiecen (`Level_ReadOptions`); la música que ya
+    /// suena cambia de volumen con la vida nueva o la pista siguiente, como `Music_KeyOn`.
+    pub fn opciones(&mut self, o: OpcionesSonido) {
+        self.opciones = o;
     }
 
     /// Calla todo, música incluida (`InitNewLife`); la pista del nivel se guarda para [`Self::reanudar`].
@@ -255,10 +313,16 @@ impl Sonidos {
         }
     }
 
-    /// Calla o vuelve a sonar todo sin perder por dónde iba (la pausa).
+    /// Calla o vuelve a sonar todo sin perder por dónde iba (la pausa): al abrirla, también los sonidos de
+    /// una pausa anterior que aún suenan (`MuteVoices` calla las 24 voces).
     pub fn pausar(&mut self, pausa: bool) {
         if let Ok(mut m) = self.mezcla.lock() {
             m.pausa = pausa;
+            if pausa {
+                for v in m.voces.iter_mut().flatten() {
+                    v.en_pausa = false;
+                }
+            }
         }
     }
 
@@ -323,6 +387,7 @@ impl Sonidos {
             meta: [volumen; 2],
             actual: [volumen; 2],
             acabada: false,
+            en_pausa: false,
         });
         Some(k)
     }
@@ -357,15 +422,17 @@ impl Sonidos {
         self.con_musica = true;
         let Some(audio) = &self.audio else { return };
         let avance = HZ_MUSICA / f64::from(audio.frecuencia());
+        let volumen = self.opciones.volumen_musica() as f32 / VOL_SPU;
         if let Ok(mut m) = self.mezcla.lock() {
             m.musica = Some(VozAudio {
                 pcm,
                 cursor: 0.0,
                 avance,
                 bucle: true,
-                meta: [VOLUMEN_MUSICA; 2],
-                actual: [VOLUMEN_MUSICA; 2],
+                meta: [volumen; 2],
+                actual: [volumen; 2],
                 acabada: false,
+                en_pausa: false,
             });
         }
     }
@@ -413,6 +480,15 @@ impl Sonidos {
                 repetir.push(k);
             }
         }
+        // `Sound_FadeOutObj` (sound.c:447-459): las voces del objeto empiezan a apagarse. Va antes de
+        // repetir las de bucle, como en el original, donde `Sound_PlayOnVoice` lo deshace (sound.c:427).
+        for f in &mundo.fundidos {
+            for v in self.voces.iter_mut().flatten() {
+                if v.emisor == Some(f.emisor) {
+                    v.fundido = f.pasos;
+                }
+            }
+        }
         // Las voces en bucle que acabaron su muestra vuelven a sonar con lo pedido, con su azar de
         // nuevo y la curva de distancia 0 (`Sound_PlayOnVoice` desde `Sound_Update`).
         for k in repetir {
@@ -433,7 +509,7 @@ impl Sonidos {
             mezcla.voces[k] = Some(VozAudio::nueva(pcm, HZ_SPU * f64::from(tono) / 4096.0 / hz));
         }
         let pendientes = std::mem::take(&mut self.pendientes);
-        for s in mundo.sonidos.iter().chain(&pendientes) {
+        for (i, s) in mundo.sonidos.iter().chain(&pendientes).enumerate() {
             let Some(k) = self.voces.iter().position(Option::is_none) else {
                 break;
             };
@@ -441,7 +517,16 @@ impl Sonidos {
                 continue;
             };
             let tono = self.tono(s);
-            let voz = self.voz(s);
+            let mut voz = self.voz(s);
+            // Las del objeto que sonaron en este paso antes de su `Sound_FadeOutObj` también se apagan.
+            if let Some(f) = mundo
+                .fundidos
+                .iter()
+                .rev()
+                .find(|f| s.emisor == Some(f.emisor) && i < f.antes)
+            {
+                voz.fundido = f.pasos;
+            }
             log::debug!(
                 "voz {k}: banco {} muestra {} tono {tono:#X} ({} muestras)",
                 s.banco,
@@ -451,11 +536,14 @@ impl Sonidos {
             self.voces[k] = Some(voz);
             mezcla.voces[k] = Some(VozAudio::nueva(pcm, HZ_SPU * f64::from(tono) / 4096.0 / hz));
         }
-        for (k, v) in self.voces.iter().enumerate() {
-            let (Some(voz), Some(a)) = (v, &mut mezcla.voces[k]) else {
+        let o = self.opciones;
+        for k in 0..self.voces.len() {
+            let (Some(mut voz), Some(a)) = (self.voces[k], &mut mezcla.voces[k]) else {
                 continue;
             };
-            let [l, r] = match oyente {
+            let calculado = match oyente {
+                // Apagándose: baja desde el último volumen ([`Voz::fundido`]).
+                _ if voz.fundido != 0 && voz.lados.is_some() => voz.lados.unwrap_or_default(),
                 // `AnimCmd_PlaySound` con `b & 3`: el primer cálculo, plano a la cuarta parte de lo
                 // pedido (al azar hasta ella con `b & 2`).
                 _ if voz.edad == 0 && voz.banderas & voz::PLANO_AL_EMPEZAR != 0 => {
@@ -469,19 +557,101 @@ impl Sonidos {
                             0
                         }
                     };
-                    let (l, r) = (lado(), lado());
+                    let (mut l, mut r) = (lado(), lado());
+                    // Por el volumen de efectos (anim_cmd.c:192-206): solo 0 casa con los múltiplos de
+                    // 0x2A de `g_LevelParams.sound`.
+                    match o.efectos {
+                        0 => (l, r) = (0, 0),
+                        1 => (l, r) = (l >> 1, r >> 1),
+                        3 => (l, r) = (l << 1, r << 1),
+                        _ => {}
+                    }
                     [l.min(0x3FFF), r.min(0x3FFF)]
                 }
-                Some(o) if voz.banderas & voz::PLANO == 0 => volumen_3d(voz, o, camara),
+                Some(p) if voz.banderas & voz::PLANO == 0 => volumen_3d(&voz, p, camara, &o),
                 _ => {
-                    let v = ((voz.volumen >> 10) * VOLUMEN_EFECTOS) >> 8;
+                    let v = ((voz.volumen >> 10) * o.efectos) >> 8;
                     [v, v]
                 }
             };
+            let ([l, r], muerta) = apagar(&mut voz, calculado);
             a.meta = [l as f32 / VOL_SPU, r as f32 / VOL_SPU];
             // Al arrancar, directamente a su volumen.
             if a.actual[0] < 0.0 {
                 a.actual = a.meta;
+            }
+            if muerta {
+                // `Sound_KillVoice` al acabar el apagado.
+                self.voces[k] = None;
+                mezcla.voces[k] = None;
+            } else {
+                self.voces[k] = Some(voz);
+            }
+        }
+    }
+
+    /// Un sonido de la pausa ([`crate::pausa::Efecto`]): `Sound_Play` del banco 0 desde el jugador `yo`
+    /// (`Pause_Update`), en una voz libre que suena aunque la pausa calle lo demás; sin ninguna, no suena.
+    pub fn efecto_pausa(
+        &mut self,
+        nivel: &Nivel,
+        mundo: &sim::Mundo,
+        yo: usize,
+        camara: &Camera,
+        e: crate::pausa::Efecto,
+    ) {
+        let Some(audio) = &self.audio else { return };
+        let hz = f64::from(audio.frecuencia());
+        let Some(j) = mundo.jugadores.get(yo) else {
+            return;
+        };
+        let Some(ent) = mundo.entidades.get(j.entidad) else {
+            return;
+        };
+        let (muestra, volumen, tono) = e.sonido();
+        let s = Sonido::new(0, muestra, Some(j.entidad), ent.pos, volumen).tono(tono, 0);
+        let Some(k) = self.voces.iter().position(Option::is_none) else {
+            return;
+        };
+        let Some(pcm) = self.muestra(nivel, &s) else {
+            return;
+        };
+        let t = self.tono(&s);
+        let voz = self.voz(&s);
+        let oyente = [ent.pos.x.0 >> 16, ent.pos.y.0 >> 16, ent.pos.z.0 >> 16];
+        let [l, r] = volumen_3d(&voz, oyente, camara, &self.opciones);
+        let Ok(mut mezcla) = self.mezcla.lock() else {
+            return;
+        };
+        let mut a = VozAudio::nueva(pcm, HZ_SPU * f64::from(t) / 4096.0 / hz);
+        a.en_pausa = true;
+        a.meta = [l as f32 / VOL_SPU, r as f32 / VOL_SPU];
+        a.actual = a.meta;
+        self.voces[k] = Some(voz);
+        mezcla.voces[k] = Some(a);
+    }
+
+    /// Un paso con la pausa abierta: `Sound_Update` sigue corriendo (`MainLoop`, main_loop.c:185) con las
+    /// voces calladas (`MuteVoices`). Envejecen y las que no son de bucle se cortan a los 351 pasos
+    /// (sound.c:107-110); las que se apagaban acaban de apagarse y se matan (sound.c:122-138); las del menú que
+    /// acaban quedan libres.
+    pub fn paso_pausa(&mut self) {
+        let Ok(mut mezcla) = self.mezcla.lock() else {
+            return;
+        };
+        for (k, v) in self.voces.iter_mut().enumerate() {
+            let Some(voz) = v else { continue };
+            voz.edad += 1;
+            let a = &mezcla.voces[k];
+            let acabada = a.as_ref().is_none_or(|a| a.en_pausa && a.acabada);
+            let mut fuera = acabada || (!voz.bucle && voz.edad >= PASOS_MAX);
+            if !fuera && voz.fundido != 0 {
+                voz.fundido -= 1;
+                fuera = voz.fundido == 0;
+            }
+            if fuera {
+                *v = None;
+                mezcla.voces[k] = None;
             }
         }
     }
@@ -542,8 +712,26 @@ impl Sonidos {
             bucle_guion: s.bucle_guion,
             edad: 0,
             pedido: *s,
+            fundido: 0,
+            lados: None,
         }
     }
+}
+
+/// Un paso del apagado de `voz` (`Sound_Update`, sound.c:122-138): sin él, `calculado` tal cual; con él, cada
+/// lado pierde su parte `>> (fadeOut / 7 + 3)` y la cuenta baja. Apunta el volumen que queda y da si la cuenta
+/// ha llegado a 0 (la voz se mata, `Sound_KillVoice`).
+fn apagar(voz: &mut Voz, calculado: [i32; 2]) -> ([i32; 2], bool) {
+    let mut lados = calculado;
+    let mut muerta = false;
+    if voz.fundido != 0 {
+        let sh = u32::from(voz.fundido) / 7 + 3;
+        lados = lados.map(|c| (c - (c >> sh)).max(0));
+        voz.fundido -= 1;
+        muerta = voz.fundido == 0;
+    }
+    voz.lados = Some(lados);
+    (lados, muerta)
 }
 
 impl VozAudio {
@@ -558,13 +746,19 @@ impl VozAudio {
             meta: [0.0; 2],
             actual: [-1.0; 2],
             acabada: false,
+            en_pausa: false,
         }
     }
 }
 
-/// `Sound_DistVolume`: entero hasta 256 de distancia y en línea recta hasta 0 a 256 + 6912 (curva
-/// 0), 7936, 8960 o 9984, por el volumen de efectos.
+/// `Sound_DistVolume` con el volumen de efectos por defecto ([`volumen_distancia_con`]).
 pub fn volumen_distancia(dist: i32, alcance: u8) -> i32 {
+    volumen_distancia_con(dist, alcance, VOLUMEN_EFECTOS)
+}
+
+/// `Sound_DistVolume` (sound.c:627-649): entero hasta 256 de distancia y en línea recta hasta 0 a 256 + 6912
+/// (curva 0), 7936, 8960 o 9984, por el volumen de efectos `efectos` (`g_LevelParams.sound`).
+pub fn volumen_distancia_con(dist: i32, alcance: u8, efectos: i32) -> i32 {
     let dist = dist.max(0x100);
     let tramo = match alcance {
         1 => 7936,
@@ -573,7 +767,7 @@ pub fn volumen_distancia(dist: i32, alcance: u8) -> i32 {
         _ => 6912,
     };
     let r = ((dist - 0x100) << 0xC) / tramo;
-    ((0x1000 - r).max(0) * VOLUMEN_EFECTOS) >> 7
+    ((0x1000 - r).max(0) * efectos) >> 7
 }
 
 /// `inl_Dist`: la distancia aproximada, el eje mayor más un cuarto de los otros dos.
@@ -611,9 +805,16 @@ pub fn al_oyente(m: &sim::gte::Matriz, pos: [i32; 3], oyente: [i32; 3]) -> [i32;
 
 /// `Sound_CalcVolume` de un jugador, tras `Sound_ToListener` (`v`): el volumen por la distancia y su curva
 /// (`alcance`); el reparto entre los dos lados, por la x dividida por la profundidad pasados 400; y por el volumen
-/// de la voz (`volumen`, 8.16 · 128): izquierdo y derecho, sin recortar.
+/// de la voz (`volumen`, 8.16 · 128): izquierdo y derecho, sin recortar. Con las opciones por defecto
+/// ([`volumen_voz_con`]).
 pub fn volumen_voz(v: [i32; 3], alcance: u8, volumen: i32) -> [i32; 2] {
-    let vol = volumen_distancia(distancia_aprox(v).wrapping_abs(), alcance);
+    volumen_voz_con(v, alcance, volumen, &OpcionesSonido::default())
+}
+
+/// `Sound_CalcVolume` (sound.c:656-697) con las opciones `o`: el volumen de efectos y, sin estéreo, la media
+/// de los dos lados en los dos (sound.c:690-693).
+pub fn volumen_voz_con(v: [i32; 3], alcance: u8, volumen: i32, o: &OpcionesSonido) -> [i32; 2] {
+    let vol = volumen_distancia_con(distancia_aprox(v).wrapping_abs(), alcance, o.efectos);
     let mut x = v[0];
     if v[2] > 400 {
         x /= v[2].abs() - 400;
@@ -626,15 +827,22 @@ pub fn volumen_voz(v: [i32; 3], alcance: u8, volumen: i32) -> [i32; 2] {
         let menos = ((0x800 - a * 2) * vol) / 4096;
         if x >= 0 { (menos, mas) } else { (mas, menos) }
     };
+    let (l, r) = if o.estereo {
+        (l, r)
+    } else {
+        let m = (l + r) >> 1;
+        (m, m)
+    };
     let s = volumen >> 16;
     [((l * s) / 4096) << 6, ((r * s) / 4096) << 6]
 }
 
 /// El volumen izquierdo y derecho (0–0x3FFF) de una voz con posición vista desde `oyente` mirando como
-/// `camara` ([`al_oyente`] y [`volumen_voz`]), recortado a 0x3FFF (divergencia «El volumen de cada lado»).
-fn volumen_3d(voz: &Voz, oyente: [i32; 3], camara: &Camera) -> [i32; 2] {
+/// `camara` ([`al_oyente`] y [`volumen_voz_con`]) con las opciones `o`, recortado a 0x3FFF (divergencia «El
+/// volumen de cada lado»).
+fn volumen_3d(voz: &Voz, oyente: [i32; 3], camara: &Camera, o: &OpcionesSonido) -> [i32; 2] {
     let v = al_oyente(&matriz_oyente(camara), voz.pos, oyente);
-    volumen_voz(v, voz.alcance, voz.volumen).map(|c| c.min(0x3FFF))
+    volumen_voz_con(v, voz.alcance, voz.volumen, o).map(|c| c.min(0x3FFF))
 }
 
 /// El audio del CD en mono (`Snd_SetCdMix(0x7F, 1)`, `DsMix`): cada lado lleva los dos canales a
@@ -666,6 +874,70 @@ mod tests {
         assert_eq!(volumen_distancia(100_000, 1), 0);
     }
 
+    #[test]
+    fn opciones_del_nivel() {
+        // `Level_ReadOptions` (cd.c:735, 739) y `Music_KeyOn` (music.c:122-139).
+        let o = OpcionesSonido::de(6, 2, 1);
+        assert_eq!(o.efectos, 6 * 0x2A);
+        assert!(!o.estereo);
+        assert_eq!(o.volumen_musica(), 0x1000);
+        assert!(!OpcionesSonido::de(4, 4, 2).estereo);
+        assert_eq!(OpcionesSonido::default(), OpcionesSonido::de(4, 4, 0));
+        assert_eq!(OpcionesSonido::default().volumen_musica(), 0x3000);
+        let musica: Vec<i32> = (0..=7)
+            .map(|n| OpcionesSonido::de(4, n, 0).volumen_musica())
+            .collect();
+        assert_eq!(
+            musica,
+            [0, 0x800, 0x1000, 0x2000, 0x3000, 0x3800, 0x3FFF, 0]
+        );
+        // `Sound_DistVolume` por `g_LevelParams.sound`: con 0, nada.
+        assert_eq!(volumen_distancia_con(0, 0, 0), 0);
+        assert_eq!(
+            volumen_distancia_con(0, 0, 6 * 0x2A),
+            (0x1000 * 6 * 0x2A) >> 7
+        );
+    }
+
+    #[test]
+    fn sin_estereo_la_media_en_los_dos_lados() {
+        // Muy a la derecha: en estéreo solo por la derecha; en mono, la media (sound.c:690-693).
+        let v = [2000, 0, 0];
+        let vol = 0x10000 << 7;
+        let [l, r] = volumen_voz_con(v, 0, vol, &OpcionesSonido::de(4, 4, 0));
+        assert_eq!(l, 0);
+        assert!(r > 0);
+        let [ml, mr] = volumen_voz_con(v, 0, vol, &OpcionesSonido::de(4, 4, 1));
+        assert_eq!(ml, mr);
+        let d = volumen_distancia_con(distancia_aprox(v), 0, 4 * 0x2A);
+        let s = vol >> 16;
+        assert_eq!(ml, (((d >> 1) * s) / 4096) << 6);
+    }
+
+    #[test]
+    fn el_fundido_baja_y_mata_la_voz() {
+        // `Sound_FadeOutObj(obj, 0xA)` y diez `Sound_Update` (sound.c:122-138): cada uno quita
+        // `>> (fadeOut / 7 + 3)`; al llegar a 0, la voz muere.
+        let mut v = voz([0, 0, 0]);
+        v.fundido = 0xA;
+        let mut lados = [10752, 5000];
+        let mut izquierdo = Vec::new();
+        for k in 0..10 {
+            let (l, muerta) = apagar(&mut v, lados);
+            lados = l;
+            izquierdo.push(l[0]);
+            assert_eq!(muerta, k == 9, "paso {k}");
+        }
+        assert_eq!(
+            izquierdo,
+            [10080, 9450, 8860, 8307, 7269, 6361, 5566, 4871, 4263, 3731]
+        );
+        assert_eq!(v.fundido, 0);
+        // Sin fundido, el volumen calculado tal cual.
+        let (l, muerta) = apagar(&mut v, [7, 8]);
+        assert_eq!((l, muerta), ([7, 8], false));
+    }
+
     fn voz(pos: [i32; 3]) -> Voz {
         Voz {
             emisor: None,
@@ -677,6 +949,8 @@ mod tests {
             bucle_guion: 0,
             edad: 0,
             pedido: Sonido::new(0, 0, None, sim::fijo::Vec3Fx::default(), 0x10000),
+            fundido: 0,
+            lados: None,
         }
     }
 
@@ -690,14 +964,15 @@ mod tests {
     fn paneo() {
         let c = Camera::default();
         // Delante y cerca: igual por los dos lados.
-        let [l, r] = volumen_3d(&voz([0, 0, 200]), [0; 3], &c);
+        let o = OpcionesSonido::default();
+        let [l, r] = volumen_3d(&voz([0, 0, 200]), [0; 3], &c, &o);
         assert_eq!(l, r);
         assert!(l > 0);
         // Muy a la derecha y cerca: solo por la derecha.
-        let [l, r] = volumen_3d(&voz([2000, 0, 0]), [0; 3], &c);
+        let [l, r] = volumen_3d(&voz([2000, 0, 0]), [0; 3], &c, &o);
         assert_eq!(l, 0);
         assert!(r > 0);
-        let [l, r] = volumen_3d(&voz([-2000, 0, 0]), [0; 3], &c);
+        let [l, r] = volumen_3d(&voz([-2000, 0, 0]), [0; 3], &c, &o);
         assert!(l > 0);
         assert_eq!(r, 0);
         // Mirando a la derecha (+X), lo que está en +X queda delante.
@@ -705,7 +980,7 @@ mod tests {
             yaw: std::f32::consts::FRAC_PI_2,
             ..Camera::default()
         };
-        let [l, r] = volumen_3d(&voz([2000, 0, 0]), [0; 3], &c);
+        let [l, r] = volumen_3d(&voz([2000, 0, 0]), [0; 3], &c, &o);
         assert!((l - r).abs() <= 1 << 6);
     }
 
@@ -723,6 +998,7 @@ mod tests {
                 meta: [1.0, 0.5],
                 actual: [1.0, 0.5],
                 acabada: false,
+                en_pausa: false,
             })],
         };
         let mut s = vec![0.0; 12];
@@ -731,6 +1007,35 @@ mod tests {
         assert!((s[1] - 0.25).abs() < 1e-3);
         assert_eq!(s[8], 0.0);
         assert!(m.voces[0].as_ref().unwrap().acabada);
+    }
+
+    #[test]
+    fn en_la_pausa_solo_suenan_las_suyas() {
+        let voz = |en_pausa| {
+            Some(VozAudio {
+                pcm: Arc::from(vec![16384i16; 8]),
+                cursor: 0.0,
+                avance: 1.0,
+                bucle: false,
+                meta: [1.0; 2],
+                actual: [1.0; 2],
+                acabada: false,
+                en_pausa,
+            })
+        };
+        let mut m = Mezcla {
+            musica: voz(false),
+            pausa: true,
+            flujo: None,
+            voces: vec![voz(false), voz(true)],
+        };
+        let mut s = vec![0.0; 4];
+        m.rellenar(&mut s);
+        // Solo la del menú (media escala); la otra y la música, quietas donde estaban.
+        assert!((s[0] - 0.5).abs() < 1e-3);
+        assert_eq!(m.voces[0].as_ref().unwrap().cursor, 0.0);
+        assert_eq!(m.musica.as_ref().unwrap().cursor, 0.0);
+        assert_eq!(m.voces[1].as_ref().unwrap().cursor, 2.0);
     }
 
     #[test]

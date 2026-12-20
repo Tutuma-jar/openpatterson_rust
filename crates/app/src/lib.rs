@@ -1522,6 +1522,12 @@ impl Visor {
                         // `Shell_Exit`: la imagen de misión nueva o fase siguiente con su barra
                         // mientras carga el nivel.
                         let p = &sh.shell.progreso;
+                        // `Level_ReadOptions`: el nivel toma los volúmenes y el estéreo de las opciones.
+                        self.sonidos.opciones(sonido::OpcionesSonido::de(
+                            p.volumen_efectos,
+                            p.volumen_musica,
+                            p.sonido_mono,
+                        ));
                         let color = fija::Fija::color_hacia_nivel(p.nivel == 0);
                         match game::shell::imagen_fija(
                             &mut self.disc,
@@ -2115,7 +2121,17 @@ impl App for Visor {
             self.window.set_grab(true);
         }
         if let Some(p) = &mut self.pausa {
-            match p.entrada(input) {
+            let salida = p.entrada(input);
+            // Lo que suena al mover la opción o pulsar la X, y el `Sound_Update` del fotograma con las
+            // voces calladas (en red la partida sigue y suena con sus pasos).
+            if let (Some(efecto), Some(e)) = (p.efecto, &self.escena) {
+                self.sonidos
+                    .efecto_pausa(&e.nivel, &e.mundo, self.yo, &self.camera, efecto);
+            }
+            if salida == pausa::Salida::Nada && self.red.is_none() {
+                self.sonidos.paso_pausa();
+            }
+            match salida {
                 pausa::Salida::Nada => {}
                 pausa::Salida::Continuar => {
                     self.pausa = None;
