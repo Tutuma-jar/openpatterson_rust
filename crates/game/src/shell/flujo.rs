@@ -332,6 +332,11 @@ impl Shell {
         self.ir(nombre);
     }
 
+    /// La nota de la última evaluación (`g_OverallRating`).
+    pub fn nota(&self) -> i16 {
+        self.nota
+    }
+
     /// El nombre de la pantalla en curso.
     pub fn nombre(&self) -> &str {
         &self.menus.pantallas[self.actual].nombre

@@ -1,0 +1,22 @@
+# 1_1 ganado: guardar sin tarjeta (el port no tiene la tarjeta: divergencia declarada) y continuar.
+# (nativo_shell, por fotogramas, VSync/2). Volcado: shell_vuelta_guardar.nativo (oraculo filtrar-shell); se compara con la shell del port en replay oraculo.
+# Arranca como al volver de un nivel: nativo_shell --vuelta shell_vuelta_guardar.vuelta.
+@fotogramas
+200*0000
+4*0040
+40*0000
+100*0000
+4*0040
+40*0000
+300*0000
+4*0040
+40*0000
+100*0000
+4*0010
+40*0000
+200*0000
+4*4000
+40*0000
+4*0040
+40*0000
+400*0000

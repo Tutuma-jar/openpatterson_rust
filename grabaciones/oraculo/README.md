@@ -10,8 +10,9 @@ nativo del decomp (`tools/nativo`) y se pueda comparar con el port paso a paso.
 | `X.nativo` | La traza del nativo con esa entrada, tomada a la salida de `Frame_Sync` (`--traza-tras-espera`, desde N3), filtrada (`oraculo filtrar`): solo números, solo los campos que vuelca el port (`g.g_TickCount`, `rand.semilla`, las estadísticas `g_Level*`, `jugador.obj`, `jugador.ctl` (el `PlayerCtl`: vista, mira, zum, munición, empujón y causa del último daño; desde T3) y `obj[H]` de soldados, perros, proyectiles, recogibles, explosiones y objetos del escenario). Ningún dato del juego. |
 | `X.presentacion` | La presentación del nativo (`--presentacion`, `oraculo filtrar-presentacion`): por paso, el resumen de la tabla de ordenación, los encendidos de la SPU y cada `Sound_Play`. `replay oraculo` compara los sonidos con los del port (comparador P) y lo añade al `.estado`. |
 | `X.estado` | Lo que da hoy `replay oraculo` para ese escenario (primera diferencia, primera de cada campo, objetos sin pareja). Se compara en cada pasada: si cambia, `replay oraculo` sale con 1. |
-| `shell_X.nativo` | El volcado de `nativo_shell` con la entrada `shell_X.entrada`, filtrado (`oraculo filtrar-shell`): por fotograma de la shell, pantalla y elemento elegido como FNV-1a de su nombre, opción, misión y nivel que se lanzan, `g_ShellDone` y los botones que leyó el juego. Sin `.opgrab`: el port repite esos botones (`oraculo::shell`). |
+| `shell_X.nativo` | El volcado de `nativo_shell` con la entrada `shell_X.entrada`, filtrado (`oraculo filtrar-shell`): por fotograma de la shell, pantalla y elemento elegido como FNV-1a de su nombre, opción, misión y nivel que se lanzan, `g_ShellDone`, los botones que leyó el juego, el progreso y las opciones (`tools/nativo/FORMATO.md`, «Volcado») y si suena la voz del título. Los fotogramas iguales al anterior no se escriben. Sin `.opgrab`: el port repite esos botones (`oraculo::shell`). |
 | `shell_X.entrada` | La entrada de `nativo_shell` (por fotogramas, `tools/nativo/src/entrada.rs`). |
+| `shell_X.vuelta` | Si está, la shell arrancó como al volver de un nivel (`nativo_shell --vuelta`): el resultado del nivel y el progreso de antes; el port arranca igual (`oraculo::shell::vuelta`). |
 
 ## Comandos
 
@@ -98,15 +99,22 @@ la partida de la grabación (`--escenario`, `--personaje1`, `--personaje2`, `--l
 sin límite en el port, la opción 0 en el nativo). El port solo vuelca el jugador 0: el 2 no se
 compara todavía.
 
-## La shell (N3)
+## La shell (N3, T10)
 
-`shell_1_1`: desde el arranque (vídeos de EA, DWI y MOH), START en el título, el vídeo de la misión
-y las tres páginas del informe hasta lanzar 1_1. El estado de los menús se compara fotograma a
-fotograma (`g_ShellFrame`); los vídeos acaban al momento en los dos lados (el nativo no decodifica
-STR: `tools/nativo/README.md`). Regenerarlo:
+Cada `shell_X` compara el estado de los menús, el progreso y las opciones fotograma a fotograma
+(`g_ShellFrame`); los vídeos acaban al momento en los dos lados (el nativo no decodifica STR:
+`tools/nativo/README.md`) y no hay tarjeta de memoria. Desde el arranque: `shell_1_1` (los vídeos de
+EA, DWI y MOH, START en el título, el vídeo de la misión y las tres páginas del informe hasta lanzar
+1_1), `shell_opciones` (opciones, sonido y créditos), `shell_guerra` (sala de guerra, condecoraciones,
+cargar) y `shell_titulo` (el vídeo de espera y la opción 3). Desde la vuelta de un nivel
+(`shell_vuelta_*`, con su `.vuelta`): continuar, repetir, la pregunta de salir, el nivel incompleto, el
+abandonado, el último de una misión (1_3), el 8_2, una medalla de misión, las de la campaña, el registro
+de misiones y guardar. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
+el cursor de las opciones (sin contraseñas, trucos ni mando), el de guardar y cargar (sin tarjeta) y el
+progreso que el port apunta al guardar sin tarjeta. Regenerar una:
 
 ```text
-nativo_shell --pasos 3000 --entrada grabaciones/oraculo/shell_1_1.entrada --volcado <carpeta>/shell.vol
-oraculo filtrar-shell <carpeta>/shell.vol grabaciones/oraculo/shell_1_1.nativo
-oraculo shell <imagen.cue> grabaciones/oraculo/shell_1_1.nativo
+nativo_shell --pasos N --entrada grabaciones/oraculo/shell_X.entrada [--vuelta grabaciones/oraculo/shell_X.vuelta] --volcado <carpeta>/shell.vol
+oraculo filtrar-shell <carpeta>/shell.vol grabaciones/oraculo/shell_X.nativo
+oraculo shell <imagen.cue> grabaciones/oraculo/shell_X.nativo [grabaciones/oraculo/shell_X.vuelta]
 ```

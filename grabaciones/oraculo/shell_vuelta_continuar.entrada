@@ -1,0 +1,11 @@
+# 1_1 ganado: la evaluación, el fin de misión y continuar al 1_2.
+# (nativo_shell, por fotogramas, VSync/2). Volcado: shell_vuelta_continuar.nativo (oraculo filtrar-shell); se compara con la shell del port en replay oraculo.
+# Arranca como al volver de un nivel: nativo_shell --vuelta shell_vuelta_continuar.vuelta.
+@fotogramas
+200*0000
+4*0040
+100*0000
+4*4000
+50*0000
+4*0040
+400*0000

@@ -1,0 +1,24 @@
+# 1_1 ganado: sala de guerra, pregunta no y luego sí
+mision 0
+nivel 0
+razon 0
+completo 1
+salud 0x733333
+objetivos 3
+cumplidos 3
+disparos 200
+aciertos 120
+recibidos 14
+rotos 5
+bajas 30
+parte.0 20
+parte.3 30
+parte.8 2
+parte.10 7
+parte.5 4
+bajas_arma.1 25
+bajas_arma.3 5
+municion.0 0
+municion.1 40
+municion.3 12
+con_nombre 1

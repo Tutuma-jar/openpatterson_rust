@@ -1,0 +1,15 @@
+# El título quieto (dos veces el vídeo de espera) y la opción 3, el vídeo de la misión, con la espera de su voz.
+# (nativo_shell, por fotogramas, VSync/2). Volcado: shell_titulo.nativo (oraculo filtrar-shell); se compara con la shell del port en replay oraculo.
+@fotogramas
+2600*0000
+4*2000
+40*0000
+4*2000
+40*0000
+4*0040
+40*0000
+200*0000
+4*0040
+40*0000
+200*0000
+1200*0000

@@ -6,7 +6,7 @@
 //! oraculo comparar <imagen> <grabación.opgrab> <traza del nativo> [--llamadas registro]
 //! oraculo filtrar <traza del nativo> <salida>
 //! oraculo cobertura <lista de funciones> <cobertura.txt>...
-//! oraculo shell <imagen> <volcado de nativo_shell>
+//! oraculo shell <imagen> <volcado de nativo_shell> [vuelta]
 //! oraculo presentacion <imagen> <grabación.opgrab> <presentación del nativo>
 //! oraculo filtrar-presentacion <presentación del nativo> <salida>
 //! oraculo filtrar-shell <volcado de nativo_shell> <salida>
@@ -28,7 +28,8 @@
 //!   se guarda en `grabaciones/oraculo`).
 //! - `cobertura` dice qué funciones de la lista no corrieron en ninguna de las coberturas.
 //! - `shell` repite en la shell del port los botones del volcado de `nativo_shell` y compara el estado
-//!   de los menús fotograma a fotograma (`oraculo::shell`).
+//!   de los menús fotograma a fotograma (`oraculo::shell`); con `vuelta` (el archivo de `--vuelta` del
+//!   nativo), desde la vuelta de un nivel.
 //! - `presentacion` es el comparador P: los sonidos que pide el port en cada paso frente a los `Sound_Play` de
 //!   la presentación del nativo (`--presentacion`), y el resumen de su tabla de ordenación y de la SPU.
 //! - `filtrar-shell` deja el volcado de `nativo_shell` sin los nombres del disco (lo que se guarda en
@@ -67,7 +68,7 @@ mod cli {
   oraculo filtrar <traza del nativo> <salida>
   oraculo port <imagen> <grabación.opgrab> <salida>
   oraculo cobertura <lista de funciones> <cobertura.txt>...
-  oraculo shell <imagen> <volcado de nativo_shell>
+  oraculo shell <imagen> <volcado de nativo_shell> [vuelta]
   oraculo presentacion <imagen> <grabación.opgrab> <presentación del nativo>
   oraculo filtrar-presentacion <presentación del nativo> <salida>
   oraculo filtrar-shell <volcado de nativo_shell> <salida>";
@@ -206,13 +207,17 @@ mod cli {
                 );
                 Ok(true)
             }
-            ("shell", [imagen, v]) => {
+            ("shell", [imagen, v, resto @ ..]) if resto.len() <= 1 => {
                 let mut disco =
                     disc::open_path(Path::new(imagen)).map_err(|e| format!("{imagen}: {e}"))?;
                 let nativo = oraculo::shell::leer_nativo(&leer(v)?)?;
-                let port = oraculo::shell::port(&mut disco, &nativo)?;
+                let vuelta = resto.first().map(|r| leer(r)).transpose()?;
+                let port = oraculo::shell::port(&mut disco, &nativo, vuelta.as_deref())?;
                 let inf = oraculo::shell::comparar(&nativo, &port);
                 print!("{}", inf.texto());
+                for d in &inf.diferencias {
+                    println!("  {d}");
+                }
                 Ok(inf.primera.is_none())
             }
             ("presentacion", [imagen, g, p]) => {

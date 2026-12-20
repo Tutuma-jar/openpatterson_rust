@@ -3,16 +3,15 @@
 //!
 //! El volcado del nativo trae, en cada fotograma de la shell (`g_ShellFrame`), la pantalla, el elemento
 //! elegido, su opción, lo que se lanza y los botones del mando 1 que leyó `Pad_Update` (`mando`). La línea
-//! `n` se escribe tras leer el mando del fotograma `n` y antes de su `Menu_RunFrame`: su estado es el que
-//! dejó el fotograma `n - 1`. El port parte de [`Shell::new`] (la línea 1, antes de ningún
-//! `Menu_RunFrame`), da un [`Shell::paso`] por fotograma con los botones de la línea `n` y se compara con la
-//! línea `n + 1`.
+//! `n` se escribe en el primer VSync del fotograma `n`, tras su `Menu_RunFrame` (en un vídeo, mientras se
+//! reproduce): su estado es el que deja el fotograma `n` con esos botones. El port parte de [`Shell::new`],
+//! da un [`Shell::paso`] por fotograma con los botones de la línea `n` y se compara con la línea `n` ([`port`]).
 //!
 //! Lo que el port pide fuera se contesta como el modelo del nativo (`tools/nativo/src/shell_sdk.rs`): cada
-//! vídeo acaba al momento (el STR del nativo acaba en su primer fotograma), no hay tarjeta (cargar y guardar
-//! fallan) y ninguna voz suena.
+//! vídeo acaba al momento (el STR del nativo acaba en su primer fotograma) y no hay tarjeta (cargar y guardar
+//! fallan); la voz que vigila el título suena mientras el volcado lo diga (`voz`).
 
-use game::shell::flujo::{Boton, Salida, Shell, botones};
+use game::shell::flujo::{Boton, Razon, Salida, Shell, botones};
 
 /// El estado de los menús en un fotograma.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,7 +25,40 @@ pub struct EstadoShell {
     pub hecho: bool,
     /// Los botones del mando 1 leídos en este fotograma (solo el nativo).
     pub mando: u16,
+    /// El progreso y las opciones (`g_GameOpts` y lo que lo acompaña); los volcados de antes no lo traen.
+    pub progreso: Option<ProgresoShell>,
+    /// La voz que vigila el título suena al acabar el fotograma (`voz`, solo el nativo; sin el campo, no).
+    pub voz: bool,
 }
+
+/// Los campos del progreso que trae cada línea del volcado de `nativo_shell` (`tools/nativo/FORMATO.md`), en
+/// el orden en que se escriben.
+pub const CAMPOS_PROGRESO: [&str; 16] = [
+    "musica",
+    "efectos",
+    "estereo",
+    "fondo",
+    "en_curso",
+    "niveles",
+    "medallas",
+    "trucos",
+    "activos",
+    "abiertos",
+    "escenarios",
+    "totales",
+    "misiones",
+    "sin_guardar",
+    "razon",
+    "nota",
+];
+
+/// El progreso de un fotograma, campo a campo como [`CAMPOS_PROGRESO`]: los volúmenes, el estéreo y el solo
+/// ambiente; la misión en curso; el nivel en curso de cada misión (`niveles`, un nibble por misión); medallas,
+/// trucos ganados y activos, lo desbloqueado y los escenarios; `totales` y `misiones`, las FNV-1a de los totales
+/// de la partida y de los registros de las misiones; si hay algo sin guardar, la razón de salida del nivel
+/// (`g_LevelExitReason`) y la nota de la evaluación (`g_OverallRating`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgresoShell(pub [u32; 16]);
 
 fn campo<'a>(l: &'a str, k: &str) -> Option<&'a str> {
     l.split_whitespace()
@@ -38,6 +70,82 @@ fn hex(l: &str, k: &str) -> Result<u32, String> {
     u32::from_str_radix(v, 16).map_err(|_| format!("{k}={v} no es hexadecimal"))
 }
 
+fn fnv(h: u32, v: u32, n: usize) -> u32 {
+    (0..n).fold(h, |h, i| {
+        (h ^ ((v >> (i * 8)) & 0xFF)).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// El progreso del port como lo vuelca el nativo (`suma_totales` y `suma_misiones` de
+/// `tools/nativo/c/shell/arranque.c`).
+fn progreso_port(s: &Shell) -> ProgresoShell {
+    let p = &s.progreso;
+    let mut t = 0x811C_9DC5;
+    let z = &p.zonas;
+    for v in [
+        p.disparos,
+        p.aciertos,
+        p.recibidos,
+        p.rotos,
+        p.bajas,
+        z.cabeza,
+        z.torso,
+        z.pieza8,
+        z.piernas_a,
+        z.brazos_a,
+        z.piernas_b,
+        z.brazos_b,
+    ]
+    .into_iter()
+    .chain(p.bajas_arma)
+    .chain([u32::from(p.foto_nueva), p.codigo_medalla])
+    {
+        t = fnv(t, v, 4);
+    }
+    let mut m = 0x811C_9DC5;
+    for r in &p.misiones {
+        for l in &r.niveles {
+            for a in l.municion {
+                m = fnv(m, a as u16 as u32, 2);
+            }
+            m = fnv(m, l.nota as u16 as u32, 2);
+            m = fnv(m, l.salud as u32, 4);
+            m = fnv(m, u32::from(l.abierto), 4);
+        }
+        m = fnv(m, u32::from(r.hecha), 4);
+        m = fnv(m, u32::from(r.jugada), 4);
+    }
+    let niveles = p
+        .nivel_de
+        .iter()
+        .enumerate()
+        .fold(0u32, |a, (i, &n)| a | ((n as u32 & 0xF) << (28 - 4 * i)));
+    let razon = match s.razon {
+        Razon::Ganado => 0,
+        Razon::Menu => 1,
+        Razon::Titulo => 4,
+        Razon::Hecho => 5,
+    };
+    ProgresoShell([
+        u32::from(p.volumen_musica),
+        u32::from(p.volumen_efectos),
+        u32::from(p.sonido_mono),
+        u32::from(p.solo_ambiente),
+        p.mision as u32,
+        niveles,
+        p.medallas,
+        p.trucos,
+        p.trucos_activos,
+        p.desbloqueado,
+        p.escenarios,
+        t,
+        m,
+        u32::from(s.sin_guardar),
+        razon,
+        s.nota() as i32 as u32,
+    ])
+}
+
 /// Un nombre de pantalla o de elemento como se guarda en `grabaciones/oraculo` (los nombres salen de los
 /// guiones del disco, que no entran en el repositorio): `#` y su FNV-1a de 32 bits.
 pub fn cifrado(nombre: &str) -> String {
@@ -47,38 +155,76 @@ pub fn cifrado(nombre: &str) -> String {
     format!("#{h:08X}")
 }
 
+/// La primera línea de un volcado filtrado: sus fotogramas iguales al anterior no se escriben ([`leer_nativo`]
+/// los repite).
+const REPETIDAS: &str = "# repetidas: un fotograma que falta es igual al anterior";
+
 /// El volcado de `nativo_shell` sin nombres: cada pantalla y elemento, [`cifrado`], y solo los campos que se
-/// comparan (lo que se guarda en `grabaciones/oraculo`).
+/// comparan (lo que se guarda en `grabaciones/oraculo`). Un fotograma igual al anterior salvo en `paso` no se
+/// escribe.
 pub fn filtrar(texto: &str) -> Result<String, String> {
-    let mut t = String::new();
-    for e in leer_nativo(texto)? {
-        let c = |n: &str| {
-            if n.starts_with('#') {
-                n.to_string()
-            } else {
-                cifrado(n)
-            }
-        };
-        t.push_str(&format!(
-            "paso={:08X} menu={} cursor={} opcion={:08X} mision={:08X} nivel={:08X} hecho={:08X} mando={:08X}
-",
-            e.paso,
-            c(&e.menu),
-            c(&e.cursor),
-            e.opcion.unwrap_or(0xFFFF_FFFF),
-            e.mision,
-            e.nivel,
-            u32::from(e.hecho),
-            e.mando
-        ));
+    let v = leer_nativo(texto)?;
+    let mut t = format!("{REPETIDAS}\n");
+    for (i, e) in v.iter().enumerate() {
+        let igual = i > 0
+            && i + 1 < v.len()
+            && v[i - 1].paso + 1 == e.paso
+            && EstadoShell {
+                paso: e.paso,
+                ..v[i - 1].clone()
+            } == *e;
+        if !igual {
+            t.push_str(&linea_filtrada(e));
+        }
     }
     Ok(t)
 }
 
+fn linea_filtrada(e: &EstadoShell) -> String {
+    let c = |n: &str| {
+        if n.starts_with('#') {
+            n.to_string()
+        } else {
+            cifrado(n)
+        }
+    };
+    let mut t = format!(
+        "paso={:08X} menu={} cursor={} opcion={:08X} mision={:08X} nivel={:08X} hecho={:08X} mando={:08X}",
+        e.paso,
+        c(&e.menu),
+        c(&e.cursor),
+        e.opcion.unwrap_or(0xFFFF_FFFF),
+        e.mision,
+        e.nivel,
+        u32::from(e.hecho),
+        e.mando
+    );
+    if let Some(p) = &e.progreso {
+        for (k, v) in CAMPOS_PROGRESO.iter().zip(p.0) {
+            t.push_str(&format!(" {k}={v:08X}"));
+        }
+        t.push_str(&format!(" voz={:08X}", u32::from(e.voz)));
+    }
+    t.push('\n');
+    t
+}
+
 /// Las líneas de fotograma del volcado del nativo (sin la del paso 0, anterior a los menús, ni la de fin).
+///
+/// En un volcado filtrado ([`filtrar`]), los fotogramas que faltan entre dos líneas repiten la primera.
 pub fn leer_nativo(texto: &str) -> Result<Vec<EstadoShell>, String> {
-    let mut v = Vec::new();
+    let repetidas = texto.lines().next() == Some(REPETIDAS);
+    let mut v: Vec<EstadoShell> = Vec::new();
     for l in texto.lines().filter(|l| l.starts_with("paso=")) {
+        if repetidas && let Some(a) = v.last().cloned() {
+            let paso = hex(l, "paso")?;
+            for p in a.paso + 1..paso {
+                v.push(EstadoShell {
+                    paso: p,
+                    ..a.clone()
+                });
+            }
+        }
         let menu = campo(l, "menu").unwrap_or("-");
         if menu == "-" {
             continue;
@@ -98,12 +244,26 @@ pub fn leer_nativo(texto: &str) -> Result<Vec<EstadoShell>, String> {
             nivel: hex(l, "nivel")?,
             hecho: hex(l, "hecho")? != 0,
             mando: hex(l, "mando")? as u16,
+            progreso: leer_progreso(l)?,
+            voz: campo(l, "voz").is_some() && hex(l, "voz")? == 1,
         });
     }
     if v.is_empty() {
         return Err("el volcado no tiene fotogramas de la shell".into());
     }
     Ok(v)
+}
+
+/// El progreso de una línea del volcado, si lo trae (`niveles` es hexadecimal como el resto).
+fn leer_progreso(l: &str) -> Result<Option<ProgresoShell>, String> {
+    if campo(l, "musica").is_none() {
+        return Ok(None);
+    }
+    let mut v = [0; 16];
+    for (k, d) in CAMPOS_PROGRESO.iter().zip(&mut v) {
+        *d = hex(l, k)?;
+    }
+    Ok(Some(ProgresoShell(v)))
 }
 
 /// Un nombre como lo escribe el nativo: espacios y lo no imprimible, `_`.
@@ -141,22 +301,41 @@ fn estado(s: &Shell, paso: u32, hecho: bool) -> EstadoShell {
         nivel: s.lanzado.nivel as u32,
         hecho,
         mando: 0,
+        progreso: Some(progreso_port(s)),
+        voz: false,
     }
 }
 
 /// La shell del port con los botones del nativo, fotograma a fotograma, hasta que lanza una partida o se
 /// acaba el volcado.
+///
+/// La línea `n` del nativo la escribe el primer VSync tras contar el fotograma `n` (`tools/nativo/src/sistema.rs`,
+/// `tick`): de ordinario el de `Gfx_EndFrame`, con el `Menu_RunFrame` del fotograma ya hecho. Un vídeo espera al
+/// VSync mientras se reproduce, antes de que `MovieMenu_OnCommand` elija la pantalla siguiente: esa línea aún
+/// tiene la pantalla del vídeo. El port da su [`Shell::paso`] con los botones de la línea `n` y se compara con la
+/// misma línea; si el paso pidió un vídeo, con el estado de antes de acabarlo.
+///
+/// Con `vuelta` (el archivo de `--vuelta` de `nativo_shell`), la shell no arranca como al encender sino como al
+/// volver de un nivel ([`vuelta`]).
 pub fn port<R: std::io::Read + std::io::Seek>(
     disco: &mut disc::Disc<R>,
     nativo: &[EstadoShell],
+    vuelta: Option<&str>,
 ) -> Result<Vec<EstadoShell>, String> {
     let menus = game::shell::cargar(disco, 1)?;
     let mut s = Shell::new(menus, 1);
-    let mut v = vec![estado(&s, nativo[0].paso, false)];
-    for (n, sig) in nativo.iter().zip(nativo.iter().skip(1)) {
-        s.voz_suena = false;
+    if let Some(t) = vuelta {
+        self::vuelta(&mut s, t)?;
+    }
+    let mut v = Vec::new();
+    let mut voz = false;
+    for n in nativo {
+        // La voz que vigila el título suena si sonaba al acabar el fotograma anterior.
+        s.voz_suena = voz;
+        voz = n.voz;
         s.paso(pulsados(n.mando));
         let mut hecho = false;
+        let mut visto = None;
         // Lo pedido puede encadenar otra petición (un vídeo que acaba en otro vídeo): se atiende hasta que no
         // quede nada.
         let mut salidas = std::mem::take(&mut s.salidas);
@@ -165,6 +344,7 @@ pub fn port<R: std::io::Read + std::io::Seek>(
             for o in salidas {
                 match o {
                     Salida::Video { .. } => {
+                        visto.get_or_insert_with(|| estado(&s, n.paso, false));
                         s.video_acabado(false);
                         mas = true;
                     }
@@ -185,7 +365,7 @@ pub fn port<R: std::io::Read + std::io::Seek>(
             }
             salidas = std::mem::take(&mut s.salidas);
         }
-        v.push(estado(&s, sig.paso, hecho));
+        v.push(visto.unwrap_or_else(|| estado(&s, n.paso, hecho)));
         if hecho {
             break;
         }
@@ -193,11 +373,128 @@ pub fn port<R: std::io::Read + std::io::Seek>(
     Ok(v)
 }
 
+/// Lee el archivo de `--vuelta` de `nativo_shell` (`tools/nativo/src/principal.rs`, `VUELTA`): pares «clave
+/// valor», `#` comenta, valores decimales o `0x` hexadecimales. Devuelve cada clave con sus índices.
+pub fn leer_vuelta(texto: &str) -> Result<Vec<(String, Vec<usize>, i64)>, String> {
+    let mut v = Vec::new();
+    for (n, l) in texto.lines().enumerate() {
+        let l = l.split('#').next().unwrap_or("").trim();
+        if l.is_empty() {
+            continue;
+        }
+        let error = |m: &str| format!("vuelta, línea {}: {m}: {l}", n + 1);
+        let (k, x) = l
+            .split_once(char::is_whitespace)
+            .ok_or_else(|| error("clave valor"))?;
+        let x = x.trim();
+        let x = match x.strip_prefix("0x") {
+            Some(h) => i64::from_str_radix(h, 16),
+            None => x.parse::<i64>(),
+        }
+        .map_err(|e| error(&e.to_string()))?;
+        let mut partes = k.split('.');
+        let nombre = partes.next().unwrap_or("").to_string();
+        let ind = partes
+            .map(|p| p.parse::<usize>().map_err(|e| error(&e.to_string())))
+            .collect::<Result<Vec<_>, _>>()?;
+        v.push((nombre, ind, x));
+    }
+    Ok(v)
+}
+
+/// Deja la shell del port como al volver de un nivel con lo que dice el archivo de `--vuelta` (lo que hace
+/// `nat_shell_vuelta` en el nativo): una partida nueva con el progreso pedido, lo lanzado y el resultado, y
+/// [`Shell::volver`] con él (ganado, `razon 0`) o sin él (abandonado desde la pausa, `razon 1`).
+///
+/// `con_nombre` no cambia nada en el port, que no tiene la pantalla del nombre (`docs/divergencias.md`): la
+/// partida ya se llama «noname».
+pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
+    use game::partida::ResultadoNivel;
+    let mut r = ResultadoNivel {
+        municion: vec![-1; 13],
+        bajas_arma: vec![0; 13],
+        cumplidos: 0,
+        objetivos: 0,
+        completo: false,
+        salud: 0,
+        estadisticas: Default::default(),
+    };
+    let (mut mision, mut nivel, mut razon, mut modo) = (0usize, 0usize, 0i64, 1i64);
+    s.progreso = Default::default();
+    let p = &mut s.progreso;
+    for (k, ind, x) in leer_vuelta(texto)? {
+        let u = x as u32;
+        let i0 = ind.first().copied().unwrap_or(0);
+        let i1 = ind.get(1).copied().unwrap_or(0);
+        let fuera = || format!("vuelta: {k} {ind:?} fuera de rango");
+        match k.as_str() {
+            "mision" => mision = x as usize,
+            "nivel" => nivel = x as usize,
+            "razon" => razon = x,
+            "modo" => modo = x,
+            "completo" => r.completo = x != 0,
+            "salud" => r.salud = x as i32,
+            "objetivos" => r.objetivos = x as usize,
+            "cumplidos" => r.cumplidos = x as usize,
+            "disparos" => r.estadisticas.disparos = u,
+            "aciertos" => r.estadisticas.aciertos = u,
+            "recibidos" => r.estadisticas.recibidos = u,
+            "rotos" => r.estadisticas.rotos = u,
+            "bajas" => r.estadisticas.bajas = u,
+            "medallas" => p.medallas = u,
+            "trucos" => p.trucos = u,
+            "codigo_medalla" => p.codigo_medalla = u,
+            "sin_guardar" => s.sin_guardar = x != 0,
+            "con_nombre" => {}
+            "parte" => *r.estadisticas.zonas.get_mut(i0).ok_or_else(fuera)? = u,
+            "bajas_arma" => {
+                *r.bajas_arma.get_mut(i0).ok_or_else(fuera)? = u;
+                *r.estadisticas.bajas_arma.get_mut(i0).ok_or_else(fuera)? = u;
+            }
+            "municion" => *r.municion.get_mut(i0).ok_or_else(fuera)? = x as i16,
+            "nota" => {
+                p.misiones
+                    .get_mut(i0)
+                    .and_then(|m| m.niveles.get_mut(i1))
+                    .ok_or_else(fuera)?
+                    .nota = x as i16
+            }
+            "abierto" => {
+                p.misiones
+                    .get_mut(i0)
+                    .and_then(|m| m.niveles.get_mut(i1))
+                    .ok_or_else(fuera)?
+                    .abierto = x != 0
+            }
+            "jugada" => p.misiones.get_mut(i0).ok_or_else(fuera)?.jugada = x != 0,
+            "hecha" => p.misiones.get_mut(i0).ok_or_else(fuera)?.hecha = x != 0,
+            "nivel_de" => *p.nivel_de.get_mut(i0).ok_or_else(fuera)? = x as usize,
+            _ => return Err(format!("vuelta: el port no sabe poner {k}")),
+        }
+    }
+    // Lo lanzado, como lo deja `Game_SetLaunch`.
+    p.mision = mision;
+    p.nivel = nivel;
+    *p.nivel_de
+        .get_mut(mision)
+        .ok_or("vuelta: misión fuera de rango")? = nivel;
+    s.lanzado = game::shell::progreso::Lanzado { mision, nivel };
+    s.de_campana = modo == 1;
+    match razon {
+        0 => s.volver(Some(r)),
+        1 => s.volver(None),
+        _ => return Err(format!("vuelta: el port no vuelve con la razón {razon}")),
+    }
+    Ok(())
+}
+
 /// Lo distinto: el primer fotograma y campo que no coinciden y la secuencia de pantallas de cada lado.
 pub struct InformeShell {
     pub primera: Option<String>,
     /// Fotogramas con algún campo distinto.
     pub distintos: usize,
+    /// La primera diferencia de cada fotograma distinto, en orden.
+    pub diferencias: Vec<String>,
     pub fotogramas: usize,
     pub pantallas_nativo: Vec<String>,
     pub pantallas_port: Vec<String>,
@@ -258,8 +555,17 @@ fn diferencia(n: &EstadoShell, p: &EstadoShell) -> Option<String> {
         ("mision", n.mision.to_string(), p.mision.to_string()),
         ("nivel", n.nivel.to_string(), p.nivel.to_string()),
     ];
+    let progreso = match (&n.progreso, &p.progreso) {
+        (Some(a), Some(b)) => CAMPOS_PROGRESO
+            .iter()
+            .zip(a.0.iter().zip(b.0))
+            .map(|(k, (x, y))| (*k, format!("{x:08X}"), format!("{y:08X}")))
+            .collect(),
+        _ => Vec::new(),
+    };
     campos
         .into_iter()
+        .chain(progreso)
         .find(|(_, a, b)| a != b)
         .map(|(k, a, b)| format!("fotograma {} campo {k}: nativo {a}, port {b}", n.paso))
 }
@@ -274,7 +580,13 @@ pub fn comparar(nativo: &[EstadoShell], port: &[EstadoShell]) -> InformeShell {
         .collect();
     let mut primera = difs.first().cloned();
     let fotogramas = nativo.len().min(port.len());
-    if primera.is_none() && port.len() < nativo.len() {
+    // Tras lanzar (`g_ShellDone`), el nativo aún cuenta un fotograma más antes de salir del bucle: su línea
+    // sigue lanzada y no es una diferencia.
+    let lanzado = port.last().is_some_and(|p| p.hecho);
+    if primera.is_none()
+        && port.len() < nativo.len()
+        && !(lanzado && nativo[port.len()..].iter().all(|n| n.hecho))
+    {
         let n = &nativo[port.len()];
         primera = Some(format!(
             "fotograma {}: el port lanzó la partida y el nativo sigue en {}",
@@ -284,6 +596,7 @@ pub fn comparar(nativo: &[EstadoShell], port: &[EstadoShell]) -> InformeShell {
     InformeShell {
         primera,
         distintos: difs.len(),
+        diferencias: difs.clone(),
         fotogramas,
         pantallas_nativo: pantallas(nativo),
         pantallas_port: pantallas(port)

@@ -1,0 +1,25 @@
+# 1_3 ganado sin fallos tras dos niveles con nota alta: medallas y la sala de guerra.
+mision 0
+nivel 2
+nivel_de.0 2
+abierto.0.1 1
+abierto.0.2 1
+nota.0.0 2
+nota.0.1 2
+razon 0
+completo 1
+salud 0x1000000
+objetivos 4
+cumplidos 4
+disparos 100
+aciertos 100
+recibidos 0
+rotos 9
+bajas 40
+parte.0 60
+parte.3 40
+bajas_arma.1 30
+bajas_arma.3 10
+municion.1 80
+municion.3 20
+con_nombre 1

@@ -196,7 +196,8 @@ fn oraculo(args: &[String]) -> Result<Resultado, String> {
     let actualizar = opcion(&opciones, "actualizar").is_some_and(|v| v != "0");
     let mut disco = abrir(imagen)?;
     // Las grabaciones de nivel (`X.opgrab` con su `X.nativo`) y las de la shell (`shell_X.nativo`, el volcado
-    // filtrado de `nativo_shell`, sin `.opgrab`: la entrada es la del propio volcado).
+    // filtrado de `nativo_shell`, sin `.opgrab`: la entrada es la del propio volcado; con `shell_X.vuelta`, el
+    // archivo de `--vuelta` con que arrancó).
     let mut grabaciones: Vec<PathBuf> = std::fs::read_dir(carpeta)
         .map_err(|e| format!("{carpeta}: {e}"))?
         .filter_map(|e| Some(e.ok()?.path()))
@@ -219,7 +220,14 @@ fn oraculo(args: &[String]) -> Result<Resultado, String> {
             std::fs::read_to_string(&nativo).map_err(|e| format!("{}: {e}", nativo.display()))?;
         let (obtenido, primera) = if es_shell(path) {
             let n = oraculo::shell::leer_nativo(&texto)?;
-            let port = oraculo::shell::port(&mut disco, &n)?;
+            // `shell_X.vuelta`: el nativo arrancó como al volver de un nivel (`--vuelta`).
+            let v = path.with_extension("vuelta");
+            let vuelta = if v.exists() {
+                Some(std::fs::read_to_string(&v).map_err(|e| format!("{}: {e}", v.display()))?)
+            } else {
+                None
+            };
+            let port = oraculo::shell::port(&mut disco, &n, vuelta.as_deref())?;
             let inf = oraculo::shell::comparar(&n, &port);
             (inf.texto(), inf.primera)
         } else {

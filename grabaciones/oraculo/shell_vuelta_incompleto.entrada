@@ -1,0 +1,18 @@
+# 1_1 sin los objetivos principales: sin continuar; al título y de nuevo a jugar.
+# (nativo_shell, por fotogramas, VSync/2). Volcado: shell_vuelta_incompleto.nativo (oraculo filtrar-shell); se compara con la shell del port en replay oraculo.
+# Arranca como al volver de un nivel: nativo_shell --vuelta shell_vuelta_incompleto.vuelta.
+@fotogramas
+200*0000
+4*0040
+40*0000
+100*0000
+4*4000
+40*0000
+4*0040
+40*0000
+60*0000
+4*4000
+40*0000
+4*0040
+40*0000
+400*0000
