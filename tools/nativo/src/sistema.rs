@@ -231,8 +231,25 @@ pub extern "C" fn nat_tras_espera() {
 /// Archivo de `--pausa`: una línea por llamada a `Pause_Update` (parches/t1_pausa.txt, formato en `FORMATO.md`).
 pub static PAUSA: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
 
-/// `Pause_Update` (parches/t1_pausa.txt): el fotograma, lo que la función lee de los mandos antes de la llamada y
-/// cómo deja la pausa. Sin `--pausa` no hace nada.
+/// Los `Sound_Play` de la llamada a `Pause_Update` en curso (muestra, volumen y tono), o `None` fuera de ella.
+static SONIDOS_PAUSA: std::sync::Mutex<Option<Vec<(i32, i32, i32)>>> = std::sync::Mutex::new(None);
+
+/// Antes de llamar a `Pause_Update` (parches/t1_pausa.txt): empieza a juntar sus `Sound_Play`.
+#[unsafe(no_mangle)]
+pub extern "C" fn nat_pausa_empieza() {
+    *SONIDOS_PAUSA.lock().unwrap() = Some(Vec::new());
+}
+
+/// Un `Sound_Play` (desde `nat_sonido`): si es de la llamada a `Pause_Update` en curso, se apunta.
+pub fn sonido_en_pausa(muestra: i32, vol: i32, tono: i32) {
+    if let Some(v) = SONIDOS_PAUSA.lock().unwrap().as_mut() {
+        v.push((muestra, vol, tono));
+    }
+}
+
+/// `Pause_Update` (parches/t1_pausa.txt): el fotograma, lo que la función lee de los mandos antes de la llamada,
+/// cómo deja la pausa y los `Sound_Play` que hizo (`muestra:volumen:tono`, `-` sin ninguno). Sin `--pausa` no hace
+/// nada.
 #[unsafe(no_mangle)]
 pub extern "C" fn nat_pausa(
     vuelve: i32,
@@ -254,10 +271,20 @@ pub extern "C" fn nat_pausa(
     giro_previo: i32,
 ) {
     use std::io::Write as _;
+    let sonidos = SONIDOS_PAUSA.lock().unwrap().take().unwrap_or_default();
     if let Some(f) = PAUSA.lock().unwrap().as_mut() {
+        let sonidos = if sonidos.is_empty() {
+            "-".to_string()
+        } else {
+            sonidos
+                .iter()
+                .map(|(m, v, t)| format!("{m}:{v}:{t}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
         let _ = writeln!(
             f,
-            "{} {vuelve} | {start} {lados} {cruz} {cruz_abajo} {analogico} {lateral} {giro} | {pausa} {confirmar} {continuar} {no} {sostenida} {armada} {espera} {lateral_previo} {giro_previo}",
+            "{} {vuelve} | {start} {lados} {cruz} {cruz_abajo} {analogico} {lateral} {giro} | {pausa} {confirmar} {continuar} {no} {sostenida} {armada} {espera} {lateral_previo} {giro_previo} | {sonidos}",
             vsyncs() / 2
         );
     }

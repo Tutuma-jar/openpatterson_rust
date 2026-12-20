@@ -286,7 +286,9 @@ mod tests {
         let mut p: Option<Pausa> = None;
         let mut n = 0;
         for l in texto.lines().filter(|l| !l.starts_with('#')) {
-            let c: Vec<i32> = l
+            // Las tres primeras partes (la cuarta, los sonidos de la v2 del volcado, no se mira aquí).
+            let cuerpo: String = l.split('|').take(3).collect::<Vec<_>>().join("|");
+            let c: Vec<i32> = cuerpo
                 .split_whitespace()
                 .filter(|x| *x != "|")
                 .map(|x| x.parse().unwrap())

@@ -268,7 +268,7 @@ fn opciones() -> Result<Opciones, String> {
                 use std::io::Write as _;
                 let _ = writeln!(
                     f,
-                    "# pausa del nativo v1: fotograma vuelve | start lados cruz cruz_abajo analógico lateral giro | pausa confirmar continuar no sostenida armada espera lateral_previo giro_previo"
+                    "# pausa del nativo v2: fotograma vuelve | start lados cruz cruz_abajo analógico lateral giro | pausa confirmar continuar no sostenida armada espera lateral_previo giro_previo | sonidos"
                 );
                 *sistema::PAUSA.lock().unwrap() = Some(f);
             }

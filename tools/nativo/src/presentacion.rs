@@ -128,6 +128,7 @@ pub extern "C" fn nat_sonido(
     alcance: i32,
     banderas: i32,
 ) {
+    crate::sistema::sonido_en_pausa(muestra, vol, tono);
     con(|p| {
         let _ = writeln!(
             p.lineas,

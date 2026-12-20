@@ -52,7 +52,9 @@ void nat_tras_espera(void);
 void nat_sonido(int banco, int muestra, int vol, int vol_azar, int tono, int tono_azar, int bucle, int alcance,
                 int banderas);
 
-/* Pause_Update: lo que lee de los mandos y el estado de la pausa al volver, para --pausa (parches/t1_pausa.txt). */
+/* Pause_Update: lo que lee de los mandos y el estado de la pausa al volver, para --pausa (parches/t1_pausa.txt);
+   nat_pausa_empieza, antes de la llamada, empieza a juntar sus Sound_Play. */
+void nat_pausa_empieza(void);
 void nat_pausa(int vuelve, int start, int lados, int cruz, int cruz_abajo, int analogico, int lateral, int giro,
                int pausa, int confirmar, int continuar, int no, int sostenida, int armada, int espera,
                int lateral_previo, int giro_previo);

@@ -270,13 +270,15 @@ Con `parches/t1_pausa.txt`, `Level_Run` llama a `Pause_Update` a través de `nat
 mismo que ella de los mandos y después apunta una línea por llamada:
 
 ```text
-fotograma vuelve | start lados cruz cruz_abajo analógico lateral giro | pausa confirmar continuar no sostenida armada espera lateral_previo giro_previo
+fotograma vuelve | start lados cruz cruz_abajo analógico lateral giro | pausa confirmar continuar no sostenida armada espera lateral_previo giro_previo | sonidos
 ```
 
 `fotograma` es el de 30 Hz; `vuelve`, lo que devolvió (1: salir del nivel). `start`, `lados` y `cruz` son pulsaciones
 (`PAD_PRESSED` de START, izquierda o derecha y X); `cruz_abajo`, X sostenida; `lateral` y `giro`, `CtlAxisValue` de
 `AXIS_STRAFE` y `AXIS_YAW`. A la derecha, `g_Paused`, `g_PauseConfirm`, `g_PauseResumeSel`, `g_PauseNoSel`,
 `g_PauseKeyHeld`, `g_PauseStartArmed`, `g_PauseStartDelay`, `g_PauseStrafePrev` y `g_PauseYawPrev` al volver.
+`sonidos` (desde la v2, fase F3): los `Sound_Play` de la llamada, cada uno `muestra:volumen:tono` (del banco 0), o
+`-` sin ninguno.
 
 ## Handles caducados (`parches/t1_handles.txt`, fase T1)
 
