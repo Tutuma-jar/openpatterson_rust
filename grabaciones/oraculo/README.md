@@ -110,7 +110,7 @@ cargar) y `shell_titulo` (el vídeo de espera y la opción 3). Desde la vuelta d
 (`shell_vuelta_*`, con su `.vuelta`): continuar, repetir, la pregunta de salir, el nivel incompleto, el
 abandonado, el último de una misión (1_3), el 8_2, una medalla de misión, las de la campaña, el registro
 de misiones y guardar. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
-el cursor de las opciones (sin contraseñas, trucos ni mando), el de guardar y cargar (sin tarjeta) y el
+el cursor de las opciones (sin contraseñas ni mando), el de guardar y cargar (sin tarjeta) y el
 progreso que el port apunta al guardar sin tarjeta. Regenerar una:
 
 ```text
