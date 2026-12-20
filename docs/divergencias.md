@@ -435,8 +435,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   después. Aquí el mundo de la vida nueva se crea sin ellos: no cambia nada.
 - **Los objetos rotos cuentan como muertos** (`ENT_DEAD`) para la alarma y los puntos de cobertura
   desde que se rompen: en el original cuentan al borrarse, y aquí sus programas no los borran.
-- **Las explosiones de los guiones** (`Entity_SpawnEffect`) no hacen daño: se ven, suenan, sueltan sus
-  restos y la grande (efecto 4) destella la pantalla. Las fuentes de humo (efecto 2) no se crean.
+- **Las explosiones de los guiones** (`Entity_SpawnEffect`) dañan como en el original, con el daño y
+  el radio de pieza de cada efecto, y la grande (efecto 4) no alcanza a los jugadores. Como las de los
+  proyectiles, tocan lo que está en su máscara sin mirar el orden de la lista de objetos (en el
+  original, de una pareja manda la máscara del que va antes), y a los blancos (`TYPE_TARGET`) sin su
+  esfera de límites. Las fuentes de humo (efecto 2) no se crean.
 - **Los recogibles de mensaje** (clases 15–19) mandan su mensaje con su entidad como emisor: el objeto
   del recogible, que es el emisor en el original, aquí no existe.
 - **Los objetos del escenario** (`PROP`, `ANIM_PROP`, `SOLID_PROP`, `V2`, `FIXED_GUN`…) los crean los

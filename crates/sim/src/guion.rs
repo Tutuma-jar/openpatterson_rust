@@ -1026,9 +1026,15 @@ impl Mundo {
         }
     }
 
-    /// `SpawnEffect`: en el objeto o en el punto de la entidad. Solo se ve: las explosiones de los
-    /// guiones no hacen daño aquí.
-    fn efecto(&mut self, esc: &Escenario, obj: Option<Handle>, ent: Option<u16>, clase: i32) {
+    /// `SpawnEffect` (event.c:102-175): en el objeto o en el punto de la entidad, explosiones (que
+    /// dañan como las de los proyectiles, con su radio y su daño), restos y sonidos.
+    pub(crate) fn efecto(
+        &mut self,
+        esc: &Escenario,
+        obj: Option<Handle>,
+        ent: Option<u16>,
+        clase: i32,
+    ) {
         // Dónde y su giro, que da la normal de la explosión (`inl_SetHitNormal(rot.y + 0x800)`).
         let (pos, guinada) = match obj.and_then(|h| self.entidades.get(h)) {
             Some(e) => (e.pos, e.rot[1].unidades()),
@@ -1061,10 +1067,14 @@ impl Mundo {
             self.sonar(esc, s);
             return;
         }
-        let dispersion = match clase {
-            0 | 5 => 0x3C,
-            4 => 0x320,
-            7 | 8 => 0xF,
+        // `Explosion_Create(obj, fuego, humo, spread, escala, var0, damage, radiusMul, def)`: la 0 y la 5
+        // con (4, 4, 0x3C, 0x10000, 0x1000, 0x40000, 7) (event.c:124); la 4 con (0x12, 0x1E, 0x320,
+        // 0x40000, 0x5000, 0x140000, 3) y sin `OBJ_PLAYER` en su máscara (event.c:157-160); la 7 y la
+        // 8 con (6, 0xA, 0xF, 0x3000, 0x200, 0x20000, 5) (event.c:166).
+        let (dispersion, dano, multiplicador, a_jugadores) = match clase {
+            0 | 5 => (0x3C, 0x4_0000, 7, true),
+            4 => (0x320, 0x14_0000, 3, false),
+            7 | 8 => (0xF, 0x2_0000, 5, true),
             _ => return,
         };
         self.estallidos.push(crate::proyectil::Estallido {
@@ -1072,18 +1082,7 @@ impl Mundo {
             dispersion,
             normal: crate::proyectil::normal_hacia(guinada + 0x800),
         });
-        self.explosiones.push(crate::proyectil::Explosion {
-            autor: None,
-            pos,
-            radio: dispersion * 5,
-            dispersion,
-            dano: 0,
-            fuego: 0,
-            edad: 0,
-            nacio: self.paso,
-            arma: None,
-            contado: false,
-        });
+        self.crear_explosion(esc, pos, dispersion, multiplicador, dano, a_jugadores);
     }
 
     /// `Obj_SetGoal`: el destino del soldado que atiende, el punto y el giro de una entidad (o, con

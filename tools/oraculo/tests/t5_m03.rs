@@ -1079,6 +1079,8 @@ fn herida(l: &Llamada, hit: usize, part: i64) -> Result<sim::enemigo::Herida, &'
             pos: pos(l, "other.pos", false).ok_or("sin causante")?,
             radio: s("radius").unwrap_or(0),
             dispersion: 0,
+            radio_pieza: s("radius").unwrap_or(0),
+            a_jugadores: true,
             dano: s("damage").ok_or("sin pieza del causante")?,
             fuego: 1,
             edad: 0,

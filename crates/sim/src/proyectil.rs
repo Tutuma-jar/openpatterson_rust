@@ -418,9 +418,17 @@ impl Humo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Explosion {
     pub pos: Vec3Fx,
-    /// Radio de la pieza de daño (`spread · 5`) y de lo que se ve (`spread`).
+    /// Radio de su esfera de límites (`boundRadius = spread · 5`, explosion.c:481), con el que toca
+    /// la caja de los objetos (`Prop_OnTouch`), y de lo que se ve (`spread`).
     pub radio: i32,
     pub dispersion: i32,
+    /// Radio de su pieza de daño (`parts->radius = spread · radiusMul`, explosion.c:495), con el que
+    /// toca las piezas de los blancos y de las granadas: `radiusMul` es 5 en los proyectiles y 7, 3
+    /// o 5 en los efectos de los guiones (event.c:124, :157, :166).
+    pub radio_pieza: i32,
+    /// Alcanza a los jugadores (`OBJ_PLAYER` en `collideMask`, explosion.c:377): todas salvo la
+    /// grande de los guiones (efecto 4, event.c:159).
+    pub a_jugadores: bool,
     /// Daño por paso a lo que toca, 16.16.
     pub dano: i32,
     /// Actualizaciones que le quedan con su pieza de daño: hace daño mientras no es 0.
@@ -975,6 +983,9 @@ pub struct Objetivo {
     pub quien: Quien,
     pub piezas: Vec<Pieza>,
     pub radios: Vec<i32>,
+    /// Su esfera de límites (`bound`, `boundRadius`), que tiene que tocar la de una explosión antes
+    /// que sus piezas (`Obj_BoundsTouch`, objects.c:1142); `None` en los blancos, que no la miran.
+    pub limites: Option<([i16; 3], i32)>,
 }
 
 /// Un golpe a un blanco: qué pieza y con qué.
@@ -1069,6 +1080,7 @@ impl Mundo {
                 quien: Quien::Jugador(i),
                 piezas,
                 radios,
+                limites: Some((crate::objetos::limites(j, e), j.armas.radio_limites)),
             });
         }
         for en in &self.enemigos {
@@ -1105,6 +1117,7 @@ impl Mundo {
                 quien: Quien::Enemigo(en.entidad),
                 piezas,
                 radios,
+                limites: Some((en.centro(), en.c.radio_limites)),
             });
         }
         for (h, e) in self.entidades.iter() {
@@ -1143,6 +1156,7 @@ impl Mundo {
                 quien: Quien::Enemigo(h),
                 piezas,
                 radios: g.partes.iter().map(|p| p.radio).collect(),
+                limites: None,
             });
         }
         out
@@ -2293,15 +2307,32 @@ impl Mundo {
             dispersion,
             normal: normal_hacia(0x800),
         });
+        self.crear_explosion(esc, pos, dispersion, RADIO_EXPLOSION, DANO_EXPLOSION, true);
+    }
+
+    /// La pieza de daño de `Explosion_Create(…, spread, …, damage, radiusMul, …)` en `pos`: radio de
+    /// límites `spread · 5` y de pieza `spread · radiusMul`, con el daño `dano` (16.16); en dos
+    /// jugadores (LEVEL2P) el daño es siempre 100 y baja en cada actualización (explosion.c:486-492).
+    pub(crate) fn crear_explosion(
+        &mut self,
+        esc: &Escenario,
+        pos: Vec3Fx,
+        dispersion: i32,
+        multiplicador: i32,
+        dano: i32,
+        a_jugadores: bool,
+    ) {
         let (dano, fuego) = if esc.partida.activa {
             (DANO_EXPLOSION_2P, FUEGO_2P)
         } else {
-            (DANO_EXPLOSION, FUEGO)
+            (dano, FUEGO)
         };
         self.explosiones.push(Explosion {
             pos,
             radio: dispersion * RADIO_EXPLOSION,
             dispersion,
+            radio_pieza: dispersion * multiplicador,
+            a_jugadores,
             dano,
             fuego,
             edad: 0,
@@ -2376,12 +2407,22 @@ impl Mundo {
             if ex.con_pieza() {
                 let c = unidades(ex.pos);
                 for o in &objetivos {
+                    if !ex.a_jugadores && matches!(o.quien, Quien::Jugador(_)) {
+                        continue;
+                    }
+                    // Las esferas de límites primero: la de la explosión es de `spread · 5`, menor que su
+                    // pieza en los efectos 0 y 5 de los guiones (`radiusMul` 7).
+                    if let Some((centro, r)) = o.limites
+                        && !crate::objetos::se_tocan(c.map(|k| k as i16), ex.radio, centro, r)
+                    {
+                        continue;
+                    }
                     let toca = o.piezas.iter().zip(&o.radios).position(|(p, &r)| {
                         if p.clase == PIEZA_APAGADA {
                             return false;
                         }
                         let d: [i64; 3] = std::array::from_fn(|k| i64::from(p.pos[k] - c[k]));
-                        let s = i64::from(r + ex.radio);
+                        let s = i64::from(r + ex.radio_pieza);
                         d.iter().map(|v| v * v).sum::<i64>() < s * s
                     });
                     if let Some(pieza) = toca {
@@ -2407,7 +2448,7 @@ impl Mundo {
                     let p = &self.proyectiles[k];
                     let g = unidades(p.pos);
                     let d: i64 = (0..3).map(|q| i64::from(g[q] - c[q]).pow(2)).sum();
-                    let s = i64::from(ex.radio + RADIO_PIEZA_GRANADA);
+                    let s = i64::from(ex.radio_pieza + RADIO_PIEZA_GRANADA);
                     if p.clase == Clase::Granada
                         && matches!(p.tirador, Tirador::Jugador(_))
                         && d < s * s
@@ -4370,6 +4411,49 @@ mod tests {
             m.paso(&esc, &[Comando::default(); 2]);
         }
         assert!(m.explosiones.is_empty());
+    }
+
+    /// Las explosiones de los efectos de los guiones (`SpawnEffect`, event.c:122-172) llevan el daño, el
+    /// radio de pieza (`spread · radiusMul`) y la máscara de cada clase: la 0 y la 5, 0x40000 en
+    /// 0x3C · 7; la 4, 0x140000 en 0x320 · 3 y sin `OBJ_PLAYER` (event.c:159); la 7 y la 8, 0x20000
+    /// en 0xF · 5. La 0 mata al jugador que está encima (`Player_OnDamage`); la 4, no lo toca.
+    #[test]
+    fn las_explosiones_de_guion_danan_salvo_la_grande_al_jugador() {
+        let mut esc = escenario();
+        esc.guion.entidades = vec![crate::guion::DefEntidad {
+            clase: 1,
+            pos: [0, -20, 100],
+            ..Default::default()
+        }];
+        for (clase, pieza, dano, a_jugadores) in [
+            (0, 0x3C * 7, 0x4_0000, true),
+            (5, 0x3C * 7, 0x4_0000, true),
+            (4, 0x320 * 3, 0x14_0000, false),
+            (7, 0xF * 5, 0x2_0000, true),
+            (8, 0xF * 5, 0x2_0000, true),
+        ] {
+            let mut m = Mundo::new(1);
+            m.efecto(&esc, None, Some(0), clase);
+            let ex = m.explosiones.last().copied().expect("explosión");
+            assert_eq!(
+                (ex.radio, ex.radio_pieza, ex.dano, ex.a_jugadores, ex.fuego),
+                (ex.dispersion * 5, pieza, dano, a_jugadores, FUEGO),
+                "{clase}"
+            );
+        }
+        for (clase, muere) in [(0, true), (4, false)] {
+            let mut m = Mundo::new(1);
+            m.add_jugador(inicio(0, 0));
+            m.paso(&esc, &[Comando::default()]);
+            m.efecto(&esc, None, Some(0), clase);
+            m.paso(&esc, &[Comando::default()]);
+            assert_eq!(m.jugadores[0].muerte > 0, muere, "{clase}");
+            assert_eq!(
+                m.jugadores[0].vida == crate::armas::VIDA_MAX,
+                !muere,
+                "{clase}"
+            );
+        }
     }
 
     #[test]

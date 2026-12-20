@@ -816,6 +816,8 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Golpe
             pos: pos_de(l, "src", false),
             radio: 0,
             dispersion: 0,
+            radio_pieza: 0,
+            a_jugadores: true,
             dano,
             fuego: 1,
             edad: 0,
