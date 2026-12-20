@@ -361,8 +361,8 @@ fn correr_port(
         .expect("leer la grabación");
     let o = &g.arranque.partida;
     sim::guion::con_bitacora(true);
-    let mut nivel = game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes)
-        .expect("cargar el nivel");
+    let mut nivel =
+        game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o).expect("cargar el nivel");
     let mut mundo = game::partida::crear(&nivel, &g.arranque);
     let mut esc = game::escenario::escenario(&nivel);
     cada(&mut mundo, &esc, false);
@@ -1036,8 +1036,7 @@ fn colores_animados(funcion: &str) {
         let p = std::env::var_os("OPENPATTERSON_DISC").unwrap();
         let mut disco = disc::open_path(Path::new(&p)).unwrap();
         let o = &g.arranque.partida;
-        let nivel =
-            game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes).unwrap();
+        let nivel = game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o).unwrap();
         let m = game::partida::crear(&nivel, &g.arranque);
         let mut llamadas = leer(d, funcion).llamadas;
         llamadas.sort_by_key(|l| l.n);

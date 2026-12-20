@@ -1480,8 +1480,7 @@ fn camera_update_primer_paso() {
         let gr = sim::Grabacion::from_bytes(&std::fs::read(&archivo).unwrap()).unwrap();
         let mut d = disc::open_path(Path::new(&path)).expect("abrir la imagen");
         let o = &gr.arranque.partida;
-        let nivel =
-            game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o.armas, o.personajes).unwrap();
+        let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o).unwrap();
         let esc = game::escenario::escenario(&nivel);
         if esc.camara.is_none() {
             continue;

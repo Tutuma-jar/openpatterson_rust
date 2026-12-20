@@ -193,7 +193,7 @@ pub fn imagen_de_salida(tablas: &assets::armas::Tables) -> Option<(&str, [u8; 3]
 /// personajes por defecto ([`cargar_con`]).
 pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, id: &str) -> Result<Nivel, String> {
     let o = sim::OpcionesPartida::default();
-    cargar_con(disc, id, o.armas, o.personajes)
+    cargar_con(disc, id, &o)
 }
 
 /// Si `id` es un mapa de partida: de la misión 11 en adelante (`main` del SLUS carga LEVEL2P con
@@ -204,15 +204,17 @@ pub fn es_partida(id: &str) -> bool {
         .is_some_and(|m| m >= 11)
 }
 
-/// Carga el nivel `id` (`1_1`). En un mapa de partida (`LoadScene` de LEVEL2P), además, el juego de
-/// armas `armas` (`g_MatchWeaponSet`: sus texturas, su banco de sonidos en el 1 y sus `ObjDef`) y los
-/// bancos de voz de los personajes `personajes` en el 4 y el 5 (los `_p1` y `_p2`).
+/// Carga el nivel `id` (`1_1`) con las opciones de la partida `o`: con el truco de texturas
+/// ([`sim::grabacion::truco::TAF`]), la variante 1 de su `.TAF`. En un mapa de partida (`LoadScene` de
+/// LEVEL2P), además, el juego de armas `o.armas` (`g_MatchWeaponSet`: sus texturas, su banco de sonidos
+/// en el 1 y sus `ObjDef`) y los bancos de voz de los personajes `o.personajes` en el 4 y el 5 (los
+/// `_p1` y `_p2`).
 pub fn cargar_con<R: Read + Seek>(
     disc: &mut Disc<R>,
     id: &str,
-    armas: u8,
-    personajes: [u8; 2],
+    o: &sim::OpcionesPartida,
 ) -> Result<Nivel, String> {
+    let (armas, personajes) = (o.armas, o.personajes);
     instalar_libgte(disc)?;
     let (m, l) = id
         .split_once('_')
@@ -223,9 +225,11 @@ pub fn cargar_con<R: Read + Seek>(
     let mut bsd = Bsd::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
     bsd.inherit();
 
-    // Texturas: la variante 0 (la 1 es la del truco de texturas alternativas; decomp: LoadScene,
-    // g_TafVariant).
-    let path = format!("{dir}\\{id}0.TAF");
+    // Texturas y sonidos: la variante 0, o la 1 con el truco de texturas alternativas (`level_entry`,
+    // main_loop.c:1005: `g_TafVariant`; `LoadScene`, load_scene.c:592: `{id}{variante}.TAF`). Sus bancos de
+    // sonido no son iguales en casi ningún nivel: la variante va en el arranque, como la simulación.
+    let variante = u8::from(o.trucos & sim::grabacion::truco::TAF != 0);
+    let path = format!("{dir}\\{id}{variante}.TAF");
     let taf = assets::taf::Taf::parse(&leer(disc, &path)?).map_err(|e| format!("{path}: {e}"))?;
     let mut bancos = taf.banks;
     let mut vram = Vram::new();

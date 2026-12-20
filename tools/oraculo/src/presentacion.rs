@@ -131,7 +131,7 @@ pub fn port<R: std::io::Read + std::io::Seek>(
     g: &Grabacion,
 ) -> Result<Vec<Vec<SonidoP>>, String> {
     let o = &g.arranque.partida;
-    let mut nivel = game::nivel::cargar_con(disco, &g.arranque.nivel, o.armas, o.personajes)?;
+    let mut nivel = game::nivel::cargar_con(disco, &g.arranque.nivel, o)?;
     let mut mundo = game::partida::crear(&nivel, &g.arranque);
     let mut esc = game::escenario::escenario(&nivel);
     let mut v = Vec::new();

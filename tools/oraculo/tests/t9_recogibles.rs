@@ -129,8 +129,7 @@ fn partida(g: &str) -> Option<(game::nivel::Nivel, sim::escenario::Escenario, si
     let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
     let gr = grabacion(g);
     let o = &gr.arranque.partida;
-    let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o.armas, o.personajes)
-        .expect("cargar el nivel");
+    let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o).expect("cargar el nivel");
     let mut mundo = game::partida::crear(&nivel, &gr.arranque);
     let esc = game::escenario::escenario(&nivel);
     mundo.paso(&esc, &[sim::Comando::default(); 2]);
@@ -1402,8 +1401,8 @@ fn powerup_update_falling_partida() {
         let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
         let gr = grabacion(&g);
         let o = &gr.arranque.partida;
-        let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o.armas, o.personajes)
-            .expect("cargar el nivel");
+        let nivel =
+            game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o).expect("cargar el nivel");
         let mut m = game::partida::crear(&nivel, &gr.arranque);
         let esc = game::escenario::escenario(&nivel);
         let hasta = ls.iter().map(|l| l.paso).max().unwrap();

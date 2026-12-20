@@ -2865,8 +2865,7 @@ fn radio_del_otro_jugador_en_la_mira() {
             }
         }
         let o = &g.arranque.partida;
-        let mut nivel =
-            game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes).unwrap();
+        let mut nivel = game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o).unwrap();
         let mut mundo = game::partida::crear(&nivel, &g.arranque);
         let mut esc = game::escenario::escenario(&nivel);
         for (i, c) in g.comandos.iter().enumerate() {
@@ -3111,8 +3110,7 @@ fn la_bala_del_jugador_no_se_mueve_al_nacer_si_es_el_ultimo() {
     let g = sim::Grabacion::from_bytes(&std::fs::read(carpeta.join("nivel_1_1.opgrab")).unwrap())
         .unwrap();
     let o = &g.arranque.partida;
-    let nivel =
-        game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes).unwrap();
+    let nivel = game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o).unwrap();
     let mut mundo = game::partida::crear(&nivel, &g.arranque);
     let esc = game::escenario::escenario(&nivel);
     let ultimo = nacen[nacen.len().min(4) - 1];

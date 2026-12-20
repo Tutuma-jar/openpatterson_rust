@@ -70,6 +70,29 @@ pub fn tsp_mesh_con(tsp: &Tsp, fotogramas: &[Option<i32>]) -> MeshData {
     mesh
 }
 
+/// El alambre de un compartimento (`Compartment_DrawWire`, free_later.c:82, con `g_TspDebugDraw` 1: el truco
+/// `CHEAT_WIREFRAME`): el borde de cada cara, sin textura, del color de su plaza `plaza` (0 rojo, 1 verde, 2 azul, 3
+/// amarillo; las demás, negro).
+pub fn tsp_alambre(tsp: &Tsp, plaza: usize) -> MeshData {
+    let color = match plaza {
+        0 => [0xFF, 0, 0],
+        1 => [0, 0xFF, 0],
+        2 => [0, 0, 0xFF],
+        3 => [0xFF, 0xFF, 0],
+        _ => [0, 0, 0],
+    };
+    let mut mesh = MeshData::new();
+    for face in &tsp.faces {
+        if let Some(tri) = tsp_tri(tsp, face) {
+            let [a, b, c] = tri.pos;
+            mesh.push_linea(a, b, color);
+            mesh.push_linea(b, c, color);
+            mesh.push_linea(c, a, color);
+        }
+    }
+    mesh
+}
+
 /// La malla rígida de una definición de objeto (ya con la herencia resuelta): `trisFirst` y `tris`,
 /// opacos (RenderObj_DrawTris usa POLY_GT3 sin semitransparencia salvo que el objeto la pida). Sin
 /// colores de vértice, neutro. `None` si no tiene geometría propia.

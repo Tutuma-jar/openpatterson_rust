@@ -157,10 +157,7 @@ fn nivel(g: &str) -> Option<game::nivel::Nivel> {
     let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
     let gr = grabacion(g);
     let o = &gr.arranque.partida;
-    Some(
-        game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o.armas, o.personajes)
-            .expect("cargar el nivel"),
-    )
+    Some(game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o).expect("cargar el nivel"))
 }
 
 type Partida = Arc<(sim::escenario::Escenario, sim::Mundo)>;

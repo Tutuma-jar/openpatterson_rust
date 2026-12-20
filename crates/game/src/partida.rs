@@ -365,7 +365,7 @@ pub fn reproducir<R: std::io::Read + std::io::Seek>(
     g: &sim::Grabacion,
 ) -> Result<sim::Traza, String> {
     let o = &g.arranque.partida;
-    let mut nivel = nivel::cargar_con(disco, &g.arranque.nivel, o.armas, o.personajes)?;
+    let mut nivel = nivel::cargar_con(disco, &g.arranque.nivel, o)?;
     let mut mundo = crear(&nivel, &g.arranque);
     let mut esc = crate::escenario::escenario(&nivel);
     let mut t = sim::Traza::default();

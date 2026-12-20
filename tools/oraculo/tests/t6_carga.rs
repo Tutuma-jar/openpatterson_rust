@@ -118,8 +118,7 @@ fn carga(corrida: &str) -> Arc<Carga> {
     }
     let p = std::env::var_os("OPENPATTERSON_DISC").unwrap();
     let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
-    let nivel =
-        game::nivel::cargar_con(&mut d, &id, o.armas, o.personajes).expect("cargar el nivel");
+    let nivel = game::nivel::cargar_con(&mut d, &id, &o).expect("cargar el nivel");
     let (ms, lv) = id.split_once('_').unwrap();
     let escena_nivel = escena(&mut d, &format!("DATA\\MSN{ms}\\LVL{lv}\\{id}.BSD")).unwrap();
     let mut extras = Vec::new();

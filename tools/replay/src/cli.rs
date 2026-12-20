@@ -344,8 +344,7 @@ fn generar(args: &[String]) -> Result<(), String> {
         Some(imagen) => {
             let mut disco = abrir(imagen)?;
             let o = &g.arranque.partida;
-            let nivel =
-                game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o.armas, o.personajes)?;
+            let nivel = game::nivel::cargar_con(&mut disco, &g.arranque.nivel, o)?;
             let mundo = game::partida::crear(&nivel, &g.arranque);
             let esc = game::escenario::escenario(&nivel);
             let piloto = crate::piloto::Piloto::new(&esc);

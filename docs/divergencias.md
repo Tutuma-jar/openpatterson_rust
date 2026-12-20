@@ -523,9 +523,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   `g_TitleCount`).
 - **Pantallas de la shell que faltan**: dos jugadores, galería, contraseñas, trucos, mando, nombre del
   jugador y créditos de DreamWorks. Sus entradas del título y de opciones están deshabilitadas; la
-  partida se llama «noname» y guardar no pide nombre. Sin trucos, las texturas del nivel son siempre
-  las de serie (`{nivel}0.TAF`), nunca la variante del truco (`CHEAT_TAF`, `g_TafVariant`), ni hay
-  dibujo en alambre (`CHEAT_WIREFRAME`).
+  partida se llama «noname» y guardar no pide nombre.
+- **El dibujo en alambre** (`CHEAT_WIREFRAME`, `g_TspDebugDraw` 1) pinta el borde de las caras de los
+  compartimentos con el color de su plaza, como `Compartment_DrawWire` (free_later.c:82: rojo, verde,
+  azul, amarillo y negro las demás), pero de todas las caras de los compartimentos visibles, sin la
+  lista de nodos visibles (`g_VisNodes`) ni su recorte; los objetos y el cielo van como siempre.
 - **Partidas guardadas**: una sola ranura con el progreso (`GameOpts` sin la parte de los mandos) en
   postcard con firma y versión propias, en vez de los bloques de 8 KB de la tarjeta de memoria; no se
   leen partidas de tarjeta reales. `m_save` y `m_load` guardan o cargan al aceptar, sin la lista de

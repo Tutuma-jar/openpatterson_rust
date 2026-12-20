@@ -112,6 +112,9 @@ struct Escena {
     /// El fotograma de cada textura animada que tienen las mallas de los compartimentos
     /// (`Escenario::texturas`, en su orden).
     texturas: Vec<i32>,
+    /// Los compartimentos van en alambre (el truco `CHEAT_WIREFRAME`): sus mallas no tienen texturas
+    /// que animar.
+    alambre: bool,
     /// En un mapa de partida, el nombre del personaje de cada jugador (`Match_CharacterName`).
     nombres: Vec<String>,
     /// Las líneas del marcador del propio mientras se enseña (`Player_ShowScore`), que se escriben
@@ -138,6 +141,9 @@ impl Escena {
                     zonas.push(d.zona);
                 }
             }
+        }
+        if self.alambre {
+            return;
         }
         for z in zonas {
             let (Some(tsp), Some(&mesh)) = (
@@ -606,7 +612,7 @@ impl Visor {
         let id = arranque.nivel.as_str();
         let t0 = platform::time::Instant::now();
         let o = &arranque.partida;
-        let nivel = match nivel::cargar_con(&mut self.disc, id, o.armas, o.personajes) {
+        let nivel = match nivel::cargar_con(&mut self.disc, id, o) {
             Ok(n) => n,
             Err(e) => {
                 log::error!("no se pudo cargar el nivel {id}: {e}");
@@ -639,8 +645,15 @@ impl Visor {
         gpu.upload_vram(0, 0, 1024, 512, &nivel.vram.data);
         let mut meshes = Vec::new();
         let mut tris = 0;
-        for tsp in &nivel.tsps {
-            let data = render::escena::tsp_mesh(tsp);
+        // Con el truco de alambre, el borde de las caras del color de su plaza (`level_entry`, main_loop.c:982:
+        // `g_TspDebugDraw`; `Compartment_Draw`); los objetos, como siempre.
+        let alambre = arranque.truco(sim::grabacion::truco::ALAMBRE);
+        for (k, tsp) in nivel.tsps.iter().enumerate() {
+            let data = if alambre {
+                render::escena::tsp_alambre(tsp, k)
+            } else {
+                render::escena::tsp_mesh(tsp)
+            };
             tris += data.triangles();
             meshes.push(gpu.create_mesh(&data));
         }
@@ -757,6 +770,7 @@ impl Visor {
             tormenta,
             efectos,
             negro,
+            alambre,
             reaparicion: None,
             texturas: Vec::new(),
             nombres,

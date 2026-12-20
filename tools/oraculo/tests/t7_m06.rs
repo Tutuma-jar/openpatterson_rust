@@ -98,7 +98,7 @@ fn play_sfx0() {
     let gr =
         sim::Grabacion::from_bytes(&std::fs::read(oraculo("nivel_9_4.opgrab")).unwrap()).unwrap();
     let o = &gr.arranque.partida;
-    let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o.armas, o.personajes).unwrap();
+    let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o).unwrap();
     let mundo = game::partida::crear(&nivel, &gr.arranque);
     assert_eq!(l.paso, 0);
     let jugador = mundo.jugadores[0].entidad;

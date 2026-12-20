@@ -83,11 +83,15 @@ pub struct TriTex {
     pub tpage: u16,
 }
 
-/// Malla en la CPU: los triángulos opacos primero y luego los semitransparentes de cada modo de mezcla.
+/// Malla en la CPU: los triángulos opacos primero, luego los semitransparentes de cada modo de mezcla y
+/// al final las líneas (pares de vértices, sin textura: el alambre de `Compartment_DrawWire`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MeshData {
-    groups: [Vec<Vertex>; 5],
+    groups: [Vec<Vertex>; 6],
 }
+
+/// El grupo de las líneas en [`MeshData`].
+const LINEAS: usize = 5;
 
 impl MeshData {
     pub fn new() -> Self {
@@ -151,6 +155,19 @@ impl MeshData {
         }
     }
 
+    /// Añade una línea de `a` a `b` del color `color` (sin textura ni niebla), como los `LINE_G4` del
+    /// alambre de los compartimentos (`Compartment_DrawWire`).
+    pub fn push_linea(&mut self, a: [i16; 3], b: [i16; 3], color: [u8; 3]) {
+        let [r, g, bl] = color;
+        for [x, y, z] in [a, b] {
+            self.groups[LINEAS].push(Vertex {
+                pos: [x, y, z, FACE_UNTEXTURED | FACE_NO_FOG],
+                color: [r, g, bl, 0],
+                ..Default::default()
+            });
+        }
+    }
+
     /// Añade las banderas `extra` a todas las caras.
     pub fn marcar(&mut self, extra: i16) {
         for v in self.groups.iter_mut().flatten() {
@@ -170,17 +187,17 @@ impl MeshData {
     }
 
     pub fn triangles(&self) -> usize {
-        self.groups.iter().map(Vec::len).sum::<usize>() / 3
+        self.groups[..LINEAS].iter().map(Vec::len).sum::<usize>() / 3
     }
 
     pub fn is_empty(&self) -> bool {
         self.groups.iter().all(Vec::is_empty)
     }
 
-    /// Los vértices en orden y el tramo de cada grupo (opaco, mezcla 0–3).
-    fn flatten(&self) -> (Vec<Vertex>, [Range<u32>; 5]) {
-        let mut out = Vec::with_capacity(self.triangles() * 3);
-        let mut ranges: [Range<u32>; 5] = Default::default();
+    /// Los vértices en orden y el tramo de cada grupo (opaco, mezcla 0–3, líneas).
+    fn flatten(&self) -> (Vec<Vertex>, [Range<u32>; 6]) {
+        let mut out = Vec::with_capacity(self.groups.iter().map(Vec::len).sum());
+        let mut ranges: [Range<u32>; 6] = Default::default();
         for (g, verts) in self.groups.iter().enumerate() {
             let start = out.len() as u32;
             out.extend_from_slice(verts);
@@ -197,7 +214,7 @@ pub struct MeshId(usize);
 struct GpuMesh {
     buffer: Option<wgpu::Buffer>,
     capacity: u64,
-    ranges: [Range<u32>; 5],
+    ranges: [Range<u32>; 6],
 }
 
 /// Niebla de la escena.
@@ -332,6 +349,8 @@ pub(crate) struct World {
     sky_buf: wgpu::Buffer,
     sky_group: wgpu::BindGroup,
     opaque: wgpu::RenderPipeline,
+    /// Las líneas de las mallas (el alambre de los compartimentos), opacas.
+    alambre: wgpu::RenderPipeline,
     blend: [wgpu::RenderPipeline; 4],
     frame_buf: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
@@ -435,55 +454,64 @@ impl World {
             immediate_size: 0,
         });
 
-        let pipeline = |label: &str, pasada: u32, modo: u32, blend: Option<wgpu::BlendState>| {
-            let constants = [("PASADA", f64::from(pasada)), ("MODO", f64::from(modo))];
-            let options = wgpu::PipelineCompilationOptions {
-                constants: &constants,
-                ..Default::default()
-            };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: options.clone(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &VERTEX_ATTRS,
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    // Como NCLIP en el original: se descartan las caras de espaldas.
-                    front_face: wgpu::FrontFace::Cw,
-                    cull_mode: Some(wgpu::Face::Back),
+        let pipeline =
+            |label: &str, pasada: u32, modo: u32, blend: Option<wgpu::BlendState>, lineas: bool| {
+                let constants = [("PASADA", f64::from(pasada)), ("MODO", f64::from(modo))];
+                let options = wgpu::PipelineCompilationOptions {
+                    constants: &constants,
                     ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(pasada == 0),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: options,
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::COLOR,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+                };
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: options.clone(),
+                        buffers: &[Some(wgpu::VertexBufferLayout {
+                            array_stride: std::mem::size_of::<Vertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &VERTEX_ATTRS,
+                        })],
+                    },
+                    primitive: if lineas {
+                        wgpu::PrimitiveState {
+                            topology: wgpu::PrimitiveTopology::LineList,
+                            ..Default::default()
+                        }
+                    } else {
+                        wgpu::PrimitiveState {
+                            // Como NCLIP en el original: se descartan las caras de espaldas.
+                            front_face: wgpu::FrontFace::Cw,
+                            cull_mode: Some(wgpu::Face::Back),
+                            ..Default::default()
+                        }
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(pasada == 0),
+                        depth_compare: Some(wgpu::CompareFunction::Greater),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: options,
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend,
+                            write_mask: wgpu::ColorWrites::COLOR,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
 
-        let opaque = pipeline("mundo: opaco", 0, 0, None);
+        let opaque = pipeline("mundo: opaco", 0, 0, None, false);
+        let alambre = pipeline("mundo: alambre", 0, 0, None, true);
         let labels = [
             "mundo: mezcla media",
             "mundo: suma",
@@ -491,7 +519,13 @@ impl World {
             "mundo: suma de un cuarto",
         ];
         let blend = std::array::from_fn(|modo| {
-            pipeline(labels[modo], 1, modo as u32, Some(psx_blend(modo as u8)))
+            pipeline(
+                labels[modo],
+                1,
+                modo as u32,
+                Some(psx_blend(modo as u8)),
+                false,
+            )
         });
 
         // El degradado del cielo: a pantalla completa, antes que nada y sin tocar la profundidad.
@@ -565,6 +599,7 @@ impl World {
             sky_buf,
             sky_group,
             opaque,
+            alambre,
             blend,
             frame_buf,
             frame_group,
@@ -853,6 +888,20 @@ impl World {
             pass.set_bind_group(1, &self.object_group, &[plaza as u32]);
             pass.set_vertex_buffer(0, buf.slice(..));
             pass.draw(all, 0..1);
+        }
+        // Las líneas, opacas.
+        pass.set_pipeline(&self.alambre);
+        for (i, d) in draws.iter().enumerate() {
+            let mesh = &self.meshes[d.mesh.0];
+            let Some(buf) = &mesh.buffer else { continue };
+            let range = mesh.ranges[LINEAS].clone();
+            if range.is_empty() {
+                continue;
+            }
+            let plaza = (first + i) as u64 * self.object_stride;
+            pass.set_bind_group(1, &self.object_group, &[plaza as u32]);
+            pass.set_vertex_buffer(0, buf.slice(..));
+            pass.draw(range, 0..1);
         }
         // Semitransparente, un modo cada vez.
         for (modo, pipeline) in self.blend.iter().enumerate() {

@@ -123,8 +123,7 @@ fn partida(g: &str) -> Option<(game::nivel::Nivel, sim::escenario::Escenario, si
     let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
     let gr = grabacion(g);
     let o = &gr.arranque.partida;
-    let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o.armas, o.personajes)
-        .expect("cargar el nivel");
+    let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, o).expect("cargar el nivel");
     let mundo = game::partida::crear(&nivel, &gr.arranque);
     let esc = game::escenario::escenario(&nivel);
     Some((nivel, esc, mundo))
