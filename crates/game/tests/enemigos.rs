@@ -13,7 +13,6 @@ fn arranque(id: &str) -> Arranque {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     }
 }

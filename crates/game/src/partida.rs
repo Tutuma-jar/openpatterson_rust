@@ -53,7 +53,13 @@ fn crear_seguido(
             };
         }
         let i = m.add_jugador(inicio);
-        m.jugadores[i].municion_llena = a.municion_llena;
+        // Los trucos de `g_GameOpts.cheatsOn` (shell_main.c:906); en la partida (LEVEL2P) solo valen los suyos:
+        // los demás son de `src/level` o allí potenciadores.
+        m.jugadores[i].trucos = if esc.partida.activa {
+            a.partida.trucos & sim::grabacion::truco::DE_PARTIDA
+        } else {
+            a.partida.trucos
+        };
         if j == 0 && a.vista.is_some() {
             m.jugadores[i].vuelo = true;
         }

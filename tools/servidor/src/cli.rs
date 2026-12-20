@@ -72,7 +72,7 @@ fn opciones() -> Result<Opciones, String> {
             "--semilla" => o.config.arranque.semilla = num(valor()?)? as u32,
             "--jugadores" => o.config.jugadores_max = (num(valor()?)? as usize).clamp(1, 255),
             "--grabar" => o.grabar = Some(valor()?.clone()),
-            "--municion" => o.config.arranque.municion_llena = true,
+            "--municion" => o.config.arranque.partida.trucos |= sim::grabacion::truco::MUNICION,
             "--exit-after" => {
                 let v = valor()?;
                 let s: f64 = v.parse().map_err(|e| format!("{a} {v}: {e}"))?;

@@ -370,14 +370,14 @@ fn arranque_de_parametros() -> Arranque {
         jugadores: 1,
         animacion: platform::arg("animacion").and_then(|a| a.parse().ok()),
         vista: platform::arg("vista").as_deref().and_then(parse_vista),
-        municion_llena: platform::arg("municion").is_some(),
         partida: opciones_partida(),
     }
 }
 
 /// Las opciones de la partida entre jugadores de la línea de órdenes (o de la dirección):
 /// `limite` (0 a 7, la opción de límites de la shell), `armas` (0 a 4), `personajes` (`1,0`) y
-/// `soltar` (el truco de los potenciadores que suelta un jugador).
+/// `soltar` (el truco de los potenciadores que suelta un jugador), y los trucos: `trucos` (los bits de
+/// `CHEAT_*`, en decimal o con `0x`) y `municion` (el de munición).
 fn opciones_partida() -> sim::OpcionesPartida {
     let mut o = sim::OpcionesPartida {
         limite: platform::arg("limite").and_then(|s| s.parse().ok()),
@@ -396,7 +396,21 @@ fn opciones_partida() -> sim::OpcionesPartida {
     if platform::arg("soltar").is_some() {
         o.trucos |= sim::grabacion::truco::SOLTAR;
     }
+    if platform::arg("municion").is_some() {
+        o.trucos |= sim::grabacion::truco::MUNICION;
+    }
+    if let Some(t) = platform::arg("trucos").as_deref().and_then(numero_trucos) {
+        o.trucos |= t;
+    }
     o
+}
+
+/// Los trucos de `--trucos`: un número en decimal o en hexadecimal con `0x`.
+fn numero_trucos(s: &str) -> Option<u32> {
+    match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        Some(h) => u32::from_str_radix(h, 16).ok(),
+        None => s.parse().ok(),
+    }
 }
 
 /// La cámara en el ojo del jugador `yo`, con los giros `giro` (guiñada, cabeceo; los del ratón que aún

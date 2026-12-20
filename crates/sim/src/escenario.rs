@@ -166,6 +166,9 @@ impl DefObjeto {
 }
 
 /// Todo lo fijo del nivel que usa la simulación.
+/// El modelo cuyo banco da cinco de los sonidos del truco de la alarma (`Alarm_Create`, prop.c:733).
+pub const MODELO_ALARMA_TRUCO: u32 = 0xB853_4EAA;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Escenario {
     /// Una zona por compartimento, en el orden de los compartimentos (`g_Zones`).
@@ -206,6 +209,10 @@ pub struct Escenario {
     /// Misión y nivel (`g_LevelParams`).
     pub mision: i32,
     pub nivel: i32,
+    /// El banco de sonidos del modelo [`MODELO_ALARMA_TRUCO`] (`ObjDef_Find(0xB8534EAA)->soundBank`), del
+    /// que salen cinco de los sonidos del truco de la alarma (`Alarm_Create`). Los 24 niveles de la
+    /// campaña traen el modelo; sin él, 0.
+    pub banco_alarma_truco: i32,
     /// Los guiones, las entidades y los volúmenes por celda.
     pub guion: crate::guion::Datos,
     /// Lo que suena cada muestra de cada banco con el tono normal, en pasos (0, no suena: las de
@@ -492,6 +499,7 @@ impl Default for Escenario {
             puntos: Vec::new(),
             caminos: Vec::new(),
             mision: 0,
+            banco_alarma_truco: 0,
             nivel: 0,
             guion: crate::guion::Datos::default(),
             duraciones: Vec::new(),

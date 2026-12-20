@@ -82,6 +82,12 @@ pub fn escenario(nivel: &Nivel) -> Escenario {
     };
     let (mision, n) = mision_nivel(&nivel.id);
     esc.mision = mision;
+    esc.banco_alarma_truco = nivel
+        .bsd
+        .obj_defs
+        .iter()
+        .find(|d| d.id == sim::escenario::MODELO_ALARMA_TRUCO)
+        .map_or(0, |d| i32::from(d.sound_bank));
     esc.nivel = n;
     (esc.cajas, esc.objetos) = cajas(nivel, &esc);
     esc.guion = guion(nivel, &esc);

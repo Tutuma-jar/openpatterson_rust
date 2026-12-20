@@ -191,7 +191,8 @@ pub struct Proyectil {
     #[serde(default)]
     pub contado: bool,
     /// Rebota en el escenario sin perder velocidad (`PROJ_FUSE | PROJ_RICOCHETS | PROJ_KEEPS_SPEED`):
-    /// las balas, los perdigones y el cohete del jugador con el potenciador de rebote (LEVEL2P).
+    /// las balas, los perdigones y el cohete del jugador con el potenciador de rebote (LEVEL2P) o con el
+    /// truco de rebote (LEVEL).
     #[serde(default)]
     pub rebota: bool,
     /// Lo que solo tiene la granada.
@@ -1425,7 +1426,10 @@ impl Mundo {
         let lanzado = boca.unwrap_or(ojo);
         let (pos_jugador, suelo) = (e.pos, j.suelo_y);
         let truco_dano = j.truco_dano;
-        let rebote = j.partida.tiene(crate::partida::Poder::Rebote);
+        // Rebotan con el potenciador de rebote (LEVEL2P) o con `CHEAT_RICOCHET` (LEVEL: projectile.c:1230,
+        // 1280 y 1318; en la partida los trucos del jugador no lo llevan).
+        let rebote = j.partida.tiene(crate::partida::Poder::Rebote)
+            || j.truco(crate::grabacion::truco::REBOTE);
         let tirador = Tirador::Jugador(i as u8);
         // `Player_UseWeapon`: la vibración de cada arma; las granadas no vibran.
         let vibracion = match d.tipo {
@@ -2736,6 +2740,15 @@ impl Mundo {
     /// `Player_OnDamage`: daño (a menos de 300 de una explosión con fuego, 1000), empujón, temblor y la
     /// flecha del lado del golpe.
     fn danar_jugador(&mut self, esc: &Escenario, i: usize, g: Golpe) {
+        // `CHEAT_INVINCIBLE` (LEVEL, player.c:1343-1347): sin `Obj_DefaultOnDamage` no pierde salud, y sin
+        // perderla no hay nada más (ni la cuenta ni la flecha de `Obj_Hurt`, ni empujón, ni sonido).
+        if self
+            .jugadores
+            .get(i)
+            .is_some_and(|j| j.truco(crate::grabacion::truco::INVENCIBLE))
+        {
+            return;
+        }
         let Some(e) = self
             .jugadores
             .get(i)
@@ -3160,6 +3173,11 @@ impl Mundo {
     ) {
         use crate::enemigo::{obj2, tipo as obj_tipo};
         use crate::escenario::ClaseActor;
+        // `CHEAT_INVINCIBLE`: sin `Obj_DefaultOnDamage` la pieza del soldado tampoco da el golpe ni se gasta
+        // (player.c:1347).
+        if self.jugadores[i].truco(crate::grabacion::truco::INVENCIBLE) {
+            return;
+        }
         let en = &self.enemigos[k];
         let parte_en = (0..tocada.len())
             .find(|&n| tocada[n] && en.c.piezas.get(n).is_some_and(|p| p[0] == parte::GOLPEA))
@@ -3969,6 +3987,40 @@ mod tests {
         disparar(&mut m, &esc, 30);
         let perdida = crate::armas::VIDA_MAX - m.jugadores[1].vida;
         assert!(perdida > 0 && perdida % 0x8_0000 == 0, "{perdida:#x}");
+    }
+
+    /// `CHEAT_INVINCIBLE` (player.c:1343-1347): las balas no le quitan salud ni encienden la flecha del golpe.
+    #[test]
+    fn con_el_truco_de_invencible_las_balas_no_quitan_salud() {
+        let esc = escenario();
+        for invencible in [false, true] {
+            let mut m = Mundo::new(1);
+            m.add_jugador(inicio(0, 0));
+            m.add_jugador(inicio(1500, 2048));
+            if invencible {
+                m.jugadores[1].trucos = crate::grabacion::truco::INVENCIBLE;
+            }
+            disparar(&mut m, &esc, 30);
+            let perdida = crate::armas::VIDA_MAX - m.jugadores[1].vida;
+            assert_eq!(perdida == 0, invencible, "{perdida:#x}");
+            assert_eq!(m.jugadores[1].golpes == [0; 4], invencible);
+        }
+    }
+
+    /// `CHEAT_RICOCHET` (`Bullet_Create`, projectile.c:1230): las balas del jugador rebotan.
+    #[test]
+    fn con_el_truco_de_rebote_las_balas_rebotan() {
+        let esc = escenario();
+        for rebote in [false, true] {
+            let mut m = Mundo::new(1);
+            m.add_jugador(inicio(0, 0));
+            if rebote {
+                m.jugadores[0].trucos = crate::grabacion::truco::REBOTE;
+            }
+            disparar(&mut m, &esc, 6);
+            assert!(!m.proyectiles.is_empty());
+            assert!(m.proyectiles.iter().all(|p| p.rebota == rebote));
+        }
     }
 
     #[test]

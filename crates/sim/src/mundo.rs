@@ -1485,7 +1485,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x486F_B8C2_ED48_335C);
+        assert_eq!(m.huella(), 0x81BE_7B29_3DA7_37C4);
     }
 
     #[test]

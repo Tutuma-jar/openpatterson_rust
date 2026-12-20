@@ -200,12 +200,10 @@ pub fn opciones_nativo(g: &Grabacion) -> Result<Vec<String>, String> {
     }
     let (m, l) = crate::nivel::nativo(&a.nivel)
         .ok_or_else(|| format!("nivel {}: no es de la campaña de un jugador", a.nivel))?;
-    if a.vista.is_some() || a.animacion.is_some() || a.municion_llena {
-        return Err(
-            "el arranque pide vista, animación o munición llena: el nativo no lo hace".into(),
-        );
+    if a.vista.is_some() || a.animacion.is_some() {
+        return Err("el arranque pide vista o animación: el nativo no lo hace".into());
     }
-    Ok(vec![
+    let mut v: Vec<String> = vec![
         "--mision".into(),
         m.to_string(),
         "--nivel".into(),
@@ -214,7 +212,12 @@ pub fn opciones_nativo(g: &Grabacion) -> Result<Vec<String>, String> {
         "1".into(),
         "--semilla".into(),
         a.semilla.to_string(),
-    ])
+    ];
+    // Los trucos (`g_GameOpts.cheatsOn`) solo si hay alguno: la línea de órdenes de siempre no cambia.
+    if a.partida.trucos != 0 {
+        v.extend(["--trucos".into(), format!("{:#x}", a.partida.trucos)]);
+    }
+    Ok(v)
 }
 
 #[cfg(test)]

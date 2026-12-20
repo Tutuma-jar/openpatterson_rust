@@ -12,6 +12,7 @@ use crate::comando::{Comando, accion};
 use crate::entidad::{Entidad, Handle};
 use crate::escenario::{Escalera, Escenario};
 use crate::fijo::{Angulo, Fx, Vec3Fx};
+use crate::grabacion::truco;
 use crate::paredes::{Choque, deslizar};
 use crate::rand::Rand;
 use crate::suelo::suelo;
@@ -407,8 +408,10 @@ pub struct Jugador {
     pub golpes: [u8; 4],
     /// Lo último que ha cogido, para el aviso del HUD.
     pub aviso: Option<crate::recogible::Aviso>,
-    /// Empieza (y reaparece) con todas las armas cargadas al máximo ([`crate::Arranque::municion_llena`]).
-    pub municion_llena: bool,
+    /// Los trucos encendidos que valen para él ([`crate::grabacion::truco`]; en la partida, solo
+    /// [`truco::DE_PARTIDA`](crate::grabacion::truco::DE_PARTIDA)). Con el de munición empieza (y
+    /// reaparece) con todas las armas cargadas al máximo.
+    pub trucos: u32,
     /// La munición con la que empieza cada arma de `g_Weapons` (vacía: la del escenario), la que
     /// dejó el nivel anterior de la misión ([`crate::armas::Armas::dotacion`]).
     pub dotacion: Vec<i16>,
@@ -546,7 +549,7 @@ impl Jugador {
             temblor: 0,
             golpes: [0; 4],
             aviso: None,
-            municion_llena: false,
+            trucos: 0,
             dotacion: Vec::new(),
             montado: None,
             desmontado: false,
@@ -633,6 +636,11 @@ impl Jugador {
 
     /// Las de un mapa de partida (LEVEL2P): la salud llena es 32 (`Player_Init`) y el culatazo quita 8
     /// (`Player_SelectWeapon`).
+    /// Con el truco `t` ([`truco`]) encendido.
+    pub fn truco(&self, t: u32) -> bool {
+        self.trucos & t != 0
+    }
+
     pub fn reglas_partida(&mut self) {
         self.vida = armas::VIDA_PARTIDA;
         self.vida_max = armas::VIDA_PARTIDA;
@@ -649,7 +657,7 @@ impl Jugador {
             vida_max: self.vida_max,
             previo: self.previo,
             vuelo,
-            municion_llena: self.municion_llena,
+            trucos: self.trucos,
             dotacion,
             // `Player_Init` guarda los trucos.
             truco_salto: self.truco_salto,
@@ -674,15 +682,14 @@ impl Jugador {
     /// modelo; al empezar el nivel se queda la de pie (`Player_Init`). Pública para las pruebas del oráculo.
     pub fn rearmar(&mut self, esc: &Escenario, rand: &mut Rand) {
         let s = self.armas.sistema(&esc.armas, false, self.agachado);
+        // `Player_Restart` (main_loop.c:248): con `CHEAT_AMMO`, cada ranura con su máximo.
+        self.armas.infinita = self.truco(truco::MUNICION);
         self.armas.reiniciar(&esc.armas, &s, rand, &self.dotacion);
         let alto = self.armas.alto_nuevo.take();
         if std::mem::take(&mut self.reaparecido)
             && let Some(h) = alto
         {
             self.altura = h;
-        }
-        if self.municion_llena {
-            self.armas.municion.clone_from(&self.armas.municion_max);
         }
     }
 
@@ -706,6 +713,9 @@ impl Jugador {
         pulsadas: u16,
         rand: &mut Rand,
     ) -> Option<Disparo> {
+        // Los trucos de las armas (`CHEAT_AMMO`, `CHEAT_RAPID_FIRE`).
+        self.armas.infinita = self.truco(truco::MUNICION);
+        self.armas.fuego_rapido = self.truco(truco::FUEGO_RAPIDO);
         if pulsadas & accion::REINICIAR != 0 {
             self.reaparecer(e);
             return None;

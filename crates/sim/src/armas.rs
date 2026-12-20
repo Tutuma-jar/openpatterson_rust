@@ -389,6 +389,14 @@ pub struct Armas {
     /// Con el potenciador de cadencia, cuánto se acorta la espera entre disparos (`fireShift`).
     #[serde(default)]
     pub cadencia: Option<u8>,
+    /// Con el truco de munición (`CHEAT_AMMO`): recargar llena el cargador sin gastar reserva
+    /// (`Player_Reload`) y lanzar no gasta granada (`Player_ThrowGrenade`).
+    #[serde(default)]
+    pub infinita: bool,
+    /// Con el truco de fuego rápido (`CHEAT_RAPID_FIRE`): la espera entre disparos según
+    /// [`MEMORIA_LIBRE_KB`] (`Player_Fire`).
+    #[serde(default)]
+    pub fuego_rapido: bool,
     /// Golpes que ha dado en este paso (`Player_CountMelee`), para las estadísticas.
     #[serde(skip)]
     pub golpes: u32,
@@ -440,6 +448,8 @@ impl Default for Armas {
             radio_limites: crate::objetos::RADIO_LIMITES,
             mando: [0; 2],
             cadencia: None,
+            infinita: false,
+            fuego_rapido: false,
             golpes: 0,
             sacada: false,
             alto_nuevo: None,
@@ -521,6 +531,10 @@ impl Armas {
             .iter()
             .map(|d| if d.sin_cargador() { 0 } else { d.municion_max })
             .collect();
+        // Con `CHEAT_AMMO`, cada ranura con su máximo antes de elegir la primera disponible (main_loop.c:248).
+        if self.infinita {
+            self.municion.clone_from(&self.municion_max);
+        }
         self.cargador = vec![0; n];
         let primera = (0..n).find(|&i| self.municion[i] != -1);
         let recurso = |i: usize| defs[i].banderas & banderas::ULTIMO_RECURSO != 0;
@@ -662,7 +676,10 @@ impl Armas {
         let max = d.cargador;
         let falta = max.wrapping_sub(self.cargador[r]);
         if falta > 0 {
-            if falta < self.municion[r] {
+            // Con `CHEAT_AMMO` se llena sin tocar la reserva (projectile.c:1345-1356).
+            if self.infinita {
+                self.cargador[r] = max;
+            } else if falta < self.municion[r] {
                 self.cargador[r] = max;
                 self.municion[r] -= falta;
             } else if self.municion[r] > 0 {
@@ -917,7 +934,17 @@ impl Armas {
         if self.cargador[r] == 0 {
             self.anim.poner_var(i32::from(pvar::VACIO), 1);
         }
-        // Con el potenciador de cadencia (LEVEL2P), la espera acortada.
+        // Con el truco de fuego rápido (LEVEL), la espera según la memoria libre (player.c:1787-1811);
+        // con el potenciador de cadencia (LEVEL2P), acortada.
+        if self.fuego_rapido {
+            self.auto = espera_rapida(d.espera, MEMORIA_LIBRE_KB);
+            self.espera = self.auto.wrapping_abs();
+            return Some(Disparo {
+                tipo: d.tipo,
+                dano: d.dano,
+                carga: 0,
+            });
+        }
         match self.cadencia {
             Some(k) if i32::from(d.espera).abs() > 1 << k => {
                 self.auto = d.espera >> k;
@@ -971,13 +998,45 @@ impl Armas {
         if t < self.lanzamiento_espera {
             return None;
         }
-        self.cargador[r] -= 1;
+        // Una granada menos, salvo con `CHEAT_AMMO` (player.c:1640).
+        if !self.infinita {
+            self.cargador[r] -= 1;
+        }
         self.lanzamiento = 0;
         Some(Disparo {
             tipo: d.tipo,
             dano: d.dano,
             carga: self.carga,
         })
+    }
+}
+
+/// La memoria libre del heap en KB (`g_HeapFree >> 6`) que el port da por fija al truco de fuego
+/// rápido (`Player_Fire`, player.c:1787): en el original depende de lo que el nivel tenga cargado en
+/// cada momento. El nativo del decomp (`tools/nativo`) mide en los 24 niveles, en sus 600 primeros
+/// pasos, de 49 KB (2_2) a 149 KB (2_1): siempre 35 o más, la cuarta parte de la espera. Se fija el
+/// mínimo medido (`docs/divergencias.md`).
+pub const MEMORIA_LIBRE_KB: i32 = 49;
+
+/// La espera (`autoFire`) tras un disparo con el truco de fuego rápido, con `kb` de memoria libre
+/// (`Player_Fire`, player.c:1787-1811): con menos de 20, cuatro veces la del arma; de 20 a 29, la del
+/// arma; de 30 a 34, la mitad; con 35 o más, la cuarta parte; como poco, un paso (±1, con el signo
+/// de la del arma: positiva, se dispara manteniendo).
+pub fn espera_rapida(espera: i16, kb: i32) -> i16 {
+    if kb < 20 {
+        return espera.wrapping_mul(4);
+    }
+    let sh = match kb {
+        30..=34 => 1,
+        35.. => 2,
+        _ => 0,
+    };
+    if i32::from(espera).abs() > 1 << sh {
+        espera >> sh
+    } else if espera > 0 {
+        1
+    } else {
+        -1
     }
 }
 
@@ -1164,6 +1223,96 @@ pub(crate) mod pruebas {
         assert_eq!((a.cargador[0], a.municion[0]), (3, 0));
         a.cargador[0] = 0;
         assert!(!a.recargar(&defs));
+    }
+
+    /// `Player_Restart` con `CHEAT_AMMO` (main_loop.c:248): todas las ranuras llenas antes de elegir la primera, que
+    /// es la 0 aunque la dotación no la tuviera.
+    #[test]
+    fn con_municion_infinita_empieza_todo_lleno() {
+        let mut defs = ranuras();
+        defs[0].banderas = 0;
+        let mut a = Armas {
+            infinita: true,
+            ..Default::default()
+        };
+        let mut dotacion = vec![-1; 0x40];
+        dotacion[usize::from(tipo::GRANADA)] = 3;
+        a.reiniciar(&defs, &Sistema::default(), &mut Rand::new(1), &dotacion);
+        assert_eq!(a.municion, [99, 99]);
+        assert_eq!(a.ranura, 0);
+    }
+
+    /// `CHEAT_AMMO` (projectile.c:1345-1356): el cargador se llena sin gastar reserva, también sin ella.
+    #[test]
+    fn con_municion_infinita_recarga_sin_gastar() {
+        let defs = ranuras();
+        let (mut a, _) = nuevo(&defs);
+        a.infinita = true;
+        a.municion[0] = 11;
+        a.cargador[0] = 5;
+        assert!(a.recargar(&defs));
+        assert_eq!((a.cargador[0], a.municion[0]), (8, 11));
+        a.cargador[0] = 0;
+        a.municion[0] = 0;
+        assert!(a.recargar(&defs));
+        assert_eq!((a.cargador[0], a.municion[0]), (8, 0));
+    }
+
+    /// `CHEAT_AMMO` (player.c:1640): la granada sale sin gastarse.
+    #[test]
+    fn con_municion_infinita_la_granada_no_se_gasta() {
+        let defs = ranuras();
+        for infinita in [false, true] {
+            let (mut a, _) = nuevo(&defs);
+            a.infinita = infinita;
+            a.ranura = 1;
+            a.cargador[1] = 1;
+            assert!(a.lanzar(&defs[1], 1).is_none());
+            let mut salida = None;
+            for _ in 0..16 {
+                salida = salida.or(a.lanzar(&defs[1], 0));
+            }
+            assert!(salida.is_some());
+            assert_eq!(a.cargador[1], if infinita { 1 } else { 0 });
+        }
+    }
+
+    /// `Player_Fire` con `CHEAT_RAPID_FIRE` (player.c:1787-1811), por tramos de `g_HeapFree >> 6`.
+    #[test]
+    fn espera_del_fuego_rapido() {
+        // Menos de 20 KB: cuatro veces.
+        assert_eq!(espera_rapida(8, 19), 32);
+        assert_eq!(espera_rapida(-3, 0), -12);
+        // De 20 a 29: la misma, con 1 o −1 como poco.
+        assert_eq!(espera_rapida(8, 20), 8);
+        assert_eq!(espera_rapida(-8, 29), -8);
+        assert_eq!(espera_rapida(1, 25), 1);
+        assert_eq!(espera_rapida(0, 25), -1);
+        // De 30 a 34: la mitad (|espera| > 2).
+        assert_eq!(espera_rapida(8, 30), 4);
+        assert_eq!(espera_rapida(-7, 34), -4);
+        assert_eq!(espera_rapida(2, 34), 1);
+        assert_eq!(espera_rapida(-2, 34), -1);
+        // 35 o más: la cuarta parte (|espera| > 4).
+        assert_eq!(espera_rapida(8, 35), 2);
+        assert_eq!(espera_rapida(5, MEMORIA_LIBRE_KB), 1);
+        assert_eq!(espera_rapida(4, MEMORIA_LIBRE_KB), 1);
+        assert_eq!(espera_rapida(-4, MEMORIA_LIBRE_KB), -1);
+        assert_eq!(espera_rapida(-9, MEMORIA_LIBRE_KB), -3);
+    }
+
+    #[test]
+    fn el_fuego_rapido_acorta_la_espera() {
+        let defs = ranuras();
+        let (mut a, _) = nuevo(&defs);
+        a.cargador[0] = 8;
+        a.fuego_rapido = true;
+        assert!(a.disparar(&defs[0], 1).is_some());
+        assert_eq!((a.auto, a.espera), (5, 5));
+        assert_eq!(a.cargador[0], 7);
+        a.fuego_rapido = false;
+        assert!(a.disparar(&defs[0], 1).is_some());
+        assert_eq!((a.auto, a.espera), (20, 20));
     }
 
     #[test]

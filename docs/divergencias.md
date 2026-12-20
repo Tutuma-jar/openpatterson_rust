@@ -157,7 +157,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   nunca (`tools/nativo/parches/t1_handles.txt`).
 - **Sin el montón de la consola.** La memoria es la de Rust: no hay `InitHeap`, `HeapAlloc` ni `free`, ni
   la memoria libre (`g_HeapFree`) que el original lee con el truco de fuego rápido para la espera entre
-  disparos (`player.c:1787`); ese truco no está.
+  disparos (`player.c:1787`). Aquí esa memoria es fija, 49 KB (`armas::MEMORIA_LIBRE_KB`): en el nativo,
+  los primeros 600 pasos de los 24 niveles van de 49 KB (2_2) a 149 KB (2_1), siempre 35 o más, así que
+  la espera queda en su cuarta parte como en el original; con menos de 35 KB libres el original la
+  dejaba en la mitad, en el doble o en ±1, y aquí nunca.
 - **Semilla de la grabación.** El original siembra una vez con `srand(g_TitleCount)` en `Shell_Init`,
   un número que depende de lo pulsado en los menús, y el estado sigue corriendo entre niveles. Aquí
   cada partida empieza con la semilla de su arranque (`--semilla`, 1 por defecto) y la grabación la

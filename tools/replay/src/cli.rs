@@ -37,7 +37,7 @@ const USO: &str = "uso:
   replay <imagen> <grabación.opgrab> [--traza salida.txt] [--comparar esperada.txt]
   replay todas <imagen> <carpeta>
   replay oraculo <imagen> [carpeta] [--actualizar 1]
-  replay generar <salida.opgrab> [--nivel 1_1] [--pasos 900] [--semilla 1] [--jugadores 1] [--municion 1]
+  replay generar <salida.opgrab> [--nivel 1_1] [--pasos 900] [--semilla 1] [--jugadores 1] [--municion 1] [--trucos 0x40]
                  [--limite 0-7] [--armas 0-4] [--soltar 1] [--piloto <imagen>] [--mando 1]";
 
 /// Las opciones de la partida entre jugadores: `--limite` (la opción de límites de la shell),
@@ -58,6 +58,16 @@ fn opciones_partida(opciones: &[(&str, &str)]) -> Result<sim::OpcionesPartida, S
     }
     if opcion(opciones, "soltar").is_some_and(|v| v != "0") {
         o.trucos |= sim::grabacion::truco::SOLTAR;
+    }
+    if opcion(opciones, "municion").is_some_and(|v| v != "0") {
+        o.trucos |= sim::grabacion::truco::MUNICION;
+    }
+    if let Some(v) = opcion(opciones, "trucos") {
+        let n = match v.strip_prefix("0x") {
+            Some(h) => u32::from_str_radix(h, 16),
+            None => v.parse(),
+        };
+        o.trucos |= n.map_err(|_| format!("--trucos: {v} no es un número"))?;
     }
     Ok(o)
 }
@@ -322,7 +332,6 @@ fn generar(args: &[String]) -> Result<(), String> {
         jugadores,
         animacion: None,
         vista: None,
-        municion_llena: opcion(&opciones, "municion").is_some_and(|v| v != "0"),
         partida: opciones_partida(&opciones)?,
     });
     // Con `--mando 1`, solo lo que da el mando de la consola (`a_mando`): la grabación pasa exacta al

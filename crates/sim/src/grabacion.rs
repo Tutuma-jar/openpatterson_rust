@@ -12,7 +12,7 @@ use crate::mundo::Mundo;
 
 /// Versión del formato de [`Grabacion`]. Sube cuando cambia el formato o la simulación de forma que
 /// las grabaciones viejas ya no dan lo mismo.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// Firma del principio de un archivo de grabación (`.opgrab`).
 const FIRMA: &[u8; 8] = b"OPGRAB\r\n";
@@ -30,14 +30,19 @@ pub struct Arranque {
     /// Dónde empieza el jugador 0 si no es en su inicio: x, y, z del ojo (unidades del mundo) y
     /// guiñada y cabeceo (4096 por vuelta).
     pub vista: Option<[i32; 5]>,
-    /// Con todas las armas del nivel cargadas al máximo (`CHEAT_AMMO`): sin él, una partida nueva
-    /// empieza sin munición (`g_GameOpts.mis[].lv[].ammo` a −1).
-    pub municion_llena: bool,
-    /// Las opciones de la partida (las de la pantalla de dos jugadores de la shell).
+    /// Las opciones de la partida (las de la pantalla de dos jugadores de la shell) y los trucos
+    /// encendidos ([`OpcionesPartida::trucos`]).
     pub partida: OpcionesPartida,
 }
 
-/// Las opciones de la partida entre jugadores, las que LEVEL2P lee de la shell (`g_MultLimit`,
+impl Arranque {
+    /// Con el truco `t` ([`truco`]) encendido.
+    pub fn truco(&self, t: u32) -> bool {
+        self.partida.trucos & t != 0
+    }
+}
+
+/// Las opciones de la partida, las que LEVEL y LEVEL2P leen de la shell (`g_MultLimit`,
 /// `g_MultWeapons`, `g_MultChar1`/`2` y `g_GameOpts.cheatsOn`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpcionesPartida {
@@ -49,14 +54,36 @@ pub struct OpcionesPartida {
     /// Los personajes de los jugadores 0 y 1 (`g_MultChar1`, `g_MultChar2`: índices de `g_CharNames`),
     /// en los mapas de partida. Los demás jugadores llevan el de su paridad.
     pub personajes: [u8; 2],
-    /// Los trucos (`CHEAT_*`); solo cuenta [`truco::SOLTAR`].
+    /// Los trucos encendidos (`g_GameOpts.cheatsOn`, bits de [`truco`]).
     pub trucos: u32,
 }
 
-/// Bits de [`OpcionesPartida::trucos`].
+/// Bits de [`OpcionesPartida::trucos`] (`CHEAT_*`, decomp: `level.h:400-407`). [`TAF`](truco::TAF) y
+/// [`ALAMBRE`](truco::ALAMBRE) no cambian la simulación: son de la carga y del dibujo.
 pub mod truco {
-    /// `CHEAT_DROPS`: lo que suelta un jugador al morir es un potenciador al azar, de su dueño.
+    /// `CHEAT_DROPS` (0x1): lo que suelta un jugador al morir es un potenciador al azar, de su dueño
+    /// (solo en la partida).
     pub const SOLTAR: u32 = 0x1;
+    /// `CHEAT_TAF` (0x2): las texturas alternativas, `{nivel}1.TAF` (`level_entry`: `g_TafVariant`).
+    pub const TAF: u32 = 0x2;
+    /// `CHEAT_ALARM` (0x4): las alarmas suenan con un sonido al azar (`Alarm_Create`). Solo en LEVEL.
+    pub const ALARMA: u32 = 0x4;
+    /// `CHEAT_WIREFRAME` (0x8): el escenario en alambre (`level_entry`: `g_TspDebugDraw`).
+    pub const ALAMBRE: u32 = 0x8;
+    /// `CHEAT_RAPID_FIRE` (0x10): menos espera entre disparos (`Player_Fire`). Solo en LEVEL.
+    pub const FUEGO_RAPIDO: u32 = 0x10;
+    /// `CHEAT_RICOCHET` (0x20): las balas, perdigones y cohetes del jugador rebotan
+    /// (`Bullet_Create`, `Pellet_Create`, `Rocket_Create`). Solo en LEVEL; en LEVEL2P es un potenciador.
+    pub const REBOTE: u32 = 0x20;
+    /// `CHEAT_AMMO` (0x40): todas las armas del nivel llenas al empezar (`Player_Restart`) y munición
+    /// infinita (`Player_Reload`, `Player_ThrowGrenade`). Sin él, una partida nueva empieza sin
+    /// munición (`g_GameOpts.mis[].lv[].ammo` a −1).
+    pub const MUNICION: u32 = 0x40;
+    /// `CHEAT_INVINCIBLE` (0x80): nada le quita salud al jugador (`Player_OnDamage`). Solo en LEVEL.
+    pub const INVENCIBLE: u32 = 0x80;
+    /// Los que también valen en la partida a dos (LEVEL2P): los demás son de `src/level` o, en
+    /// LEVEL2P, potenciadores.
+    pub const DE_PARTIDA: u32 = SOLTAR | TAF | ALAMBRE | MUNICION;
 }
 
 impl Default for OpcionesPartida {
@@ -69,6 +96,26 @@ impl Default for OpcionesPartida {
             trucos: 0,
         }
     }
+}
+
+/// [`Arranque`] de la versión 5, con la munición llena aparte de los trucos.
+#[derive(Deserialize)]
+struct ArranqueV5 {
+    nivel: String,
+    semilla: u32,
+    jugadores: u8,
+    animacion: Option<u16>,
+    vista: Option<[i32; 5]>,
+    municion_llena: bool,
+    partida: OpcionesPartida,
+}
+
+/// [`Grabacion`] de la versión 5.
+#[derive(Deserialize)]
+struct GrabacionV5 {
+    _version: u32,
+    arranque: ArranqueV5,
+    comandos: Vec<Vec<Comando>>,
 }
 
 /// [`Arranque`] de la versión 4, sin [`OpcionesPartida`].
@@ -119,10 +166,32 @@ impl Grabacion {
         let datos = bytes
             .strip_prefix(FIRMA)
             .ok_or("no es una grabación (falta la firma OPGRAB)")?;
-        // La versión va la primera: las de la 4 se leen con su forma y pasan con las opciones de
-        // partida por defecto (la simulación de un jugador no ha cambiado).
+        // La versión va la primera: las de la 4 y la 5 se leen con su forma. La 4 pasa con las
+        // opciones de partida por defecto (la simulación de un jugador no ha cambiado); en las dos, la
+        // munición llena pasa a ser el truco de munición ([`truco::MUNICION`]).
         let (version, _) = postcard::take_from_bytes::<u32>(datos)
             .map_err(|e| format!("grabación dañada: {e}"))?;
+        if version == 5 {
+            let g: GrabacionV5 =
+                postcard::from_bytes(datos).map_err(|e| format!("grabación dañada: {e}"))?;
+            let a = g.arranque;
+            let mut partida = a.partida;
+            if a.municion_llena {
+                partida.trucos |= truco::MUNICION;
+            }
+            return Ok(Self {
+                version: VERSION,
+                arranque: Arranque {
+                    nivel: a.nivel,
+                    semilla: a.semilla,
+                    jugadores: a.jugadores,
+                    animacion: a.animacion,
+                    vista: a.vista,
+                    partida,
+                },
+                comandos: g.comandos,
+            });
+        }
         if version == 4 {
             let g: GrabacionV4 =
                 postcard::from_bytes(datos).map_err(|e| format!("grabación dañada: {e}"))?;
@@ -135,8 +204,10 @@ impl Grabacion {
                     jugadores: a.jugadores,
                     animacion: a.animacion,
                     vista: a.vista,
-                    municion_llena: a.municion_llena,
-                    partida: OpcionesPartida::default(),
+                    partida: OpcionesPartida {
+                        trucos: if a.municion_llena { truco::MUNICION } else { 0 },
+                        ..OpcionesPartida::default()
+                    },
                 },
                 comandos: g.comandos,
             });
@@ -253,7 +324,6 @@ mod tests {
             jugadores: 2,
             animacion: Some(4),
             vista: None,
-            municion_llena: false,
             partida: Default::default(),
         });
         for i in 0..50 {

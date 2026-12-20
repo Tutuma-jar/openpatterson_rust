@@ -21,7 +21,6 @@ fn partidas_de_la_mision_1() {
             jugadores: 2,
             animacion: None,
             vista: None,
-            municion_llena: false,
             partida: Default::default(),
         };
         let mut m = partida::crear(&nivel, &a);
@@ -179,7 +178,6 @@ fn armas_de_la_mision_1() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
@@ -248,7 +246,6 @@ fn disparar_a_un_soldado_de_1_1() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
@@ -425,7 +422,6 @@ fn guiones_de_la_mision_1() {
             jugadores: 1,
             animacion: None,
             vista: None,
-            municion_llena: false,
             partida: Default::default(),
         };
         let mut m = partida::crear(&nivel, &a);
@@ -547,8 +543,10 @@ fn partidas_de_la_campana() {
             jugadores: 1,
             animacion: None,
             vista: None,
-            municion_llena: true,
-            partida: Default::default(),
+            partida: sim::OpcionesPartida {
+                trucos: sim::grabacion::truco::MUNICION,
+                ..Default::default()
+            },
         };
         let mut m = partida::crear(&nivel, &a);
         if nivel.inicio(0).is_none() {
@@ -596,8 +594,10 @@ fn guiones_de_la_campana() {
             jugadores: 1,
             animacion: None,
             vista: None,
-            municion_llena: true,
-            partida: Default::default(),
+            partida: sim::OpcionesPartida {
+                trucos: sim::grabacion::truco::MUNICION,
+                ..Default::default()
+            },
         };
         let mut m = partida::crear(&nivel, &a);
         let mut pisados = 0;
@@ -707,8 +707,10 @@ fn vida_nueva_al_morir() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: true,
-        partida: Default::default(),
+        partida: sim::OpcionesPartida {
+            trucos: sim::grabacion::truco::MUNICION,
+            ..Default::default()
+        },
     };
     let mut m = partida::crear(&nivel, &a);
     // Con guiones no hay entidades que repitan una animación: los objetos los crean los guiones.
@@ -988,6 +990,26 @@ fn condecoraciones_estadisticas_y_sonido() {
     assert_ne!(s.progreso.sonido_mono, antes);
 }
 
+/// Los 24 niveles traen el modelo cuyo banco usa el truco de la alarma (`Alarm_Create`, prop.c:733:
+/// `ObjDef_Find(0xB8534EAA)`), así que el original nunca lee fuera de la tabla de modelos.
+#[test]
+fn el_modelo_del_truco_de_la_alarma_esta_en_todos_los_niveles() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    for id in game::campana::niveles() {
+        let nivel = game::nivel::cargar(&mut disc, &id).expect("cargar el nivel");
+        let esc = escenario::escenario(&nivel);
+        assert!(
+            (3..=5).contains(&esc.banco_alarma_truco),
+            "{id}: {}",
+            esc.banco_alarma_truco
+        );
+    }
+}
+
 /// Las puertas de 1_1 (`TYPE_SOLID_PROP`) giran con su programa (`AnimCmd_AddRot`) al pedírselo, y
 /// su caja de choque gira con ellas.
 #[test]
@@ -1005,7 +1027,6 @@ fn las_puertas_de_1_1_se_abren() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
@@ -1051,7 +1072,6 @@ fn los_cristales_se_rompen() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
@@ -1136,7 +1156,6 @@ fn la_camara_de_la_muerte() {
             jugadores: 1,
             animacion: None,
             vista: None,
-            municion_llena: false,
             partida: Default::default(),
         };
         let mut m = partida::crear(&nivel, &a);
@@ -1228,7 +1247,6 @@ fn la_mira_frena_sobre_un_soldado() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut vistas = Vec::new();
@@ -1301,7 +1319,6 @@ fn la_granada_sale_de_la_mano() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
@@ -1361,8 +1378,10 @@ fn la_bala_sale_de_la_boca() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: true,
-        partida: Default::default(),
+        partida: sim::OpcionesPartida {
+            trucos: sim::grabacion::truco::MUNICION,
+            ..Default::default()
+        },
     };
     let mut m = partida::crear(&nivel, &a);
     for _ in 0..30 {
@@ -1421,7 +1440,6 @@ fn el_objeto_giratorio_de_1_1() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let gira = |o: &&sim::objetos::Objeto| esc.objetos[usize::from(o.def)].gira;
@@ -1487,7 +1505,6 @@ fn la_ametralladora_fija_de_1_1() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
@@ -1633,7 +1650,6 @@ fn el_muerto_no_toca_la_ametralladora_fija() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
@@ -1697,7 +1713,6 @@ fn el_culatazo_quita_salud() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
@@ -1965,7 +1980,6 @@ fn la_camara_de_la_muerte_agachado() {
         jugadores: 1,
         animacion: None,
         vista: None,
-        municion_llena: false,
         partida: Default::default(),
     };
     let mut m = partida::crear(&nivel, &a);
