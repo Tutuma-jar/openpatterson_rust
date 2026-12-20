@@ -80,6 +80,10 @@ pub struct Mundo {
     /// fuera del estado guardado.
     #[serde(skip)]
     pub estallidos: Vec<crate::proyectil::Estallido>,
+    /// Las voces que se apagan poco a poco desde este paso (`Sound_FadeOutObj`): solo para quien suena,
+    /// fuera del estado guardado ([`crate::sonido::Fundido`]).
+    #[serde(skip)]
+    pub fundidos: Vec<crate::sonido::Fundido>,
     /// El sitio de las estrellas respecto al ojo (`g_StarPos`, `Stars_Init` al cargar; [`crate::cielo`]).
     pub estrellas: Vec<[i16; 3]>,
 }
@@ -229,6 +233,7 @@ impl Mundo {
             impactos: Vec::new(),
             restos: Vec::new(),
             estallidos: Vec::new(),
+            fundidos: Vec::new(),
             estrellas: Vec::new(),
         }
     }
@@ -284,6 +289,7 @@ impl Mundo {
         self.impactos.clear();
         self.restos.clear();
         self.estallidos.clear();
+        self.fundidos.clear();
         self.paso_sonidos(esc);
         self.sonidos.splice(0..0, locutor);
         let mut siguiente = false;
@@ -291,6 +297,8 @@ impl Mundo {
         let mut disparos = Vec::new();
         let mut actua = Vec::new();
         let mut sonidos = Vec::new();
+        // Los `Sound_FadeOutObj` de los jugadores: de quién, en cuántos pasos y cuántos de `sonidos` iban antes.
+        let mut fundir: Vec<(usize, Handle, u8)> = Vec::new();
         let mut usar = Vec::with_capacity(self.jugadores.len());
         let varios = self.jugadores.len() > 1;
         let mut sucesos = Vec::new();
@@ -426,10 +434,12 @@ impl Mundo {
                 ));
             }
             // Y la de sacar el arma nueva, de su banco o del de su modelo; callada con las armas
-            // silenciosas ([`sonido_sacar`]).
+            // silenciosas ([`sonido_sacar`]). Antes, todas las voces del jugador, las de este paso
+            // incluidas, se apagan en 10 pasos (`Sound_FadeOutObj(obj, 0xA)`, player.c:1859).
             if std::mem::take(&mut j.armas.sacada)
                 && let Some(d) = j.armas.arma(&esc.armas)
             {
+                fundir.push((sonidos.len(), j.entidad, crate::sonido::PASOS_FUNDIDO_ARMA));
                 sonidos.extend(sonido_sacar(d, j.entidad, e.pos));
             }
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
@@ -439,8 +449,15 @@ impl Mundo {
                 actua.push((j.entidad, e.pos, pulsadas & accion::USAR != 0));
             }
         }
-        for s in sonidos {
+        let n = sonidos.len();
+        for (k, s) in sonidos.into_iter().enumerate() {
+            for &(_, h, pasos) in fundir.iter().filter(|f| f.0 == k) {
+                self.fundir_voces(h, pasos);
+            }
             self.sonar(esc, s);
+        }
+        for &(_, h, pasos) in fundir.iter().filter(|f| f.0 == n) {
+            self.fundir_voces(h, pasos);
         }
         self.partida_jugadores(esc, &sucesos);
         // El final de `Player_UpdateMounted`/`Player_Update` de LEVEL2P (player.c:1342-1345).

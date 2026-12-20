@@ -117,6 +117,21 @@ impl Sonido {
     }
 }
 
+/// Pasos en que se apagan las voces del jugador al sacar un arma (`Sound_FadeOutObj(obj, 0xA)`,
+/// `Player_SelectWeapon`, player.c:1859).
+pub const PASOS_FUNDIDO_ARMA: u8 = 0xA;
+
+/// Las voces de un objeto que se apagan poco a poco (`Sound_FadeOutObj`, sound.c:447-459): las que ya
+/// sonaban y, de las que empiezan en este paso ([`crate::Mundo::sonidos`]), las `antes` primeras que son
+/// suyas. Quien suena les quita volumen cada paso y las calla al acabar ([`crate::Mundo::fundidos`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Fundido {
+    pub emisor: Handle,
+    /// Pasos que dura (`fadeOut`, `fadeOutLen`).
+    pub pasos: u8,
+    pub antes: usize,
+}
+
 /// Un sonido que los soldados pueden oír: de quién, dónde y cuántos pasos lleva.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Oido {
@@ -148,6 +163,22 @@ impl crate::Mundo {
             });
         }
         self.sonidos.push(s);
+    }
+
+    /// `Sound_FadeOutObj(obj, pasos)` (sound.c:447-459): las voces de `h` que suenan, las de este paso
+    /// incluidas, se apagan en `pasos` pasos ([`Fundido`]); `Sound_Update` mata la voz cuando la cuenta
+    /// llega a 0 (sound.c:136-138, `Sound_KillVoice`), y desde el paso siguiente los soldados ya no la oyen
+    /// (`QRY_HEARS` mira que la voz suene, anim_cmd.c:1109): lo que se oye de `h` dura como mucho `pasos`
+    /// pasos más.
+    pub fn fundir_voces(&mut self, h: Handle, pasos: u8) {
+        self.fundidos.push(Fundido {
+            emisor: h,
+            pasos,
+            antes: self.sonidos.len(),
+        });
+        for o in self.oidos.iter_mut().filter(|o| o.emisor == Some(h)) {
+            o.vida = o.vida.min(o.edad.saturating_add(pasos));
+        }
     }
 
     /// Al empezar el paso: fuera los sonidos del anterior; los que se oyen siguen a quien los emite y
