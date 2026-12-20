@@ -138,7 +138,10 @@ Lo que la shell pide además al arnés (`src/shell_sdk.rs`, modelo declarado):
 
 - **libsnd** (`Ss*`): no suena; las órdenes que tocan voces van al modelo de `spu.rs` (`SpuSetKeyOnWithAttr` enciende
   la voz con su dirección, tono y volumen; `SpuGetVoiceAttr` los devuelve), `SsVabOpenHead` da los VAB del 0 al 15 y
-  la subida del cuerpo acaba al momento. El resto se apunta en la bitácora de la SPU.
+  `SsVabTransBody` copia el cuerpo a la RAM de sonido al momento, cada VAB tras el último abierto desde 0x1010
+  (`SsUtGetVBaddrInSB`), así que cada voz acaba al llegar al final de su onda. Antes no se copiaba: las voces no
+  acababan nunca, a la duodécima ya no quedaba voz libre (`Sfx_AllocVoice` da -1) y el título leía
+  `g_VoiceStatus[-1]` tras la opción 3. El resto se apunta en la bitácora de la SPU.
 - **Vídeo** (`St*`, `DsControl`, `DsRead2`, `DecDCT*`): no se decodifica STR. La lectura arranca y el anillo da un
   fotograma con la cabecera a cero, así que cada vídeo acaba en su primer fotograma por el camino normal
   (`g_Movie.done`, `Movie_Play` = 1). El modelo de «la lectura no arranca» (`Movie_Play` = 3), que en la consola no se

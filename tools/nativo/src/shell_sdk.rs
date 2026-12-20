@@ -4,8 +4,9 @@
 //!
 //! Modelo (declarado, FORMATO.md «La shell»):
 //! - Sonido: libsnd no suena. Las órdenes que tocan voces van al modelo de `spu.rs` (`SpuSetKeyOnWithAttr` enciende
-//!   la voz con su dirección, tono y volumen); `SsVabOpenHead` da los números de VAB del 0 al 15 en orden, y la
-//!   transferencia del cuerpo acaba al momento.
+//!   la voz con su dirección, tono y volumen); `SsVabOpenHead` da los números de VAB del 0 al 15 en orden, y
+//!   `SsVabTransBody` copia el cuerpo (las ondas) a la RAM de sonido al momento, tras el último VAB abierto, desde
+//!   0x1010: así cada voz acaba cuando su onda llega al final, como en la consola.
 //! - Vídeo: el nativo no decodifica STR. La lectura arranca (`DsControl` y `DsRead2` aceptan) y el anillo da un solo
 //!   fotograma, con cabecera a cero: su `frameCount` (0) es menor que el que espera `Movie_NextFrame` (1), así que el
 //!   vídeo acaba ahí por su camino normal (`g_Movie.done`, `Movie_Play` devuelve 1), como al llegar al último
@@ -21,6 +22,8 @@ use std::sync::Mutex;
 static TARJETA: Mutex<Option<u32>> = Mutex::new(None);
 /// VAB abiertos (bit por número).
 static VABS: Mutex<u32> = Mutex::new(0);
+/// De cada VAB abierto, su cabecera (`SsVabOpenHead`) y dónde está su cuerpo en la RAM de sonido y cuánto ocupa.
+static CUERPOS: Mutex<[(u32, u32, u32); 16]> = Mutex::new([(0, 0, 0); 16]);
 
 const MC_FUNC_ACCEPT: u32 = 2;
 const MC_FUNC_READ_FILE: u32 = 3;
@@ -299,7 +302,7 @@ pub extern "C" fn SsUtSetVVol(v: u32, l: u32, r: u32) -> u32 {
     0
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn SsVabOpenHead(_h: u32, pedido: u32) -> u32 {
+pub extern "C" fn SsVabOpenHead(h: u32, pedido: u32) -> u32 {
     let mut g = VABS.lock().unwrap();
     let pedido = pedido as i16;
     let n = if (0..16).contains(&pedido) && *g & (1 << pedido) == 0 {
@@ -311,11 +314,29 @@ pub extern "C" fn SsVabOpenHead(_h: u32, pedido: u32) -> u32 {
         }
     };
     *g |= 1 << n;
+    // El cuerpo va tras el último de los VAB abiertos; su tamaño, la suma de la tabla de ondas de la cabecera
+    // (`vs` ondas en unidades de 8 bytes, tras los 128 programas y los `ps` × 16 tonos).
+    let mut c = CUERPOS.lock().unwrap();
+    let dir = (0..16)
+        .filter(|&i| i != n as usize && *g & (1 << i) != 0)
+        .map(|i| c[i].1 + c[i].2)
+        .max()
+        .unwrap_or(0x1010);
+    let ps = crate::mem::r16(h + 0x12) as u32;
+    let vs = crate::mem::r16(h + 0x16) as u32;
+    let tabla = h + 0x820 + ps * 0x200;
+    let tam: u32 = (1..=vs.min(255))
+        .map(|i| crate::mem::r16(tabla + 2 * i) as u32 * 8)
+        .sum();
+    c[n as usize] = (h, (dir + 15) & !15, tam);
     orden("SsVabOpenHead", &[n]);
     n
 }
+/// Copia el cuerpo del VAB `vab` a la RAM de sonido, en su sitio (`SsUtGetVBaddrInSB`).
 #[unsafe(no_mangle)]
-pub extern "C" fn SsVabTransBody(_b: u32, vab: u32) -> u32 {
+pub extern "C" fn SsVabTransBody(b: u32, vab: u32) -> u32 {
+    let (_, dir, tam) = CUERPOS.lock().unwrap()[(vab & 0xF) as usize];
+    crate::spu::escribe_cuerpo(dir, b, tam);
     vab & 0xFFFF
 }
 #[unsafe(no_mangle)]
@@ -328,8 +349,8 @@ pub extern "C" fn SsVabClose(vab: u32) {
     *VABS.lock().unwrap() &= !(1 << v);
     orden("SsVabClose", &[v]);
 }
-/// Dirección en la RAM de sonido del cuerpo de un VAB: el modelo los pone uno tras otro de 0x1010 en 0x8000.
+/// Dirección en la RAM de sonido del cuerpo de un VAB (`SsVabOpenHead`).
 #[unsafe(no_mangle)]
 pub extern "C" fn SsUtGetVBaddrInSB(vab: u32) -> u32 {
-    0x1010 + (vab & 0xF) * 0x8000
+    CUERPOS.lock().unwrap()[(vab & 0xF) as usize].1
 }

@@ -337,6 +337,18 @@ pub fn escribe_ram(datos: &[u8]) {
     });
 }
 
+/// Copia `tam` bytes de la memoria del juego en `buf` a la RAM de sonido en `dir` (`SsVabTransBody` de la shell).
+pub fn escribe_cuerpo(dir: u32, buf: u32, tam: u32) {
+    con(|s| {
+        let d = (dir & 0x7FFF0) as usize;
+        let n = (tam as usize).min(s.ram.len().saturating_sub(d));
+        for k in 0..n {
+            s.ram[d + k] = mem::r8(buf + k as u32);
+        }
+        s.bitacora.push(format!("SsVabTransBody {d:X} {tam:X}"));
+    });
+}
+
 /// Tono, dirección de inicio y volumen de una voz.
 pub fn voz(v: u32) -> (u32, u32, (i16, i16)) {
     con(|s| {
