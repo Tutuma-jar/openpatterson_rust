@@ -64,8 +64,14 @@ impl ShellApp {
                 None
             }
         };
+        let mut shell = Shell::new(menus, 1);
+        // La tabla de contraseñas de la pantalla Enigma (`g_Codes` de SHELL.BIN).
+        match game::shell::enigma::Contrasenas::leer(disc) {
+            Ok(t) => shell.contrasenas = t,
+            Err(e) => log::warn!("sin contraseñas: {e}"),
+        }
         Ok(Self {
-            shell: Shell::new(menus, 1),
+            shell,
             efectos,
             texturas: HashMap::new(),
             global2: leer_rsc(disc, r"DATA\GLOBAL2.RSC"),
@@ -302,5 +308,29 @@ impl ShellApp {
             });
         }
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La shell de la aplicación lleva la tabla de contraseñas del disco: las 0x3D de `g_Codes`, que la pantalla
+    /// Enigma reconoce.
+    #[test]
+    fn la_shell_lleva_las_contrasenas() {
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let sh = ShellApp::new(&mut disc).expect("la shell");
+        let t = &sh.shell.contrasenas;
+        assert_eq!(t.codigos.len(), game::shell::enigma::CUANTAS);
+        let p = game::shell::progreso::Progreso::default();
+        for (k, (_, texto)) in t.codigos.iter().enumerate() {
+            let esperada = (k != 0x3B).then_some(k);
+            assert_eq!(t.buscar(texto, &p, false), esperada, "contraseña {k:#x}");
+        }
     }
 }

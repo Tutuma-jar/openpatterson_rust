@@ -1,6 +1,7 @@
 //! La shell: las pantallas entre niveles (menús, informe, evaluación) y el progreso de la campaña.
 
 pub mod dibujo;
+pub mod enigma;
 pub mod flujo;
 pub mod menus;
 pub mod progreso;

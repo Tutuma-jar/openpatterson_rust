@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 
 use super::dibujo::{self, Dibujo, Fundido, Lista, Sentido};
+use super::enigma::{self, Contrasenas, Creditos, Enigma};
 use super::menus::{Menus, Pantalla};
 use super::progreso::{
     Lanzado, MEDALLA_DWI, MEDALLA_HONOR, MEDALLA_PLATA, MISIONES, Progreso, TRUCO_INVENCIBLE,
@@ -130,6 +131,10 @@ const ESPECIAL: u8 = 10;
 const ESPECIAL2: u8 = 11;
 const ESPECIAL3: u8 = 12;
 const ESPECIAL4: u8 = 13;
+// Las de la pantalla de contraseñas (`CMD_UP`, `CMD_DOWN` y `CMD_PRESS`, shell.h:1656-1659).
+const ARRIBA: u8 = 7;
+const ABAJO: u8 = 8;
+const PULSAR: u8 = 10;
 
 // Efectos comunes.
 const SFX_MOVER: u16 = 5;
@@ -265,6 +270,11 @@ pub struct Shell {
     pub resta: u8,
     /// Acaba de salir de una pantalla: este fotograma es negro.
     pub negro: bool,
+    /// La tabla de contraseñas (`g_Codes`, la lee la aplicación de `SHELL.BIN`); vacía, ninguna vale.
+    pub contrasenas: Contrasenas,
+    /// La pantalla de contraseñas y la de créditos.
+    pub enigma: Enigma,
+    pub creditos: Creditos,
 }
 
 impl Shell {
@@ -322,6 +332,9 @@ impl Shell {
             dibujos: Vec::new(),
             resta: 0,
             negro: false,
+            contrasenas: Contrasenas::default(),
+            enigma: Enigma::default(),
+            creditos: Creditos::default(),
         };
         s.ir("m_movie_ea");
         s
@@ -485,6 +498,10 @@ impl Shell {
         // (`g_AudioDir0/1 = 1`, `AudioMenu_Create`) y el cursor de las condecoraciones.
         self.menus = self.iniciales.clone();
         self.audio_sube = [true; 2];
+        // `EnigmaMenu_Create` desarma la 0x3B (enigma_menu.c:57) y `DwiEmpMenu_Create` deja los créditos en la
+        // página 1 sin variante (dwi_emp_menu.c:38-40).
+        self.enigma.armada = false;
+        self.creditos = Creditos::default();
         self.mando = Mando::default();
         self.razon = if resultado.is_some() {
             Razon::Ganado
@@ -686,8 +703,8 @@ impl Shell {
             "m_option" => {
                 self.recursos("MOPTION");
                 let p = self.p();
-                // El vídeo lo oculta el original (`OptionMenu_OnEnter`); contraseñas y mando quedan fuera.
-                for k in [0, 2, 4] {
+                // El vídeo lo oculta el original (`OptionMenu_OnEnter`, option_menu.c:49); el mando queda fuera.
+                for k in [2, 4] {
                     if let Some(e) = p.elementos.get_mut(k) {
                         e.deshabilitado = true;
                         e.oculto = k == 4;
@@ -757,6 +774,13 @@ impl Shell {
                 self.recursos("MEVAL");
                 self.eval_entrar();
             }
+            "m_enigma" => {
+                // `EnigmaMenu_OnEnter` (enigma_menu.c:71), con `s_EnigmaRsc`.
+                self.salidas
+                    .push(Salida::Recursos(vec![r"DATA\SCR2\MENIGMA.RSC".into()]));
+                self.enigma_entrar();
+            }
+            "m_dwiemp" => self.creditos_entrar(),
             "m_save" => self.recursos("MSAVE"),
             "m_load" => self.recursos("MLOAD"),
             otra => {
@@ -1072,6 +1096,48 @@ impl Shell {
                 }
                 orden
             }
+            "m_enigma" => {
+                // `EnigmaMenu_OnInput` (enigma_menu.c:433): pulsar suena según la tecla (borrar 0x11, enviar nada,
+                // una letra 0xF); las flechas, `SFX_MOVE`.
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return SALIR;
+                }
+                if self.mando.alguno(Cruz, Start) {
+                    let k = self.enigma_tecla();
+                    if k == enigma::TECLA_BORRAR {
+                        self.sonido(0x11);
+                    } else if k != enigma::TECLA_ENVIAR {
+                        self.sonido(0xF);
+                    }
+                    return PULSAR;
+                }
+                let orden = if self.mando.pulsado(Arriba) {
+                    ARRIBA
+                } else if self.mando.pulsado(Abajo) {
+                    ABAJO
+                } else if self.mando.pulsado(Izquierda) {
+                    IZQUIERDA
+                } else if self.mando.pulsado(Derecha) {
+                    DERECHA
+                } else {
+                    return 0;
+                };
+                self.sonido(SFX_MOVER);
+                orden
+            }
+            "m_dwiemp" => {
+                // `DwiEmpMenu_OnInput` (dwi_emp_menu.c:160).
+                if self.mando.alguno(Start, Cruz) {
+                    self.sonido(SFX_ACEPTAR);
+                    return SALIR;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return ANTERIOR;
+                }
+                0
+            }
             "m_save" | "m_load" => {
                 if self.aceptar() {
                     return ESPECIAL;
@@ -1118,6 +1184,24 @@ impl Shell {
         }
         if self.salida_hecha() {
             return self.elegir_siguiente(&nombre);
+        }
+        if nombre == "m_enigma" {
+            return self.enigma_orden(orden);
+        }
+        if nombre == "m_dwiemp" {
+            // `DwiEmpMenu_OnCommand` (dwi_emp_menu.c:129): aceptar pasa la página; volver sale al título.
+            match orden {
+                SALIR => {
+                    self.creditos.pagina += 1;
+                    self.fundir_salida();
+                }
+                ANTERIOR => {
+                    self.creditos.dejando = true;
+                    self.fundir_salida();
+                }
+                _ => {}
+            }
+            return;
         }
         let c = self.cursor();
         match (nombre.as_str(), orden) {
@@ -1384,6 +1468,22 @@ impl Shell {
             "m_commend" => {
                 if self.dejando {
                     return self.a_nombre("m_war");
+                }
+                let e = self.enlace();
+                self.a(e)
+            }
+            // `EnigmaMenu_OnCommand` (enigma_menu.c:126): con una contraseña de los extras, a los créditos; si no,
+            // al enlace del teclado (opciones).
+            "m_enigma" => {
+                if self.enigma.bonus {
+                    return self.a_nombre("m_dwiemp");
+                }
+                let e = self.enlace();
+                self.a(e)
+            }
+            "m_dwiemp" => {
+                if self.creditos.al_titulo() {
+                    return self.a_nombre("m_title");
                 }
                 let e = self.enlace();
                 self.a(e)
@@ -1889,6 +1989,205 @@ impl Shell {
             self.progreso.trucos_activos |= bit;
         } else {
             self.progreso.trucos_activos &= !bit;
+        }
+    }
+
+    // ---- contraseñas y créditos ---------------------------------------------------------------
+
+    /// `EnigmaMenu_OnEnter` (enigma_menu.c:71): sin letras, los avisos ocultos y sin acierto, error ni extras; y lo de
+    /// `EnigmaMenu_OnLeave` (:98) de la visita anterior, las casillas sin letra.
+    fn enigma_entrar(&mut self) {
+        let e = &mut self.enigma;
+        e.texto = [0; 11];
+        e.largo = 0;
+        e.ok = false;
+        e.mal = false;
+        e.bonus = false;
+        let p = &mut self.menus.pantallas[self.actual];
+        if let Some(f) = &mut p.fondo {
+            for k in enigma::AVISO_OK.into_iter().chain(enigma::AVISO_MAL) {
+                if let Some(o) = f.opciones.get_mut(k) {
+                    o.oculta = true;
+                }
+            }
+        }
+        if let Some(i) = p.elemento(enigma::CASILLAS) {
+            for o in &mut p.elementos[i].opciones {
+                o.nombre = "NULL".into();
+            }
+        }
+    }
+
+    /// La tecla elegida (`menu->cur->option->index`).
+    fn enigma_tecla(&self) -> usize {
+        let p = &self.menus.pantallas[self.actual];
+        p.elementos.get(p.cursor).map_or(0, |e| e.opcion)
+    }
+
+    /// Muestra u oculta las tres imágenes de un aviso del fondo.
+    fn enigma_aviso(&mut self, aviso: [usize; 3], ver: bool) {
+        if let Some(f) = &mut self.p().fondo {
+            for k in aviso {
+                if let Some(o) = f.opciones.get_mut(k) {
+                    o.oculta = !ver;
+                }
+            }
+        }
+    }
+
+    /// `EnigmaMenu_OnCommand` (enigma_menu.c:120), con el fundido hecho y de entrada.
+    fn enigma_orden(&mut self, orden: u8) {
+        // Acierto: el aviso cambia cada 6 fotogramas (`g_EnigmaBlinkTimer-- <= 0`, y a 5) y a los cinco cambios se
+        // aplica la contraseña y se sale (:137-151); error, igual con el suyo, que acaba oculto (:152-167).
+        for (ok, aviso) in [(true, enigma::AVISO_OK), (false, enigma::AVISO_MAL)] {
+            if (ok && !self.enigma.ok) || (!ok && (self.enigma.ok || !self.enigma.mal)) {
+                continue;
+            }
+            let t = self.enigma.espera;
+            self.enigma.espera -= 1;
+            if t <= 0 {
+                self.enigma.encendido = !self.enigma.encendido;
+                let ver = self.enigma.encendido;
+                self.enigma_aviso(aviso, ver);
+                self.enigma.parpadeos += 1;
+                self.enigma.espera = 5;
+            }
+            if self.enigma.parpadeos >= 5 {
+                if ok {
+                    // `Enigma_Submit` (:297) y `Fade_StartOut`.
+                    let texto = self.enigma.texto;
+                    if let Some(k) =
+                        self.contrasenas
+                            .buscar(&texto, &self.progreso, self.enigma.armada)
+                    {
+                        let t = std::mem::take(&mut self.contrasenas);
+                        t.ejecutar(k, &mut self.progreso, &mut self.enigma, &mut self.creditos);
+                        self.contrasenas = t;
+                    }
+                    self.fundir_salida();
+                } else {
+                    self.enigma_aviso(aviso, false);
+                    self.enigma.mal = false;
+                }
+            }
+            if ok {
+                return;
+            }
+        }
+        let c = self.cursor();
+        let teclas = &mut self.menus.pantallas[self.actual].elementos[c];
+        // El teclado es una lista de 28 teclas en filas de 9, 9 y 10 (la última, enviar): arriba y abajo son 9 o 10
+        // pasos (:178-223).
+        let ultima = |e: &super::menus::Elemento| e.opcion + 1 >= e.opciones.len();
+        match orden {
+            SALIR => self.fundir_salida(),
+            DERECHA => dibujo::derecha(teclas),
+            IZQUIERDA => dibujo::izquierda(teclas),
+            ABAJO => {
+                let era_ultima = ultima(teclas);
+                for _ in 0..9 {
+                    dibujo::derecha(teclas);
+                }
+                if !era_ultima && (teclas.opcion < 9 || ultima(teclas)) {
+                    dibujo::derecha(teclas);
+                }
+            }
+            ARRIBA => {
+                if ultima(teclas) {
+                    for _ in 0..10 {
+                        dibujo::izquierda(teclas);
+                    }
+                } else {
+                    if teclas.opcion < 9 {
+                        dibujo::izquierda(teclas);
+                    }
+                    for _ in 0..9 {
+                        dibujo::izquierda(teclas);
+                    }
+                }
+            }
+            PULSAR => self.enigma_pulsar(),
+            _ => {}
+        }
+    }
+
+    /// `Enigma_PressKey` (enigma_menu.c:227): borrar, enviar o una letra.
+    fn enigma_pulsar(&mut self) {
+        let tecla = self.enigma_tecla();
+        let i = self.actual;
+        let casillas = self.menus.pantallas[i].elemento(enigma::CASILLAS);
+        if tecla == enigma::TECLA_BORRAR {
+            // Quita la última letra; con las diez, solo la décima (:236-249).
+            let e = &mut self.enigma;
+            if e.largo < 9 || e.texto[e.largo] == 0 {
+                e.largo = e.largo.saturating_sub(1);
+            }
+            e.texto[e.largo] = 0;
+            let largo = e.largo;
+            if let Some(o) = casillas.and_then(|k| self.p().elementos[k].opciones.get_mut(largo)) {
+                o.nombre = "NULL".into();
+            }
+            return;
+        }
+        if tecla == enigma::TECLA_ENVIAR {
+            // Con una contraseña que vale, el aviso de acierto y su sonido; si no, el de error y la 0x3B desarmada
+            // (:252-273).
+            let vale = self
+                .contrasenas
+                .buscar(&self.enigma.texto, &self.progreso, self.enigma.armada)
+                .is_some();
+            if vale {
+                self.enigma_aviso(enigma::AVISO_OK, true);
+                self.sonido(0x10);
+            } else {
+                self.enigma_aviso(enigma::AVISO_MAL, true);
+                self.sonido(0x16);
+                self.enigma.armada = false;
+            }
+            let e = &mut self.enigma;
+            e.ok = vale;
+            e.mal = !vale;
+            e.espera = 5;
+            e.encendido = true;
+            e.parpadeos = 0;
+            return;
+        }
+        // Una letra: el código de la tecla (`v->w`) y, en su casilla, la imagen del fondo de esa letra (`h == 0x309`
+        // y `w` el código); como mucho 10 (:277-293).
+        let p = &mut self.menus.pantallas[i];
+        let c = p.elementos[p.cursor].opciones[tecla].w;
+        let largo = self.enigma.largo;
+        self.enigma.texto[largo] = c as u8;
+        let letra = p.fondo.as_ref().and_then(|f| {
+            f.opciones
+                .iter()
+                .find(|o| o.h == enigma::ALTO_LETRA && o.w == c)
+                .map(|o| (o.nombre.clone(), o.alt))
+        });
+        if let (Some((nombre, alt)), Some(k)) = (letra, casillas)
+            && let Some(o) = p.elementos[k].opciones.get_mut(largo)
+        {
+            o.nombre = nombre;
+            o.alt = alt;
+        }
+        self.enigma.largo = (largo + 1).min(9);
+    }
+
+    /// `DwiEmpMenu_OnEnter` (dwi_emp_menu.c:61): el `.rsc` de la página (`s_DwiEmpEnter_Fmt3`,
+    /// `data\scr3\%s\%d\%d.rsc`) y los nombres de las tres imágenes del fondo (`l`, `s` y `r` en las opciones 0, 1 y 2).
+    fn creditos_entrar(&mut self) {
+        let (pre, a, b) = self.creditos.pagina_actual();
+        self.creditos.dejando = false;
+        self.salidas.push(Salida::Recursos(vec![format!(
+            r"DATA\SCR3\{}\{a}\{b}.RSC",
+            pre.to_ascii_uppercase()
+        )]));
+        if let Some(f) = &mut self.p().fondo {
+            for (k, s) in [(0, "l"), (2, "r"), (1, "s")] {
+                if let Some(o) = f.opciones.get_mut(k) {
+                    o.nombre = format!(r"{pre}\{a}\{b}\{s}.tim");
+                }
+            }
         }
     }
 

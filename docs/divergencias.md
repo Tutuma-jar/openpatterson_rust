@@ -490,7 +490,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Al pasar de nivel y en la vida nueva** el paso sigue contando desde el anterior (el original empieza
   de nuevo): así una grabación sigue siendo una sola secuencia de pasos. Dentro de una misión cada arma
   empieza el nivel con la munición que le quedaba (`Progress_SaveWeapons`) y la salud vuelve a 128, como
-  en el original sin código de medallas.
+  en el original sin código de medallas (con él, la shell lanza el nivel con la salud guardada,
+  `OpcionesPartida::salud`).
 - **La vida nueva** (`InitNewLife`) llega, como en el original, cuando se borra el fundido de la muerte
   (68 pasos después de que acabe la cámara de la muerte; sin ella, 0x78 más de negro), pero solo con
   un jugador: con varios, cada uno reaparece por su cuenta (ver **Red**). Los efectos que quedaban
@@ -540,10 +541,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   los modelos 3D ni los actores animados (el empleado y el oficial del título, los modelos de algunas
   pantallas): solo las imágenes. El título es siempre `mtitle1` (el original alterna con `mtitle2` según
   `g_TitleCount`).
-- **Pantallas de la shell que faltan**: dos jugadores, galería, contraseñas, mando, nombre del
-  jugador y créditos de DreamWorks. Sus entradas del título y de opciones están deshabilitadas; la
-  partida se llama «noname» y guardar no pide nombre. Sin contraseñas, los trucos de `m_secret` solo
-  se ganan con el progreso de una partida guardada (o se encienden con `--trucos`).
+- **Pantallas de la shell que faltan**: dos jugadores, galería, mando y nombre del jugador. Sus
+  entradas del título y de opciones están deshabilitadas; la partida se llama «noname» y guardar no
+  pide nombre. Las contraseñas que desbloquean personajes y escenarios de la partida a dos
+  (`Code_Unlock`, `Code_OpenMpStage`) solo se apuntan en el progreso (`desbloqueado`, `escenarios`):
+  sin la pantalla de dos jugadores no se ven.
 - **El dibujo en alambre** (`CHEAT_WIREFRAME`, `g_TspDebugDraw` 1) pinta el borde de las caras de los
   compartimentos con el color de su plaza, como `Compartment_DrawWire` (free_later.c:82: rojo, verde,
   azul, amarillo y negro las demás), pero de todas las caras de los compartimentos visibles, sin la

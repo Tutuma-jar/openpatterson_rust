@@ -1515,6 +1515,8 @@ impl Visor {
                             nivel: l.id(),
                             partida: sim::OpcionesPartida {
                                 trucos: base.partida.trucos | sh.shell.progreso.trucos_activos,
+                                // La salud de cada vida con el código de medalla (contraseña).
+                                salud: sh.shell.progreso.salud_vida(&l),
                                 ..base.partida.clone()
                             },
                             ..base.clone()

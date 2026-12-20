@@ -297,6 +297,13 @@ impl Progreso {
             .then(|| r.municion.to_vec())
     }
 
+    /// Con el código de medalla (`GameOpts.medalCode`), la salud con que empieza cada vida en lo lanzado: la guardada
+    /// del nivel (`Player_NewLife`, main_loop.c:312-318: `mis[mission].lv[level].health`, el registro de
+    /// [`Progreso::dotacion`]); sin él, `None` (la llena).
+    pub fn salud_vida(&self, l: &Lanzado) -> Option<i32> {
+        (self.codigo_medalla != 0).then(|| self.misiones[l.tabla().slot].niveles[l.nivel].salud)
+    }
+
     /// `Progress_Update`: apunta el nivel jugado; con `seguir`, la campaña pasa al siguiente.
     pub fn apuntar(&mut self, l: &Lanzado, r: &ResultadoNivel, nota: i16, seguir: bool) {
         let t = l.tabla();
@@ -543,5 +550,24 @@ mod tests {
         let q = Progreso::leer(&p.guardar()).expect("leer lo guardado");
         assert_eq!(p, q);
         assert!(Progreso::leer(b"OPMOH\x02\0\0\0").is_none());
+    }
+
+    /// Con el código de medalla, la salud de cada vida es la guardada del nivel (la que dejó el anterior de la
+    /// misión, o la llena en el primero: `Opts_NewGame`); sin él, ninguna.
+    #[test]
+    fn la_salud_del_codigo_de_medalla() {
+        let mut p = Progreso::default();
+        let l = p.lanzar();
+        assert_eq!(p.salud_vida(&l), None);
+        p.codigo_medalla = 1;
+        assert_eq!(p.salud_vida(&l), Some(0x80_0000));
+        let r = ResultadoNivel {
+            salud: 0x25_0000,
+            ..ganado(100)
+        };
+        p.apuntar(&l, &r, 2, true);
+        let l = p.lanzar();
+        assert_eq!(l.id(), "1_2");
+        assert_eq!(p.salud_vida(&l), Some(0x25_0000));
     }
 }

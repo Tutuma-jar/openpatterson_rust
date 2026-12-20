@@ -2217,3 +2217,279 @@ fn la_camara_de_la_muerte_agachado() {
         ]
     );
 }
+
+/// La pantalla de contraseñas (`m_enigma`, `enigma_menu.c`) y los créditos de DreamWorks (`m_dwiemp`,
+/// `dwi_emp_menu.c`): la tabla `g_Codes` del disco, el teclado, borrar, el aviso de error, una contraseña de truco, la
+/// de todas (armada por la 0x3A), la del código de medalla y las de los extras, que llevan a los créditos.
+#[test]
+fn la_pantalla_de_contrasenas() {
+    use game::shell::enigma::{self, Contrasenas, Manejador};
+    use game::shell::flujo::{Boton, Salida, Shell, botones};
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let tabla = Contrasenas::leer(&mut disc).expect("g_Codes");
+    // Los manejadores de `g_Codes`, por tramos (enigma_menu.c:342-425).
+    let tramos = [
+        (0..8, Manejador::Truco),
+        (8..0x10, Manejador::Mision),
+        (0x10..0x14, Manejador::Bonus),
+        (0x14..0x1C, Manejador::Abrir),
+        (0x1C..0x38, Manejador::Desbloquear),
+        (0x38..0x3A, Manejador::Escenario),
+        (0x3A..0x3C, Manejador::Todo),
+        (0x3C..0x3D, Manejador::Medalla),
+    ];
+    assert_eq!(tabla.codigos.len(), 0x3D);
+    for (r, m) in tramos {
+        for k in r {
+            assert_eq!(tabla.codigos[k].0, m, "contraseña {k:#x}");
+            let t = &tabla.codigos[k].1;
+            assert!(!t.is_empty() && t.len() <= 10 && t.iter().all(u8::is_ascii_uppercase));
+        }
+    }
+
+    let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
+    let mut s = Shell::new(menus, 1);
+    s.contrasenas = tabla.clone();
+    let quieto = |s: &mut Shell, n: usize| {
+        for _ in 0..n {
+            s.paso(botones(|_| false));
+        }
+    };
+    let sonidos = |s: &Shell| -> Vec<u16> {
+        s.salidas
+            .iter()
+            .filter_map(|o| match o {
+                Salida::Sonido { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect()
+    };
+    let pulsar = |s: &mut Shell, b: Boton| -> Vec<u16> {
+        s.paso(botones(|x| x == b));
+        let v = sonidos(s);
+        s.paso(botones(|_| false));
+        v
+    };
+    let tecla = |s: &Shell| s.menus.pantallas[s.actual].elementos[0].opcion;
+    // Lleva el cursor a la tecla `k` con la derecha y la pulsa.
+    let ir_y_pulsar = |s: &mut Shell, k: usize| -> Vec<u16> {
+        while tecla(s) != k {
+            pulsar(s, Boton::Derecha);
+        }
+        pulsar(s, Boton::Cruz)
+    };
+    let teclas: Vec<i32> = {
+        let p = &s.menus.pantallas[s.menus.buscar("m_enigma").unwrap()];
+        assert_eq!(p.elementos[0].nombre, "m_enigma_i_keys");
+        p.elementos[0].opciones.iter().map(|o| o.w).collect()
+    };
+    let teclear = |s: &mut Shell, texto: &[u8]| {
+        for &c in texto {
+            let k = teclas
+                .iter()
+                .position(|&w| w == i32::from(c))
+                .expect("tecla");
+            assert_eq!(ir_y_pulsar(s, k), [0xF]);
+        }
+    };
+    let enigma = s.menus.buscar("m_enigma").unwrap();
+
+    // Opciones: la entrada de contraseñas es la primera y se elige al entrar; aceptarla suena 0x15 y lleva a Enigma.
+    s.empezar_en("m_option");
+    quieto(&mut s, 40);
+    let p = &s.menus.pantallas[s.actual];
+    assert_eq!(p.elementos[0].nombre, "m_option_i_password");
+    assert_eq!(p.cursor, 0);
+    assert!(!p.elementos[0].deshabilitado);
+    assert_eq!(pulsar(&mut s, Boton::Cruz), [0x15]);
+    quieto(&mut s, 40);
+    assert_eq!(s.actual, enigma);
+    assert_eq!(tecla(&s), 0);
+
+    // Arriba y abajo son 9 o 10 pasos por la lista de 28 teclas (filas de 9, 9 y 10), con las vueltas del original:
+    // abajo desde la fila de abajo pasa a la de arriba y desde la 18 cae en la 0 (enigma_menu.c:178-223).
+    for (b, k) in [
+        (Boton::Abajo, 9),
+        (Boton::Abajo, 18),
+        (Boton::Abajo, 0),
+        (Boton::Arriba, 18),
+        (Boton::Arriba, 9),
+        (Boton::Arriba, 0),
+        (Boton::Izquierda, 27),
+        (Boton::Arriba, 17),
+        (Boton::Abajo, 26),
+        (Boton::Abajo, 8),
+        (Boton::Derecha, 9),
+    ] {
+        assert_eq!(pulsar(&mut s, b), [5]);
+        assert_eq!(tecla(&s), k, "{b:?}");
+    }
+
+    // Once letras: la décima se sobrescribe; borrar quita primero la décima y luego las demás.
+    teclear(&mut s, b"QWERTZUIOPA");
+    assert_eq!(&s.enigma.texto, b"QWERTZUIOA\0");
+    assert_eq!(s.enigma.largo, 9);
+    let casillas = |s: &Shell| -> Vec<String> {
+        let p = &s.menus.pantallas[enigma];
+        let k = p.elemento(enigma::CASILLAS).unwrap();
+        p.elementos[k]
+            .opciones
+            .iter()
+            .map(|o| o.nombre.clone())
+            .collect()
+    };
+    assert_eq!(casillas(&s)[0], r"menigma\q.tim");
+    assert_eq!(casillas(&s)[9], r"menigma\a.tim");
+    assert_eq!(ir_y_pulsar(&mut s, enigma::TECLA_BORRAR), [0x11]);
+    assert_eq!(&s.enigma.texto, b"QWERTZUIO\0\0");
+    assert_eq!((s.enigma.largo, casillas(&s)[9].as_str()), (9, "NULL"));
+    assert_eq!(pulsar(&mut s, Boton::Cruz), [0x11]);
+    assert_eq!(&s.enigma.texto, b"QWERTZUI\0\0\0");
+    assert_eq!((s.enigma.largo, casillas(&s)[8].as_str()), (8, "NULL"));
+
+    // Mal: el aviso de error y su sonido; parpadea cinco veces (cada 6 fotogramas) y se oculta. La 0x3A armada se
+    // desarma.
+    s.enigma.armada = true;
+    let aviso =
+        |s: &Shell, k: usize| !s.menus.pantallas[enigma].fondo.as_ref().unwrap().opciones[k].oculta;
+    assert_eq!(ir_y_pulsar(&mut s, enigma::TECLA_ENVIAR), [0x16]);
+    assert!(s.enigma.mal && !s.enigma.armada);
+    let mut vistos = Vec::new();
+    for _ in 0..40 {
+        vistos.push(aviso(&s, 0x20));
+        s.paso(botones(|_| false));
+    }
+    assert!(!s.enigma.mal && !aviso(&s, 0x20) && !aviso(&s, 0x21) && !aviso(&s, 0x22));
+    assert_eq!(vistos.iter().filter(|&&v| v).count(), 17, "{vistos:?}");
+    assert_eq!(s.actual, enigma);
+
+    // Borra todo y teclea la contraseña del truco 7 (invencible): acierto, se aplica y vuelve a opciones.
+    while s.enigma.largo > 0 || s.enigma.texto[0] != 0 {
+        ir_y_pulsar(&mut s, enigma::TECLA_BORRAR);
+    }
+    teclear(&mut s, &tabla.codigos[7].1);
+    assert_eq!(ir_y_pulsar(&mut s, enigma::TECLA_ENVIAR), [0x10]);
+    assert!(s.enigma.ok && aviso(&s, 0x1D));
+    assert_eq!(s.progreso.trucos, 0);
+    quieto(&mut s, 60);
+    assert_eq!(s.progreso.trucos, 0x80);
+    assert_eq!(s.nombre(), "m_option");
+
+    // La 0x3B sin armar no vale; tras la 0x3A, sí, y hace las 0x3A primeras (y las de los extras llevan a los
+    // créditos del equipo).
+    let enviar = |s: &mut Shell, k: usize| -> Vec<u16> {
+        s.empezar_en("m_enigma");
+        quieto(s, 40);
+        teclear(s, &tabla.codigos[k].1);
+        let v = ir_y_pulsar(s, enigma::TECLA_ENVIAR);
+        quieto(s, 60);
+        v
+    };
+    assert_eq!(enviar(&mut s, 0x3B), [0x16]);
+    assert_eq!(enviar(&mut s, 0x3A), [0x10]);
+    assert!(s.enigma.armada);
+    assert_eq!(s.nombre(), "m_option");
+    assert_eq!(enviar(&mut s, 0x3B), [0x10]);
+    assert_eq!(s.progreso.trucos, 0xFF);
+    assert_eq!(s.progreso.desbloqueado, 0x0FFF_FFFF);
+    assert_eq!(s.progreso.escenarios, 0x7F);
+    assert_eq!(s.nombre(), "m_dwiemp");
+    assert_eq!(s.creditos.bonus, 3);
+
+    // Créditos del equipo: 21 páginas (`mdwiteam`) y al título.
+    let rsc = |s: &mut Shell| -> String {
+        s.empezar_en("m_dwiemp");
+        s.paso(botones(|_| false));
+        s.salidas
+            .iter()
+            .find_map(|o| match o {
+                Salida::Recursos(r) => Some(r[0].clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(rsc(&mut s), r"DATA\SCR3\MDWITEAM\1\1.RSC");
+    let f = s.menus.pantallas[s.actual].fondo.as_ref().unwrap();
+    let nombres: Vec<&str> = f.opciones.iter().map(|o| o.nombre.as_str()).collect();
+    assert_eq!(
+        nombres,
+        [
+            r"mdwiteam\1\1\l.tim",
+            r"mdwiteam\1\1\s.tim",
+            r"mdwiteam\1\1\r.tim"
+        ]
+    );
+    quieto(&mut s, 40);
+    let mut paginas = 1;
+    while s.nombre() == "m_dwiemp" {
+        assert_eq!(pulsar(&mut s, Boton::Cruz), [6]);
+        quieto(&mut s, 40);
+        if s.nombre() == "m_dwiemp" {
+            paginas += 1;
+        }
+        assert!(paginas < 30);
+    }
+    assert_eq!((paginas, s.nombre()), (21, "m_title"));
+    assert_eq!((s.creditos.pagina, s.creditos.bonus), (1, 0));
+    // Los de siempre: 17 páginas; triángulo sale al título.
+    assert_eq!(rsc(&mut s), r"DATA\SCR3\MDWIEMP\1\1.RSC");
+    quieto(&mut s, 40);
+    pulsar(&mut s, Boton::Cruz);
+    quieto(&mut s, 40);
+    assert_eq!(s.creditos.pagina, 2);
+    assert_eq!(pulsar(&mut s, Boton::Triangulo), [7]);
+    quieto(&mut s, 40);
+    assert_eq!((s.nombre(), s.creditos.pagina), ("m_title", 1));
+    // Las dos páginas sueltas (variantes 1 y 2) salen al título tras una.
+    assert_eq!(enviar(&mut s, 0x11), [0x10]);
+    assert_eq!((s.nombre(), s.creditos.bonus), ("m_dwiemp", 2));
+    assert_eq!(rsc(&mut s), r"DATA\SCR3\MDWIEMP\15\2.RSC");
+    quieto(&mut s, 40);
+    pulsar(&mut s, Boton::Cruz);
+    quieto(&mut s, 40);
+    assert_eq!(s.nombre(), "m_title");
+
+    // El código de medalla: solo sin ningún nivel evaluado.
+    s.progreso.misiones[0].niveles[0].nota = 1;
+    assert_eq!(enviar(&mut s, 0x3C), [0x16]);
+    assert_eq!(s.progreso.codigo_medalla, 0);
+    s.progreso.misiones[0].niveles[0].nota = -1;
+    assert_eq!(enviar(&mut s, 0x3C), [0x10]);
+    assert_eq!(s.progreso.codigo_medalla, 1);
+
+    // Al volver de un nivel la 0x3B queda desarmada otra vez (`EnigmaMenu_Create`).
+    s.enigma.armada = true;
+    s.volver(None);
+    assert!(!s.enigma.armada);
+}
+
+/// El código de medalla en el nivel (`Player_NewLife`, main_loop.c:312-318): con [`sim::OpcionesPartida::salud`], el
+/// jugador empieza con esa salud; en la partida a dos (LEVEL2P), no.
+#[test]
+fn la_salud_del_codigo_de_medalla_en_el_nivel() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    for (id, esperada) in [("1_2", 0x25_0000), ("12_1", sim::armas::VIDA_PARTIDA)] {
+        let nivel = game::nivel::cargar(&mut disc, id).expect("cargar el nivel");
+        let a = Arranque {
+            nivel: id.into(),
+            semilla: 1,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            partida: sim::OpcionesPartida {
+                salud: Some(0x25_0000),
+                ..Default::default()
+            },
+        };
+        let m = partida::crear(&nivel, &a);
+        assert_eq!(m.jugadores[0].vida, esperada, "{id}");
+    }
+}

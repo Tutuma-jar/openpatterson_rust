@@ -269,7 +269,13 @@ local (con CORS) en vez de pedirlo.
 **Controles de la shell** (con un mando, sus botones; con el teclado como mando): flechas o W, A, S, D para moverse; espacio, la X
 (elegir, pasar página); Intro, START (aceptar; salta los vídeos de arranque); Esc o retroceso, el
 triángulo (volver). En opciones, «trucos» (`m_secret`) enciende y apaga con la X los trucos ya ganados
-(los demás no salen o salen apagados, como en el original); valen en los niveles que lance la shell. La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
+(los demás no salen o salen apagados, como en el original); valen en los niveles que lance la shell. En
+«contraseña» (`m_enigma`), la máquina Enigma: las flechas recorren el teclado, la X o START pulsan la tecla
+(la flecha borra, la de la derecha comprueba) y el triángulo vuelve. Una contraseña buena (las de `g_Codes`
+del disco) parpadea en verde y al salir hace lo suyo: ganar un truco, dar por hecha o abrir una misión,
+apuntar un desbloqueo de la partida a dos o el código de medalla (con él, cada vida del nivel empieza con la
+salud que dejó el anterior); las de los extras llevan a los créditos de DreamWorks (X o START, página
+siguiente; triángulo, al título). La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
 escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
 `OPENPATTERSON_DATOS` cambia la carpeta); en el navegador, en `localStorage`.
 
