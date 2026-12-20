@@ -686,8 +686,8 @@ impl Shell {
             "m_option" => {
                 self.recursos("MOPTION");
                 let p = self.p();
-                // El vídeo lo oculta el original; contraseñas, trucos y mando quedan fuera.
-                for k in [0, 1, 2, 4] {
+                // El vídeo lo oculta el original (`OptionMenu_OnEnter`); contraseñas y mando quedan fuera.
+                for k in [0, 2, 4] {
                     if let Some(e) = p.elementos.get_mut(k) {
                         e.deshabilitado = true;
                         e.oculto = k == 4;
@@ -721,6 +721,10 @@ impl Shell {
             "m_commend" => {
                 self.recursos("MCOMMEND");
                 self.commend_pagina();
+            }
+            "m_secret" => {
+                self.recursos("MSECRET");
+                self.secreto_entrar();
             }
             "m_medals" => {
                 self.recursos("MMEDALS");
@@ -1045,6 +1049,29 @@ impl Shell {
                 }
                 self.izq_der()
             }
+            "m_secret" => {
+                // `SecretMenu_OnInput`: aceptar cambia la fila; arriba e izquierda, la anterior; abajo y derecha, la
+                // siguiente (suenan si la fila en curso está abierta).
+                if self.aceptar() {
+                    return DERECHA;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return SALIR;
+                }
+                let abierta = !self.p().elementos.get(c).is_none_or(|e| e.deshabilitado);
+                let orden = if self.mando.alguno(Izquierda, Arriba) {
+                    ANTERIOR
+                } else if self.mando.alguno(Derecha, Abajo) {
+                    SIGUIENTE
+                } else {
+                    return 0;
+                };
+                if abierta {
+                    self.sonido(SFX_MOVER);
+                }
+                orden
+            }
             "m_save" | "m_load" => {
                 if self.aceptar() {
                     return ESPECIAL;
@@ -1199,6 +1226,7 @@ impl Shell {
                 }
             }
             ("m_audio", DERECHA) => self.audio_cambiar(c),
+            ("m_secret", DERECHA) => self.secreto_cambiar(c),
             ("m_option", SALIR) => {
                 self.sonido(match c {
                     0 => 0x15,
@@ -1817,6 +1845,52 @@ impl Shell {
     }
 
     // ---- sonido -------------------------------------------------------------------------------
+
+    /// `Secret_ShowUnlocked` (secret_menu.c:72): solo se ven los trucos conseguidos (la fila k es el bit `1 << k` de
+    /// [`Progreso::trucos`]), cada uno con su casilla según los encendidos ([`Progreso::trucos_activos`]); el cursor,
+    /// en el primero que se puede elegir.
+    fn secreto_entrar(&mut self) {
+        let (ganados, activos) = (self.progreso.trucos, self.progreso.trucos_activos);
+        let p = self.p();
+        for (k, e) in p.elementos.iter_mut().enumerate() {
+            let bit = 1u32.checked_shl(k as u32).unwrap_or(0);
+            let ganado = ganados & bit != 0;
+            e.oculto = !ganado;
+            e.deshabilitado = !ganado;
+            if ganado {
+                e.opcion = usize::from(activos & bit != 0).min(e.opciones.len().saturating_sub(1));
+            }
+        }
+        if let Some(k) = p.elementos.iter().position(|e| !e.deshabilitado) {
+            p.cursor = k;
+        }
+    }
+
+    /// `SecretMenu_OnCommand` con `CMD_RIGHT` (secret_menu.c:175) y `Cheat_SetFromOption`: en una fila abierta, la otra
+    /// opción, su sonido (el truco 1, de las texturas, el suyo de sí o no; los demás, el de cambiar) y el truco
+    /// encendido o apagado al momento.
+    fn secreto_cambiar(&mut self, c: usize) {
+        let i = self.actual;
+        let Some(e) = self.menus.pantallas[i].elementos.get_mut(c) else {
+            return;
+        };
+        if e.deshabilitado {
+            return;
+        }
+        dibujo::derecha(e);
+        let si = e.opcion == 1;
+        self.sonido(match (c, si) {
+            (1, true) => 0x12,
+            (1, false) => 0x13,
+            _ => 0xD,
+        });
+        let bit = 1u32.checked_shl(c as u32).unwrap_or(0);
+        if si {
+            self.progreso.trucos_activos |= bit;
+        } else {
+            self.progreso.trucos_activos &= !bit;
+        }
+    }
 
     fn audio_cambiar(&mut self, c: usize) {
         let i = self.actual;

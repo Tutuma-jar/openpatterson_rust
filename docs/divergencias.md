@@ -521,9 +521,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   los modelos 3D ni los actores animados (el empleado y el oficial del título, los modelos de algunas
   pantallas): solo las imágenes. El título es siempre `mtitle1` (el original alterna con `mtitle2` según
   `g_TitleCount`).
-- **Pantallas de la shell que faltan**: dos jugadores, galería, contraseñas, trucos, mando, nombre del
+- **Pantallas de la shell que faltan**: dos jugadores, galería, contraseñas, mando, nombre del
   jugador y créditos de DreamWorks. Sus entradas del título y de opciones están deshabilitadas; la
-  partida se llama «noname» y guardar no pide nombre.
+  partida se llama «noname» y guardar no pide nombre. Sin contraseñas, los trucos de `m_secret` solo
+  se ganan con el progreso de una partida guardada (o se encienden con `--trucos`).
 - **El dibujo en alambre** (`CHEAT_WIREFRAME`, `g_TspDebugDraw` 1) pinta el borde de las caras de los
   compartimentos con el color de su plaza, como `Compartment_DrawWire` (free_later.c:82: rojo, verde,
   azul, amarillo y negro las demás), pero de todas las caras de los compartimentos visibles, sin la

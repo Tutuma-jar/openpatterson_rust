@@ -1508,9 +1508,16 @@ impl Visor {
                     },
                     Salida::Jugar(l) => {
                         let dotacion = sh.shell.progreso.dotacion(&l);
+                        let base = &self.sesion.grabacion.arranque;
+                        // Los trucos encendidos en la shell (`g_GameOpts.cheatsOn`, `SecretMenu`), con los que
+                        // pida la línea de órdenes.
                         let a = Arranque {
                             nivel: l.id(),
-                            ..self.sesion.grabacion.arranque.clone()
+                            partida: sim::OpcionesPartida {
+                                trucos: base.partida.trucos | sh.shell.progreso.trucos_activos,
+                                ..base.partida.clone()
+                            },
+                            ..base.clone()
                         };
                         // `Shell_Exit`: la imagen de misión nueva o fase siguiente con su barra
                         // mientras carga el nivel.

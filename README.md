@@ -249,7 +249,8 @@ local (con CORS) en vez de pedirlo.
 | `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados); el jugador arranca ahí en modo vuelo |
 | `animacion` | en un nivel sin guiones, número de la animación de pose con la que arrancan los objetos con esqueleto, que la repiten (con guiones, los crean ellos y corren su programa) |
 | `semilla` | semilla del generador de la simulación (1 por defecto) |
-| `municion` | sin valor: empieza con todas las armas del nivel cargadas al máximo (el truco de munición del original; sin él, una partida nueva empieza sin balas y hay que recogerlas) |
+| `municion` | sin valor: el truco de munición del original (`CHEAT_AMMO`): empieza con todas las armas del nivel cargadas al máximo y recargar o lanzar granadas no gasta (sin él, una partida nueva empieza sin balas y hay que recogerlas) |
+| `trucos` | los trucos del original encendidos, la suma de sus bits en decimal o con `0x` (`--trucos 0xF4`): 0x1 soltar potenciadores (partida), 0x2 texturas del truco (`{nivel}1.TAF`), 0x4 alarma de sirenas al azar, 0x8 escenario en alambre, 0x10 fuego rápido, 0x20 balas que rebotan, 0x40 munición, 0x80 invencible. En un mapa de partida solo valen 0x1, 0x2, 0x8 y 0x40. Se suman a los que se enciendan en la pantalla de trucos de la shell |
 | `reproducir` | una grabación (`.opgrab`) que se reproduce en vez de leer la entrada, con su nivel, semilla, animación y vista; escritorio: su archivo; navegador: una dirección. Al acabar, el registro muestra la última línea de la traza y vuelve el control |
 | `grabar` | solo escritorio: guarda la sesión en esa grabación al salir o al cambiar de nivel (la grabación es de un nivel) |
 | `traza` | solo escritorio: escribe la traza de la sesión o de la reproducción (una línea por paso con la huella del estado y, de cada jugador, la posición, los ángulos, la salud, la ranura, el cargador y la munición) |
@@ -263,7 +264,8 @@ local (con CORS) en vez de pedirlo.
 
 **Controles de la shell** (con un mando, sus botones; con el teclado como mando): flechas o W, A, S, D para moverse; espacio, la X
 (elegir, pasar página); Intro, START (aceptar; salta los vídeos de arranque); Esc o retroceso, el
-triángulo (volver). La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
+triángulo (volver). En opciones, «trucos» (`m_secret`) enciende y apaga con la X los trucos ya ganados
+(los demás no salen o salen apagados, como en el original); valen en los niveles que lance la shell. La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
 escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
 `OPENPATTERSON_DATOS` cambia la carpeta); en el navegador, en `localStorage`.
 

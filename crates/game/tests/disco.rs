@@ -990,6 +990,83 @@ fn condecoraciones_estadisticas_y_sonido() {
     assert_ne!(s.progreso.sonido_mono, antes);
 }
 
+/// La pantalla de trucos (`m_secret`, `secret_menu.c`): solo se ven los conseguidos, con su casilla según los
+/// encendidos; aceptar cambia la casilla, enciende o apaga el truco y suena (el de las texturas, con su sí y su no);
+/// triángulo vuelve a opciones, donde su entrada (`m_option_i_secret_code`) se puede elegir.
+#[test]
+fn la_pantalla_de_trucos() {
+    use game::shell::flujo::{Boton, Salida, Shell, botones};
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
+    let mut s = Shell::new(menus, 1);
+    let quieto = |s: &mut Shell, n: usize| {
+        for _ in 0..n {
+            s.paso(botones(|_| false));
+        }
+    };
+    let pulsar = |s: &mut Shell, b: Boton| -> Vec<u16> {
+        s.paso(botones(|x| x == b));
+        let v = s
+            .salidas
+            .iter()
+            .filter_map(|o| match o {
+                Salida::Sonido { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        s.paso(botones(|_| false));
+        v
+    };
+    use sim::grabacion::truco;
+    s.progreso.trucos = truco::TAF | truco::REBOTE | truco::INVENCIBLE;
+    s.progreso.trucos_activos = truco::INVENCIBLE;
+    s.empezar_en("m_secret");
+    quieto(&mut s, 40);
+    let secreto = s.menus.buscar("m_secret").unwrap();
+    assert_eq!(s.actual, secreto);
+    let p = &s.menus.pantallas[secreto];
+    assert_eq!(p.elementos.len(), 8);
+    let vistos: Vec<usize> = (0..8).filter(|&k| !p.elementos[k].oculto).collect();
+    assert_eq!(vistos, [1, 5, 7]);
+    assert!((0..8).all(|k| p.elementos[k].deshabilitado == !vistos.contains(&k)));
+    assert_eq!(p.cursor, 1);
+    assert_eq!((p.elementos[1].opcion, p.elementos[7].opcion), (0, 1));
+    // Las texturas: su propio sonido de sí y de no.
+    assert_eq!(pulsar(&mut s, Boton::Cruz), [0x12]);
+    assert_eq!(s.progreso.trucos_activos, truco::TAF | truco::INVENCIBLE);
+    assert_eq!(pulsar(&mut s, Boton::Start), [0x13]);
+    assert_eq!(s.progreso.trucos_activos, truco::INVENCIBLE);
+    // Abajo salta a la siguiente fila abierta; el rebote suena con el de cambiar.
+    assert_eq!(pulsar(&mut s, Boton::Abajo), [5]);
+    assert_eq!(s.menus.pantallas[secreto].cursor, 5);
+    assert_eq!(pulsar(&mut s, Boton::Cruz), [0xD]);
+    assert_eq!(s.progreso.trucos_activos, truco::REBOTE | truco::INVENCIBLE);
+    assert_eq!(pulsar(&mut s, Boton::Arriba), [5]);
+    assert_eq!(s.menus.pantallas[secreto].cursor, 1);
+    // Triángulo: a opciones (el enlace de la fila), con la entrada de los trucos elegible.
+    assert_eq!(pulsar(&mut s, Boton::Triangulo), [7]);
+    quieto(&mut s, 60);
+    let opciones = s.menus.buscar("m_option").unwrap();
+    assert_eq!(s.actual, opciones);
+    let p = &s.menus.pantallas[opciones];
+    assert_eq!(p.elementos[1].nombre, "m_option_i_secret_code");
+    assert!(!p.elementos[1].deshabilitado && !p.elementos[1].oculto);
+    // Sin ningún truco conseguido no se ve ninguna fila.
+    s.progreso.trucos = 0;
+    s.empezar_en("m_secret");
+    quieto(&mut s, 40);
+    assert!(
+        s.menus.pantallas[secreto]
+            .elementos
+            .iter()
+            .all(|e| e.oculto)
+    );
+}
+
 /// Los 24 niveles traen el modelo cuyo banco usa el truco de la alarma (`Alarm_Create`, prop.c:733:
 /// `ObjDef_Find(0xB8534EAA)`), así que el original nunca lee fuera de la tabla de modelos.
 #[test]
