@@ -1173,7 +1173,11 @@ pub fn cajas(nivel: &Nivel, esc: &Escenario) -> (Vec<Caja>, Vec<DefObjeto>) {
                     def.kind,
                     TYPE_ANIM_PROP | TYPE_SOLID_PROP | TYPE_V2 | TYPE_FIXED_GUN | TYPE_SPIN_PROP
                 ),
-                mueve: matches!(def.kind, TYPE_ANIM_PROP | TYPE_SOLID_PROP | TYPE_SPIN_PROP),
+                // El V2 no lleva `OBJ_FROZEN` (v2.c:569): `Obj_Move` lo mueve siempre.
+                mueve: matches!(
+                    def.kind,
+                    TYPE_ANIM_PROP | TYPE_SOLID_PROP | TYPE_SPIN_PROP | TYPE_V2
+                ),
                 gira: def.kind == TYPE_SPIN_PROP,
                 arma_fija: (def.kind == TYPE_FIXED_GUN)
                     .then(|| arma_fija(def))

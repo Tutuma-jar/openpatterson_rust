@@ -466,9 +466,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   - la cámara montada se pone de golpe en la altura del ojo y del punto al que mira, sin el
     acercamiento de `Camera_StepOffsets`; el cabeceo del ratón sube ese punto lo que sube el ángulo a
     200 en planta.
-- **El V2 cae en línea recta** hacia su meta (`V2_StartDive`), a 300 unidades por paso desde el punto
-  15000 por encima al otro lado de ella, con el morro hacia ella, pero sin el bamboleo ni el giro de
-  `V2_Update` (solo avanza la fase del bamboleo, su variable 6).
+- **El V2 vuela sin chocar con el escenario.** Cae como en el original (`V2_StartDive`, `V2_Update`):
+  desde el punto 15000 por encima al otro lado de su meta, con el morro hacia ella, a 300 por paso en
+  sus ejes, bamboleándose y con la guiñada girando 0xC8 por paso, así que baja en espiral y no en línea
+  recta. Pero `Obj_Move` no lo choca con el suelo ni las paredes (lleva `OBJ_COLLIDES` y `OBJ_SCENE`
+  en su máscara, v2.c:568-569); su programa lo hace estallar al marcar `ST_BUMPED` a 0x226 del suelo.
+  Solo hay un V2, en 9_4, y su picado no sale en ninguna grabación ni en el nativo sin entrada (en
+  3000 pasos no llega a `V2_StartDive`).
 - **La consulta 46 no corre en los programas de los objetos.** En el disco solo la usa la
   ametralladora fija, para guardar al jugador y a sí misma (consultas 8 y 13); ningún objeto pregunta
   si ve a alguien (`Ai_HasLineOfSight`).

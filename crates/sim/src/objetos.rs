@@ -44,11 +44,10 @@ pub struct Objeto {
     pub roto: bool,
     /// Su programa de animación, si su modelo tiene.
     pub anim: Option<crate::anim::Animador>,
-    /// El V2 en picado (`V2VAR_FLYING`): lo que avanza en cada paso, 16.16.
-    pub picado: Option<[i32; 3]>,
     /// Lo que gira por paso (`Obj.spin`, 16.16 de 4096 por vuelta), su velocidad en sus ejes
     /// (`Obj.vel`, sin el avance) y su avance (`Obj.speed`): los ponen sus órdenes 4 y 34–37 y los
-    /// aplica `Obj_Move` a los que no están quietos (`TYPE_ANIM_PROP`, `TYPE_SOLID_PROP`).
+    /// aplica `Obj_Move` a los que no están quietos (`TYPE_ANIM_PROP`, `TYPE_SOLID_PROP`, `TYPE_V2`).
+    /// Al V2 en picado le pone `vel.y` su paso (`V2_Update`).
     pub giro: [i32; 3],
     pub vel: [i32; 3],
     pub rapidez: i32,

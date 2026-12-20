@@ -649,7 +649,6 @@ impl Mundo {
             muerto: false,
             roto: false,
             anim,
-            picado: None,
             giro: [0; 3],
             vel: [0; 3],
             rapidez: 0,
@@ -857,10 +856,10 @@ impl Mundo {
         Cow::Owned(c)
     }
 
-    /// `V2_StartDive`: el V2 se pone en alto al otro lado de su meta `meta` (15000 por encima), con el
-    /// morro hacia ella (`Vec_AnglesTo` y un cuarto de vuelta menos de cabeceo), y cae hacia ella;
-    /// apunta que vuela, la fase del bamboleo y su giro de partida (variables 2, 6, 7 y 8) y la
-    /// petición 1 arranca la animación del picado.
+    /// `V2_StartDive` (v2.c:647-665): el V2 se pone en alto al otro lado de su meta `meta` (15000 por
+    /// encima), con el morro hacia ella (`Vec_AnglesTo` y un cuarto de vuelta menos de cabeceo) y
+    /// quieto (`vel` a 0); apunta que vuela, la fase del bamboleo y su giro de partida (variables 2, 6,
+    /// 7 y 8) y la petición 1 arranca la animación del picado. El vuelo lo hace [`Self::paso_v2`].
     pub(crate) fn picado_v2(&mut self, h: Handle, meta: [i16; 3]) {
         use crate::v2::var;
         let Some(e) = self.entidades.get_mut(h) else {
@@ -870,7 +869,6 @@ impl Mundo {
         let p = [e.pos.x.0 >> 16, e.pos.y.0 >> 16, e.pos.z.0 >> 16];
         let b = [2 * a[0] - p[0], a[1] - 15000, 2 * a[2] - p[2]];
         // `Vec_AnglesTo` de `b` a la meta: la guiñada y el cabeceo; el giro en z queda.
-        let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
         let (guinada, cabeceo) = crate::arma_fija::angulos(b, a);
         e.rot[1] = Angulo(guinada << 16);
         let cabeceo = cabeceo << 16;
@@ -881,13 +879,8 @@ impl Mundo {
             crate::fijo::Fx(b[1] << 16),
             crate::fijo::Fx(b[2] << 16),
         );
-        let d: [i64; 3] = d.map(i64::from);
-        let largo =
-            crate::trig::isqrt((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) as u64).max(1) as i64;
-        // `vel.y = -0x12C0000` en los ejes del cohete, que apunta a la meta: 300 por paso hacia ella.
-        let v = d.map(|c| (c * (0x12C << 16) / largo) as i32);
         if let Some(o) = self.objetos.iter_mut().find(|o| o.entidad == h) {
-            o.picado = Some(v);
+            o.vel = [0; 3];
             if let Some(an) = &mut o.anim {
                 an.poner_var(var::VUELA, 1);
                 an.poner_var(var::BAMBOLEO, 0);
@@ -899,9 +892,9 @@ impl Mundo {
     }
 
     /// `V2_Update` del objeto `k`: a menos de 0x226 del suelo, con la posición de antes de moverse,
-    /// marca `ST_BUMPED`; la tobera pasa al mundo; corre su programa; en vuelo avanza la fase del
-    /// bamboleo; y luego su humo, su estallido y su luz, que pueden sacudir la cámara. Al final se
-    /// mueve (`Obj_Move`): en picado, en línea recta hacia la meta.
+    /// marca `ST_BUMPED`; la tobera pasa al mundo; corre su programa; en vuelo se bambolea y gira
+    /// (v2.c:353-370); y luego su humo, su estallido y su luz, que pueden sacudir la cámara. Lo mueve
+    /// después `Obj_Move` ([`Self::mover_objeto`]), con su velocidad en sus ejes.
     fn paso_v2(&mut self, esc: &Escenario, k: usize) {
         use crate::v2::var;
         let h = self.objetos[k].entidad;
@@ -926,11 +919,19 @@ impl Mundo {
         let mut sacudidas = Vec::new();
         if let Some(a) = o.anim.as_mut() {
             if a.vars.get(var::VUELA as usize).is_some_and(|&v| v != 0) {
-                let mut fase = a.vars.get(var::BAMBOLEO as usize).copied().unwrap_or(0);
-                if fase << 8 == 0x1000 {
-                    fase = 0;
+                // En vuelo (v2.c:353-370): el bamboleo y el giro ([`crate::v2::vuelo`]) y la velocidad,
+                // 300 hacia −y en sus ejes, que gira `Obj_Move`.
+                let var_de = |a: &crate::anim::Animador, n: i32| {
+                    a.vars.get(n as usize).copied().unwrap_or(0)
+                };
+                let (gx, gz) = (var_de(a, var::GIRO_X), var_de(a, var::GIRO_Z));
+                o.vel[1] = crate::v2::VEL_Y;
+                if let Some(e) = self.entidades.get_mut(h) {
+                    let mut r = e.rot.map(|r| r.0);
+                    let fase = crate::v2::vuelo(var_de(a, var::BAMBOLEO), gx, gz, &mut r);
+                    e.rot = r.map(Angulo);
+                    a.poner_var(var::BAMBOLEO, fase);
                 }
-                a.poner_var(var::BAMBOLEO, fase.wrapping_add(1));
             }
             if let Some(v) = o.v2.as_mut() {
                 sacudidas = v.paso(&mut a.vars, &mut self.rand);
@@ -944,12 +945,6 @@ impl Mundo {
                 j.sacudir(s.amplitud, s.pasos);
                 j.vibrar(false, s.vibracion, 0x1E, 1);
             }
-        }
-        let picado = self.objetos[k].picado;
-        if let (Some(v), Some(e)) = (picado, self.entidades.get_mut(h)) {
-            e.pos.x.0 = e.pos.x.0.wrapping_add(v[0]);
-            e.pos.y.0 = e.pos.y.0.wrapping_add(v[1]);
-            e.pos.z.0 = e.pos.z.0.wrapping_add(v[2]);
         }
     }
 

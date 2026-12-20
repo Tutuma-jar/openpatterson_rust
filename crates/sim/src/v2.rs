@@ -32,6 +32,27 @@ pub mod var {
     pub const GIRO_Z: i32 = 8;
 }
 
+/// La velocidad del V2 en vuelo en sus ejes, 16.16: 300 hacia −y (`vel.y = -0x012C0000`, v2.c:365).
+pub const VEL_Y: i32 = -0x012C_0000;
+/// Lo que gira su guiñada en cada paso de vuelo, 16.16 (`rot.y += 0xC80000`, v2.c:368).
+pub const GIRO_Y: i32 = 0xC8_0000;
+
+/// El V2 en vuelo (`V2_Update`, v2.c:353-370): con la fase del bamboleo `fase` (variable 6), pone en
+/// `rot` (16.16) el cabeceo y el alabeo de partida `giro_x`, `giro_z` (variables 7 y 8) más
+/// `rcos`/`rsin` de `fase << 8` desplazados 10 (hasta 0x40 unidades) y gira la guiñada [`GIRO_Y`].
+/// Devuelve la fase siguiente: a 0 cuando `fase << 8` llega a 0x1000, así que da la vuelta en 16 pasos.
+pub fn vuelo(fase: i32, giro_x: i32, giro_z: i32, rot: &mut [i32; 3]) -> i32 {
+    let (mut fase, mut ang) = (fase, fase << 8);
+    if ang == 0x1000 {
+        fase = 0;
+        ang = 0;
+    }
+    rot[0] = giro_x.wrapping_add(crate::trig::rcos(ang) << 10);
+    rot[2] = giro_z.wrapping_add(crate::trig::rsin(ang) << 10);
+    rot[1] = rot[1].wrapping_add(GIRO_Y);
+    fase.wrapping_add(1)
+}
+
 /// Una imagen de un emisor (`SprPart`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Imagen {
@@ -489,6 +510,55 @@ fn boca_en(local: [i16; 3], escala: [i32; 3], pos: [i32; 3], rot: [i32; 3]) -> [
 
 #[cfg(test)]
 mod tests {
+    /// `V2_Update` en vuelo (v2.c:357-369): `rot.x = ROT_X + (rcos(ang) << 10)`,
+    /// `rot.z = ROT_Z + (rsin(ang) << 10)`, `rot.y += 0xC80000`, con `ang = fase << 8` que vuelve a 0
+    /// al llegar a 0x1000.
+    #[test]
+    fn el_v2_se_bambolea_y_gira_en_vuelo() {
+        let (gx, gz, y) = (-0x0700_0000, 0x10_0000, 0x0123_0000);
+        for (fase, x, z, siguiente) in [
+            (0, gx + 0x40_0000, gz, 1),
+            (4, gx, gz + 0x40_0000, 5),
+            (8, gx - 0x40_0000, gz, 9),
+            (12, gx, gz - 0x40_0000, 13),
+            (16, gx + 0x40_0000, gz, 1),
+        ] {
+            let mut rot = [0, y, 0];
+            assert_eq!(super::vuelo(fase, gx, gz, &mut rot), siguiente, "{fase}");
+            assert_eq!(rot, [x, y + 0xC8_0000, z], "{fase}");
+        }
+    }
+
+    /// El picado entero, con `Obj_Move` (objects.c:1595-1622: `vel >> 12` girada con `RotMatrixYXZ`
+    /// y vuelta a 16.16 con `<< 12`): como la guiñada gira 0xC8 por paso, la parte en planta de la
+    /// velocidad da vueltas y el V2 cae en espiral cerca del punto de partida (al otro lado de la meta),
+    /// no en línea recta hacia la meta. Baja 15000 en unos 51 pasos.
+    #[test]
+    fn el_v2_cae_en_espiral() {
+        let (meta, p) = ([0, 0, 0], [3000, -2000, 0]);
+        let b = [2 * meta[0] - p[0], meta[1] - 15000, 2 * meta[2] - p[2]];
+        let (g, c) = crate::arma_fija::angulos(b, meta);
+        let gx = (c << 16).wrapping_add(0xFC00_0000_u32 as i32);
+        let mut rot = [gx, g << 16, 0];
+        let mut pos = b.map(|c| c << 16);
+        let mut fase = 0;
+        let mut pasos = 0;
+        let mut lejos = 0;
+        while pos[1] < 0 {
+            fase = super::vuelo(fase, gx, 0, &mut rot);
+            let m = crate::gte::rot_yxz(rot.map(|r| r >> 16));
+            let w = crate::gte::girar(&m, [0, (super::VEL_Y >> 12) as i16, 0]);
+            for k in 0..3 {
+                pos[k] += w[k] << 12;
+            }
+            let d = [(pos[0] >> 16) - b[0], (pos[2] >> 16) - b[2]];
+            lejos = lejos.max(crate::trig::isqrt((d[0] * d[0] + d[1] * d[1]) as u64) as i32);
+            pasos += 1;
+        }
+        assert!((50..=53).contains(&pasos), "{pasos}");
+        assert!(lejos < 500, "{lejos}");
+    }
+
     use super::*;
 
     #[test]
