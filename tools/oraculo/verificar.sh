@@ -9,7 +9,7 @@
 #   ORACULO_RAIZ=<oraculo_moh> OPENPATTERSON_DISC=<.cue> [CARGO_TARGET_DIR=…] [AUDITORIA=<revision>] \
 #     tools/oraculo/verificar.sh [carpeta de registros]
 #
-# - `ORACULO_RAIZ`: la carpeta con `vectores_t1` … `vectores_t9`, `vectores_t6c` y `vectores_t8e`.
+# - `ORACULO_RAIZ`: la carpeta con `vectores_t1` … `vectores_t10`, `vectores_t6c` y `vectores_t8e`.
 # - `AUDITORIA` (opcional): la carpeta `revision` de la auditoría; con ella corre también
 #   `herramientas/comprobar_funciones.py`.
 # - `PERFIL` (opcional): el perfil de cargo de las pruebas y de `replay`; por defecto `pruebas` (`Cargo.toml`: release
@@ -49,7 +49,8 @@ anotar test_oraculo $?
 for t in "t1_m13 vectores_t1" "t2_m02 vectores_t2" "t3_m01 vectores_t3" "t4_m04 vectores_t4" \
     "t5_m03 vectores_t5" "t6_m05 vectores_t6" "t6_carga vectores_t6c" "t7_m06 vectores_t7" \
     "t8_m07 vectores_t8" "t8_m07 vectores_t8e" "t9_level2p vectores_t9" \
-    "t9_jugador vectores_t9" "t9_recogibles vectores_t9" "t9_partida vectores_t9"; do
+    "t9_jugador vectores_t9" "t9_recogibles vectores_t9" "t9_partida vectores_t9" \
+    "t10_shell vectores_t10"; do
     set -- $t
     if [ ! -d "$(vec "$2")" ]; then
         anotar "${1}_$2" falta

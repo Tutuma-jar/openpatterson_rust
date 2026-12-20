@@ -139,8 +139,8 @@ const SFX_ATRAS: u16 = 7;
 /// Pasos quieto en el título hasta el vídeo de demostración (`g_TitleTimeout`, 32 s).
 pub const ESPERA_TITULO: i32 = 0x3C0;
 
-/// Las cifras de la evaluación: hasta 999 999.
-fn cifras(v: i64) -> String {
+/// Las cifras de la evaluación: hasta 999 999 (`Eval_FormatNumber`, `PmEval_FormatNumber`).
+pub fn cifras(v: i64) -> String {
     if v > 999_999 {
         "999999".into()
     } else {

@@ -19,6 +19,29 @@ pub struct Pulso {
 }
 
 impl Pulso {
+    /// Un vaivén a medias: el color, el valor (16.16) y el paso de cada componente, el paso del tramo y si
+    /// el siguiente tramo va de vuelta (`ColorPulse`: `cur`, `val`, `step`, `pos`, `flip`).
+    pub fn con_estado(
+        actual: [u8; 3],
+        valor: [i32; 3],
+        paso: [i32; 3],
+        pos: i32,
+        vuelta: bool,
+    ) -> Self {
+        Self {
+            actual,
+            valor,
+            paso,
+            pos,
+            vuelta,
+        }
+    }
+
+    /// El estado como [`Pulso::con_estado`] lo recibe (sin el color).
+    pub fn estado(&self) -> ([i32; 3], [i32; 3], i32, bool) {
+        (self.valor, self.paso, self.pos, self.vuelta)
+    }
+
     /// Un paso (`ColorPulse_Step`): un vaivén triangular de `2 · periodo` pasos; sin periodo, `desde`.
     pub fn paso(&mut self, desde: [u8; 3], hasta: [u8; 3], periodo: i32) -> [u8; 3] {
         if periodo <= 0 {
