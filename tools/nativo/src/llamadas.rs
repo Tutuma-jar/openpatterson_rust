@@ -439,10 +439,10 @@ fn apuntada(cat: &Catalogo, objs: &Objetos, nombre: &str, tipo: &str, v: u32, ou
             }
         }
     }
-    if ti == cat.tipo("ObjDef") {
+    if Some(ti) == cat.tipo_si("ObjDef") {
         programas(cat, nombre, v, out);
     }
-    if ti == cat.tipo("RenderObj") {
+    if Some(ti) == cat.tipo_si("RenderObj") {
         pose_de(cat, nombre, v, out);
     }
 }

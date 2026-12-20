@@ -295,6 +295,11 @@ impl Catalogo {
             .unwrap_or_else(|| panic!("la estructura {nombre} no está en las tablas generadas"))
     }
 
+    /// La estructura, si el programa la tiene (la shell no tiene `ObjDef` ni `RenderObj`).
+    pub fn tipo_si(&self, nombre: &str) -> Option<usize> {
+        self.por_nombre.get(nombre).copied()
+    }
+
     /// Desplazamiento de un campo por su nombre (`Obj`, `pos.x`).
     pub fn campo(&self, tipo: &str, ruta: &str) -> u32 {
         let t = &self.tipos[self.tipo(tipo)];
