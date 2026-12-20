@@ -165,10 +165,10 @@ impl DefObjeto {
     }
 }
 
-/// Todo lo fijo del nivel que usa la simulación.
 /// El modelo cuyo banco da cinco de los sonidos del truco de la alarma (`Alarm_Create`, prop.c:733).
 pub const MODELO_ALARMA_TRUCO: u32 = 0xB853_4EAA;
 
+/// Todo lo fijo del nivel que usa la simulación.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Escenario {
     /// Una zona por compartimento, en el orden de los compartimentos (`g_Zones`).

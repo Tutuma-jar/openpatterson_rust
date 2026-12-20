@@ -634,13 +634,13 @@ impl Jugador {
         }
     }
 
-    /// Las de un mapa de partida (LEVEL2P): la salud llena es 32 (`Player_Init`) y el culatazo quita 8
-    /// (`Player_SelectWeapon`).
     /// Con el truco `t` ([`truco`]) encendido.
     pub fn truco(&self, t: u32) -> bool {
         self.trucos & t != 0
     }
 
+    /// Las de un mapa de partida (LEVEL2P): la salud llena es 32 (`Player_Init`) y el culatazo quita 8
+    /// (`Player_SelectWeapon`).
     pub fn reglas_partida(&mut self) {
         self.vida = armas::VIDA_PARTIDA;
         self.vida_max = armas::VIDA_PARTIDA;
