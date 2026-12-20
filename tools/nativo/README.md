@@ -50,6 +50,7 @@ nativo_level --mision 1 --nivel 1 --pasos 10000 --volcado volcado.txt --registro
 | `--presentacion` | por paso: la tabla de ordenación dibujada, los encendidos de voces de la SPU y cada `Sound_Play` (`FORMATO.md`; el comparador P de `tools/oraculo`) | — |
 | `--traza-tras-espera` | la traza se vuelca a la salida de `Frame_Sync`, tras los mensajes de guion y la cola de aparición que se atienden mientras se espera al VSync (`parches/n3_tras_espera.txt`) | a la entrada |
 | `--pausa RUTA` | cada llamada a `Pause_Update`: lo que lee de los mandos (START, izquierda/derecha, X, analógico y los ejes lateral y de giro), lo que devuelve y el estado de la pausa al volver (`parches/t1_pausa.txt`, `FORMATO.md`; la prueba `igual_que_la_del_nativo` de `crates/app/src/pausa.rs`) | — |
+| `--vuelta ARCHIVO` | solo `nativo_shell`: la shell arranca como al volver de un nivel, con el resultado y el progreso del archivo (`FORMATO.md`, «Volcado») | como al encender |
 | `--ubsan` | avisos de UBSan (solo en el modo `ubsan`, `UBSAN.md`) | — |
 | `--png PASO:DIR` | la pantalla y la VRAM de ese paso en PNG (`src/visor.rs`) | — |
 | `--sdk-prueba N:ARCHIVO` | N entradas al azar de `rsin`, `rcos`, `ratan2`, `SquareRoot0/12`, `RotMatrix`, `RotMatrixYXZ`, `RotMatrixX`, `ApplyRotMatrix`, `ApplyMatrixLV`, `MulMatrix2`, `TransposeMatrix`, `VectorNormal`, `VectorNormalSS` y el lanzamiento de la granada (`RotMatrixX` y `ApplyMatrixLV`) del SLUS, con sus salidas (para `tests/gte_cruzado.rs`); no arranca el juego | — |

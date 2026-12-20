@@ -45,6 +45,9 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   ```text
   paso=00000177 semilla=9CFBAE39 menu=m_movie_b1 cursor=00000000:m_i_b1 opcion=FFFFFFFF lanzar=00000001
     mision=00000000 nivel=00000000 dificultad=00000000 hecho=00000000 opciones=AF35FC3B mando=00000000
+    musica=00000004 efectos=00000004 estereo=00000000 fondo=00000000 en_curso=00000000 niveles=00000000
+    medallas=00000000 trucos=00000000 activos=00000000 abiertos=0000007F escenarios=0000001F totales=397A9E35
+    misiones=E162AA85 sin_guardar=00000000 razon=00000004 nota=00000000 voz=00000000
   ```
 
   (en una sola línea) `menu`: el nombre de `g_pCurMenu` (`-` si aún no hay); `cursor`: `id:nombre` del elemento
@@ -52,9 +55,33 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   `lanzar`, `mision`, `nivel`: `g_LaunchMode`, `g_LaunchMission` y `g_LaunchLevel` (`Game_SetLaunch`, lo que se pasa a
   LEVEL); `dificultad`: la de `g_GameOpts`; `hecho`: `g_ShellDone` (1 al lanzar); `opciones`: FNV-1a de 32 bits de los
   0x780 bytes de `g_GameOpts` (opciones y progreso guardado); `mando`: `g_PadBits1`, los botones del mando 1 que leyó
-  `Pad_Update` en ese fotograma. La línea se escribe tras `Pad_Update` y antes de `Menu_RunFrame`: el estado es el que
-  dejó el fotograma anterior y el mando, el que va a leer este. En los nombres, los espacios y lo no imprimible van como
-  `_`. `tools/oraculo` (`oraculo::shell`) repite esos botones en la shell del port y compara.
+  `Pad_Update` en ese fotograma. Después, el progreso y las opciones campo a campo (lo que el port lleva en su
+  `Progreso`): `musica`, `efectos`, `estereo`, `fondo` (`musicVolume`, `sfxVolume`, `sfxStatus`, `ambienceOnly`),
+  `en_curso` (`curMission`), `niveles` (el `g_Missions[i].level` de las 8 misiones, una cifra hexadecimal cada una),
+  `medallas`, `trucos`, `activos`, `abiertos`, `escenarios` (`medals`, `cheats`, `cheatsOn`, `unlocked`, `mpStages`),
+  `totales` (FNV-1a de los totales: `shots`, `hits`, `hitsTaken`, `propsBroken`, `kills`, las siete zonas,
+  `weaponKills[13]`, `evalPicNew` y `medalCode`, 4 bytes cada uno), `misiones` (FNV-1a de `GameOpts.mis`: por nivel la
+  munición, 13 de 2 bytes, la nota en 2, la salud y si está abierto en 4; tras los cuatro niveles, `done` y `played`
+  en 4), `sin_guardar` (`g_UnsavedProgress`), `razon` (`g_LevelExitReason`), `nota` (`g_OverallRating`) y `voz`
+  (`g_VoiceStatus[g_TitleVoiceChan]`, el byte que lee el título tras la opción 3).
+
+  La línea del fotograma `n` se escribe en el primer VSync tras contar `g_ShellFrame` (`src/sistema.rs`, `tick`): de
+  ordinario el de `Gfx_EndFrame`, ya hecho el `Menu_RunFrame` del fotograma, así que su estado es el que deja el
+  fotograma `n` y su mando, el que leyó. Un vídeo espera al VSync mientras se reproduce, antes de que
+  `MovieMenu_OnCommand` elija la pantalla siguiente: esa línea aún tiene la pantalla del vídeo. En los nombres, los
+  espacios y lo no imprimible van como `_`. `tools/oraculo` (`oraculo::shell`) repite esos botones en la shell del port
+  y compara.
+
+  Con `--vuelta ARCHIVO`, la shell no arranca como al encender sino como al volver de un nivel (`nat_shell_vuelta`): una
+  partida nueva (`Opts_SetDefaults`, `Opts_NewGame`) con el progreso pedido y, en las globales del SLUS que llena LEVEL,
+  el resultado del nivel (`g_LevelResult`, las estadísticas `g_Level*`, `g_LevelExitReason`) y lo lanzado
+  (`g_LaunchMode`, `g_LaunchMission`, `g_LaunchLevel`). El archivo tiene una línea «clave valor» por dato (`#`
+  comenta; decimal o `0x` hexadecimal): `mision` y `nivel` (desde 0, índices de `g_Missions`), `razon` (0 ganado, 1
+  abandonado desde la pausa), `modo`, `completo`, `salud`, `objetivos`, `cumplidos`, `disparos`, `aciertos`,
+  `recibidos`, `rotos`, `bajas`, `parte.P` (los golpes en la pieza P del enemigo, 0-16), `bajas_arma.I` y `municion.I`
+  (arma I, 0-12), y el progreso de antes: `medallas`, `trucos`, `codigo_medalla`, `guardado` (`g_SaveDone`),
+  `sin_guardar`, `con_nombre` (`g_PlayerNamed`), `nota.S.L` y `abierto.S.L` (ranura S de `GameOpts.mis`, nivel L),
+  `jugada.S`, `hecha.S` y `nivel_de.M` (`g_Missions[M].level`). Las claves están en `src/principal.rs` (`VUELTA`).
 
 ## Traza (`--traza`)
 

@@ -52,7 +52,7 @@ pub fn vsyncs() -> u32 {
 }
 
 fn linea_volcado() -> String {
-    let mut b = [0u8; 256];
+    let mut b = [0u8; 1024];
     let n = unsafe { nat_volcado(b.as_mut_ptr()) } as usize;
     String::from_utf8_lossy(&b[..n]).into_owned()
 }

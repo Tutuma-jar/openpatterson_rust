@@ -100,6 +100,86 @@ struct Opciones {
     /// LEVEL2P: `g_GameOpts.cheatsOn` (`CHEAT_*`, `level.h`), los trucos encendidos (`CHEAT_DROPS` 0x1: lo que suelta
     /// el que muere es un potenciador al azar).
     trucos: u32,
+    /// Shell: la vuelta de un nivel (`--vuelta`), como pares (clave, valor) de [`VUELTA`].
+    vuelta: Option<Vec<i32>>,
+}
+
+/// Las claves del archivo de `--vuelta` (`nativo_shell`): una línea «clave valor» por dato, `#` comenta. Lo que se
+/// juega y cómo acabó (`mision` y `nivel` desde 0, índices de `g_Missions`; `razon`, `g_LevelExitReason`, 0 ganado y
+/// 1 abandonado desde la pausa; `modo`, `g_LaunchMode`), el resultado (`g_LevelResult`: `completo`, `salud`,
+/// `objetivos`, `cumplidos`, `bajas_arma.I` y `municion.I` de cada arma), las estadísticas del nivel (`disparos`,
+/// `aciertos`, `recibidos`, `rotos`, `bajas`, `parte.P` los golpes en la pieza P del enemigo) y el progreso de antes
+/// (`medallas`, `trucos`, `codigo_medalla`, `guardado` el `g_SaveDone`, `sin_guardar`, `con_nombre` el
+/// `g_PlayerNamed`, y por ranura S de `GameOpts.mis` y nivel L, `nota.S.L`,
+/// `abierto.S.L`, `jugada.S`, `hecha.S`, y `nivel_de.M`, el `g_Missions[M].level`). C: `nat_shell_vuelta`.
+const VUELTA: [(&str, i32, i32); 27] = [
+    ("mision", 1, 1),
+    ("nivel", 2, 1),
+    ("razon", 3, 1),
+    ("completo", 4, 1),
+    ("salud", 5, 1),
+    ("objetivos", 6, 1),
+    ("cumplidos", 7, 1),
+    ("disparos", 8, 1),
+    ("aciertos", 9, 1),
+    ("recibidos", 10, 1),
+    ("rotos", 11, 1),
+    ("bajas", 12, 1),
+    ("modo", 13, 1),
+    ("medallas", 14, 1),
+    ("trucos", 15, 1),
+    ("codigo_medalla", 16, 1),
+    ("guardado", 17, 1),
+    ("sin_guardar", 18, 1),
+    ("con_nombre", 19, 1),
+    ("parte", 100, 17),
+    ("bajas_arma", 200, 13),
+    ("municion", 300, 13),
+    ("nota", 400, 40),
+    ("abierto", 500, 40),
+    ("jugada", 600, 10),
+    ("hecha", 700, 10),
+    ("nivel_de", 800, 8),
+];
+
+/// Lee el archivo de `--vuelta` como pares (clave, valor) para `nat_shell_vuelta`.
+fn leer_vuelta(ruta: &std::path::Path) -> Result<Vec<i32>, String> {
+    let t = std::fs::read_to_string(ruta).map_err(|e| format!("{}: {e}", ruta.display()))?;
+    let mut kv = Vec::new();
+    for (n, l) in t.lines().enumerate() {
+        let l = l.split('#').next().unwrap_or("").trim();
+        if l.is_empty() {
+            continue;
+        }
+        let error = |m: &str| format!("{}:{}: {m}: {l}", ruta.display(), n + 1);
+        let (k, v) = l.split_once(char::is_whitespace).ok_or_else(|| error("clave valor"))?;
+        let v = v.trim();
+        let v = match v.strip_prefix("0x") {
+            Some(h) => u32::from_str_radix(h, 16).map(|x| x as i32),
+            None => v.parse::<i32>(),
+        }
+        .map_err(|e| error(&e.to_string()))?;
+        let mut partes = k.split('.');
+        let nombre = partes.next().unwrap_or("");
+        let (_, base, cuantos) = VUELTA
+            .iter()
+            .find(|(c, _, _)| *c == nombre)
+            .ok_or_else(|| error("clave desconocida"))?;
+        let ind: Vec<i32> = partes
+            .map(|p| p.parse::<i32>().map_err(|e| error(&e.to_string())))
+            .collect::<Result<_, _>>()?;
+        let i = match (nombre, ind.as_slice()) {
+            ("nota" | "abierto", [s, l]) if (0..4).contains(l) => s * 4 + l,
+            (_, [i]) => *i,
+            (_, []) if *cuantos == 1 => 0,
+            _ => return Err(error("índices de más o de menos")),
+        };
+        if !(0..*cuantos).contains(&i) {
+            return Err(error("índice fuera de rango"));
+        }
+        kv.extend([base + i, v]);
+    }
+    Ok(kv)
 }
 
 fn opciones() -> Result<Opciones, String> {
@@ -135,6 +215,7 @@ fn opciones() -> Result<Opciones, String> {
         limite: 0,
         armas: 0,
         trucos: 0,
+        vuelta: None,
     };
     let mut a = std::env::args().skip(1);
     while let Some(k) = a.next() {
@@ -194,6 +275,9 @@ fn opciones() -> Result<Opciones, String> {
             "--traza-tras-espera" => sistema::TRAZA_TRAS_ESPERA.store(true, std::sync::atomic::Ordering::Relaxed),
             "--retardo-carga" => {}
             "--fotogramas" => o.fotogramas = true,
+            "--vuelta" if PROGRAMA == Programa::Shell => {
+                o.vuelta = Some(leer_vuelta(std::path::Path::new(&v()?))?)
+            }
             "--escenario" if PROGRAMA == Programa::Level2p => o.escenario = num(v()?)?,
             "--personaje1" if PROGRAMA == Programa::Level2p => o.personaje1 = num(v()?)?,
             "--personaje2" if PROGRAMA == Programa::Level2p => o.personaje2 = num(v()?)?,
@@ -384,6 +468,7 @@ mod arranque {
 
     unsafe extern "C" {
         fn nat_arranque_opciones(mision: i32, nivel: i32, dificultad: i32);
+        fn nat_shell_vuelta(kv: *const i32, n: i32);
     }
 
     /// Carga el ejecutable PS-X del disco en su dirección y hace lo del crt0: borra el .bss y deja la base y el
@@ -497,6 +582,9 @@ mod arranque {
             crate::sistema::PadStopCom();
             for _ in 0..4 {
                 crate::sistema::VSync(0);
+            }
+            if let Some(kv) = &o.vuelta {
+                nat_shell_vuelta(kv.as_ptr(), (kv.len() / 2) as i32);
             }
             nativa(entrada)(0, 0, 0, 0);
         }

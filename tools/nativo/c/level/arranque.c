@@ -21,6 +21,12 @@ static s32 ranura(s32 mision) {
     return mision < 5 ? mision : mision + 1;
 }
 
+/* Solo la shell vuelve de un nivel (--vuelta, c/shell/arranque.c): aquí no hace nada. */
+void nat_shell_vuelta(const s32 *kv, s32 n) {
+    (void) kv;
+    (void) n;
+}
+
 void nat_arranque_opciones(s32 mision, s32 nivel, s32 dificultad) {
     GameOpts *o = &g_GameOpts;
     u8 *b = (u8 *) o;

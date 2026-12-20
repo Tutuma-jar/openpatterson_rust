@@ -7,6 +7,7 @@
 #include "game.h"
 
 extern s32 g_ShellFrame;
+extern s32 g_TitleVoiceChan;
 extern u32 g_PadBits1;
 extern u32 nat_semilla_rand(void);
 
@@ -69,6 +70,67 @@ static u32 suma_opciones(void) {
     return h;
 }
 
+/* FNV-1a de 32 bits que sigue con los bytes de `v` (little endian, `n` bytes). */
+static u32 fnv(u32 h, u32 v, s32 n) {
+    s32 i;
+
+    for (i = 0; i < n; i++) {
+        h = (h ^ ((v >> (i * 8)) & 0xFF)) * 0x01000193;
+    }
+    return h;
+}
+
+/* Los totales de la partida (lo que suma Progress_AddStats y lo que pone la contraseña de la medalla), en este orden:
+ * shots, hits, hitsTaken, propsBroken, kills, los siete por zona, weaponKills[13], evalPicNew y medalCode, cada uno
+ * en 4 bytes (FORMATO.md). */
+static u32 suma_totales(void) {
+    GameOpts *o = &g_GameOpts;
+    u32 h = 0x811C9DC5;
+    s32 i;
+
+    h = fnv(h, o->shots, 4);
+    h = fnv(h, o->hits, 4);
+    h = fnv(h, o->hitsTaken, 4);
+    h = fnv(h, o->propsBroken, 4);
+    h = fnv(h, o->kills, 4);
+    h = fnv(h, o->hitsHead, 4);
+    h = fnv(h, o->hitsTorso, 4);
+    h = fnv(h, o->hitsPart8, 4);
+    h = fnv(h, o->hitsLegA, 4);
+    h = fnv(h, o->hitsArmA, 4);
+    h = fnv(h, o->hitsLegB, 4);
+    h = fnv(h, o->hitsArmB, 4);
+    for (i = 0; i < 13; i++) {
+        h = fnv(h, o->weaponKills[i], 4);
+    }
+    h = fnv(h, o->evalPicNew, 4);
+    h = fnv(h, o->medalCode, 4);
+    return h;
+}
+
+/* Los registros de las 10 misiones (GameOpts.mis): por nivel, la munición (13 de 2 bytes), la nota (2), la salud (4)
+ * y si está abierto (4); tras los cuatro niveles, done y played (4 y 4). */
+static u32 suma_misiones(void) {
+    u32 h = 0x811C9DC5;
+    s32 m, l, i;
+
+    for (m = 0; m < 10; m++) {
+        MisRec *r = &g_GameOpts.mis[m];
+
+        for (l = 0; l < 4; l++) {
+            for (i = 0; i < 13; i++) {
+                h = fnv(h, (u16) r->lv[l].ammo[i], 2);
+            }
+            h = fnv(h, (u16) r->lv[l].rating, 2);
+            h = fnv(h, (u32) r->lv[l].health, 4);
+            h = fnv(h, (u32) r->lv[l].open, 4);
+        }
+        h = fnv(h, (u32) r->done, 4);
+        h = fnv(h, (u32) r->played, 4);
+    }
+    return h;
+}
+
 /* Línea del volcado de la shell: fotograma, semilla de rand, pantalla, cursor (id y nombre del elemento), opción
  * del elemento (su índice o -1), lo que se lanza (g_LaunchMode, g_LaunchMission, g_LaunchLevel: Game_SetLaunch),
  * la dificultad, g_ShellDone, la suma de g_GameOpts y los botones del mando 1 que leyó Pad_Update en el fotograma
@@ -112,6 +174,52 @@ s32 nat_volcado(char *out) {
     p = hex(p, suma_opciones());
     p = texto(p, " mando=");
     p = hex(p, (u32) g_PadBits1 & 0xFFFF);
+    /* El progreso y las opciones de g_GameOpts campo a campo (FORMATO.md), lo que el port lleva en su Progreso. */
+    p = texto(p, " musica=");
+    p = hex(p, (u32) g_GameOpts.musicVolume);
+    p = texto(p, " efectos=");
+    p = hex(p, (u32) g_GameOpts.sfxVolume);
+    p = texto(p, " estereo=");
+    p = hex(p, (u32) g_GameOpts.sfxStatus);
+    p = texto(p, " fondo=");
+    p = hex(p, (u32) g_GameOpts.ambienceOnly);
+    p = texto(p, " en_curso=");
+    p = hex(p, (u32) g_GameOpts.curMission);
+    p = texto(p, " niveles=");
+    {
+        s32 i;
+
+        for (i = 0; i < 8; i++) {
+            u32 d = (u32) g_Missions[i].level & 0xF;
+
+            *p++ = d < 10 ? '0' + d : 'A' + d - 10;
+        }
+    }
+    p = texto(p, " medallas=");
+    p = hex(p, (u32) g_GameOpts.medals);
+    p = texto(p, " trucos=");
+    p = hex(p, (u32) g_GameOpts.cheats);
+    p = texto(p, " activos=");
+    p = hex(p, (u32) g_GameOpts.cheatsOn);
+    p = texto(p, " abiertos=");
+    p = hex(p, (u32) g_GameOpts.unlocked);
+    p = texto(p, " escenarios=");
+    p = hex(p, g_GameOpts.mpStages);
+    p = texto(p, " totales=");
+    p = hex(p, suma_totales());
+    p = texto(p, " misiones=");
+    p = hex(p, suma_misiones());
+    p = texto(p, " sin_guardar=");
+    p = hex(p, (u32) g_UnsavedProgress);
+    p = texto(p, " razon=");
+    p = hex(p, (u32) g_LevelExitReason);
+    p = texto(p, " nota=");
+    p = hex(p, (u32) (s32) g_OverallRating);
+    /* El estado de la voz que vigila el título tras la opción 3, g_VoiceStatus[g_TitleVoiceChan] (1 si suena), el
+       mismo byte que lee TitleMenu_OnCommand (sin voz libre, g_TitleVoiceChan es -1): el port lo recibe de la
+       aplicación. */
+    p = texto(p, " voz=");
+    p = hex(p, (u32) g_VoiceStatus[g_TitleVoiceChan]);
     *p = 0;
     return p - out;
 }
@@ -125,4 +233,128 @@ s32 nat_tick(void) {
 s32 nat_salida_jugador(s32 *xyz) {
     (void) xyz;
     return 0;
+}
+
+/* La vuelta de un nivel (--vuelta): la shell arranca como al volver de LEVEL, no como al encender. Pone una partida
+ * nueva (Opts_SetDefaults, Opts_NewGame), le aplica el progreso pedido y deja el resultado del nivel en las globales
+ * del SLUS que llena LEVEL (UpdateLevelStats, Level_Exit, Enemy_OnDamage): g_LevelResult, g_LevelExitReason, las
+ * estadísticas g_Level* y lo lanzado (g_LaunchMode, g_LaunchMission, g_LaunchLevel). `kv` son pares (clave, valor);
+ * las claves, en src/principal.rs (`VUELTA`). */
+extern s32 g_LevelHitsPart3, g_LevelHitsPart4, g_LevelHitsPart7, g_LevelHitsLegs, g_LevelHitsArms;
+
+void nat_shell_vuelta(const s32 *kv, s32 n) {
+    s32 parte[17];
+    s32 i;
+    s32 mision = 0;
+    s32 nivel = 0;
+    s32 *p[17];
+
+    for (i = 0; i < 17; i++) {
+        parte[i] = 0;
+    }
+    Opts_SetDefaults();
+    Opts_NewGame();
+    g_ShowLegal = 0;
+    g_LaunchMode = LAUNCH_MISSION;
+    g_LevelExitReason = REASON_WON;
+    memset(&g_LevelResult, 0, sizeof(g_LevelResult));
+    for (i = 0; i < 13; i++) {
+        g_LevelResult.weapons[i].ammo = -1;
+    }
+    for (i = 0; i < n; i++) {
+        s32 k = kv[2 * i];
+        s32 v = kv[2 * i + 1];
+
+        if (k == 1) {
+            mision = v;
+        } else if (k == 2) {
+            nivel = v;
+        } else if (k == 3) {
+            g_LevelExitReason = v;
+        } else if (k == 4) {
+            g_LevelResult.complete = v;
+        } else if (k == 5) {
+            g_LevelResult.health = v;
+        } else if (k == 6) {
+            g_LevelResult.numObjectives = v;
+        } else if (k == 7) {
+            g_LevelResult.numDone = v;
+        } else if (k == 8) {
+            g_LevelShots = v;
+        } else if (k == 9) {
+            g_LevelHits = v;
+        } else if (k == 10) {
+            g_LevelHitsTaken = v;
+        } else if (k == 11) {
+            g_LevelPropsBroken = v;
+        } else if (k == 12) {
+            g_LevelKills = v;
+        } else if (k == 13) {
+            g_LaunchMode = v;
+        } else if (k == 14) {
+            g_GameOpts.medals = v;
+        } else if (k == 15) {
+            g_GameOpts.cheats = v;
+        } else if (k == 16) {
+            g_GameOpts.medalCode = v;
+        } else if (k == 17) {
+            g_SaveDone = v;
+        } else if (k == 18) {
+            g_UnsavedProgress = v;
+        } else if (k == 19) {
+            g_PlayerNamed = v;
+        } else if (k >= 100 && k < 117) {
+            parte[k - 100] = v;
+        } else if (k >= 200 && k < 213) {
+            g_LevelResult.weapons[k - 200].kills = v;
+        } else if (k >= 300 && k < 313) {
+            g_LevelResult.weapons[k - 300].ammo = v;
+        } else if (k >= 400 && k < 440) {
+            g_GameOpts.mis[(k - 400) / 4].lv[(k - 400) % 4].rating = v;
+        } else if (k >= 500 && k < 540) {
+            g_GameOpts.mis[(k - 500) / 4].lv[(k - 500) % 4].open = v;
+        } else if (k >= 600 && k < 610) {
+            g_GameOpts.mis[k - 600].played = v;
+        } else if (k >= 700 && k < 710) {
+            g_GameOpts.mis[k - 700].done = v;
+        } else if (k >= 800 && k < 808) {
+            g_Missions[k - 800].level = v;
+        }
+    }
+    /* Lo lanzado, como lo deja Game_SetLaunch: la misión en curso y su nivel. */
+    g_GameOpts.curMission = mision;
+    g_Missions[mision].level = nivel;
+    g_GameOpts.curLevel = nivel;
+    g_LaunchMission = mision;
+    g_LaunchLevel = nivel;
+    g_GameOpts.mission = g_Missions[mision].slot;
+    g_GameOpts.level = nivel;
+    /* Los golpes por pieza como los cuenta Enemy_OnDamage: la cabeza es la pieza 0; el tronco, las 3, 4, 7 y 8; los
+       brazos, las 1, 2, 5 y 6; las piernas, de la 9 a la 16. */
+    p[0] = &g_LevelHitsHead;
+    p[1] = &g_LevelHitsPart1;
+    p[2] = &g_LevelHitsPart2;
+    p[3] = &g_LevelHitsPart3;
+    p[4] = &g_LevelHitsPart4;
+    p[5] = &g_LevelHitsPart5;
+    p[6] = &g_LevelHitsPart6;
+    p[7] = &g_LevelHitsPart7;
+    p[8] = &g_LevelHitsPart8;
+    p[9] = &g_LevelHitsPart9;
+    p[10] = &g_LevelHitsPart10;
+    p[11] = &g_LevelHitsPart11;
+    p[12] = &g_LevelHitsPart12;
+    p[13] = &g_LevelHitsPart13;
+    p[14] = &g_LevelHitsPart14;
+    p[15] = &g_LevelHitsPart15;
+    p[16] = &g_LevelHitsPart16;
+    for (i = 0; i < 17; i++) {
+        *p[i] = parte[i];
+    }
+    g_LevelHitsTorso = parte[3] + parte[4] + parte[7] + parte[8];
+    g_LevelHitsArms = parte[1] + parte[2] + parte[5] + parte[6];
+    g_LevelHitsLegs = 0;
+    for (i = 9; i < 17; i++) {
+        g_LevelHitsLegs += parte[i];
+    }
 }
