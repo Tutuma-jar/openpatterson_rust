@@ -159,8 +159,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   la memoria libre (`g_HeapFree`) que el original lee con el truco de fuego rápido para la espera entre
   disparos (`player.c:1787`). Aquí esa memoria es fija, 49 KB (`armas::MEMORIA_LIBRE_KB`): en el nativo,
   los primeros 600 pasos de los 24 niveles van de 49 KB (2_2) a 149 KB (2_1), siempre 35 o más, así que
-  la espera queda en su cuarta parte como en el original; con menos de 35 KB libres el original la
-  dejaba en la mitad, en el doble o en ±1, y aquí nunca.
+  la espera queda en su cuarta parte como en el original. Con menos, el original la dejaba en la mitad
+  de 30 a 34 KB, igual de 20 a 29 y en el cuádruple con menos de 20 (de 20 en adelante, nunca por debajo
+  de ±1); aquí nunca.
 - **Semilla de la grabación.** El original siembra una vez con `srand(g_TitleCount)` en `Shell_Init`,
   un número que depende de lo pulsado en los menús, y el estado sigue corriendo entre niveles. Aquí
   cada partida empieza con la semilla de su arranque (`--semilla`, 1 por defecto) y la grabación la
