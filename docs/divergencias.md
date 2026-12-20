@@ -462,7 +462,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
     3 y que dispare o pare (orden 63, `AnimCmd_RequestTo`), y entonces dispara sola al jugador 0 como
     en el original; pero sus programas no corren la orden de conducta (`AnimCmd_SetBehaviour`, 47), y
     las peticiones le llegan siempre en el mismo paso, porque los soldados se mueven antes que los
-    objetos del escenario (en el original depende de su orden en la lista de objetos);
+    objetos del escenario (en el original depende de su orden en la lista de objetos); su instancia es
+    su número entre las armas que existen, no el contador `g_FixedGunInstances`, que no baja al
+    borrarse una (ningún programa del disco la busca por instancia, solo por cercanía);
     ninguna grabación llega a eso: en ninguna hay un arma creada mientras se mueven los soldados;
   - lleva una sola pieza de golpe, la primera del modelo, con una sola clase (que cambia su orden 12
     y vuelve a la de partida al arrancar otra animación);

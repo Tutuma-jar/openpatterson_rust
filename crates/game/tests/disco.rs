@@ -1709,6 +1709,78 @@ fn la_ametralladora_fija_de_1_1() {
     assert_ne!(m.entidades.get(yo).unwrap().pos, antes, "vuelve a andar");
 }
 
+/// El V2 de 9_4 en vuelo, a través de `Mundo::paso` (`V2_Update`, v2.c:353-370, y su `Obj_Move`,
+/// objects.c:1595-1622): con la variable de vuelo puesta y lejos del suelo, cada paso gira la guiñada
+/// 0xC8, pone el cabeceo y el alabeo de partida más `rcos`/`rsin` de la fase `<< 10`, avanza la fase
+/// y se mueve 300 en sus ejes.
+#[test]
+fn el_v2_de_9_4_vuela_en_el_mundo() {
+    use sim::v2::var;
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "9_4").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "9_4".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        partida: Default::default(),
+    };
+    let mut m = partida::crear(&nivel, &a);
+    let def = esc
+        .objetos
+        .iter()
+        .position(|d| d.v2.is_some())
+        .expect("9_4 tiene el V2") as u16;
+    let h = match m.objetos.iter().find(|o| o.def == def) {
+        Some(o) => o.entidad,
+        None => m.add_objeto(&esc, def).expect("crear el V2"),
+    };
+    // En alto (lejos del suelo, sin `ST_BUMPED`) y en vuelo, como lo deja `V2_StartDive`.
+    let e = m.entidades.get_mut(h).unwrap();
+    e.pos.y.0 -= 15000 << 16;
+    let (gx, gz) = (e.rot[0].0, e.rot[2].0);
+    let o = m.objetos.iter_mut().find(|o| o.entidad == h).unwrap();
+    let an = o.anim.as_mut().expect("el V2 tiene programa");
+    an.poner_var(var::VUELA, 1);
+    an.poner_var(var::BAMBOLEO, 0);
+    an.poner_var(var::GIRO_X, gx);
+    an.poner_var(var::GIRO_Z, gz);
+    for fase in 0..3 {
+        let antes = m.entidades.get(h).unwrap();
+        let (antes_rot, antes_pos) = (antes.rot, antes.pos);
+        m.paso(&esc, &[Comando::default()]);
+        let e = m.entidades.get(h).unwrap();
+        let ang = fase << 8;
+        assert_eq!(
+            e.rot.map(|r| r.0),
+            [
+                gx.wrapping_add(sim::trig::rcos(ang) << 10),
+                antes_rot[1].0.wrapping_add(sim::v2::GIRO_Y),
+                gz.wrapping_add(sim::trig::rsin(ang) << 10),
+            ],
+            "paso {fase}"
+        );
+        let vars = &m.objetos.iter().find(|o| o.entidad == h).unwrap();
+        assert_eq!(
+            vars.anim.as_ref().unwrap().vars[var::BAMBOLEO as usize],
+            fase + 1
+        );
+        let d = [
+            i64::from((e.pos.x.0 - antes_pos.x.0) >> 16),
+            i64::from((e.pos.y.0 - antes_pos.y.0) >> 16),
+            i64::from((e.pos.z.0 - antes_pos.z.0) >> 16),
+        ];
+        let l = isqrt(d.iter().map(|v| (v * v) as u64).sum());
+        assert!((298..=302).contains(&l), "paso {fase}: {d:?}");
+    }
+}
+
 /// Los soldados de 1_1 buscan la ametralladora fija más cercana (`QRY_OBJECT` del tipo 0x1772 en su
 /// programa 122, al que llama el 126 con la orden 0x38) y le piden que pase a su programa 2
 /// (`AnimCmd_RequestTo` con 0x200, anim_cmd.c:1642-1649): el disparador del programa 1 del arma salta

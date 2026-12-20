@@ -85,6 +85,9 @@ const DISPERSION_ESCENARIO: i32 = 0x82;
 const DISPERSION_OBJETO: i32 = 0x4B;
 /// El radio de la pieza de daño de la granada (`PART_HIT5`, en su modelo).
 const RADIO_PIEZA_GRANADA: i32 = 50;
+/// El radio de la esfera de límites de la granada, con centro en su posición (`Grenade_Create`,
+/// projectile.c:1211; `boundLocal` a 0 de `Obj_Create`, objects.c:720-722).
+const RADIO_LIMITES_GRANADA: i32 = 0x4C;
 /// Actualizaciones de la explosión (`Explosion_Update`) que tarda en quedarse sin pieza de daño: sus
 /// imágenes de fuego salen todas a la vez con brillo 0x50000 y crecen 0x140000 por actualización hasta
 /// 0x400000 (3 actualizaciones), se mantienen 5 (`holdTime`) y empiezan a apagarse; ya sin ninguna viva,
@@ -2541,7 +2544,8 @@ impl Mundo {
             }
             if ex.con_pieza() {
                 // Las granadas del jugador (`OBJ_GRENADE`) que toca su pieza (radio 50) estallan
-                // (`Grenade_OnDamage`).
+                // (`Grenade_OnDamage`). Antes, las esferas de límites (`Obj_BoundsTouch`,
+                // objects.c:1142): solo limitan con los efectos 0 y 5 de los guiones (376 frente a 470).
                 let c = unidades(ex.pos);
                 let mut k = 0;
                 while k < self.proyectiles.len() {
@@ -2551,6 +2555,12 @@ impl Mundo {
                     let s = i64::from(ex.radio_pieza + RADIO_PIEZA_GRANADA);
                     if p.clase == Clase::Granada
                         && matches!(p.tirador, Tirador::Jugador(_))
+                        && crate::objetos::se_tocan(
+                            c.map(|q| q as i16),
+                            ex.radio,
+                            g.map(|q| q as i16),
+                            RADIO_LIMITES_GRANADA,
+                        )
                         && d < s * s
                     {
                         let p = self.quitar_proyectil(k);
@@ -4630,6 +4640,68 @@ mod tests {
                 m.jugadores[0].vida == crate::armas::VIDA_MAX,
                 !muere,
                 "{clase}"
+            );
+        }
+    }
+
+    /// La granada del jugador lleva una esfera de límites de 0x4C con centro en su posición
+    /// (`Grenade_Create`, projectile.c:1211; `boundLocal` a 0, objects.c:720-722), y la explosión, que va
+    /// antes en la lista, la mira antes que las piezas (`Obj_BoundsTouch`, objects.c:1142): con la clase 0
+    /// de los guiones, 0x3C · 5 + 0x4C = 376 limita frente a 0x3C · 7 + 50 = 470 de las piezas. A 420 no
+    /// estalla; a 370, sí. Con la explosión de la granada (`radiusMul` 5) los límites nunca limitan.
+    #[test]
+    fn la_explosion_de_guion_mira_los_limites_de_la_granada() {
+        let mut esc = escenario();
+        esc.guion.entidades = vec![crate::guion::DefEntidad {
+            clase: 1,
+            pos: [0, -20, 100],
+            ..Default::default()
+        }];
+        for (dist, estalla) in [(420, false), (370, true)] {
+            let mut m = Mundo::new(1);
+            m.add_jugador(inicio(-2000, 0));
+            m.paso(&esc, &[Comando::default()]);
+            m.disparar(
+                &esc,
+                0,
+                Disparo {
+                    tipo: tipo::GRANADA,
+                    dano: DANO_GRANADA,
+                    carga: 10,
+                },
+            );
+            assert_eq!(m.proyectiles.len(), 1);
+            m.proyectiles[0].pos = Vec3Fx::de_unidades([0, -20, 100 + dist]);
+            m.efecto(&esc, None, Some(0), 0);
+            m.paso_explosiones(&esc);
+            assert_eq!(m.proyectiles.is_empty(), estalla, "a {dist}");
+        }
+    }
+
+    /// El jugador también mira su esfera de límites antes que sus piezas (`Obj_BoundsTouch`,
+    /// objects.c:1142): la suya, de 200 a 100 sobre los pies, y la de la clase 0, de 0x3C · 5 = 300. Con
+    /// la explosión en (0, 200, 410) sus piezas la tocarían (la de los pies, a 455 de 0x3C · 7 + 50 =
+    /// 470), pero los límites están a 508 de 500: no le hace nada. En (0, 200, 380), a 484, sí.
+    #[test]
+    fn la_explosion_de_guion_mira_los_limites_del_jugador() {
+        for (z, dana) in [(410, false), (380, true)] {
+            let mut esc = escenario();
+            esc.guion.entidades = vec![crate::guion::DefEntidad {
+                clase: 1,
+                pos: [0, 200, z],
+                ..Default::default()
+            }];
+            let mut m = Mundo::new(1);
+            m.add_jugador(inicio(0, 0));
+            m.paso(&esc, &[Comando::default()]);
+            let o = m.objetivos(&esc).into_iter().next().expect("el jugador");
+            assert_eq!(o.limites, Some(([0, -100, 0], 200)));
+            m.efecto(&esc, None, Some(0), 0);
+            m.paso_explosiones(&esc);
+            assert_eq!(
+                m.jugadores[0].vida < crate::armas::VIDA_MAX,
+                dana,
+                "en z {z}"
             );
         }
     }
