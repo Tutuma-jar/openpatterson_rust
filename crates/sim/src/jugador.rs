@@ -926,12 +926,15 @@ impl Jugador {
             }
         }
         // CTL_CROUCH alterna: al agacharse solo cambia la meta del ojo; al llegar, Player_Crouch. En el
-        // esquema 5 no con R2 (`g_CtlActExcl`).
+        // esquema 5 no con R2 (`g_CtlActExcl`). No se levanta con `OBJ2_CROUCHED`, que le pone el
+        // programa de su arma cuando el guion se lo pide (los pasajes bajos; player.c:678).
         if pulsadas & accion::AGACHARSE != 0
             && !crate::mando::agacharse_anulado(&self.mando.config(), c)
         {
             if self.agachado {
-                self.levantarse();
+                if self.armas.anim.flags2 & crate::enemigo::obj2::AGACHADO == 0 {
+                    self.levantarse();
+                }
             } else {
                 self.agachado = true;
                 self.ojo_meta = esc.ojo_agachado;
@@ -987,7 +990,8 @@ impl Jugador {
         }
     }
 
-    /// `Player_Stand` (0x80079718): de pie al momento, sin mirar si cabe (como el original): la altura
+    /// `Player_Stand` (0x80079718): de pie al momento, sin mirar si cabe (como el original; quien la
+    /// llama al pulsar agacharse mira antes `OBJ2_CROUCHED`): la altura
     /// de pie (`standHeight`), el centro de la esfera de límites a −100 (`boundLocal.vy`), los ejes de andar
     /// y de lado a su escala y el ojo a −240.
     pub fn levantarse(&mut self) {
@@ -2040,6 +2044,26 @@ mod tests {
             m.paso(&esc, &[Comando::default()]);
         }
         assert_eq!(m.jugadores[0].ojo, OJO);
+    }
+
+    /// Con `OBJ2_CROUCHED` (el de los pasajes bajos) pulsar agacharse no lo levanta; sin él, sí.
+    #[test]
+    fn no_se_levanta_con_obj2_crouched() {
+        let esc = plano();
+        let mut m = mundo(0, 0, 0);
+        m.paso(&esc, &[accion(accion::AGACHARSE)]);
+        for _ in 0..9 {
+            m.paso(&esc, &[Comando::default()]);
+        }
+        assert!(m.jugadores[0].agachado);
+        m.jugadores[0].armas.anim.flags2 |= crate::enemigo::obj2::AGACHADO;
+        m.paso(&esc, &[accion(accion::AGACHARSE)]);
+        m.paso(&esc, &[Comando::default()]);
+        assert!(m.jugadores[0].agachado);
+        assert_eq!(m.jugadores[0].altura, ALTURA_AGACHADO);
+        m.jugadores[0].armas.anim.flags2 &= !crate::enemigo::obj2::AGACHADO;
+        m.paso(&esc, &[accion(accion::AGACHARSE)]);
+        assert!(!m.jugadores[0].agachado);
     }
 
     #[test]

@@ -2845,3 +2845,74 @@ fn la_ayuda_al_apuntar_ensancha_las_piezas() {
     assert_eq!(ancho, 1);
     assert!(sin.iter().all(|&(p, m)| p == m), "{sin:?}");
 }
+
+/// Los pasajes bajos (los volúmenes que mandan el mensaje 13 al entrar y el 14 al salir, en 2_1, 2_3,
+/// 4_1…): el guion del jugador le pone la bandera 4 (`Obj_SetScriptFlags`), el programa de su arma le
+/// pone `OBJ2_CROUCHED` y ya no puede levantarse hasta salir (bandera 8).
+#[test]
+fn no_se_levanta_en_los_pasajes_bajos() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let mut probados = 0;
+    let mut fallos = Vec::new();
+    for id in game::campana::niveles() {
+        let nivel = game::nivel::cargar(&mut disc, &id).expect("cargar el nivel");
+        let esc = escenario::escenario(&nivel);
+        let a = Arranque {
+            nivel: id.clone(),
+            semilla: 1,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            partida: Default::default(),
+        };
+        let pasajes: Vec<usize> = (0..esc.guion.entidades.len())
+            .filter(|&e| esc.guion.entidades[e].al_entrar_jugador.contains(&13))
+            .collect();
+        for e in pasajes {
+            let mut m = partida::crear(&nivel, &a);
+            m.paso(&esc, &[Comando::default()]);
+            let agachate = Comando {
+                acciones: accion::AGACHARSE,
+                ..Default::default()
+            };
+            m.paso(&esc, &[agachate]);
+            for _ in 0..10 {
+                m.paso(&esc, &[Comando::default()]);
+            }
+            if !entrar(&mut m, &esc, e) {
+                continue;
+            }
+            for _ in 0..3 {
+                m.paso(&esc, &[Comando::default()]);
+            }
+            let p = m.entidad_jugador(0).unwrap().pos;
+            let pie = [p.x.0 >> 16, p.y.0 >> 16, p.z.0 >> 16];
+            let c = esc.guion.entidades[e].pos.map(i32::from);
+            // En el centro, `entrar` no ha encontrado un suelo cuya celda cuente el volumen: no se
+            // dispara (el 90 de 2_3).
+            if [pie[0], pie[2]] == [c[0], c[2]] {
+                continue;
+            }
+            if m.jugadores[0].armas.anim.flags2 & sim::enemigo::obj2::AGACHADO == 0 {
+                fallos.push(format!(
+                    "{id} volumen {e}: sin OBJ2_CROUCHED (en {pie:?}, dentro {})",
+                    sim::guion::contiene(&esc.guion.entidades[e], pie)
+                ));
+                continue;
+            }
+            m.paso(&esc, &[agachate]);
+            m.paso(&esc, &[Comando::default()]);
+            if !m.jugadores[0].agachado {
+                fallos.push(format!("{id} volumen {e}: se ha levantado"));
+            }
+            probados += 1;
+        }
+    }
+    eprintln!("{probados} pasajes probados");
+    assert!(fallos.is_empty(), "{fallos:#?}");
+    assert!(probados > 0);
+}

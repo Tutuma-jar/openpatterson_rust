@@ -1600,7 +1600,14 @@ impl Mundo {
             }
             3 => {
                 let bits = p.saca().i() as u32;
-                if let Some(en) = yo.and_then(|h| self.enemigos.iter_mut().find(|e| e.entidad == h))
+                // `Obj_SetScriptFlags` sobre quien corre el guion, también el jugador: los disparadores
+                // del programa de su arma le ponen y quitan `OBJ2_CROUCHED` (bits 4 y 8: no puede
+                // levantarse, como en los pasajes bajos de 2_1, 2_3 o 4_1) y `OBJ2_SEMITRANS` (bits 1 y 2).
+                if let Some(j) = yo.and_then(|h| self.jugadores.iter_mut().find(|j| j.entidad == h))
+                {
+                    j.armas.anim.guion |= bits;
+                } else if let Some(en) =
+                    yo.and_then(|h| self.enemigos.iter_mut().find(|e| e.entidad == h))
                 {
                     en.anim.guion |= bits;
                 } else if let Some(a) = yo
