@@ -135,6 +135,8 @@ pub struct Dibujo {
     pub girada: bool,
     pub color: [u8; 3],
     pub profundidad: i32,
+    /// Semitransparente, con la mezcla media ([`super::Imagen::semi`]).
+    pub semi: bool,
 }
 
 /// Cómo se colorea una imagen (`MenuImage_Draw`): 0, `desde`; 1, el vaivén (que avanza); 2, `hasta`.
@@ -178,6 +180,7 @@ impl Lista {
             girada: img.girada,
             color,
             profundidad: img.profundidad.clamp(0, 0x5FF),
+            semi: img.semi,
         });
     }
 

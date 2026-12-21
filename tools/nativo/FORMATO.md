@@ -69,8 +69,14 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   (`GalleryData.set` de `m_gallery`, la serie elegida; `FFFFFFFF` sin serie o sin la pantalla), `diapositivas` y
   `diapositiva` (`g_SlideSet` y `g_SlideIndex`). Desde F6, el nombre: `nombre` (los 0xB bytes de `GameOpts.name`,
   dos cifras hexadecimales cada uno, en orden), `con_nombre` (`g_PlayerNamed`), `tecleado` y `largo` (`g_PNameText`,
-  0xB bytes como `nombre`, y `g_PNameLen`, de la pantalla del nombre) y `desde_mision` (`g_SaveFromMission`). Los
-  volcados de antes no los traen y entonces no se comparan.
+  0xB bytes como `nombre`, y `g_PNameLen`, de la pantalla del nombre) y `desde_mision` (`g_SaveFromMission`). Desde
+  F7, el mando: `mando2` (`g_PadBits2`), `conectados` (`g_PadBufN[0] == 0`, un nibble por mando, el 1 abajo),
+  `tipos` (`g_PadType` de los dos, igual: 0 digital, 1 analógico, 2 DualShock, 3 ninguno), `sticks` (8 bytes:
+  izquierdo x e y y derecho x e y del 1 y luego del 2, como los deja `Pad_Update`), `jugador` (`g_CurPlayer`),
+  `control` (los 0x34 bytes de `g_GameOpts` de `p1InvertY`, 0xDC, a `p2Config`, 0x10C), `calibracion` (los 0x14
+  bytes de 0x114 y los 0x14 de 0x129: las calibraciones de los dos sticks de cada jugador, sin `p2DualShock`) y
+  `calib` (`g_CalibStep`, `g_CalibStick` en el nibble siguiente y `g_CalibLeaving` en el otro). Los volcados de
+  antes no los traen y entonces no se comparan.
 
   La línea del fotograma `n` se escribe en el primer VSync tras contar `g_ShellFrame` (`src/sistema.rs`, `tick`): de
   ordinario el de `Gfx_EndFrame`, ya hecho el `Menu_RunFrame` del fotograma, así que su estado es el que deja el

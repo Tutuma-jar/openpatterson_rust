@@ -9,6 +9,17 @@
 extern s32 g_ShellFrame;
 extern s32 g_TitleVoiceChan;
 extern u32 g_PadBits1;
+extern u32 g_PadBits2;
+extern s32 g_PadType[];
+extern s32 g_PadType2;
+extern u8 g_PadBuf0[];
+extern u8 g_PadBuf1[];
+extern u8 g_Pad1LeftX, g_Pad1LeftY, g_Pad1RightX, g_Pad1RightY;
+extern u8 g_Pad2LeftX, g_Pad2LeftY, g_Pad2RightX, g_Pad2RightY;
+extern s32 g_CurPlayer;
+extern s32 g_CalibStick;
+extern s32 g_CalibStep;
+extern u8 g_CalibLeaving;
 extern u32 nat_semilla_rand(void);
 /* La pantalla del nombre (pname_menu.c) y lo que la abre (F6). */
 extern s32 g_PNameLen;
@@ -262,6 +273,40 @@ s32 nat_volcado(char *out) {
     p = hex(p, (u32) g_PNameLen);
     p = texto(p, " desde_mision=");
     p = hex(p, (u32) g_SaveFromMission);
+    /* El mando (F7): el segundo mando (g_PadBits2), la conexión de los dos (g_PadBufN[0] == 0) y su tipo
+       (g_PadType), los sticks de cada uno como los deja Pad_Update (izquierdo x e y, derecho x e y), g_CurPlayer, la
+       parte del mando de g_GameOpts (de p1InvertY, 0xDC, a p2Config, 0x10C, incluido: trece s32) y las calibraciones
+       (p1Pad1 a p2Pad2, 0x114 a 0x13C, sin p2DualShock en 0x128), y el estado de la calibración (g_CalibStep,
+       g_CalibStick, g_CalibLeaving). */
+    p = texto(p, " mando2=");
+    p = hex(p, (u32) g_PadBits2 & 0xFFFF);
+    p = texto(p, " conectados=");
+    p = hex(p, (u32) (g_PadBuf0[0] == 0) | ((u32) (g_PadBuf1[0] == 0) << 4));
+    p = texto(p, " tipos=");
+    p = hex(p, (u32) g_PadType[0] | ((u32) g_PadType2 << 4));
+    {
+        u8 e[8];
+
+        e[0] = g_Pad1LeftX;
+        e[1] = g_Pad1LeftY;
+        e[2] = g_Pad1RightX;
+        e[3] = g_Pad1RightY;
+        e[4] = g_Pad2LeftX;
+        e[5] = g_Pad2LeftY;
+        e[6] = g_Pad2RightX;
+        e[7] = g_Pad2RightY;
+        p = texto(p, " sticks=");
+        p = bytes(p, e, 8);
+    }
+    p = texto(p, " jugador=");
+    p = hex(p, (u32) g_CurPlayer);
+    p = texto(p, " control=");
+    p = bytes(p, (const u8 *) &g_GameOpts.p1InvertY, 0x34);
+    p = texto(p, " calibracion=");
+    p = bytes(p, &g_GameOpts.p1Pad1CenterX, 0x14);
+    p = bytes(p, &g_GameOpts.p2Pad1CenterX, 0x14);
+    p = texto(p, " calib=");
+    p = hex(p, (u32) g_CalibStep | ((u32) g_CalibStick << 4) | ((u32) g_CalibLeaving << 8));
     *p = 0;
     return p - out;
 }

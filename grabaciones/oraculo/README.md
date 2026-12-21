@@ -127,7 +127,14 @@ diapositiva (`galeria`, `diapositivas`, `diapositiva`) y la prueba `f5_galeria` 
 sin nombre desde la sala de guerra y desde el fin de misión: la pantalla del nombre con las flechas, aceptar sin
 letras, once letras, borrar, el triángulo, un nombre aceptado y guardar ya con nombre (las entradas las hace
 `gen.py` de `oraculo_moh\f6`); sus volcados traen el nombre (`nombre`, `con_nombre`, `tecleado`, `largo`,
-`desde_mision`) y la prueba `f6_nombre` de `tools/oraculo` los compara con el cursor de guardar igualado. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
+`desde_mision`) y la prueba `f6_nombre` de `tools/oraculo` los compara con el cursor de guardar igualado.
+`shell_mando` y `shell_mando2` (F7, desde el arranque) recorren las pantallas del mando: con un mando digital, el
+esquema (cambiado y dejado como estaba, y aceptado), las filas y el jugador 2 sin su mando; con el mando 1
+analógico y el 2 digital, el jugador 2 con su mando, la calibración de los dos sticks (posiciones buenas y malas,
+SELECT, el triángulo y la izquierda del stick que queda por leer) y la salida sola al volverse digital el mando 1
+(las entradas las hace `gen.py` de `oraculo_moh\f7`). Sus volcados traen los dos mandos (`mando2`, `conectados`,
+`tipos`, `sticks`), que el port repite, y el control (`jugador`, `control`, `calibracion`, `calib`), que se compara;
+la prueba es `f7_mando` de `tools/oraculo`. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
 el cursor de guardar y cargar (sin tarjeta) y el progreso que el port apunta al guardar sin tarjeta. Regenerar una:
 
 ```text

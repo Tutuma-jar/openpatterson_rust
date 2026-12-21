@@ -264,12 +264,17 @@ local (con CORS) en vez de pedirlo.
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
 | `bot` | el jugador propio juega solo con comandos al azar desde esa semilla, para probar la red sin manos |
-| `mando` | `digital`: el mando cuenta como uno digital, sin sticks: el nivel carga el esquema 5 (el del mando digital del original: X disparar, triángulo saltar, círculo cambiar de arma, cuadrado usar, L2 agacharse, R2 apuntar —mantenido, la cruceta mira arriba y abajo—, L1 y R1 de lado; cada vez que se pulsa L2 o R2 la vista se queda a la altura que tiene o se suelta) |
+| `mando` | `analogico`: en la shell, el mando es un analógico sin modo DualShock (el que se calibra; sin el parámetro es un DualShock). `digital`: el mando cuenta como uno digital, sin sticks: el nivel carga el esquema 5 (el del mando digital del original: X disparar, triángulo saltar, círculo cambiar de arma, cuadrado usar, L2 agacharse, R2 apuntar —mantenido, la cruceta mira arriba y abajo—, L1 y R1 de lado; cada vez que se pulsa L2 o R2 la vista se queda a la altura que tiene o se suelta) |
 | `desarrollo` | sin valor: las herramientas de desarrollo (V, Retroceso, F y M; N y B nunca) también en la partida que lanza la shell |
 
 **Controles de la shell** (con un mando, sus botones; con el teclado como mando): flechas o W, A, S, D para moverse; espacio, la X
 (elegir, pasar página); Intro, START (aceptar; salta los vídeos de arranque); Esc o retroceso, el
-triángulo (volver). En opciones, «trucos» (`m_secret`) enciende y apaga con la X los trucos ya ganados
+triángulo (volver); tabulador, SELECT. En opciones, «mando» (`m_ctrl`) elige el jugador (la X de su mando),
+su esquema de botones (`m_config`: izquierda y derecha lo cambian, X o START lo aceptan y el triángulo lo deja
+como estaba), invertir la vista, la ayuda al apuntar, el zoom, la mira rápida, la vibración (con un DualShock)
+y calibrar (con el analógico, `mando=analogico`: `m_calib`, el stick y sus cinco posiciones con la X; SELECT
+repite). Lo del jugador 1 vale en los niveles que lance la shell y se guarda con la partida. En opciones,
+«trucos» (`m_secret`) enciende y apaga con la X los trucos ya ganados
 (los demás no salen o salen apagados, como en el original); valen en los niveles que lance la shell. En
 «contraseña» (`m_enigma`), la máquina Enigma: las flechas recorren el teclado, la X o START pulsan la tecla
 (la flecha borra, la de la derecha comprueba) y el triángulo vuelve. Una contraseña buena (las de `g_Codes`

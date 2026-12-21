@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 
+use super::control::{self, Control};
 use super::dibujo::{self, Dibujo, Fundido, Lista, Sentido};
 use super::enigma::{self, Contrasenas, Creditos, Enigma};
 use super::galeria::{self, Galeria};
@@ -18,7 +19,7 @@ use super::progreso::{
 };
 use crate::partida::ResultadoNivel;
 
-/// Botones de la shell (los del mando que usa).
+/// Los botones comunes de la shell que usan las pantallas de siempre (los de los dos mandos: `BTN_*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Boton {
     Arriba,
@@ -30,45 +31,297 @@ pub enum Boton {
     Start,
 }
 
-const BOTONES: usize = 7;
-
-/// El mando como lo ve la shell (`Pad_Update`, `Pad_Pressed`): cada pulsación se da una vez, a quien
-/// la lea primero mientras sigue pulsado; sin repetición.
-#[derive(Debug, Clone, Default)]
-pub struct Mando {
-    abajo: [bool; BOTONES],
-    cambio: [bool; BOTONES],
-    usado: [bool; BOTONES],
-}
-
-impl Mando {
-    /// Los botones pulsados ahora.
-    pub fn actualizar(&mut self, pulsados: [bool; BOTONES]) {
-        for i in 0..BOTONES {
-            if pulsados[i] != self.abajo[i] {
-                self.cambio[i] = !self.cambio[i];
-                if !pulsados[i] {
-                    self.usado[i] = false;
-                }
-                self.abajo[i] = pulsados[i];
-            }
+impl Boton {
+    /// Su botón lógico ([`btn`]).
+    const fn n(self) -> usize {
+        match self {
+            Boton::Arriba => btn::ARRIBA,
+            Boton::Abajo => btn::ABAJO,
+            Boton::Izquierda => btn::IZQUIERDA,
+            Boton::Derecha => btn::DERECHA,
+            Boton::Cruz => btn::CRUZ,
+            Boton::Triangulo => btn::TRIANGULO,
+            Boton::Start => btn::START,
         }
     }
 
-    /// `PadHit`: la pulsación de `b`, si está por leer.
-    pub fn pulsado(&mut self, b: Boton) -> bool {
-        let i = b as usize;
-        if self.cambio[i] && !self.usado[i] {
-            self.usado[i] = true;
-            true
-        } else {
-            false
+    /// Su bit en los botones del mando (`PAD_*`, `include/pad.h`, a lógica positiva).
+    pub const fn bit(self) -> u16 {
+        match self {
+            Boton::Arriba => pad::ARRIBA,
+            Boton::Abajo => pad::ABAJO,
+            Boton::Izquierda => pad::IZQUIERDA,
+            Boton::Derecha => pad::DERECHA,
+            Boton::Cruz => pad::CRUZ,
+            Boton::Triangulo => pad::TRIANGULO,
+            Boton::Start => pad::START,
         }
+    }
+}
+
+const BOTONES: usize = 7;
+
+/// Los bits de los botones del mando (`PAD_*`, `include/pad.h`; `g_PadBits1`, a lógica positiva).
+pub mod pad {
+    pub const L2: u16 = 0x1;
+    pub const R2: u16 = 0x2;
+    pub const L1: u16 = 0x4;
+    pub const R1: u16 = 0x8;
+    pub const TRIANGULO: u16 = 0x10;
+    pub const CIRCULO: u16 = 0x20;
+    pub const CRUZ: u16 = 0x40;
+    pub const CUADRADO: u16 = 0x80;
+    pub const SELECT: u16 = 0x100;
+    pub const START: u16 = 0x800;
+    pub const ARRIBA: u16 = 0x1000;
+    pub const DERECHA: u16 = 0x2000;
+    pub const ABAJO: u16 = 0x4000;
+    pub const IZQUIERDA: u16 = 0x8000;
+}
+
+/// Los botones lógicos de la shell (`BTN_*`, shell.h:1607-1642): de 0 a 0x11, de cualquiera de los dos mandos; de
+/// 0x12 a 0x19, solo del primero (`BTN1_*`), y de 0x1A a 0x21, solo del segundo (`BTN2_*`).
+pub mod btn {
+    pub const ARRIBA: usize = 0;
+    pub const ABAJO: usize = 1;
+    pub const IZQUIERDA: usize = 2;
+    pub const DERECHA: usize = 3;
+    pub const L1: usize = 4;
+    pub const L2: usize = 5;
+    pub const TRIANGULO: usize = 6;
+    pub const CRUZ: usize = 7;
+    pub const CUADRADO: usize = 8;
+    pub const CIRCULO: usize = 9;
+    pub const R1: usize = 10;
+    pub const R2: usize = 11;
+    pub const START: usize = 12;
+    pub const SELECT: usize = 13;
+    pub const STICK_IZQUIERDA: usize = 14;
+    pub const STICK_DERECHA: usize = 15;
+    pub const STICK_ARRIBA: usize = 16;
+    pub const STICK_ABAJO: usize = 17;
+    /// El botón `k` propio del mando `m` (0 o 1): `BTN1_*` o `BTN2_*`.
+    pub const fn propio(m: usize, k: usize) -> usize {
+        0x12 + 8 * m + k
+    }
+    /// Los propios de un mando, en el orden de `BTN1_*`.
+    pub const P_IZQUIERDA: usize = 0;
+    pub const P_DERECHA: usize = 1;
+    pub const P_STICK_IZQUIERDA: usize = 2;
+    pub const P_STICK_DERECHA: usize = 3;
+    pub const P_CRUZ: usize = 4;
+    pub const P_TRIANGULO: usize = 5;
+    pub const P_START: usize = 6;
+    pub const P_SELECT: usize = 7;
+    /// Cuántos hay.
+    pub const N: usize = 0x22;
+}
+
+/// El común que se gasta con cada botón propio de un mando (`g_PadEquiv1` y `g_PadEquiv2`, SHELL.BIN 0x8007BC88 y
+/// 0x8007BCA8, las dos iguales): izquierda, derecha, stick a la izquierda y a la derecha, X, triángulo, START y SELECT.
+const EQUIVALENTE: [usize; 8] = [
+    btn::IZQUIERDA,
+    btn::DERECHA,
+    btn::STICK_IZQUIERDA,
+    btn::STICK_DERECHA,
+    btn::CRUZ,
+    btn::TRIANGULO,
+    btn::START,
+    btn::SELECT,
+];
+
+/// El tipo de un mando para la shell (`PADTYPE_*`, shell.h:1601-1604; `Pad_CheckMode`).
+pub mod tipo {
+    pub const DIGITAL: u8 = 0;
+    /// Analógico sin el modo extendido del DualShock.
+    pub const ANALOGICO: u8 = 1;
+    pub const DUALSHOCK: u8 = 2;
+    pub const NINGUNO: u8 = 3;
+}
+
+/// Un mando en un fotograma, como lo lee `Pad_Update` de su búfer de libpad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PadShell {
+    /// Conectado (`g_PadBufN[0] == 0`).
+    pub conectado: bool,
+    /// Su tipo ([`tipo`]); sin conectar, da igual.
+    pub tipo: u8,
+    /// Los botones ([`pad`]).
+    pub botones: u16,
+    /// Los sticks: el izquierdo x e y y el derecho x e y (`g_Pad1LeftX`…; 0x80 en el centro).
+    pub sticks: [u8; 4],
+}
+
+impl Default for PadShell {
+    /// Sin conectar.
+    fn default() -> Self {
+        Self {
+            conectado: false,
+            tipo: tipo::NINGUNO,
+            botones: 0,
+            sticks: [0x80; 4],
+        }
+    }
+}
+
+impl PadShell {
+    /// Un mando digital conectado con esos botones.
+    pub fn digital(botones: u16) -> Self {
+        Self {
+            conectado: true,
+            tipo: tipo::DIGITAL,
+            botones,
+            ..Self::default()
+        }
+    }
+}
+
+/// Un botón lógico (`PadBtn`): pulsado, `changed` (se invierte en cada flanco; al volver a 0 borra `used`) y `used`
+/// (`Pad_Pressed` ya lo gastó).
+#[derive(Debug, Clone, Copy, Default)]
+struct Btn {
+    abajo: bool,
+    cambio: bool,
+    usado: bool,
+}
+
+impl Btn {
+    /// `PADBTN_TOGGLE` en un flanco.
+    fn poner(&mut self, v: bool) {
+        if v != self.abajo {
+            self.cambio = !self.cambio;
+            if !self.cambio {
+                self.usado = false;
+            }
+            self.abajo = v;
+        }
+    }
+}
+
+/// Los mandos como los ve la shell (`Pad_Update`, `Pad_Pressed`, pad.c): las tablas de botones lógicos de los dos
+/// (`g_PadBtn1`, `g_PadBtn2`), donde cada pulsación se da una vez, a quien la lea primero mientras sigue pulsado, sin
+/// repetición; su tipo y sus sticks.
+#[derive(Debug, Clone)]
+pub struct Mando {
+    b: [[Btn; btn::N]; 2],
+    /// `g_PadType`.
+    pub tipo: [u8; 2],
+    /// Los sticks de la última lectura con el mando conectado.
+    pub sticks: [[u8; 4]; 2],
+    /// Conectado en la última lectura (`g_PadBufN[0] == 0`).
+    pub conectado: [bool; 2],
+}
+
+impl Default for Mando {
+    fn default() -> Self {
+        Self {
+            b: [[Btn::default(); btn::N]; 2],
+            tipo: [tipo::NINGUNO; 2],
+            sticks: [[0x80; 4]; 2],
+            conectado: [false; 2],
+        }
+    }
+}
+
+impl Mando {
+    /// `Pad_Update` (pad.c:80-171) con lo que dan los dos mandos.
+    pub fn actualizar(&mut self, l: &[PadShell; 2]) {
+        let mut bits = [0u16; 2];
+        let mut analogico = [false; 2];
+        for m in 0..2 {
+            self.conectado[m] = l[m].conectado;
+            if l[m].conectado {
+                bits[m] = l[m].botones;
+                self.tipo[m] = l[m].tipo;
+                self.sticks[m] = l[m].sticks;
+                // `PAD_ANALOG`: `g_PadBitsN` (un `~` de 32 bits, nunca 0 con el mando) y analógico o DualShock.
+                analogico[m] = matches!(l[m].tipo, tipo::ANALOGICO | tipo::DUALSHOCK);
+            } else {
+                self.tipo[m] = tipo::NINGUNO;
+            }
+        }
+        let x = |m: usize| self.sticks[m][0];
+        let y = |m: usize| self.sticks[m][1];
+        // Los propios de cada mando, en su tabla.
+        for m in 0..2 {
+            let v = [
+                bits[m] & pad::IZQUIERDA != 0,
+                bits[m] & pad::DERECHA != 0,
+                analogico[m] && x(m) < 9,
+                analogico[m] && x(m) >= 0xF7,
+                bits[m] & pad::CRUZ != 0,
+                bits[m] & pad::TRIANGULO != 0,
+                bits[m] & pad::START != 0,
+                bits[m] & pad::SELECT != 0,
+            ];
+            for (k, v) in v.into_iter().enumerate() {
+                self.b[m][btn::propio(m, k)].poner(v);
+            }
+        }
+        // Los comunes, de cualquiera de los dos, en las dos tablas; el stick cuenta cerca de sus extremos.
+        let cualquiera = |b: u16| (bits[0] | bits[1]) & b != 0;
+        let stick = |f: &dyn Fn(usize) -> bool| (analogico[0] && f(0)) || (analogico[1] && f(1));
+        let comunes = [
+            (btn::ARRIBA, cualquiera(pad::ARRIBA)),
+            (btn::ABAJO, cualquiera(pad::ABAJO)),
+            (btn::IZQUIERDA, cualquiera(pad::IZQUIERDA)),
+            (btn::DERECHA, cualquiera(pad::DERECHA)),
+            (btn::L1, cualquiera(pad::L1)),
+            (btn::L2, cualquiera(pad::L2)),
+            (btn::TRIANGULO, cualquiera(pad::TRIANGULO)),
+            (btn::CRUZ, cualquiera(pad::CRUZ)),
+            (btn::CUADRADO, cualquiera(pad::CUADRADO)),
+            (btn::CIRCULO, cualquiera(pad::CIRCULO)),
+            (btn::R1, cualquiera(pad::R1)),
+            (btn::R2, cualquiera(pad::R2)),
+            (btn::START, cualquiera(pad::START)),
+            (btn::SELECT, cualquiera(pad::SELECT)),
+            (btn::STICK_IZQUIERDA, stick(&|m| x(m) < 9)),
+            (btn::STICK_DERECHA, stick(&|m| x(m) >= 0xF7)),
+            (btn::STICK_ARRIBA, stick(&|m| y(m) < 9)),
+            (btn::STICK_ABAJO, stick(&|m| y(m) >= 0xF7)),
+        ];
+        for (n, v) in comunes {
+            self.b[0][n].poner(v);
+            self.b[1][n].poner(v);
+        }
+    }
+
+    /// `Pad_Pressed` (pad.c:174-201): la pulsación del botón lógico `n`, si está por leer; la gasta, y también su
+    /// común (o, con uno común, el mismo de la otra tabla).
+    pub fn pulsado_n(&mut self, n: usize) -> bool {
+        let propio1 = (0x12..0x1A).contains(&n);
+        let propio2 = (0x1A..0x22).contains(&n);
+        for (t, otra, fuera, base) in [(1, 0, propio1, 0x1A), (0, 1, propio2, 0x12)] {
+            let b = &self.b[t][n];
+            if b.cambio && !fuera && !b.usado {
+                self.b[t][n].usado = true;
+                if n < 0x12 {
+                    self.b[otra][n].usado = true;
+                } else if (base..base + 8).contains(&n) {
+                    let m = EQUIVALENTE[n - base];
+                    self.b[0][m].usado = true;
+                    self.b[1][m].usado = true;
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `PadHit` de un botón común.
+    pub fn pulsado(&mut self, b: Boton) -> bool {
+        self.pulsado_n(b.n())
     }
 
     /// `Any`: de dos, el primero que esté (sin gastar el segundo si es el primero).
     fn alguno(&mut self, a: Boton, b: Boton) -> bool {
         self.pulsado(a) || self.pulsado(b)
+    }
+
+    /// `Any` con botones lógicos.
+    fn alguno_n(&mut self, a: usize, b: usize) -> bool {
+        self.pulsado_n(a) || self.pulsado_n(b)
     }
 }
 
@@ -139,6 +392,13 @@ const ABAJO: u8 = 8;
 const PULSAR: u8 = 10;
 // La de salir sin nombre de la pantalla del nombre (`PNAME_ACCEPT`, shell.h:1677).
 const NOMBRE_SALIR: u8 = 11;
+// Las de las pantallas del mando (shell.h:1663-1666): volver al principio de `m_ctrl` (`CTRL_BACK`, 7), dejar el
+// esquema como estaba (`CONFIG_KEEP`, 5), aceptar una posición de la calibración (`CALIB_ACCEPT`, 5) y repetirla
+// (`CALIB_RETRY`, 6). Aquí con números propios: `m_ctrl` usa también `CMD_RIGHT` y `CMD_LEFT`.
+const CTRL_VOLVER: u8 = 20;
+const ESQUEMA_DEJAR: u8 = 21;
+const CALIB_ACEPTAR: u8 = 22;
+const CALIB_REPETIR: u8 = 23;
 // Las de la galería (`GALLERY_*`, shell.h:1669-1673); sale con `CMD_EXIT` ([`VOLVER`]).
 const GALERIA_SIGUIENTE: u8 = 5;
 const GALERIA_ANTERIOR: u8 = 6;
@@ -287,6 +547,8 @@ pub struct Shell {
     pub creditos: Creditos,
     /// La galería y sus diapositivas.
     pub galeria: Galeria,
+    /// Las pantallas del mando.
+    pub control: Control,
     /// La pantalla del nombre del jugador.
     pub jugador: NombreJugador,
     /// La partida tiene nombre, tecleado o cargado (`g_PlayerNamed`, del SLUS: sigue al volver de un nivel); sin
@@ -354,6 +616,7 @@ impl Shell {
             creditos: Creditos::default(),
             galeria: Galeria::default(),
             jugador: NombreJugador::default(),
+            control: Control::default(),
             // `Opts_SetDefaults` (shell_main.c:377).
             con_nombre: false,
         };
@@ -436,9 +699,31 @@ impl Shell {
         self.a(i);
     }
 
-    /// Un paso con los botones pulsados.
+    /// Un paso con los botones comunes `pulsados` en un mando digital (el primero; el segundo, sin conectar).
     pub fn paso(&mut self, pulsados: [bool; BOTONES]) {
-        self.mando.actualizar(pulsados);
+        let mut b = 0;
+        for (k, x) in [
+            Boton::Arriba,
+            Boton::Abajo,
+            Boton::Izquierda,
+            Boton::Derecha,
+            Boton::Cruz,
+            Boton::Triangulo,
+            Boton::Start,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if pulsados[k] {
+                b |= x.bit();
+            }
+        }
+        self.paso_con(&[PadShell::digital(b), PadShell::default()]);
+    }
+
+    /// Un paso con lo que dan los dos mandos.
+    pub fn paso_con(&mut self, mandos: &[PadShell; 2]) {
+        self.mando.actualizar(mandos);
         self.salidas.clear();
         self.negro = false;
         if self.en_video {
@@ -732,15 +1017,10 @@ impl Shell {
             "m_option" => {
                 self.recursos("MOPTION");
                 let p = self.p();
-                // El vídeo lo oculta el original (`OptionMenu_OnEnter`, option_menu.c:49); el mando queda fuera.
-                for k in [2, 4] {
-                    if let Some(e) = p.elementos.get_mut(k) {
-                        e.deshabilitado = true;
-                        e.oculto = k == 4;
-                    }
-                }
-                if p.elementos.get(p.cursor).is_some_and(|e| e.deshabilitado) {
-                    dibujo::siguiente(p);
+                // El vídeo lo oculta y lo deshabilita el original (`OptionMenu_OnEnter`, option_menu.c:49-58).
+                if let Some(e) = p.elementos.get_mut(4) {
+                    e.deshabilitado = true;
+                    e.oculto = true;
                 }
             }
             "m_audio" => {
@@ -815,6 +1095,18 @@ impl Shell {
                     .push(Salida::Recursos(vec![nombre::RECURSOS.into()]));
                 self.nombre_entrar();
             }
+            "m_ctrl" => {
+                self.recursos("MCTRL");
+                self.ctrl_entrar();
+            }
+            "m_config" => {
+                self.recursos("MCONFIG");
+                self.esquema_entrar();
+            }
+            "m_calib" => {
+                self.recursos("MCALIB");
+                self.calib_entrar();
+            }
             "m_dwiemp" => self.creditos_entrar(),
             "m_gallery" => self.galeria_entrar(),
             "m_slide" => self.diapositiva_entrar(),
@@ -833,6 +1125,9 @@ impl Shell {
     // ---- dibujar ------------------------------------------------------------------------------
 
     fn antes_de_dibujar(&mut self) {
+        if self.nombre() == "m_calib" {
+            self.calib_dibujar();
+        }
         if self.nombre() == "m_gallery" {
             self.galeria_dibujar();
         }
@@ -1166,6 +1461,9 @@ impl Shell {
                 self.sonido(SFX_MOVER);
                 orden
             }
+            "m_ctrl" => self.ctrl_leer(),
+            "m_config" => self.esquema_leer(),
+            "m_calib" => self.calib_leer(),
             "m_pname" => {
                 // `PNameMenu_OnInput` (pname_menu.c:237): la X pulsa la tecla y suena según cuál (borrar 0x11,
                 // aceptar 0x18, una letra 0xF); el triángulo sale sin nombre con `SFX_ACCEPT`; las flechas,
@@ -1274,6 +1572,12 @@ impl Shell {
         }
         if nombre == "m_pname" {
             return self.nombre_orden(orden);
+        }
+        match nombre.as_str() {
+            "m_ctrl" => return self.ctrl_orden(orden),
+            "m_config" => return self.esquema_orden(orden),
+            "m_calib" => return self.calib_orden(orden),
+            _ => {}
         }
         if nombre == "m_gallery" {
             return self.galeria_orden(orden);
@@ -2291,6 +2595,556 @@ impl Shell {
         self.enigma.largo = (largo + 1).min(9);
     }
 
+    // ---- las pantallas del mando ----------------------------------------------------------------
+
+    /// El botón `k` propio del mando del jugador de las pantallas del mando (`BTN1_*` o `BTN2_*` por `g_CurPlayer`).
+    fn propio(&self, k: usize) -> usize {
+        btn::propio(self.control.jugador.min(1), k)
+    }
+
+    /// `CtrlMenu_OnEnter` (ctrl_menu.c:55-62): enlaza los elementos (`Ctrl_BindItems`, y `Menu_SyncSelection` de
+    /// `Screen_Enter`) y el jugador de la pantalla es el que marca el elemento 0.
+    fn ctrl_entrar(&mut self) {
+        self.ctrl_enlazar();
+        let j = self.p().elementos.first().map_or(0, |e| e.opcion);
+        self.control.jugador = usize::from(j != 0);
+    }
+
+    /// `Ctrl_BindItems` (ctrl_menu.c:138-172) y `Menu_SyncSelection` (menu_draw.c:463): las filas quedan con las
+    /// opciones del jugador que marca ahora el elemento 0 (antes de ponerle el valor de `GameOpts.curPlayer`), que pasa
+    /// a ser el de la pantalla, y cada elemento enlazado muestra su valor (recortado a sus opciones).
+    fn ctrl_enlazar(&mut self) {
+        let i = self.actual;
+        let j = usize::from(
+            self.menus.pantallas[i]
+                .elementos
+                .first()
+                .is_some_and(|e| e.opcion != 0),
+        );
+        self.control.enlazado = j;
+        self.control.jugador = j;
+        let m = self.progreso.mandos[j];
+        let jugador = usize::from(self.progreso.jugador_mando);
+        let p = &mut self.menus.pantallas[i];
+        let poner = |p: &mut Pantalla, k: Option<usize>, v: usize| {
+            if let Some(e) = k.and_then(|k| p.elementos.get_mut(k)) {
+                e.opcion = v.min(e.opciones.len().saturating_sub(1));
+            }
+        };
+        poner(p, Some(0), jugador);
+        let inv = p.elemento(control::CTRL_INVERTIR);
+        let esq = p.elemento(control::CTRL_ESQUEMA);
+        let vib = p.elemento(control::CTRL_VIBRACION);
+        poner(p, inv, usize::from(m.invertir));
+        poner(p, inv.map(|k| k + 1), usize::from(m.ayuda));
+        poner(p, inv.map(|k| k + 2), usize::from(m.zoom));
+        poner(p, inv.map(|k| k + 3), usize::from(m.rapida));
+        poner(p, vib, usize::from(m.vibracion));
+        poner(p, esq, usize::from(m.config));
+    }
+
+    /// Escribe en las opciones la del elemento `k` de `m_ctrl` (lo que hacen `Right` y `Left` con `pOption`).
+    fn ctrl_escribir(&mut self, k: usize) {
+        let p = &self.menus.pantallas[self.actual];
+        let Some(e) = p.elementos.get(k) else { return };
+        let v = e.opcion;
+        let (inv, esq, vib) = (
+            p.elemento(control::CTRL_INVERTIR),
+            p.elemento(control::CTRL_ESQUEMA),
+            p.elemento(control::CTRL_VIBRACION),
+        );
+        let m = &mut self.progreso.mandos[self.control.enlazado];
+        if k == 0 {
+            self.progreso.jugador_mando = v as u8;
+        } else if Some(k) == esq {
+            m.config = v as u8;
+        } else if Some(k) == vib {
+            m.vibracion = v != 0;
+        } else if let Some(d) = inv.and_then(|i| k.checked_sub(i)) {
+            match d {
+                0 => m.invertir = v != 0,
+                1 => m.ayuda = v != 0,
+                2 => m.zoom = v != 0,
+                3 => m.rapida = v != 0,
+                _ => {}
+            }
+        }
+    }
+
+    /// `Ctrl_EnableItems` (ctrl_menu.c:179-243): las filas que tienen sentido con el tipo del mando del jugador. El
+    /// analógico oculta la vibración; el DualShock, calibrar; el digital (o ninguno) las dos, y entonces se ve el
+    /// fondo 3. La imagen de vibración puesta (4) o quitada (5), solo con el DualShock. Si el cursor quedó en una fila
+    /// deshabilitada, sube.
+    fn ctrl_habilitar(&mut self) {
+        use tipo::*;
+        let jugador = self.control.jugador.min(1);
+        let (a, b) = match self.mando.tipo[jugador] {
+            ANALOGICO => (true, false),
+            DUALSHOCK => (false, true),
+            _ => (true, true),
+        };
+        let vibra = self.progreso.mandos[jugador].vibracion;
+        let p = &mut self.menus.pantallas[self.actual];
+        if let Some(r) = p
+            .elemento(control::CTRL_ESQUEMA)
+            .and_then(|k| p.elementos[k].rotulo.as_mut())
+        {
+            r.oculta = false;
+        }
+        if let Some(f) = &mut p.fondo {
+            let mut ver = |k: usize, si: bool| {
+                if let Some(o) = f.opciones.get_mut(k) {
+                    o.oculta = !si;
+                }
+            };
+            ver(6, false);
+            ver(7, false);
+            ver(3, a && b);
+            ver(4, !a && vibra);
+            ver(5, !a && !vibra);
+        }
+        for (nombre, quitar) in [(control::CTRL_CALIBRAR, b), (control::CTRL_VIBRACION, a)] {
+            if let Some(k) = p.elemento(nombre) {
+                p.elementos[k].oculto = quitar;
+                p.elementos[k].deshabilitado = quitar;
+            }
+        }
+        if p.elementos.get(p.cursor).is_some_and(|e| e.deshabilitado) {
+            dibujo::anterior(p);
+        }
+    }
+
+    /// `CtrlMenu_OnInput` (ctrl_menu.c:251-357).
+    fn ctrl_leer(&mut self) -> u8 {
+        let c = self.cursor();
+        if c == 0 {
+            // Elegir jugador: la X en el mando de ese jugador (conectado) pasa a sus opciones; la del otro, no. La
+            // del segundo se mira primero y, si está, la del primero queda sin gastar.
+            let a = self.mando.pulsado_n(btn::propio(1, btn::P_CRUZ));
+            let b = !a && self.mando.pulsado_n(btn::propio(0, btn::P_CRUZ));
+            if a || b {
+                let opcion = self.p().elementos.first().map_or(0, |e| e.opcion);
+                if (opcion == 0 && self.mando.conectado[0] && b)
+                    || (opcion == 1 && self.mando.conectado[1] && a)
+                {
+                    self.sonido(control::SFX_JUGADOR);
+                    return SIGUIENTE;
+                }
+                self.sonido(control::SFX_NO);
+                return 0;
+            }
+            if self.mando.alguno_n(btn::IZQUIERDA, btn::STICK_IZQUIERDA) {
+                self.sonido(control::SFX_JUGADOR);
+                return IZQUIERDA;
+            }
+            if self.mando.alguno_n(btn::DERECHA, btn::STICK_DERECHA) {
+                self.sonido(control::SFX_JUGADOR);
+                return DERECHA;
+            }
+            if self.mando.pulsado(Boton::Triangulo) {
+                self.sonido(SFX_ATRAS);
+                return SALIR;
+            }
+            return 0;
+        }
+        // El resto, con el mando del jugador de la pantalla.
+        if self.mando.alguno_n(
+            self.propio(btn::P_IZQUIERDA),
+            self.propio(btn::P_STICK_IZQUIERDA),
+        ) {
+            self.sonido(SFX_MOVER);
+            return ANTERIOR;
+        }
+        if self.mando.alguno_n(
+            self.propio(btn::P_DERECHA),
+            self.propio(btn::P_STICK_DERECHA),
+        ) {
+            self.sonido(SFX_MOVER);
+            return SIGUIENTE;
+        }
+        if self.mando.pulsado_n(self.propio(btn::P_TRIANGULO)) {
+            self.sonido(SFX_ATRAS);
+            return CTRL_VOLVER;
+        }
+        let cruz = self.propio(btn::P_CRUZ);
+        if c == 1 || c == 6 {
+            if !self.mando.pulsado_n(cruz) {
+                return 0;
+            }
+            // Calibrar, solo con el mando analógico. El esquema suena 0xD con el primer jugador y `SFX_ACCEPT`
+            // con el segundo.
+            let jugador = self.control.jugador.min(1);
+            if c == 6 && self.mando.tipo[jugador] != tipo::ANALOGICO {
+                self.sonido(SFX_ATRAS);
+                return 0;
+            }
+            self.sonido(if c == 1 && jugador == 0 {
+                control::SFX_JUGADOR
+            } else {
+                SFX_ACEPTAR
+            });
+            return SALIR;
+        }
+        if self.mando.pulsado_n(cruz) {
+            self.sonido(control::SFX_OPCION);
+            return DERECHA;
+        }
+        0
+    }
+
+    /// `CtrlMenu_OnCommand` (ctrl_menu.c:75-131), con el fundido hecho y de entrada.
+    fn ctrl_orden(&mut self, orden: u8) {
+        let c = self.cursor();
+        match orden {
+            SALIR => return self.fundir_salida(),
+            // Al principio, con los valores del jugador otra vez.
+            CTRL_VOLVER => {
+                self.p().cursor = 0;
+                self.ctrl_enlazar();
+            }
+            // Subir se salta la fila del jugador.
+            ANTERIOR => {
+                dibujo::anterior(self.p());
+                if self.cursor() == 0 {
+                    dibujo::anterior(self.p());
+                }
+            }
+            // Bajar desde la 6 o la 7, o desde la 5 con las dos siguientes deshabilitadas, avanza dos.
+            SIGUIENTE => {
+                let p = self.p();
+                let quitada = |k: usize| p.elementos.get(k).is_some_and(|e| e.deshabilitado);
+                if c == 6 || c == 7 || (c == 5 && quitada(6) && quitada(7)) {
+                    dibujo::siguiente(p);
+                }
+                dibujo::siguiente(self.p());
+            }
+            DERECHA | IZQUIERDA => {
+                let p = self.p();
+                if let Some(e) = p.elementos.get_mut(c) {
+                    if orden == DERECHA {
+                        dibujo::derecha(e);
+                    } else {
+                        dibujo::izquierda(e);
+                    }
+                }
+                self.ctrl_escribir(c);
+                if c == 0 {
+                    self.ctrl_enlazar();
+                }
+            }
+            _ => {}
+        }
+        self.ctrl_habilitar();
+    }
+
+    /// `ConfigMenu_OnEnter` (config_menu.c:49-66): el esquema del jugador de `GameOpts.curPlayer`, el que tenía para
+    /// restaurarlo, y el cursor en él (`pSel`, `Menu_SyncSelection`).
+    fn esquema_entrar(&mut self) {
+        let j = usize::from(self.progreso.jugador_mando != 0);
+        let v = self.progreso.mandos[j].config;
+        self.control.esquema_de = j;
+        self.control.esquema_antes = v;
+        let p = self.p();
+        p.cursor = usize::from(v).min(p.elementos.len().saturating_sub(1));
+    }
+
+    /// `ConfigMenu_OnInput` (config_menu.c:117-160): con el mando del jugador de la pantalla.
+    fn esquema_leer(&mut self) -> u8 {
+        if self
+            .mando
+            .alguno_n(self.propio(btn::P_START), self.propio(btn::P_CRUZ))
+        {
+            self.sonido(SFX_ACEPTAR);
+            return SALIR;
+        }
+        if self.mando.pulsado_n(self.propio(btn::P_TRIANGULO)) {
+            self.sonido(SFX_ATRAS);
+            return ESQUEMA_DEJAR;
+        }
+        if self.mando.alguno_n(
+            self.propio(btn::P_IZQUIERDA),
+            self.propio(btn::P_STICK_IZQUIERDA),
+        ) {
+            self.sonido(control::SFX_ESQUEMA);
+            return ANTERIOR;
+        }
+        if self.mando.alguno_n(
+            self.propio(btn::P_DERECHA),
+            self.propio(btn::P_STICK_DERECHA),
+        ) {
+            self.sonido(control::SFX_ESQUEMA);
+            return SIGUIENTE;
+        }
+        0
+    }
+
+    /// `ConfigMenu_OnCommand` (config_menu.c:85-110): mover el cursor cambia el esquema (`Next` y `Prev` escriben en
+    /// `pSel`); el triángulo lo deja como estaba.
+    fn esquema_orden(&mut self, orden: u8) {
+        let j = self.control.esquema_de;
+        match orden {
+            SALIR => self.fundir_salida(),
+            ESQUEMA_DEJAR => {
+                self.progreso.mandos[j].config = self.control.esquema_antes;
+                self.fundir_salida();
+            }
+            ANTERIOR | SIGUIENTE => {
+                if orden == ANTERIOR {
+                    dibujo::anterior(self.p());
+                } else {
+                    dibujo::siguiente(self.p());
+                }
+                self.progreso.mandos[j].config = self.cursor() as u8;
+            }
+            _ => {}
+        }
+    }
+
+    /// `CalibMenu_OnEnter` (calib_menu.c:56-67).
+    fn calib_entrar(&mut self) {
+        if let Some(o) = self
+            .p()
+            .fondo
+            .as_mut()
+            .and_then(|f| f.opciones.get_mut(control::FONDO_SEMI))
+        {
+            o.semi = true;
+        }
+        self.calib_aviso(3);
+        self.calib_paso(0);
+        self.calib_rotulos(true);
+        self.control.espera_salida = 0;
+        self.control.saliendo = false;
+    }
+
+    /// `Calib_ShowHint` (calib_menu.c:313-328): muestra el aviso `k` del fondo o, con 3, oculta todos.
+    fn calib_aviso(&mut self, k: usize) {
+        let Some(f) = self.p().fondo.as_mut() else {
+            return;
+        };
+        if k != 3 {
+            if let Some(o) = f.opciones.get_mut(k) {
+                o.oculta = false;
+            }
+        } else {
+            for o in f
+                .opciones
+                .iter_mut()
+                .filter(|o| o.w == control::ANCHO_AVISO)
+            {
+                o.oculta = true;
+            }
+        }
+    }
+
+    /// `Calib_ShowLabels` (calib_menu.c:331-346).
+    fn calib_rotulos(&mut self, ver: bool) {
+        for e in &mut self.p().elementos {
+            if let Some(r) = e.rotulo.as_mut().filter(|r| r.w == control::ANCHO_AVISO) {
+                r.oculta = !ver;
+            }
+        }
+    }
+
+    /// `Calib_SetStep` (calib_menu.c:351-366): los elementos del paso y el cursor en el primero (0) o en el centro.
+    fn calib_paso(&mut self, n: u8) {
+        let p = self.p();
+        for (e, on) in p
+            .elementos
+            .iter_mut()
+            .zip(control::PASOS_CALIBRAR[usize::from(n)])
+        {
+            e.deshabilitado = on == 0;
+        }
+        p.cursor = if n == 0 { 0 } else { 2 };
+        self.control.paso = n;
+    }
+
+    /// `Calib_ResetRange` (calib_menu.c:289-310): el bloque del jugador y el stick de ahora, a la calibración de serie.
+    fn calib_reiniciar(&mut self) {
+        let r = (self.control.jugador.min(1), self.control.stick.min(1));
+        self.control.rango = r;
+        self.progreso.mandos[r.0].calibracion[r.1] = super::progreso::CALIBRACION;
+    }
+
+    /// `CalibMenu_OnDraw` (calib_menu.c:371-390): con el cursor en una posición, la imagen del stick que se calibra.
+    fn calib_dibujar(&mut self) {
+        let (c, stick) = (self.cursor(), self.control.stick);
+        if let Some(f) = self.p().fondo.as_mut() {
+            for o in &mut f.opciones {
+                if o.w == control::ANCHO_IZQUIERDO {
+                    o.oculta = !(c >= 2 && stick == 0);
+                } else if o.w == control::ANCHO_DERECHO {
+                    o.oculta = !(c >= 2 && stick != 0);
+                }
+            }
+        }
+    }
+
+    /// `CalibMenu_OnInput` (calib_menu.c:393-492): con el mando del jugador de la pantalla.
+    fn calib_leer(&mut self) -> u8 {
+        if self.control.espera > 0 || self.control.espera_salida > 0 {
+            return 0;
+        }
+        if self
+            .mando
+            .alguno_n(self.propio(btn::P_START), self.propio(btn::P_CRUZ))
+        {
+            if self.control.paso == 0 {
+                self.sonido(SFX_ACEPTAR);
+            }
+            return CALIB_ACEPTAR;
+        }
+        // El triángulo: elegiendo stick, sale; en las posiciones, las anula y vuelve a elegir, en el mismo stick.
+        if self.mando.pulsado_n(self.propio(btn::P_TRIANGULO)) {
+            self.sonido(SFX_ATRAS);
+            if self.control.paso == 0 {
+                return SALIR;
+            }
+            let stick = self.control.stick;
+            self.calib_reiniciar();
+            self.calib_aviso(3);
+            self.calib_paso(0);
+            if stick == 1 {
+                dibujo::siguiente(self.p());
+            }
+            return 0;
+        }
+        // SELECT repite las posiciones (y se gasta también fuera de ellas).
+        if self.mando.pulsado_n(self.propio(btn::P_SELECT)) && self.control.paso == 1 {
+            self.sonido(SFX_ATRAS);
+            return CALIB_REPETIR;
+        }
+        if self.control.paso != 0 {
+            return 0;
+        }
+        if self.mando.alguno_n(
+            self.propio(btn::P_IZQUIERDA),
+            self.propio(btn::P_STICK_IZQUIERDA),
+        ) {
+            self.sonido(SFX_MOVER);
+            return ANTERIOR;
+        }
+        if self.mando.alguno_n(
+            self.propio(btn::P_DERECHA),
+            self.propio(btn::P_STICK_DERECHA),
+        ) {
+            self.sonido(SFX_MOVER);
+            return SIGUIENTE;
+        }
+        0
+    }
+
+    /// `CalibMenu_OnCommand` (calib_menu.c:85-253), con el fundido hecho y de entrada.
+    fn calib_orden(&mut self, orden: u8) {
+        // Las esperas: la de salir y la que deja ver un aviso.
+        if self.control.espera_salida > 0 {
+            self.control.espera_salida -= 1;
+            return;
+        }
+        if self.control.espera > 0 {
+            self.calib_rotulos(false);
+            self.control.espera -= 1;
+            return;
+        }
+        self.calib_aviso(3);
+        self.calib_rotulos(true);
+        // Tras la última posición se vuelve a elegir stick; con el izquierdo recién hecho, el derecho.
+        if self.control.avanzar {
+            self.control.avanzar = false;
+            self.calib_paso(0);
+            if self.control.stick == 0 {
+                dibujo::siguiente(self.p());
+            }
+        }
+        if self.control.saliendo {
+            self.calib_aviso(3);
+            self.calib_paso(0);
+            self.calib_reiniciar();
+            return self.fundir_salida();
+        }
+        // Si el mando deja de ser analógico, se sale.
+        let jugador = self.control.jugador.min(1);
+        if self.mando.tipo[jugador] != tipo::ANALOGICO {
+            self.control.saliendo = true;
+            self.control.espera_salida = control::ESPERA_SALIDA;
+            return;
+        }
+        if orden == SALIR {
+            return self.fundir_salida();
+        }
+        let c = self.cursor();
+        // En las posiciones, el marcador sigue al stick y apunta su posición en la casilla de la posición actual.
+        if self.control.paso == 1 {
+            if orden == CALIB_REPETIR {
+                self.calib_aviso(3);
+                self.calib_paso(1);
+                self.calib_reiniciar();
+                return;
+            }
+            if (2..=6).contains(&c) {
+                self.calib_marcador(2 * (c - 2));
+            }
+        }
+        if orden == CALIB_ACEPTAR {
+            if self.control.paso == 0 {
+                self.control.stick = usize::from(c != 0);
+                self.calib_paso(1);
+                self.calib_reiniciar();
+            } else {
+                let (j, s) = self.control.rango;
+                let r = self.progreso.mandos[j].calibracion[s];
+                if control::en_su_sitio(c, &r) {
+                    self.sonido(SFX_ACEPTAR);
+                    if c == 6 {
+                        self.calib_aviso(3);
+                        self.calib_aviso(control::AVISO_HECHO);
+                        self.control.espera = control::ESPERA_AVISO;
+                        self.control.avanzar = true;
+                    } else {
+                        dibujo::siguiente(self.p());
+                    }
+                } else {
+                    self.sonido(SFX_ATRAS);
+                    self.calib_aviso(3);
+                    self.calib_aviso(control::AVISO_MAL);
+                    self.control.espera = control::ESPERA_AVISO;
+                }
+            }
+        }
+        match orden {
+            ANTERIOR => dibujo::anterior(self.p()),
+            SIGUIENTE => dibujo::siguiente(self.p()),
+            _ => {}
+        }
+    }
+
+    /// `Calib_PlaceMarker` (calib_menu.c:254-286): el marcador (la imagen 4 del fondo) donde está el stick que se
+    /// calibra del mando del jugador, en el rectángulo de la tabla de la pantalla, y esa posición en la casilla `k` del
+    /// bloque de calibración.
+    fn calib_marcador(&mut self, k: usize) {
+        let jugador = self.control.jugador.min(1);
+        let s = self.mando.sticks[jugador];
+        let (x, y) = if self.control.stick == 0 {
+            (s[0], s[1])
+        } else {
+            (s[2], s[3])
+        };
+        let (j, st) = self.control.rango;
+        let r = &mut self.progreso.mandos[j].calibracion[st];
+        r[k] = x;
+        r[k + 1] = y;
+        let p = self.p();
+        let t: Vec<i32> = p.tabla.iter().map(|&v| v as i32).collect();
+        if let (Some(f), [t0, t1, t2, t3, ..]) = (p.fondo.as_mut(), t.as_slice()) {
+            if let Some(o) = f.opciones.get_mut(control::FONDO_MARCADOR) {
+                o.oculta = false;
+                o.x = control::marcador(x, *t0, *t2);
+                o.y = control::marcador(y, *t1, *t3);
+            }
+        }
+    }
+
     /// `PNameMenu_OnEnter` (pname_menu.c:52): sin letras ni salida; y lo de `PNameMenu_OnLeave` (:71) de la visita
     /// anterior, las casillas sin letra.
     fn nombre_entrar(&mut self) {
@@ -2623,4 +3477,60 @@ pub fn mision_del_menu(mi: usize) -> usize {
 /// El número de misiones de [`MISIONES`] (para quien recorra la tabla).
 pub fn misiones() -> usize {
     MISIONES.len()
+}
+
+#[cfg(test)]
+mod pruebas_mando {
+    use super::*;
+
+    fn leer(m: &mut Mando, a: PadShell, b: PadShell) {
+        m.actualizar(&[a, b]);
+    }
+
+    #[test]
+    fn cada_pulsacion_una_vez_y_sus_equivalentes() {
+        let mut m = Mando::default();
+        // La X del mando 1: el común y el propio.
+        leer(&mut m, PadShell::digital(pad::CRUZ), PadShell::default());
+        // Gastar el propio gasta también el común en las dos tablas (`g_PadEquiv1[4]`, la X).
+        assert!(m.pulsado_n(btn::propio(0, btn::P_CRUZ)));
+        assert!(!m.pulsado(Boton::Cruz));
+        assert!(!m.pulsado_n(btn::propio(0, btn::P_CRUZ)));
+        // Soltar y volver a pulsar: otra vez. Gastar el común no gasta el propio (se lee en la pantalla siguiente).
+        leer(&mut m, PadShell::digital(0), PadShell::default());
+        leer(&mut m, PadShell::digital(pad::CRUZ), PadShell::default());
+        assert!(m.pulsado(Boton::Cruz));
+        assert!(!m.pulsado(Boton::Cruz));
+        assert!(m.pulsado_n(btn::propio(0, btn::P_CRUZ)));
+        // La del mando 2 no es la del 1.
+        leer(&mut m, PadShell::digital(0), PadShell::digital(pad::CRUZ));
+        assert!(!m.pulsado_n(btn::propio(0, btn::P_CRUZ)));
+        assert!(m.pulsado_n(btn::propio(1, btn::P_CRUZ)));
+        assert!(!m.pulsado(Boton::Cruz));
+    }
+
+    #[test]
+    fn el_stick_cuenta_solo_con_el_mando_analogico() {
+        let mut m = Mando::default();
+        let mut a = PadShell::digital(0);
+        a.sticks = [0, 0x80, 0x80, 0x80];
+        leer(&mut m, a, PadShell::default());
+        assert!(!m.pulsado_n(btn::STICK_IZQUIERDA));
+        assert_eq!(m.tipo, [tipo::DIGITAL, tipo::NINGUNO]);
+        // Analógico: el stick a la izquierda (< 9) es un botón, en el común y en el propio; a 9, no.
+        a.tipo = tipo::ANALOGICO;
+        leer(&mut m, a, PadShell::default());
+        assert!(m.pulsado_n(btn::STICK_IZQUIERDA));
+        assert!(m.pulsado_n(btn::propio(0, btn::P_STICK_IZQUIERDA)));
+        a.sticks[0] = 9;
+        leer(&mut m, a, PadShell::default());
+        a.sticks[0] = 0xF7;
+        leer(&mut m, a, PadShell::default());
+        assert!(!m.pulsado_n(btn::STICK_IZQUIERDA));
+        assert!(m.pulsado_n(btn::STICK_DERECHA));
+        // Sin conectar: ninguno, y sus sticks se quedan como estaban.
+        leer(&mut m, PadShell::default(), PadShell::default());
+        assert_eq!(m.tipo[0], tipo::NINGUNO);
+        assert_eq!(m.sticks[0][0], 0xF7);
+    }
 }

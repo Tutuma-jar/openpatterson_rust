@@ -11,7 +11,7 @@
 //! vídeo acaba al momento (el STR del nativo acaba en su primer fotograma) y no hay tarjeta (cargar y guardar
 //! fallan); la voz que vigila el título suena mientras el volcado lo diga (`voz`).
 
-use game::shell::flujo::{Boton, Razon, Salida, Shell, botones};
+use game::shell::flujo::{PadShell, Razon, Salida, Shell};
 
 /// El estado de los menús en un fotograma.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +34,116 @@ pub struct EstadoShell {
     pub galeria: Option<[u32; 3]>,
     /// El nombre (F6); los volcados de antes no lo traen.
     pub nombre: Option<NombreShell>,
+    /// Lo que leyó `Pad_Update` de los dos mandos (F7, solo el nativo); los volcados de antes no lo traen.
+    pub mandos: Option<MandosShell>,
+    /// Las opciones del mando y la calibración (F7); los volcados de antes no las traen.
+    pub control: Option<ControlShell>,
+}
+
+/// Lo que leyó `Pad_Update` de los dos mandos en un fotograma (F7): `g_PadBits2`, la conexión (`conectados`: un
+/// nibble por mando, el primero abajo), el tipo (`g_PadType`, igual) y los sticks de cada uno (izquierdo x e y,
+/// derecho x e y).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MandosShell {
+    pub mando2: u16,
+    pub conectados: u32,
+    pub tipos: u32,
+    pub sticks: [u8; 8],
+}
+
+impl MandosShell {
+    /// Los dos mandos de la shell del port, con los botones del primero (`mando`).
+    pub fn pads(&self, mando: u16) -> [PadShell; 2] {
+        std::array::from_fn(|m| PadShell {
+            conectado: (self.conectados >> (4 * m)) & 0xF != 0,
+            tipo: ((self.tipos >> (4 * m)) & 0xF) as u8,
+            botones: if m == 0 { mando } else { self.mando2 },
+            sticks: [
+                self.sticks[4 * m],
+                self.sticks[4 * m + 1],
+                self.sticks[4 * m + 2],
+                self.sticks[4 * m + 3],
+            ],
+        })
+    }
+}
+
+/// Las opciones del mando (F7): `g_CurPlayer`, los trece `s32` de `g_GameOpts` de `p1InvertY` (0xDC) a `p2Config`
+/// (0x10C), los cuatro bloques de calibración (0x114 a 0x13C sin `p2DualShock`) y el estado de la calibración
+/// (`calib`: `g_CalibStep`, `g_CalibStick` en el nibble siguiente y `g_CalibLeaving` en el otro).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ControlShell {
+    pub jugador: u32,
+    pub control: [u8; 0x34],
+    pub calibracion: [u8; 0x28],
+    pub calib: u32,
+}
+
+impl ControlShell {
+    /// Los campos como se escriben y se comparan, en orden.
+    fn campos(&self) -> [(&'static str, String); 4] {
+        [
+            ("jugador", format!("{:08X}", self.jugador)),
+            ("control", bytes_hex(&self.control)),
+            ("calibracion", bytes_hex(&self.calibracion)),
+            ("calib", format!("{:08X}", self.calib)),
+        ]
+    }
+}
+
+fn leer_mandos(l: &str) -> Result<Option<MandosShell>, String> {
+    if campo(l, "mando2").is_none() {
+        return Ok(None);
+    }
+    Ok(Some(MandosShell {
+        mando2: hex(l, "mando2")? as u16,
+        conectados: hex(l, "conectados")?,
+        tipos: hex(l, "tipos")?,
+        sticks: leer_bytes(l, "sticks")?,
+    }))
+}
+
+fn leer_control(l: &str) -> Result<Option<ControlShell>, String> {
+    if campo(l, "control").is_none() {
+        return Ok(None);
+    }
+    Ok(Some(ControlShell {
+        jugador: hex(l, "jugador")?,
+        control: leer_bytes(l, "control")?,
+        calibracion: leer_bytes(l, "calibracion")?,
+        calib: hex(l, "calib")?,
+    }))
+}
+
+/// Las opciones del mando del port como las vuelca el nativo.
+fn control_port(s: &Shell) -> ControlShell {
+    let p = &s.progreso;
+    let mut control = [0; 0x34];
+    let mut v = Vec::new();
+    for m in &p.mandos {
+        for b in [m.invertir, m.ayuda, m.vibracion, m.rapida, m.zoom] {
+            v.push(u32::from(b));
+        }
+    }
+    v.push(u32::from(p.jugador_mando));
+    v.extend(p.mandos.iter().map(|m| u32::from(m.config)));
+    for (d, x) in control.chunks_mut(4).zip(v) {
+        d.copy_from_slice(&x.to_le_bytes());
+    }
+    let mut calibracion = [0; 0x28];
+    for (d, b) in calibracion
+        .chunks_mut(10)
+        .zip(p.mandos.iter().flat_map(|m| m.calibracion))
+    {
+        d.copy_from_slice(&b);
+    }
+    let c = &s.control;
+    ControlShell {
+        jugador: c.jugador as u32,
+        control,
+        calibracion,
+        calib: u32::from(c.paso) | ((c.stick as u32) << 4) | (u32::from(c.saliendo) << 8),
+    }
 }
 
 /// El nombre de la partida y la pantalla del nombre (F6): los once bytes de `GameOpts.name`, `g_PlayerNamed`, lo
@@ -64,10 +174,10 @@ fn bytes_hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02X}")).collect()
 }
 
-fn leer_bytes(l: &str, k: &str) -> Result<[u8; 11], String> {
+fn leer_bytes<const N: usize>(l: &str, k: &str) -> Result<[u8; N], String> {
     let v = campo(l, k).ok_or_else(|| format!("falta {k}"))?;
-    let mut b = [0; 11];
-    if v.len() != 22 {
+    let mut b = [0; N];
+    if v.len() != 2 * N {
         return Err(format!("{k}: {v}"));
     }
     for (i, d) in b.iter_mut().enumerate() {
@@ -273,6 +383,20 @@ fn linea_filtrada(e: &EstadoShell) -> String {
             t.push_str(&format!(" {k}={v}"));
         }
     }
+    if let Some(m) = &e.mandos {
+        t.push_str(&format!(
+            " mando2={:08X} conectados={:08X} tipos={:08X} sticks={}",
+            m.mando2,
+            m.conectados,
+            m.tipos,
+            bytes_hex(&m.sticks)
+        ));
+    }
+    if let Some(c) = &e.control {
+        for (k, v) in c.campos() {
+            t.push_str(&format!(" {k}={v}"));
+        }
+    }
     t.push('\n');
     t
 }
@@ -323,6 +447,8 @@ pub fn leer_nativo(texto: &str) -> Result<Vec<EstadoShell>, String> {
                 None => None,
             },
             nombre: leer_nombre(l)?,
+            mandos: leer_mandos(l)?,
+            control: leer_control(l)?,
         });
     }
     if v.is_empty() {
@@ -350,20 +476,13 @@ fn nombre(s: &str) -> String {
         .collect()
 }
 
-/// Los botones de la shell desde `g_PadBits1` (lógica positiva, `include/pad.h`).
-fn pulsados(m: u16) -> [bool; 7] {
-    botones(|b| {
-        let bit = match b {
-            Boton::Arriba => 0x1000,
-            Boton::Abajo => 0x4000,
-            Boton::Izquierda => 0x8000,
-            Boton::Derecha => 0x2000,
-            Boton::Cruz => 0x0040,
-            Boton::Triangulo => 0x0010,
-            Boton::Start => 0x0800,
-        };
-        m & bit != 0
-    })
+/// Los dos mandos de un fotograma del nativo: los que leyó `Pad_Update` o, en los volcados de antes de F7, el
+/// primero digital y conectado con `g_PadBits1` (el arnés sin ejes da un mando digital) y el segundo sin conectar.
+fn pads(n: &EstadoShell) -> [PadShell; 2] {
+    match &n.mandos {
+        Some(m) => m.pads(n.mando),
+        None => [PadShell::digital(n.mando), PadShell::default()],
+    }
 }
 
 fn estado(s: &Shell, paso: u32, hecho: bool) -> EstadoShell {
@@ -392,6 +511,8 @@ fn estado(s: &Shell, paso: u32, hecho: bool) -> EstadoShell {
             largo: s.jugador.largo as u32,
             desde_mision: u32::from(s.guardar_desde_mision()),
         }),
+        mandos: None,
+        control: Some(control_port(s)),
     }
 }
 
@@ -424,7 +545,7 @@ pub fn port<R: std::io::Read + std::io::Seek>(
         // La voz que vigila el título suena si sonaba al acabar el fotograma anterior.
         s.voz_suena = voz;
         voz = n.voz;
-        s.paso(pulsados(n.mando));
+        s.paso_con(&pads(n));
         let mut hecho = false;
         let mut visto = None;
         // Lo pedido puede encadenar otra petición (un vídeo que acaba en otro vídeo): se atiende hasta que no
@@ -670,11 +791,21 @@ fn diferencia(n: &EstadoShell, p: &EstadoShell) -> Option<String> {
             .collect(),
         _ => Vec::new(),
     };
+    let control: Vec<(&str, String, String)> = match (&n.control, &p.control) {
+        (Some(a), Some(b)) => a
+            .campos()
+            .into_iter()
+            .zip(b.campos())
+            .map(|((k, x), (_, y))| (k, x, y))
+            .collect(),
+        _ => Vec::new(),
+    };
     campos
         .into_iter()
         .chain(progreso)
         .chain(galeria)
         .chain(nombre)
+        .chain(control)
         .find(|(_, a, b)| a != b)
         .map(|(k, a, b)| format!("fotograma {} campo {k}: nativo {a}, port {b}", n.paso))
 }
@@ -847,8 +978,43 @@ fin shell_entry volvió vsync=9 paso=00000002 menu=m_b
     }
 
     #[test]
-    fn botones_del_mando() {
-        let b = pulsados(0x0840);
-        assert_eq!(b, [false, false, false, false, true, false, true]);
+    fn los_mandos_del_volcado() {
+        // Sin los campos de F7: el primero, digital y conectado; el segundo, sin conectar.
+        let v = leer_nativo(VOLCADO).unwrap();
+        let [a, b] = pads(&EstadoShell {
+            mando: 0x0840,
+            ..v[0].clone()
+        });
+        assert_eq!(a, PadShell::digital(0x0840));
+        assert!(!b.conectado);
+        // Con ellos: los dos, con su conexión, su tipo y sus sticks.
+        // El AutoAim del jugador 1 (0xE0) a 1.
+        let control = format!("{}01{}", "00".repeat(4), "00".repeat(0x34 - 5));
+        let calibracion = "80800000FF00FFFF00FF".repeat(4);
+        let l = format!(
+            "paso=00000001 semilla=0 menu=m_ctrl cursor=00000000:m_ctrl_i_player_sel opcion=00000000 lanzar=0 \
+             mision=00000000 nivel=00000000 dificultad=0 hecho=00000000 opciones=0 mando=00000040 mando2=00001000 \
+             conectados=00000011 tipos=00000001 sticks=0102030405060708 jugador=00000001 control={control} \
+             calibracion={calibracion} calib=00000101\n"
+        );
+        let e = &leer_nativo(&l).unwrap()[0];
+        let [a, b] = pads(e);
+        assert_eq!(
+            (a.conectado, a.tipo, a.botones, a.sticks),
+            (true, 1, 0x40, [1, 2, 3, 4])
+        );
+        assert_eq!(
+            (b.conectado, b.tipo, b.botones, b.sticks),
+            (true, 0, 0x1000, [5, 6, 7, 8])
+        );
+        let c = e.control.as_ref().unwrap();
+        assert_eq!(
+            (c.jugador, c.calib, c.control[4], c.calibracion[0]),
+            (1, 0x101, 1, 0x80)
+        );
+        // Se filtra y se vuelve a leer igual.
+        let f = filtrar(&format!("{l}{l}")).unwrap();
+        assert_eq!(leer_nativo(&f).unwrap()[0].control, e.control);
+        assert_eq!(leer_nativo(&f).unwrap()[0].mandos, e.mandos);
     }
 }

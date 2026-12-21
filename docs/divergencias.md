@@ -226,7 +226,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   aquí va en su ojo en el mismo paso y se interpola entre pasos para que vaya suave a más de 30
   fotogramas por segundo.
 - **Ejes analógicos lineales.** Un stick a medias da una velocidad proporcional, sin la curva del
-  mando del original y con una zona muerta fija del 20 % en vez de su calibración (eso es de la
+  mando del original y con una zona muerta fija del 20 % en vez de su calibración de serie (la de
+  la shell no llega al nivel tampoco en el original; eso es de la
   traducción del mando, fuera de la simulación). Al tope da lo mismo que el original con su
   calibración de serie, 255/256 de la escala (el final de la curva), y sin rampa. La rampa de
   `CtlDigitalUpdate` es la de los botones (la cruceta, L1 y R1), como en el original: en el comando,
@@ -541,10 +542,18 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   los modelos 3D ni los actores animados (el empleado y el oficial del título, los modelos de algunas
   pantallas): solo las imágenes. El título es siempre `mtitle1` (el original alterna con `mtitle2` según
   `g_TitleCount`).
-- **Pantallas de la shell que faltan**: dos jugadores y mando. Sus
-  entradas del título y de opciones están deshabilitadas. Las contraseñas que desbloquean personajes y escenarios de la partida a dos
+- **Pantallas de la shell que faltan**: dos jugadores. Su
+  entrada del título está deshabilitada. Las contraseñas que desbloquean personajes y escenarios de la partida a dos
   (`Code_Unlock`, `Code_OpenMpStage`) solo se apuntan en el progreso (`desbloqueado`, `escenarios`):
   sin la pantalla de dos jugadores no se ven.
+- **El mando en la shell**: el teclado y el mando del ordenador son juntos el mando 1; el 2 no está
+  conectado. Su tipo (`Pad_CheckMode`) lo dice el parámetro `mando`: sin él, un DualShock (la pantalla
+  de control enseña la vibración y no calibrar), `analogico` el analógico sin modo DualShock (el único
+  que se calibra) y `digital` el digital (ni una ni otra). El tabulador es SELECT (repetir en la
+  calibración). Lo puesto en las pantallas del mando vale para el mando (esquema, invertir, ayuda,
+  zoom, mira rápida y vibración del jugador 1); el ratón sigue como siempre. La calibración se guarda
+  pero, como en el original, no llega al nivel (`PlayerApplyOptions` usa la de serie). El arnés del
+  nativo no tiene DualShock (su `PadInfoMode` da 0): ese tipo solo se prueba en el port.
 - **La galería con la serie de una medalla que ya no se tiene**: si al entrar en la galería la serie
   elegida es la de la medalla Medal of Honor (8) sin esa medalla, o la de DWI (9) sin la suya (se eligió
   antes en esta visita a la shell y luego se cargó otra partida o se empezó una nueva),

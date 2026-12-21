@@ -33,6 +33,8 @@ pub struct Imagen {
     pub oculta: bool,
     /// El cursor de opciones la salta.
     pub deshabilitada: bool,
+    /// Semitransparente, con la mezcla 0 (la media; `MenuImage.semi` y `abr`): solo la pone `CalibMenu_OnEnter`.
+    pub semi: bool,
     /// El vaivén de color en curso (sigue de una visita a la siguiente, como en el original).
     pub pulso: super::dibujo::Pulso,
 }
@@ -55,6 +57,7 @@ impl Imagen {
             periodo: i.pulse_period,
             oculta: false,
             deshabilitada: false,
+            semi: false,
             pulso: Default::default(),
         }
     }
@@ -77,6 +80,7 @@ impl Imagen {
             periodo: -1,
             oculta: false,
             deshabilitada: false,
+            semi: false,
             pulso: Default::default(),
         }
     }
