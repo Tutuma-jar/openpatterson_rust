@@ -65,6 +65,14 @@ pub enum Prim2d {
         color: [u8; 3],
         blend: Option<u8>,
     },
+    /// `POLY_GT3`: triángulo texturizado con un color en cada vértice (los modelos de la shell).
+    Gt3 {
+        xy: [[i16; 2]; 3],
+        uv: [[u8; 2]; 3],
+        tex: Tex2d,
+        colors: [[u8; 3]; 3],
+        blend: Option<u8>,
+    },
     /// `SPRT`: rectángulo de `size` píxeles en `xy` con los téxeles desde `uv`, uno por píxel. La
     /// página es la del `DR_MODE` que lo acompaña en el original.
     Sprt {
@@ -256,6 +264,31 @@ fn emit(prim: &Prim2d, verts: &mut Vec<HudVertex>) -> (Option<u8>, bool) {
                 tex: [tex.clut, tex.tpage],
             };
             quad(verts, [vert(0), vert(1), vert(2), vert(3)]);
+            (blend, true)
+        }
+        Prim2d::Gt3 {
+            xy,
+            uv,
+            tex,
+            colors,
+            blend,
+        } => {
+            let u = uv.map(|p| u16::from(p[0]));
+            let v = uv.map(|p| u16::from(p[1]));
+            let bounds = [
+                u.iter().copied().min().unwrap_or(0),
+                v.iter().copied().min().unwrap_or(0),
+                u.iter().copied().max().unwrap_or(0),
+                v.iter().copied().max().unwrap_or(0),
+            ];
+            let f = flags(blend, true);
+            verts.extend([0, 1, 2].map(|i| HudVertex {
+                pos: pos(xy[i]),
+                color: [colors[i][0], colors[i][1], colors[i][2], f],
+                uv: [u[i], v[i], 0, 0],
+                bounds,
+                tex: [tex.clut, tex.tpage],
+            }));
             (blend, true)
         }
         Prim2d::Sprt {

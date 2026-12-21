@@ -541,6 +541,46 @@ fn hud_cuadro_linea_y_sprite() {
     assert!(near(px(320, 20), [60, 70, 80, 255], 1), "{:?}", px(320, 20));
 }
 
+/// `POLY_GT3`: la textura por el color de cada vértice (0x80 la deja igual, 0x40 a la mitad) y nada fuera del
+/// triángulo.
+#[test]
+fn hud_triangulo_texturizado_con_color_por_vertice() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let (vram, pages) = vram_de_prueba();
+    upload(&gpu, &vram);
+    let (clut, tpage) = pages[0];
+    let clear = [10, 20, 30];
+    // Las UV dentro del primer bloque de 16 × 16, de un solo color.
+    let tri = |x: i16, c: u8| Prim2d::Gt3 {
+        xy: [[x, 100], [x + 80, 100], [x, 180]],
+        uv: [[0, 0], [15, 0], [0, 15]],
+        tex: Tex2d { clut, tpage },
+        colors: [[c; 3]; 3],
+        blend: None,
+    };
+    let hud = [tri(100, 0x80), tri(300, 0x40)];
+    let img = draw_hud(&mut gpu, &hud, clear, 640, 480);
+    let vp = HudViewport::new(640, 480);
+    let px = |x: u32, y: u32| {
+        let (wx, wy) = vp.to_window(x as f32 + 0.5, y as f32 + 0.5);
+        img.pixel(wx as u32, wy as u32)
+    };
+    let t = rgba5551(vram.texel(tpage, clut, 0, 0));
+    assert!(near(px(110, 110), t, 2), "{:?} ≠ {t:?}", px(110, 110));
+    // En 5 bits, como la GPU: `(c · 0x40) >> 7`.
+    let m = |c: u8| ((u32::from(c) / 8 * 0x40) >> 7) as u8 * 8;
+    let mitad = [m(t[0]), m(t[1]), m(t[2]), 255];
+    assert!(
+        near(px(310, 110), mitad, 2),
+        "{:?} ≠ {mitad:?}",
+        px(310, 110)
+    );
+    // Al otro lado de la hipotenusa, el fondo.
+    assert_eq!(px(170, 170), [10, 20, 30, 255]);
+}
+
 #[test]
 fn hud_en_el_4_3_central() {
     let Some((_turno, mut gpu)) = gpu() else {
