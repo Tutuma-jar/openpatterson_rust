@@ -84,6 +84,11 @@ pub struct Mundo {
     /// fuera del estado guardado ([`crate::sonido::Fundido`]).
     #[serde(skip)]
     pub fundidos: Vec<crate::sonido::Fundido>,
+    /// Los objetos borrados en este paso, con su sitio y su guiñada. En el original `Obj_Delete` solo los
+    /// marca (`OBJ_DELETED`) y siguen en la lista hasta el final del fotograma: lo que el guion hace
+    /// después con ellos, como el efecto del guion 133 de 2_2 tras borrarse, sale en su sitio.
+    #[serde(skip)]
+    pub borrados: Vec<(Handle, Vec3Fx, i32)>,
     /// El sitio de las estrellas respecto al ojo (`g_StarPos`, `Stars_Init` al cargar; [`crate::cielo`]).
     pub estrellas: Vec<[i16; 3]>,
 }
@@ -231,6 +236,7 @@ impl Mundo {
             muertas: Vec::new(),
             partida: Default::default(),
             impactos: Vec::new(),
+            borrados: Vec::new(),
             restos: Vec::new(),
             estallidos: Vec::new(),
             fundidos: Vec::new(),
@@ -290,6 +296,7 @@ impl Mundo {
         self.restos.clear();
         self.estallidos.clear();
         self.fundidos.clear();
+        self.borrados.clear();
         self.paso_sonidos(esc);
         self.sonidos.splice(0..0, locutor);
         let mut siguiente = false;

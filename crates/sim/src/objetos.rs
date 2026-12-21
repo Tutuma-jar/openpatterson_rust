@@ -314,21 +314,6 @@ impl Caja {
         Some((t0, n))
     }
 
-    /// Si la esfera de centro `c` y radio `r` (unidades del mundo) toca la caja: el punto de la caja
-    /// más cercano a su centro está a menos de `r`.
-    pub fn toca_esfera(&self, c: [i32; 3], r: i32) -> bool {
-        let rel: [i32; 3] = std::array::from_fn(|k| c[k] - i32::from(self.pos[k]));
-        let l = girar32(&self.al_objeto, rel);
-        let d2: i64 = (0..3)
-            .map(|k| {
-                let (x, y) = (i64::from(self.lo[k]), i64::from(self.hi[k]));
-                let d = l[k] - l[k].clamp(x.min(y), x.max(y));
-                d * d
-            })
-            .sum();
-        d2 < i64::from(r) * i64::from(r)
-    }
-
     /// Una dirección del mundo en el espacio del objeto (`Obj_DirToLocal`).
     pub fn dir_local(&self, v: [i16; 3]) -> [i16; 3] {
         girar(&self.al_objeto, v).map(|c| c as i16)

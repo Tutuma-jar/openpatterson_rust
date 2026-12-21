@@ -1010,6 +1010,10 @@ impl Mundo {
         self.marcar_muerta(esc, h);
         self.enemigos.retain(|e| e.entidad != h);
         self.objetos.retain(|o| o.entidad != h);
+        if let Some(e) = self.entidades.get(h) {
+            let (pos, guinada) = (e.pos, e.rot[1].unidades());
+            self.borrados.push((h, pos, guinada));
+        }
         self.entidades.borrar(h);
     }
 
@@ -1036,8 +1040,11 @@ impl Mundo {
         clase: i32,
     ) {
         // Dónde y su giro, que da la normal de la explosión (`inl_SetHitNormal(rot.y + 0x800)`).
+        // Un objeto que el guion acaba de borrar sigue en su sitio hasta el final del paso.
+        let borrado = obj.and_then(|h| self.borrados.iter().find(|b| b.0 == h));
         let (pos, guinada) = match obj.and_then(|h| self.entidades.get(h)) {
             Some(e) => (e.pos, e.rot[1].unidades()),
+            None if borrado.is_some() => borrado.map(|b| (b.1, b.2)).unwrap(),
             None => match ent.and_then(|e| esc.guion.entidades.get(usize::from(e))) {
                 Some(d) => (Vec3Fx::de_unidades(d.pos), i32::from(d.rot[1])),
                 None => return,
@@ -1631,7 +1638,8 @@ impl Mundo {
             }
             6 => {
                 let k = p.saca().i();
-                self.efecto(esc, yo, ev.ent, k);
+                // Con el objeto aunque el guion lo acabe de borrar: `efecto` lo busca en `borrados`.
+                self.efecto(esc, ev.obj, ev.ent, k);
             }
             7 => {
                 let q = p.saca().i();
@@ -2030,6 +2038,34 @@ mod tests {
             (m.jugadores[0].sacudida, m.jugadores[0].sacudida_pasos),
             (125, 10)
         );
+    }
+
+    /// Un objeto que el guion acaba de borrar (`Obj_Delete` solo lo marca) sigue en su sitio para el
+    /// efecto que pide después en el mismo paso, como el guion 133 de las cajas de 2_2.
+    #[test]
+    fn el_efecto_de_un_objeto_borrado_sale_en_su_sitio() {
+        use crate::entidad::Entidad;
+        use crate::fijo::{Angulo, Fx};
+        let esc = Escenario::default();
+        let mut m = crate::mundo::Mundo::new(1);
+        let pos = Vec3Fx::new(Fx::ent(500), Fx::ent(20), Fx::ent(-300));
+        let h = m.entidades.crear(Entidad {
+            pos,
+            rot: [Angulo(0); 3],
+            modelo: None,
+            anim: None,
+            blanco: None,
+        });
+        m.borrar_objeto(&esc, h);
+        assert!(m.entidades.get(h).is_none());
+        m.efecto(&esc, Some(h), None, 8);
+        assert_eq!(m.explosiones.len(), 1);
+        assert_eq!(m.explosiones[0].pos, pos);
+        // En el paso siguiente ya no está.
+        m.paso(&esc, &[]);
+        m.explosiones.clear();
+        m.efecto(&esc, Some(h), None, 8);
+        assert!(m.explosiones.is_empty());
     }
 
     #[test]

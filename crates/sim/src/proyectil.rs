@@ -2572,7 +2572,8 @@ impl Mundo {
                 }
             }
             if ex.con_pieza() && ex.dano > 0 {
-                // Los objetos del escenario que toca, con la caja.
+                // Los objetos del escenario cuya esfera de límites toca la suya (`Obj_BoundsTouch`,
+                // objects.c:1142): con su caja, una puerta o una tabla fina se alcanzaría mucho menos.
                 let c = unidades(ex.pos);
                 let tocados: Vec<Handle> = self
                     .objetos
@@ -2582,7 +2583,13 @@ impl Mundo {
                             .get(usize::from(o.def))
                             .and_then(|d| esc.cajas.get(usize::from(d.caja?)))
                             .is_some_and(|b| {
-                                self.caja_de(esc, b, o.entidad).toca_esfera(c, ex.radio)
+                                let b = self.caja_de(esc, b, o.entidad);
+                                crate::objetos::se_tocan(
+                                    c.map(|k| k as i16),
+                                    ex.radio,
+                                    b.centro,
+                                    b.radio,
+                                )
                             })
                     })
                     .map(|o| o.entidad)
@@ -2691,18 +2698,28 @@ impl Mundo {
                 x.muerto = true;
                 x.vida = 0;
             }
+            let por_romper = x.muerto && !x.roto;
             self.mensaje_directo(esc, Some(entidad), None, crate::guion::msg::HURT);
-            if let Some(x) = self.objetos.iter_mut().find(|x| x.entidad == entidad)
-                && x.muerto
-                && !x.roto
-            {
-                x.roto = true;
+            // Si su guion lo ha borrado en el `MSG_HURT`, sigue contando: en el original `Obj_Delete`
+            // solo lo marca y `Prop_OnTouch` lo ve muerto en su sitio (prop.c:87-98).
+            let borrado = self
+                .borrados
+                .iter()
+                .find(|b| b.0 == entidad && por_romper)
+                .map(|b| b.1);
+            let roto = match self.objetos.iter_mut().find(|x| x.entidad == entidad) {
+                Some(x) if x.muerto && !x.roto => {
+                    x.roto = true;
+                    self.entidades.get(entidad).map(|e| e.pos)
+                }
+                Some(_) => None,
+                None => borrado,
+            };
+            if let Some(pos) = roto {
                 self.estadisticas.rotos += 1;
                 if d.suelta != 0
                     && let Some(c) = esc.clase_recogible(d.suelta)
-                    && let Some(e) = self.entidades.get(entidad)
                 {
-                    let pos = e.pos;
                     self.poner_recogible(esc, c, pos, [Angulo(0); 3], d.cantidad);
                 }
             }
