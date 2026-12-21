@@ -761,6 +761,75 @@ fn vida_nueva_al_morir() {
     );
 }
 
+/// Los actores de los dos títulos (F8, `Menu_Parse` y `Menu_LoadActors`): dos en cada uno, el oficial de
+/// `GLOBAL2.RSC` (`altRsc`) y el empleado del `.rsc` del título, todos GT3 sin sombra, con sus claves, sus mallas y sus
+/// texturas; la vista del título (`k_TitleEnter_ViewPos` de SHELL.BIN) y el `g_TitleCount` inicial del SLUS.
+#[test]
+fn actores_del_titulo() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let m = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
+    assert_eq!(m.vista_titulo, [0, 0, -1000]);
+    assert_eq!(m.titulos.len(), 2);
+    let claves: Vec<Vec<usize>> = m
+        .titulos
+        .iter()
+        .map(|t| t.actores.iter().map(|a| a.pista.claves.len()).collect())
+        .collect();
+    assert_eq!(claves, [vec![4, 17], vec![12, 23]]);
+    for t in &m.titulos {
+        assert_eq!(t.nombre, "m_title");
+        assert!(!t.texturas_actores.is_empty());
+        for a in &t.actores {
+            assert_eq!(
+                a.datos.flags & game::shell::modelo::TIPO,
+                game::shell::modelo::GT3
+            );
+            assert_eq!(a.datos.has_shadow, 0);
+            assert!(a.malla.as_ref().is_some_and(|g| !g.faces.is_empty()));
+            // Ninguna clave mezcla vértices ni tiene otro centro que el de la pantalla.
+            for c in &a.pista.claves {
+                assert!(!c.mezcla);
+                assert_eq!(c.clave.pantalla, [255 << 16, 119 << 16]);
+            }
+        }
+        assert_eq!(t.actores[0].datos.alt_rsc, 1);
+        assert_eq!(t.actores[1].datos.alt_rsc, 0);
+    }
+    // Las demás pantallas no tienen actores.
+    assert!(
+        m.pantallas
+            .iter()
+            .filter(|p| p.nombre != "m_title")
+            .all(|p| p.actores.is_empty())
+    );
+    // `g_TitleCount` empieza en 1 (`.data` del SLUS): el primer `Shell_Init` monta `mtitle2`.
+    let slus = disc
+        .files()
+        .into_iter()
+        .map(|(p, _)| p)
+        .find(|p| p.to_ascii_uppercase().starts_with("SLUS_"))
+        .expect("SLUS");
+    let datos = disc.read_file(&slus).expect("leer el SLUS");
+    let exe = assets::exe::PsxExe::parse(&datos).expect("SLUS");
+    let o = exe
+        .image()
+        .offset(game::shell::flujo::DIR_CUENTA_TITULO)
+        .expect("g_TitleCount");
+    let b = &exe.image().bytes[o..o + 4];
+    assert_eq!(
+        u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+        game::shell::flujo::CUENTA_TITULO
+    );
+    let s = game::shell::flujo::Shell::new(m);
+    assert_eq!((s.cuenta_titulo, s.variante), (2, 2));
+    let t = &s.menus.pantallas[s.menus.buscar("m_title").unwrap()];
+    assert_eq!(t.actores[1].pista.claves.len(), 23);
+}
+
 /// Las pantallas de la shell se montan desde los guiones de `GLOBAL.RSC`, con los enlaces resueltos.
 #[test]
 fn pantallas_de_la_shell() {
@@ -832,7 +901,7 @@ fn flujo_de_la_shell() {
     };
     let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
     let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
-    let mut s = Shell::new(menus, 1);
+    let mut s = Shell::new(menus);
     // Pasos sin tocar nada hasta que la shell pida algo que no sea cargar ni sonar.
     let esperar = |s: &mut Shell, b: Option<Boton>| -> Salida {
         for i in 0..2000 {
@@ -925,7 +994,7 @@ fn condecoraciones_estadisticas_y_sonido() {
     };
     let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
     let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
-    let mut s = Shell::new(menus, 1);
+    let mut s = Shell::new(menus);
     let quieto = |s: &mut Shell, n: usize| {
         for _ in 0..n {
             s.paso(botones(|_| false));
@@ -1002,7 +1071,7 @@ fn la_pantalla_de_trucos() {
     };
     let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
     let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
-    let mut s = Shell::new(menus, 1);
+    let mut s = Shell::new(menus);
     let quieto = |s: &mut Shell, n: usize| {
         for _ in 0..n {
             s.paso(botones(|_| false));
@@ -2022,7 +2091,7 @@ fn arreglos_de_la_shell_m12() {
     };
     let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
     let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
-    let nueva = || Shell::new(menus.clone(), 1);
+    let nueva = || Shell::new(menus.clone());
     let quieto = |s: &mut Shell, n: usize| {
         for _ in 0..n {
             s.paso(botones(|_| false));
@@ -2252,7 +2321,7 @@ fn la_pantalla_de_contrasenas() {
     }
 
     let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
-    let mut s = Shell::new(menus, 1);
+    let mut s = Shell::new(menus);
     s.contrasenas = tabla.clone();
     let quieto = |s: &mut Shell, n: usize| {
         for _ in 0..n {
@@ -2507,7 +2576,7 @@ fn la_pantalla_del_nombre() {
     };
     let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
     let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
-    let nueva = || Shell::new(menus.clone(), 1);
+    let nueva = || Shell::new(menus.clone());
     let quieto = |s: &mut Shell, n: usize| {
         for _ in 0..n {
             s.paso(botones(|_| false));

@@ -9,10 +9,11 @@
 use std::collections::HashMap;
 
 use super::control::{self, Control};
-use super::dibujo::{self, Dibujo, Fundido, Lista, Sentido};
+use super::dibujo::{self, Fundido, Lista, Pieza, Sentido};
 use super::enigma::{self, Contrasenas, Creditos, Enigma};
 use super::galeria::{self, Galeria};
 use super::menus::{Elemento, Menus, Pantalla};
+use super::modelo::{self, Vista};
 use super::nombre::{self, NombreJugador};
 use super::progreso::{
     Lanzado, MEDALLA_DWI, MEDALLA_HONOR, MEDALLA_PLATA, MISIONES, Progreso, TRUCO_INVENCIBLE,
@@ -187,14 +188,17 @@ struct Btn {
 
 impl Btn {
     /// `PADBTN_TOGGLE` en un flanco.
-    fn poner(&mut self, v: bool) {
+    /// `true` en un flanco (`PADBTN_TOGGLE`, pad.c:20-24, que además suma uno a `g_TitleCount`).
+    fn poner(&mut self, v: bool) -> bool {
         if v != self.abajo {
             self.cambio = !self.cambio;
             if !self.cambio {
                 self.usado = false;
             }
             self.abajo = v;
+            return true;
         }
+        false
     }
 }
 
@@ -224,8 +228,10 @@ impl Default for Mando {
 }
 
 impl Mando {
-    /// `Pad_Update` (pad.c:80-171) con lo que dan los dos mandos.
-    pub fn actualizar(&mut self, l: &[PadShell; 2]) {
+    /// `Pad_Update` (pad.c:80-171) con lo que dan los dos mandos. Devuelve los flancos, que el original suma a
+    /// `g_TitleCount` (`PADBTN_TOGGLE`, pad.c:20).
+    pub fn actualizar(&mut self, l: &[PadShell; 2]) -> u32 {
+        let mut flancos = 0;
         let mut bits = [0u16; 2];
         let mut analogico = [false; 2];
         for m in 0..2 {
@@ -255,7 +261,7 @@ impl Mando {
                 bits[m] & pad::SELECT != 0,
             ];
             for (k, v) in v.into_iter().enumerate() {
-                self.b[m][btn::propio(m, k)].poner(v);
+                flancos += u32::from(self.b[m][btn::propio(m, k)].poner(v));
             }
         }
         // Los comunes, de cualquiera de los dos, en las dos tablas; el stick cuenta cerca de sus extremos.
@@ -282,9 +288,10 @@ impl Mando {
             (btn::STICK_ABAJO, stick(&|m| y(m) >= 0xF7)),
         ];
         for (n, v) in comunes {
-            self.b[0][n].poner(v);
-            self.b[1][n].poner(v);
+            flancos += u32::from(self.b[0][n].poner(v));
+            flancos += u32::from(self.b[1][n].poner(v));
         }
+        flancos
     }
 
     /// `Pad_Pressed` (pad.c:174-201): la pulsación del botón lógico `n`, si está por leer; la gasta, y también su
@@ -376,6 +383,12 @@ pub enum Razon {
 }
 
 // Órdenes (`CMD_*`, y las de cada pantalla sobre los mismos números).
+/// El valor inicial de `g_TitleCount` (en `.data` del SLUS, 0x80039C68): 1. El primer `Shell_Init` lo deja en 2 y
+/// arranca con `mtitle2`.
+pub const CUENTA_TITULO: u32 = 1;
+/// Dónde está `g_TitleCount` en el SLUS.
+pub const DIR_CUENTA_TITULO: u32 = 0x8003_9C68;
+
 const SALIR: u8 = 2;
 const ANTERIOR: u8 = 3;
 const SIGUIENTE: u8 = 4;
@@ -516,7 +529,12 @@ pub struct Shell {
     /// La voz pedida con [`Salida::Voz`] sigue sonando (`g_VoiceStatus[g_TitleVoiceChan] == 1`); lo
     /// pone la aplicación antes de cada paso.
     pub voz_suena: bool,
-    variante: u8,
+    /// La variante del título de este `Shell_Init` (1 o 2, `g_TitleVariant`).
+    pub variante: u8,
+    /// `g_TitleCount`: las cargas de la shell y los flancos de los botones; su paridad elige la variante.
+    pub cuenta_titulo: u32,
+    /// La vista de los modelos (`g_ViewState`, `View_Set`).
+    pub vista: Vista,
     ambiente: [i32; 3],
     azar: u32,
     guerra_pregunta: bool,
@@ -536,7 +554,7 @@ pub struct Shell {
     /// Lo pedido en el último paso.
     pub salidas: Vec<Salida>,
     /// Lo que se ve, en orden de dibujo, y lo que resta el fundido (0–255).
-    pub dibujos: Vec<Dibujo>,
+    pub dibujos: Vec<Pieza>,
     pub resta: u8,
     /// Acaba de salir de una pantalla: este fotograma es negro.
     pub negro: bool,
@@ -558,8 +576,8 @@ pub struct Shell {
 
 impl Shell {
     /// La shell al arrancar el juego (`Shell_Init` la primera vez): opciones por defecto, partida
-    /// nueva y el vídeo de EA. `variante` es la del título (1 o 2).
-    pub fn new(mut menus: Menus, variante: u8) -> Self {
+    /// nueva y el vídeo de EA. El título es el que toca por `g_TitleCount` ([`Shell::cuenta_titulo`]).
+    pub fn new(mut menus: Menus) -> Self {
         // Lo que ponen las creadoras de las pantallas (`*Menu_Create`): el cursor de las
         // condecoraciones empieza en el segundo elemento (`menu->cur = menu->first->next`).
         if let Some(i) = menus.buscar("m_commend") {
@@ -593,7 +611,9 @@ impl Shell {
             titulo_agotado: false,
             titulo_voz: None,
             voz_suena: false,
-            variante,
+            variante: 1,
+            cuenta_titulo: CUENTA_TITULO,
+            vista: Vista::default(),
             ambiente: [0; 3],
             azar: 0x1234_5678,
             guerra_pregunta: false,
@@ -620,8 +640,18 @@ impl Shell {
             // `Opts_SetDefaults` (shell_main.c:377).
             con_nombre: false,
         };
+        s.crear_titulo();
         s.ir("m_movie_ea");
         s
+    }
+
+    /// `TitleMenu_Create` (title_menu.c:37-52), en cada `Shell_Init`: suma uno a `g_TitleCount` y monta la variante
+    /// del título por su paridad (impar, `mtitle1`). También, de `Shell_Init` (shell_main.c:210-212), la vista a cero.
+    fn crear_titulo(&mut self) {
+        self.cuenta_titulo = self.cuenta_titulo.wrapping_add(1);
+        self.variante = if self.cuenta_titulo & 1 != 0 { 1 } else { 2 };
+        self.menus.usar_titulo(self.variante);
+        self.vista = Vista::default();
     }
 
     /// Empieza en otra pantalla (para pruebas y capturas).
@@ -645,6 +675,7 @@ impl Shell {
     }
 
     fn ir(&mut self, nombre: &str) {
+        modelo::descargar_actores(&mut self.menus.pantallas[self.actual].actores);
         match self.menus.buscar(nombre) {
             Some(i) => self.actual = i,
             None => {
@@ -689,6 +720,7 @@ impl Shell {
     }
 
     fn a(&mut self, siguiente: Option<usize>) {
+        modelo::descargar_actores(&mut self.menus.pantallas[self.actual].actores);
         self.actual = siguiente.unwrap_or_else(|| self.menus.buscar("m_title").unwrap_or(0));
         self.entrar = true;
         self.negro = true;
@@ -723,16 +755,21 @@ impl Shell {
 
     /// Un paso con lo que dan los dos mandos.
     pub fn paso_con(&mut self, mandos: &[PadShell; 2]) {
-        self.mando.actualizar(mandos);
+        let flancos = self.mando.actualizar(mandos);
+        self.cuenta_titulo = self.cuenta_titulo.wrapping_add(flancos);
         self.salidas.clear();
         self.negro = false;
+        // Con un vídeo no se dibuja la pantalla: `MovieMenu_OnDraw` (movie_menu.c:284-315) solo reproduce el vídeo
+        // (`Menu_DrawBackdrop`), sin `Screen_Draw` ni sus actores.
         if self.en_video {
+            self.dibujos.clear();
             return;
         }
         if self.entrar {
             self.entrar = false;
             self.al_entrar();
             if self.en_video {
+                self.dibujos.clear();
                 return;
             }
         }
@@ -741,7 +778,7 @@ impl Shell {
         let mut l = Lista::default();
         self.numeros_a(&mut l);
         let i = self.actual;
-        l.pantalla(&mut self.menus.pantallas[i]);
+        l.pantalla(&mut self.menus.pantallas[i], &self.vista);
         self.dibujos = l.ordenar();
         if !self.fundido.hecho {
             self.retardo = 8;
@@ -808,6 +845,7 @@ impl Shell {
         // Con ellas vuelven los datos de sus creadoras: el sentido de los volúmenes
         // (`g_AudioDir0/1 = 1`, `AudioMenu_Create`) y el cursor de las condecoraciones.
         self.menus = self.iniciales.clone();
+        self.crear_titulo();
         self.audio_sube = [true; 2];
         // `EnigmaMenu_Create` desarma la 0x3B (enigma_menu.c:57) y `DwiEmpMenu_Create` deja los créditos en la
         // página 1 sin variante (dwi_emp_menu.c:38-40).
@@ -945,8 +983,9 @@ impl Shell {
             }
             return;
         }
-        // `Screen_Enter`.
+        // `Screen_Enter`: también los modelos de los actores (`Menu_LoadActors`, screen.c:125).
         self.dejando = false;
+        modelo::cargar_actores(&mut self.p().actores);
         match nombre.as_str() {
             "m_title" => {
                 let v = self.variante;
@@ -966,6 +1005,11 @@ impl Shell {
                     e.deshabilitado = true;
                 }
                 p.cursor = if fila == 1 { 1 } else { 0 };
+                // `View_Set(&k_TitleEnter_ViewPos, 0)` (title_menu.c:133-135).
+                self.vista = Vista {
+                    pos: self.menus.vista_titulo,
+                    rot: [0; 3],
+                };
                 // La voz del fondo, con el volumen de efectos.
                 self.salidas.push(Salida::FondoTitulo(true));
                 for k in 0..3 {
@@ -1145,6 +1189,10 @@ impl Shell {
         if self.nombre() == "m_title" {
             let c = self.cursor();
             let v = self.variante;
+            // Con el cursor en las dos primeras, el segundo juego de luz de las poses (title_menu.c:368-372).
+            for a in &mut self.p().actores {
+                a.pista.luz_alterna = c < 2;
+            }
             if let Some(f) = &mut self.p().fondo {
                 let mut ver = |k: usize, si: bool| {
                     if let Some(o) = f.opciones.get_mut(k) {
@@ -1746,8 +1794,12 @@ impl Shell {
         let c = self.cursor();
         match nombre {
             "m_title" => {
-                // Acabado el fundido, el fondo calla.
+                // Acabado el fundido, el fondo calla y cada actor salta a su clave siguiente
+                // (`ActorTrack_NextKey`, title_menu.c:225-227).
                 self.salidas.push(Salida::FondoTitulo(false));
+                for a in &mut self.p().actores {
+                    a.pista.siguiente(a.modelo.as_mut());
+                }
                 if self.titulo_agotado {
                     return self.a_nombre("m_movie_demo");
                 }

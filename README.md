@@ -269,7 +269,9 @@ local (con CORS) en vez de pedirlo.
 
 **Controles de la shell** (con un mando, sus botones; con el teclado como mando): flechas o W, A, S, D para moverse; espacio, la X
 (elegir, pasar página); Intro, START (aceptar; salta los vídeos de arranque); Esc o retroceso, el
-triángulo (volver); tabulador, SELECT. En opciones, «mando» (`m_ctrl`) elige el jugador (la X de su mando),
+triángulo (volver); tabulador, SELECT. En el título están el empleado y el oficial del original, animados; como
+en el original, al encender sale una de las dos variantes del título (`mtitle2`) y, al volver de un nivel, la que
+toque por la paridad de lo que se ha pulsado en la shell (`g_TitleCount`). En opciones, «mando» (`m_ctrl`) elige el jugador (la X de su mando),
 su esquema de botones (`m_config`: izquierda y derecha lo cambian, X o START lo aceptan y el triángulo lo deja
 como estaba), invertir la vista, la ayuda al apuntar, el zoom, la mira rápida, la vibración (con un DualShock)
 y calibrar (con el analógico, `mando=analogico`: `m_calib`, el stick y sus cinco posiciones con la X; SELECT

@@ -4,7 +4,9 @@
 //! Un guion es una lista de registros: una pantalla (1) abre la pantalla en curso; un elemento (2), el
 //! elemento en curso; las imágenes (3 y 6) van al elemento en curso (su rótulo con `fixed`, si no una
 //! opción más); el fondo (5) y el primer plano (0xC) abren elementos sueltos de la pantalla; el vídeo
-//! (7) va al elemento en curso. Los modelos y actores se cuentan pero no se montan.
+//! (7) va al elemento en curso. Los actores (0xA) son de la pantalla en curso y las claves (0xB), de su
+//! último actor (`Menu_Parse`, menu.c:461-499); los modelos (4) solo se cuentan: los dos del disco se
+//! llaman `NULL` y `MenuModel_Load` no crea nada (informe F8).
 
 use assets::sst::{self, Record};
 
@@ -131,7 +133,10 @@ pub struct Pantalla {
     pub primer_plano: Option<Elemento>,
     /// La tabla de palabras (registro 9).
     pub tabla: Vec<u32>,
-    pub actores: usize,
+    /// Los actores animados (`Menu.actors`), con sus pistas.
+    pub actores: Vec<super::modelo::Actor>,
+    /// Las texturas de los actores (`MenuActor.tex`, `tex2`), que se suben a la VRAM al entrar.
+    pub texturas_actores: Vec<assets::tim::Tim>,
 }
 
 impl Pantalla {
@@ -145,6 +150,11 @@ impl Pantalla {
 #[derive(Debug, Clone, Default)]
 pub struct Menus {
     pub pantallas: Vec<Pantalla>,
+    /// Las dos variantes del título (`mtitle1` y `mtitle2`), tal como se montan; en [`Menus::pantallas`]
+    /// está la que se usa ([`Menus::usar_titulo`]).
+    pub titulos: Vec<Pantalla>,
+    /// La posición de la vista de los modelos en el título (`k_TitleEnter_ViewPos`, de `SHELL.BIN`).
+    pub vista_titulo: [i32; 3],
 }
 
 /// Dónde va el siguiente registro de imagen, vídeo o modelo.
@@ -227,8 +237,14 @@ impl Menus {
                     }
                 }
                 Record::Table(t) => p.tabla = t,
-                Record::Actor(_) => p.actores += 1,
-                Record::Key(_) | Record::Box(_) | Record::Menu { .. } => {}
+                Record::Actor(a) => p.actores.push(super::modelo::Actor::de(&a)),
+                // `REC_KEY`: a la pista del último actor (`menu->actors->prev`); sin actor, nada.
+                Record::Key(k) => {
+                    if let Some(a) = p.actores.last_mut() {
+                        a.pista.anadir(&k);
+                    }
+                }
+                Record::Box(_) | Record::Menu { .. } => {}
             }
         }
         Ok(())
@@ -243,6 +259,20 @@ impl Menus {
                 e.enlace = nombres.iter().rposition(|n| *n == e.nombre_enlace);
             }
         }
+    }
+
+    /// Pone la variante `v` (1 o 2) del título en el sitio del título en curso (`TitleMenu_Create`,
+    /// title_menu.c:45-51) y vuelve a resolver los enlaces.
+    pub fn usar_titulo(&mut self, v: u8) {
+        let Some(t) = self.titulos.get(usize::from(v.clamp(1, 2)) - 1).cloned() else {
+            return;
+        };
+        if let Some(i) = self.pantallas.iter().rposition(|p| p.nombre == t.nombre) {
+            self.pantallas[i] = t;
+        } else {
+            self.pantallas.push(t);
+        }
+        self.enlazar();
     }
 
     /// La pantalla llamada `nombre` (`FindMenuByName`: la primera).

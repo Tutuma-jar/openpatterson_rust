@@ -24,6 +24,8 @@ extern u32 nat_semilla_rand(void);
 /* La pantalla del nombre (pname_menu.c) y lo que la abre (F6). */
 extern s32 g_PNameLen;
 extern u8 g_PNameText[];
+/* La variante del título (title_menu.c, F8); g_TitleCount está en globals.h. */
+extern s32 g_TitleVariant;
 
 extern u32 nat_interpreta(u32 dir, u32 a0, u32 a1, u32 a2, u32 a3);
 
@@ -307,6 +309,12 @@ s32 nat_volcado(char *out) {
     p = bytes(p, &g_GameOpts.p2Pad1CenterX, 0x14);
     p = texto(p, " calib=");
     p = hex(p, (u32) g_CalibStep | ((u32) g_CalibStick << 4) | ((u32) g_CalibLeaving << 8));
+    /* El título (F8): g_TitleCount (del SLUS: cuenta las creaciones del título y los flancos de los botones de la
+       shell) y la variante que eligió TitleMenu_Create con su paridad (g_TitleVariant: mtitle1 o mtitle2). */
+    p = texto(p, " cuenta_titulo=");
+    p = hex(p, (u32) g_TitleCount);
+    p = texto(p, " titulo=");
+    p = hex(p, (u32) g_TitleVariant);
     *p = 0;
     return p - out;
 }
@@ -390,6 +398,8 @@ void nat_shell_vuelta(const s32 *kv, s32 n) {
             g_UnsavedProgress = v;
         } else if (k == 19) {
             g_PlayerNamed = v;
+        } else if (k == 20) {
+            g_TitleCount = v; /* lo que contó la shell antes del nivel; Shell_Init le suma la creación del título */
         } else if (k >= 100 && k < 117) {
             parte[k - 100] = v;
         } else if (k >= 200 && k < 213) {

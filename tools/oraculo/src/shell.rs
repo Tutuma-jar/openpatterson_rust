@@ -38,6 +38,8 @@ pub struct EstadoShell {
     pub mandos: Option<MandosShell>,
     /// Las opciones del mando y la calibración (F7); los volcados de antes no las traen.
     pub control: Option<ControlShell>,
+    /// El título (F8): `g_TitleCount` y la variante (`g_TitleVariant`); los volcados de antes no lo traen.
+    pub titulo: Option<[u32; 2]>,
 }
 
 /// Lo que leyó `Pad_Update` de los dos mandos en un fotograma (F7): `g_PadBits2`, la conexión (`conectados`: un
@@ -397,6 +399,9 @@ fn linea_filtrada(e: &EstadoShell) -> String {
             t.push_str(&format!(" {k}={v}"));
         }
     }
+    if let Some([c, v]) = e.titulo {
+        t.push_str(&format!(" cuenta_titulo={c:08X} titulo={v:08X}"));
+    }
     t.push('\n');
     t
 }
@@ -449,6 +454,10 @@ pub fn leer_nativo(texto: &str) -> Result<Vec<EstadoShell>, String> {
             nombre: leer_nombre(l)?,
             mandos: leer_mandos(l)?,
             control: leer_control(l)?,
+            titulo: match campo(l, "cuenta_titulo") {
+                Some(_) => Some([hex(l, "cuenta_titulo")?, hex(l, "titulo")?]),
+                None => None,
+            },
         });
     }
     if v.is_empty() {
@@ -513,6 +522,7 @@ fn estado(s: &Shell, paso: u32, hecho: bool) -> EstadoShell {
         }),
         mandos: None,
         control: Some(control_port(s)),
+        titulo: Some([s.cuenta_titulo, u32::from(s.variante)]),
     }
 }
 
@@ -532,8 +542,18 @@ pub fn port<R: std::io::Read + std::io::Seek>(
     nativo: &[EstadoShell],
     vuelta: Option<&str>,
 ) -> Result<Vec<EstadoShell>, String> {
+    port_con(disco, nativo, vuelta, |_, _| {})
+}
+
+/// [`port`], dando a `visto` la shell tras cada paso (con lo que dibujó) y el paso del nativo.
+pub fn port_con<R: std::io::Read + std::io::Seek>(
+    disco: &mut disc::Disc<R>,
+    nativo: &[EstadoShell],
+    vuelta: Option<&str>,
+    mut visto_paso: impl FnMut(&Shell, u32),
+) -> Result<Vec<EstadoShell>, String> {
     let menus = game::shell::cargar(disco, 1)?;
-    let mut s = Shell::new(menus, 1);
+    let mut s = Shell::new(menus);
     // Las contraseñas de la pantalla Enigma, como la aplicación (`g_Codes` de SHELL.BIN).
     s.contrasenas = game::shell::enigma::Contrasenas::leer(disco)?;
     if let Some(t) = vuelta {
@@ -546,6 +566,7 @@ pub fn port<R: std::io::Read + std::io::Seek>(
         s.voz_suena = voz;
         voz = n.voz;
         s.paso_con(&pads(n));
+        visto_paso(&s, n.paso);
         let mut hecho = false;
         let mut visto = None;
         // Lo pedido puede encadenar otra petición (un vídeo que acaba en otro vídeo): se atiende hasta que no
@@ -631,6 +652,8 @@ pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
         estadisticas: Default::default(),
     };
     let (mut mision, mut nivel, mut razon, mut modo) = (0usize, 0usize, 0i64, 1i64);
+    // `g_TitleCount` de antes del nivel: el del SLUS si no se da.
+    let mut cuenta = game::shell::flujo::CUENTA_TITULO;
     s.progreso = Default::default();
     let p = &mut s.progreso;
     for (k, ind, x) in leer_vuelta(texto)? {
@@ -657,6 +680,7 @@ pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
             "codigo_medalla" => p.codigo_medalla = u,
             "sin_guardar" => s.sin_guardar = x != 0,
             "con_nombre" => s.con_nombre = x != 0,
+            "cuenta_titulo" => cuenta = u,
             "parte" => *r.estadisticas.zonas.get_mut(i0).ok_or_else(fuera)? = u,
             "bajas_arma" => {
                 *r.bajas_arma.get_mut(i0).ok_or_else(fuera)? = u;
@@ -691,6 +715,9 @@ pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
         .ok_or("vuelta: misión fuera de rango")? = nivel;
     s.lanzado = game::shell::progreso::Lanzado { mision, nivel };
     s.de_campana = modo == 1;
+    // El nativo arranca la vuelta con un solo `Shell_Init`, que suma uno a `g_TitleCount`; el port ya contó el de
+    // [`Shell::new`] y [`Shell::volver`] cuenta otro.
+    s.cuenta_titulo = cuenta;
     match razon {
         0 => s.volver(Some(r)),
         1 => s.volver(None),
@@ -800,12 +827,21 @@ fn diferencia(n: &EstadoShell, p: &EstadoShell) -> Option<String> {
             .collect(),
         _ => Vec::new(),
     };
+    let titulo: Vec<(&str, String, String)> = match (n.titulo, p.titulo) {
+        (Some(a), Some(b)) => ["cuenta_titulo", "titulo"]
+            .into_iter()
+            .zip(a.into_iter().zip(b))
+            .map(|(k, (x, y))| (k, format!("{x:08X}"), format!("{y:08X}")))
+            .collect(),
+        _ => Vec::new(),
+    };
     campos
         .into_iter()
         .chain(progreso)
         .chain(galeria)
         .chain(nombre)
         .chain(control)
+        .chain(titulo)
         .find(|(_, a, b)| a != b)
         .map(|(k, a, b)| format!("fotograma {} campo {k}: nativo {a}, port {b}", n.paso))
 }

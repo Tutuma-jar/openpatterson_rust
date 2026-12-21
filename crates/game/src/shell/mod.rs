@@ -6,6 +6,7 @@ pub mod enigma;
 pub mod flujo;
 pub mod galeria;
 pub mod menus;
+pub mod modelo;
 pub mod nombre;
 pub mod progreso;
 
@@ -25,25 +26,62 @@ pub const GUIONES: [&str; 27] = [
 ];
 
 /// Lee `DATA\GLOBAL.RSC` y monta las pantallas, con el título `mtitle1` o `mtitle2`.
+///
+/// También busca lo que usan los actores de los dos títulos (sus texturas y sus mallas, en `MTITLE1.RSC` o
+/// `MTITLE2.RSC` y en `GLOBAL2.RSC`, `Menu_LoadActors`) y lee la posición de la vista del título de `SHELL.BIN`
+/// (`k_TitleEnter_ViewPos`).
 pub fn cargar<R: Read + Seek>(disc: &mut Disc<R>, titulo: u8) -> Result<Menus, String> {
     let datos = crate::nivel::leer(disc, r"DATA\GLOBAL.RSC")?;
-    menus_de(&datos, titulo)
+    let mut m = menus_de(&datos, titulo)?;
+    let rsc = |disc: &mut Disc<R>, r: &str| -> Option<(Vec<u8>, Rsc)> {
+        let d = crate::nivel::leer(disc, r).ok()?;
+        let i = Rsc::parse(&d).ok()?;
+        Some((d, i))
+    };
+    let global2 = rsc(disc, r"DATA\GLOBAL2.RSC");
+    for (k, t) in m.titulos.iter_mut().enumerate() {
+        let propio = [r"DATA\SCR1", r"DATA\SCR2"]
+            .iter()
+            .find_map(|d| rsc(disc, &format!(r"{d}\MTITLE{}.RSC", k + 1)));
+        let r = modelo::buscar_actores(
+            &mut t.actores,
+            propio.as_ref().map(|(d, r)| (d.as_slice(), r)),
+            global2.as_ref().map(|(d, r)| (d.as_slice(), r)),
+        );
+        // Un recurso que falta corta la carga sin más (`Menu_LoadActors` da -7 y `Screen_Enter` no lo mira).
+        t.texturas_actores = r.unwrap_or_else(|(_, v)| v);
+    }
+    m.usar_titulo(titulo);
+    let exe = crate::nivel::leer(disc, "SHELL.BIN")?;
+    m.vista_titulo = modelo::vista_del_titulo(&exe)?;
+    Ok(m)
 }
 
 /// Monta las pantallas desde los bytes de `GLOBAL.RSC`.
 pub fn menus_de(datos: &[u8], titulo: u8) -> Result<Menus, String> {
     let rsc = Rsc::parse(datos).map_err(|e| format!("GLOBAL.RSC: {e}"))?;
-    let mut m = Menus::default();
-    let titulo = format!("mtitle{}", titulo.clamp(1, 2));
-    for g in GUIONES.iter().copied().chain([titulo.as_str()]) {
+    let guion = |g: &str, m: &mut Menus| -> Result<(), String> {
         let nombre = format!(r"global\script\{g}.sst");
         let e = rsc
             .find(&nombre)
             .ok_or_else(|| format!("GLOBAL.RSC: falta {nombre}"))?;
         m.leer(e.bytes(datos))
-            .map_err(|err| format!("{nombre}: {err}"))?;
+            .map_err(|err| format!("{nombre}: {err}"))
+    };
+    let mut m = Menus::default();
+    for g in GUIONES {
+        guion(g, &mut m)?;
     }
-    m.enlazar();
+    for g in ["mtitle1", "mtitle2"] {
+        let mut t = Menus::default();
+        guion(g, &mut t)?;
+        let p = t
+            .pantallas
+            .pop()
+            .ok_or_else(|| format!("{g}: sin pantalla"))?;
+        m.titulos.push(p);
+    }
+    m.usar_titulo(titulo);
     Ok(m)
 }
 

@@ -538,10 +538,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   solo vale para los vídeos sin audio; el resultado es el mismo. Se muestra el último fotograma completo
   de cada paso y el audio se remuestrea a la salida. Con una imagen `.iso`, sin los sectores en bruto,
   los vídeos se saltan.
-- **La shell** se dibuja con sus TIM en la VRAM y los estilos de elemento de `menu_draw.c`, pero sin
-  los modelos 3D ni los actores animados (el empleado y el oficial del título, los modelos de algunas
-  pantallas): solo las imágenes. El título es siempre `mtitle1` (el original alterna con `mtitle2` según
-  `g_TitleCount`).
+- **Los actores del título** (el empleado y el oficial) se proyectan e iluminan como en el original (el GTE en
+  enteros), y sus triángulos salen iguales que los del nativo paso a paso, pero los pinta la GPU del port, no la
+  de la consola: el relleno, la interpolación del color y de la textura entre vértices y el borde de cada
+  triángulo pueden diferir en algún píxel. Del motor de modelos de la shell solo está lo que usan los datos del
+  disco (las mallas GT3 de los dos títulos); los otros tipos de malla, el mapa de entorno, la mezcla de luces y
+  los modelos sueltos de las pantallas (`MenuModel`) no, porque ningún guion los usa (informe F8).
 - **Pantallas de la shell que faltan**: dos jugadores. Su
   entrada del título está deshabilitada. Las contraseñas que desbloquean personajes y escenarios de la partida a dos
   (`Code_Unlock`, `Code_OpenMpStage`) solo se apuntan en el progreso (`desbloqueado`, `escenarios`):

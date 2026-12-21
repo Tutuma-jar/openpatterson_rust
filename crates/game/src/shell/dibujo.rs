@@ -3,10 +3,12 @@
 //! (`MenuItem_DrawStyle1`…`15`) con su orden en la tabla de ordenación, y el cursor (`Next`, `Prev`,
 //! `Left`, `Right`).
 //!
-//! Aquí no se toca la GPU: el dibujo de una pantalla es una lista de [`Dibujo`] ya en el orden en que
-//! se pintan (el primero, debajo), que la aplicación convierte en primitivas con las texturas cargadas.
+//! Aquí no se toca la GPU: el dibujo de una pantalla es una lista de [`Pieza`] (imágenes y los triángulos de
+//! los actores, [`super::modelo`]) ya en el orden en que se pintan (el primero, debajo), que la aplicación
+//! convierte en primitivas con las texturas cargadas.
 
 use super::menus::{Elemento, Imagen, Pantalla};
+use super::modelo::{Vista, dibujar_actores};
 
 /// Estado de un vaivén de color entre dos colores (`ColorPulse`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -139,6 +141,36 @@ pub struct Dibujo {
     pub semi: bool,
 }
 
+/// Un triángulo de un modelo ya proyectado (el `POLY_GT3` de `Model_Draw`, model.c:1003-1046): sus tres
+/// puntos de pantalla, sus coordenadas de textura, el color de cada vértice, la página y la paleta del archivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Triangulo {
+    pub xy: [[i16; 2]; 3],
+    pub uv: [[u8; 2]; 3],
+    pub colores: [[u8; 3]; 3],
+    pub tpage: u16,
+    pub clut: u16,
+    /// `MODEL_SEMITRANS` (`SetSemiTrans`).
+    pub semi: bool,
+}
+
+/// Lo que va a la tabla de ordenación: una imagen o un triángulo, con su entrada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pieza {
+    Imagen(Dibujo),
+    Triangulo(Triangulo, i32),
+}
+
+impl Pieza {
+    /// La entrada de la tabla.
+    pub fn profundidad(&self) -> i32 {
+        match self {
+            Pieza::Imagen(d) => d.profundidad,
+            Pieza::Triangulo(_, p) => *p,
+        }
+    }
+}
+
 /// Cómo se colorea una imagen (`MenuImage_Draw`): 0, `desde`; 1, el vaivén (que avanza); 2, `hasta`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Modo {
@@ -154,7 +186,7 @@ fn modo(sel: bool) -> Modo {
 /// Lo pedido en el orden de envío; [`ordenar`] lo pasa al orden de dibujo.
 #[derive(Default)]
 pub struct Lista {
-    pub dibujos: Vec<Dibujo>,
+    pub dibujos: Vec<Pieza>,
 }
 
 impl Lista {
@@ -171,7 +203,7 @@ impl Lista {
             Modo::Hasta => img.hasta,
             Modo::Pulso => img.pulso.paso(img.desde, img.hasta, img.periodo),
         };
-        self.dibujos.push(Dibujo {
+        self.dibujos.push(Pieza::Imagen(Dibujo {
             nombre: img.nombre.clone(),
             alt: img.alt,
             x: img.x,
@@ -181,7 +213,12 @@ impl Lista {
             color,
             profundidad: img.profundidad.clamp(0, 0x5FF),
             semi: img.semi,
-        });
+        }));
+    }
+
+    /// Un triángulo de un modelo en la entrada `profundidad` de la tabla.
+    pub fn triangulo(&mut self, t: Triangulo, profundidad: i32) {
+        self.dibujos.push(Pieza::Triangulo(t, profundidad));
     }
 
     fn opcion(&mut self, e: &mut Elemento, m: Modo) {
@@ -284,8 +321,9 @@ impl Lista {
         }
     }
 
-    /// Una pantalla entera como `Screen_Draw`: primer plano, fondo y elementos.
-    pub fn pantalla(&mut self, p: &mut Pantalla) {
+    /// Una pantalla entera como `Screen_Draw` (screen.c): primer plano, fondo, elementos y actores
+    /// (`Menu_DrawActors`, con la vista de los modelos).
+    pub fn pantalla(&mut self, p: &mut Pantalla, vista: &Vista) {
         if let Some(e) = &mut p.primer_plano {
             self.suelto(e);
         }
@@ -301,6 +339,7 @@ impl Lista {
                 break;
             }
         }
+        dibujar_actores(&mut p.actores, vista, self);
     }
 
     /// Una imagen suelta, con su color `desde` (los números de la evaluación).
@@ -310,15 +349,15 @@ impl Lista {
 
     /// En el orden en que se pintan (`DrawOTag` desde la entrada 0x5FF): primero lo más profundo y,
     /// a igual profundidad, lo último que se envió (cada `addPrim` va a la cabeza de su entrada).
-    pub fn ordenar(mut self) -> Vec<Dibujo> {
+    pub fn ordenar(mut self) -> Vec<Pieza> {
         let mut idx: Vec<usize> = (0..self.dibujos.len()).collect();
         idx.sort_by_key(|&i| {
             (
-                std::cmp::Reverse(self.dibujos[i].profundidad),
+                std::cmp::Reverse(self.dibujos[i].profundidad()),
                 std::cmp::Reverse(i),
             )
         });
-        let mut d: Vec<Option<Dibujo>> = self.dibujos.drain(..).map(Some).collect();
+        let mut d: Vec<Option<Pieza>> = self.dibujos.drain(..).map(Some).collect();
         idx.into_iter().filter_map(|i| d[i].take()).collect()
     }
 }

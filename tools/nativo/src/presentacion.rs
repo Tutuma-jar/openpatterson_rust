@@ -76,8 +76,9 @@ pub fn ot(prims: &[(u32, u8, u8)]) {
         let h: Vec<String> = cuenta.iter().map(|(k, v)| format!("{k}:{v}")).collect();
         let _ = writeln!(p.lineas, "ot n={} {}", prims.len(), h.join(" "));
         // Las primitivas de pantalla (rectángulos y sprites: el HUD, los textos, los fundidos), con su sitio,
-        // tamaño y color.
-        for &(a, c, _) in prims {
+        // tamaño y color; en la shell, también los triángulos de sus modelos (F8).
+        let shell = crate::PROGRAMA == crate::Programa::Shell;
+        for (k, &(a, c, _)) in prims.iter().enumerate() {
             let w = |k: u32| mem::r32(a + 4 + 4 * k);
             let xy = |v: u32| (v as u16 as i16, (v >> 16) as u16 as i16);
             let rgb = w(0) & 0x00FF_FFFF;
@@ -96,6 +97,24 @@ pub fn ot(prims: &[(u32, u8, u8)]) {
                         "  {} {x},{y} uv={:04X} rgb={rgb:06X}",
                         clase(c),
                         w(2) & 0xFFFF
+                    );
+                }
+                // `POLY_GT3` (los actores del título): su puesto en la tabla, el código, los tres vértices, las UV,
+                // los colores y la página y la CLUT.
+                0x34 if shell => {
+                    let (x1, y1) = xy(w(4));
+                    let (x2, y2) = xy(w(7));
+                    let _ = writeln!(
+                        p.lineas,
+                        "  GT3 #{k} c={c:02X} {x},{y} {x1},{y1} {x2},{y2} uv={:04X},{:04X},{:04X} \
+                         rgb={rgb:06X},{:06X},{:06X} tpage={:04X} clut={:04X}",
+                        w(2) & 0xFFFF,
+                        w(5) & 0xFFFF,
+                        w(8) & 0xFFFF,
+                        w(3) & 0x00FF_FFFF,
+                        w(6) & 0x00FF_FFFF,
+                        w(5) >> 16,
+                        w(2) >> 16
                     );
                 }
                 _ => {}

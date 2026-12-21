@@ -115,9 +115,9 @@ struct Opciones {
 /// `objetivos`, `cumplidos`, `bajas_arma.I` y `municion.I` de cada arma), las estadísticas del nivel (`disparos`,
 /// `aciertos`, `recibidos`, `rotos`, `bajas`, `parte.P` los golpes en la pieza P del enemigo) y el progreso de antes
 /// (`medallas`, `trucos`, `codigo_medalla`, `guardado` el `g_SaveDone`, `sin_guardar`, `con_nombre` el
-/// `g_PlayerNamed`, y por ranura S de `GameOpts.mis` y nivel L, `nota.S.L`,
+/// `g_PlayerNamed`, `cuenta_titulo` el `g_TitleCount` que dejó la shell antes del nivel, y por ranura S de `GameOpts.mis` y nivel L, `nota.S.L`,
 /// `abierto.S.L`, `jugada.S`, `hecha.S`, y `nivel_de.M`, el `g_Missions[M].level`). C: `nat_shell_vuelta`.
-const VUELTA: [(&str, i32, i32); 27] = [
+const VUELTA: [(&str, i32, i32); 28] = [
     ("mision", 1, 1),
     ("nivel", 2, 1),
     ("razon", 3, 1),
@@ -137,6 +137,7 @@ const VUELTA: [(&str, i32, i32); 27] = [
     ("guardado", 17, 1),
     ("sin_guardar", 18, 1),
     ("con_nombre", 19, 1),
+    ("cuenta_titulo", 20, 1),
     ("parte", 100, 17),
     ("bajas_arma", 200, 13),
     ("municion", 300, 13),

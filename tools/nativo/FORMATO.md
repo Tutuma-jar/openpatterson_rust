@@ -75,8 +75,10 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   izquierdo x e y y derecho x e y del 1 y luego del 2, como los deja `Pad_Update`), `jugador` (`g_CurPlayer`),
   `control` (los 0x34 bytes de `g_GameOpts` de `p1InvertY`, 0xDC, a `p2Config`, 0x10C), `calibracion` (los 0x14
   bytes de 0x114 y los 0x14 de 0x129: las calibraciones de los dos sticks de cada jugador, sin `p2DualShock`) y
-  `calib` (`g_CalibStep`, `g_CalibStick` en el nibble siguiente y `g_CalibLeaving` en el otro). Los volcados de
-  antes no los traen y entonces no se comparan.
+  `calib` (`g_CalibStep`, `g_CalibStick` en el nibble siguiente y `g_CalibLeaving` en el otro). Desde F8, el título:
+  `cuenta_titulo` (`g_TitleCount`: lo suman cada `TitleMenu_Create` y cada flanco de un botón en `Pad_Update`) y
+  `titulo` (`g_TitleVariant`, 1 o 2: `mtitle1` o `mtitle2`). Los volcados de antes no los traen y entonces no se
+  comparan.
 
   La línea del fotograma `n` se escribe en el primer VSync tras contar `g_ShellFrame` (`src/sistema.rs`, `tick`): de
   ordinario el de `Gfx_EndFrame`, ya hecho el `Menu_RunFrame` del fotograma, así que su estado es el que deja el
@@ -93,7 +95,8 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   abandonado desde la pausa), `modo`, `completo`, `salud`, `objetivos`, `cumplidos`, `disparos`, `aciertos`,
   `recibidos`, `rotos`, `bajas`, `parte.P` (los golpes en la pieza P del enemigo, 0-16), `bajas_arma.I` y `municion.I`
   (arma I, 0-12), y el progreso de antes: `medallas`, `trucos`, `codigo_medalla`, `guardado` (`g_SaveDone`),
-  `sin_guardar`, `con_nombre` (`g_PlayerNamed`), `nota.S.L` y `abierto.S.L` (ranura S de `GameOpts.mis`, nivel L),
+  `sin_guardar`, `con_nombre` (`g_PlayerNamed`), `cuenta_titulo` (el `g_TitleCount` que dejó la shell antes del nivel;
+  sin él, el del SLUS, 1), `nota.S.L` y `abierto.S.L` (ranura S de `GameOpts.mis`, nivel L),
   `jugada.S`, `hecha.S` y `nivel_de.M` (`g_Missions[M].level`). Las claves están en `src/principal.rs` (`VUELTA`).
 
 ## Traza (`--traza`)
@@ -270,7 +273,11 @@ sonido banco=0 muestra=24 vol=65536 vol_azar=0 tono=32768 tono_azar=13108 bucle=
   `F4`, `FT4`, `G3`, `GT3`, `G4`, `GT4`, `LF`/`LFP`/`LG`/`LGP` líneas, `TILE`, `TILE1` (punto), `SPRT8`, `SPRT16`
   (rectángulos y sprites de tamaño libre van como `TILE` y `SPRT16` según su código), `MODO` (E0-E4), `OTRA`).
   Debajo, sangradas, las primitivas de pantalla (rectángulos y sprites): posición, tamaño, coordenadas de textura y
-  color.
+  color. En `nativo_shell` (desde F8), también cada `POLY_GT3` (los modelos de los actores del título), en el orden
+  de dibujo: `GT3 #k c=34 x0,y0 x1,y1 x2,y2 uv=U0,U1,U2 rgb=C0,C1,C2 tpage=P clut=L`, con `k` su orden en la tabla,
+  `c` el código (0x36, semitransparente), las UV como `u | v << 8`, los colores como `r | g << 8 | b << 16` y la
+  página y la paleta de la primitiva. `oraculo modelos` los compara con los del port (`oraculo::modelos`); `oraculo
+  filtrar-modelos` deja de ellos cuántos hay en cada paso y su huella, sin los datos del disco.
 - `spu`: cada voz que se enciende (`SpuSetKey`): voz, dirección en la RAM de sonido, tono (4.12) y volumen.
 - `sonido`: cada llamada a `Sound_Play` (`parches/n3_sonido.txt`) con sus argumentos menos el objeto.
 

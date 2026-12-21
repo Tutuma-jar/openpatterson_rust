@@ -9,6 +9,7 @@ use std::sync::Arc;
 use assets::rsc::Rsc;
 use assets::tim::Depth;
 use disc::Disc;
+use game::shell::dibujo::Pieza;
 use game::shell::flujo::{PadShell, Shell, tipo};
 use game::shell::{Efectos, Imagen};
 use platform::{Input, Key};
@@ -63,7 +64,7 @@ impl ShellApp {
                 None
             }
         };
-        let mut shell = Shell::new(menus, 1);
+        let mut shell = Shell::new(menus);
         // La tabla de contraseñas de la pantalla Enigma (`g_Codes` de SHELL.BIN).
         match game::shell::enigma::Contrasenas::leer(disc) {
             Ok(t) => shell.contrasenas = t,
@@ -200,6 +201,19 @@ impl ShellApp {
         if faltan > 0 {
             log::warn!("shell: {faltan} imágenes de {} sin textura", p.nombre);
         }
+        // Las texturas de los actores (`Menu_LoadActors`, `TexList_Load`): cada TIM en su sitio; sus caras llevan la
+        // página y la paleta del modelo.
+        for tim in &p.texturas_actores {
+            for b in std::iter::once(&tim.pixels).chain(&tim.clut) {
+                gpu.upload_vram(
+                    u32::from(b.x),
+                    u32::from(b.y),
+                    u32::from(b.w),
+                    u32::from(b.h),
+                    &b.data,
+                );
+            }
+        }
     }
 
     /// El volumen de los efectos con las opciones (`Snd_ApplyOptions`): el del banco es
@@ -262,6 +276,23 @@ impl ShellApp {
         }
         let mut v = Vec::with_capacity(s.dibujos.len() + 1);
         for d in &s.dibujos {
+            let d = match d {
+                Pieza::Imagen(d) => d,
+                Pieza::Triangulo(t, _) => {
+                    v.push(Prim2d::Gt3 {
+                        xy: t.xy,
+                        uv: t.uv,
+                        tex: Tex2d {
+                            clut: t.clut,
+                            tpage: t.tpage,
+                        },
+                        colors: t.colores,
+                        // `SetSemiTrans`: con la mezcla de la página.
+                        blend: t.semi.then_some(((t.tpage >> 5) & 3) as u8),
+                    });
+                    continue;
+                }
+            };
             let Some(t) = self.texturas.get(&d.nombre.to_ascii_lowercase()) else {
                 continue;
             };
@@ -434,6 +465,84 @@ mod tests {
                 // galería no deja abrirlas (`(u32) (data->set - 7) < 3`, gallery_menu.c:208).
                 assert_eq!(faltan, if a == 8 { 3 } else { 0 }, "{a}/{b}");
             }
+        }
+    }
+
+    /// El título (F8) dibuja sus dos actores: la aplicación sube sus texturas al entrar y convierte sus triángulos en
+    /// `POLY_GT3` (`Prim2d::Gt3`) cuya paleta y página caen en esas texturas, entre las imágenes en su orden.
+    #[test]
+    fn el_titulo_dibuja_sus_actores() {
+        use game::shell::flujo::Salida;
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut gpu = match pollster::block_on(render::Gpu::headless()) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("prueba saltada: {e}");
+                return;
+            }
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let mut sh = ShellApp::new(&mut disc).expect("la shell");
+        // Desde el arranque, `mtitle2` (`g_TitleCount` de 1 a 2).
+        assert_eq!(sh.shell.variante, 2);
+        sh.shell.empezar_en("m_title");
+        sh.shell.paso(botones(|_| false));
+        let rutas = sh
+            .shell
+            .salidas
+            .iter()
+            .find_map(|o| match o {
+                Salida::Recursos(r) => Some(r.clone()),
+                _ => None,
+            })
+            .expect("pide sus recursos");
+        sh.cargar(&mut disc, &mut gpu, &rutas);
+        let p = &sh.shell.menus.pantallas[sh.shell.actual];
+        assert_eq!(p.actores.len(), 2);
+        let tims = p.texturas_actores.clone();
+        assert!(!tims.is_empty());
+        let prims = sh.primitivas();
+        let gt3: Vec<&Prim2d> = prims
+            .iter()
+            .filter(|p| matches!(p, Prim2d::Gt3 { .. }))
+            .collect();
+        assert!(gt3.len() > 100, "{} triángulos", gt3.len());
+        // Entre las imágenes: hay alguna imagen antes y alguna después de los triángulos.
+        let primero = prims
+            .iter()
+            .position(|p| matches!(p, Prim2d::Gt3 { .. }))
+            .unwrap();
+        assert!(primero > 0);
+        for t in gt3 {
+            let Prim2d::Gt3 { tex, .. } = t else {
+                unreachable!()
+            };
+            let (cx, cy) = (u32::from(tex.clut & 0x3F) * 16, u32::from(tex.clut >> 6));
+            let (px, py) = (
+                u32::from(tex.tpage & 0xF) * 64,
+                u32::from((tex.tpage >> 4) & 1) * 256,
+            );
+            let dentro = |b: &assets::tim::Block, x: u32, y: u32| {
+                (u32::from(b.x)..u32::from(b.x) + u32::from(b.w)).contains(&x)
+                    && (u32::from(b.y)..u32::from(b.y) + u32::from(b.h)).contains(&y)
+            };
+            assert!(
+                tims.iter()
+                    .any(|t| t.clut.as_ref().is_some_and(|c| dentro(c, cx, cy))),
+                "paleta {:#06x} sin textura",
+                tex.clut
+            );
+            assert!(
+                tims.iter().any(|t| {
+                    (px..px + 64).contains(&u32::from(t.pixels.x))
+                        && (py..py + 256).contains(&u32::from(t.pixels.y))
+                }),
+                "página {:#06x} sin textura",
+                tex.tpage
+            );
         }
     }
 
