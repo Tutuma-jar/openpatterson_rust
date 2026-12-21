@@ -10,6 +10,9 @@ extern s32 g_ShellFrame;
 extern s32 g_TitleVoiceChan;
 extern u32 g_PadBits1;
 extern u32 nat_semilla_rand(void);
+/* La pantalla del nombre (pname_menu.c) y lo que la abre (F6). */
+extern s32 g_PNameLen;
+extern u8 g_PNameText[];
 
 extern u32 nat_interpreta(u32 dir, u32 a0, u32 a1, u32 a2, u32 a3);
 
@@ -32,6 +35,20 @@ static char *hex(char *p, u32 v) {
     for (i = 7; i >= 0; i--) {
         u32 d = (v >> (i * 4)) & 0xF;
 
+        *p++ = d < 10 ? '0' + d : 'A' + d - 10;
+    }
+    return p;
+}
+
+/* `n` bytes en hexadecimal, dos cifras cada uno, en orden. */
+static char *bytes(char *p, const u8 *b, s32 n) {
+    s32 i;
+
+    for (i = 0; i < n; i++) {
+        u32 d = b[i] >> 4;
+
+        *p++ = d < 10 ? '0' + d : 'A' + d - 10;
+        d = b[i] & 0xF;
         *p++ = d < 10 ? '0' + d : 'A' + d - 10;
     }
     return p;
@@ -233,6 +250,18 @@ s32 nat_volcado(char *out) {
         p = texto(p, " diapositiva=");
         p = hex(p, (u32) g_SlideIndex);
     }
+    /* El nombre (F6): los 0xB bytes de GameOpts.name, g_PlayerNamed, lo tecleado en la pantalla del nombre
+       (g_PNameText, 0xB bytes, y g_PNameLen) y g_SaveFromMission (se guarda desde el fin de misión). */
+    p = texto(p, " nombre=");
+    p = bytes(p, (const u8 *) g_GameOpts.name, 0xB);
+    p = texto(p, " con_nombre=");
+    p = hex(p, (u32) g_PlayerNamed);
+    p = texto(p, " tecleado=");
+    p = bytes(p, g_PNameText, 0xB);
+    p = texto(p, " largo=");
+    p = hex(p, (u32) g_PNameLen);
+    p = texto(p, " desde_mision=");
+    p = hex(p, (u32) g_SaveFromMission);
     *p = 0;
     return p - out;
 }

@@ -32,6 +32,61 @@ pub struct EstadoShell {
     /// La galería (F5): la serie elegida (`GalleryData.set`, -1 sin serie), `g_SlideSet` y `g_SlideIndex`; los
     /// volcados de antes no la traen.
     pub galeria: Option<[u32; 3]>,
+    /// El nombre (F6); los volcados de antes no lo traen.
+    pub nombre: Option<NombreShell>,
+}
+
+/// El nombre de la partida y la pantalla del nombre (F6): los once bytes de `GameOpts.name`, `g_PlayerNamed`, lo
+/// tecleado (`g_PNameText`, once bytes, y `g_PNameLen`) y `g_SaveFromMission`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NombreShell {
+    pub nombre: [u8; 11],
+    pub con_nombre: u32,
+    pub tecleado: [u8; 11],
+    pub largo: u32,
+    pub desde_mision: u32,
+}
+
+impl NombreShell {
+    /// Los campos como se escriben y se comparan, en orden.
+    fn campos(&self) -> [(&'static str, String); 5] {
+        [
+            ("nombre", bytes_hex(&self.nombre)),
+            ("con_nombre", format!("{:08X}", self.con_nombre)),
+            ("tecleado", bytes_hex(&self.tecleado)),
+            ("largo", format!("{:08X}", self.largo)),
+            ("desde_mision", format!("{:08X}", self.desde_mision)),
+        ]
+    }
+}
+
+fn bytes_hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02X}")).collect()
+}
+
+fn leer_bytes(l: &str, k: &str) -> Result<[u8; 11], String> {
+    let v = campo(l, k).ok_or_else(|| format!("falta {k}"))?;
+    let mut b = [0; 11];
+    if v.len() != 22 {
+        return Err(format!("{k}: {v}"));
+    }
+    for (i, d) in b.iter_mut().enumerate() {
+        *d = u8::from_str_radix(&v[2 * i..2 * i + 2], 16).map_err(|e| format!("{k}: {e}"))?;
+    }
+    Ok(b)
+}
+
+fn leer_nombre(l: &str) -> Result<Option<NombreShell>, String> {
+    if campo(l, "nombre").is_none() {
+        return Ok(None);
+    }
+    Ok(Some(NombreShell {
+        nombre: leer_bytes(l, "nombre")?,
+        con_nombre: hex(l, "con_nombre")?,
+        tecleado: leer_bytes(l, "tecleado")?,
+        largo: hex(l, "largo")?,
+        desde_mision: hex(l, "desde_mision")?,
+    }))
 }
 
 /// Los campos del progreso que trae cada línea del volcado de `nativo_shell` (`tools/nativo/FORMATO.md`), en
@@ -213,6 +268,11 @@ fn linea_filtrada(e: &EstadoShell) -> String {
             " galeria={g:08X} diapositivas={s:08X} diapositiva={d:08X}"
         ));
     }
+    if let Some(n) = &e.nombre {
+        for (k, v) in n.campos() {
+            t.push_str(&format!(" {k}={v}"));
+        }
+    }
     t.push('\n');
     t
 }
@@ -262,6 +322,7 @@ pub fn leer_nativo(texto: &str) -> Result<Vec<EstadoShell>, String> {
                 ]),
                 None => None,
             },
+            nombre: leer_nombre(l)?,
         });
     }
     if v.is_empty() {
@@ -324,6 +385,13 @@ fn estado(s: &Shell, paso: u32, hecho: bool) -> EstadoShell {
             s.galeria.diapositivas as u32,
             s.galeria.diapositiva as u32,
         ]),
+        nombre: Some(NombreShell {
+            nombre: s.progreso.nombre,
+            con_nombre: u32::from(s.con_nombre),
+            tecleado: s.jugador.texto,
+            largo: s.jugador.largo as u32,
+            desde_mision: u32::from(s.guardar_desde_mision()),
+        }),
     }
 }
 
@@ -593,10 +661,20 @@ fn diferencia(n: &EstadoShell, p: &EstadoShell) -> Option<String> {
             .collect(),
         _ => Vec::new(),
     };
+    let nombre: Vec<(&str, String, String)> = match (&n.nombre, &p.nombre) {
+        (Some(a), Some(b)) => a
+            .campos()
+            .into_iter()
+            .zip(b.campos())
+            .map(|((k, x), (_, y))| (k, x, y))
+            .collect(),
+        _ => Vec::new(),
+    };
     campos
         .into_iter()
         .chain(progreso)
         .chain(galeria)
+        .chain(nombre)
         .find(|(_, a, b)| a != b)
         .map(|(k, a, b)| format!("fotograma {} campo {k}: nativo {a}, port {b}", n.paso))
 }
@@ -692,6 +770,72 @@ fin shell_entry volvió vsync=9 paso=00000002 menu=m_b
         assert_eq!(viejo[0].galeria, None);
         let mut p = viejo.clone();
         p[0].galeria = Some([2, 1, 1]);
+        assert!(comparar(&viejo, &p).primera.is_none());
+    }
+
+    #[test]
+    fn el_nombre_se_lee_se_filtra_y_se_compara() {
+        let l = "paso=00000001 semilla=0 menu=m_pname cursor=00000000:m_pname_i_keys opcion=00000012 lanzar=0 mision=00000000 nivel=00000000 dificultad=0 hecho=00000000 opciones=0 mando=00000000 nombre=4A494D4D590000544500 con_nombre=00000001 tecleado=4A494D4D59000000000000 largo=00000005 desde_mision=00000001\n";
+        // Once bytes: el de `nombre` tiene diez y no vale.
+        assert!(leer_nativo(l).is_err());
+        let l = l.replace(
+            "nombre=4A494D4D590000544500",
+            "nombre=4A494D4D59000054450000",
+        );
+        let v = leer_nativo(&l).unwrap();
+        let n = v[0].nombre.clone().unwrap();
+        assert_eq!(&n.nombre, b"JIMMY\0\0TE\0\0");
+        assert_eq!(&n.tecleado, b"JIMMY\0\0\0\0\0\0");
+        assert_eq!((n.con_nombre, n.largo, n.desde_mision), (1, 5, 1));
+        let f = leer_nativo(&filtrar(&l).unwrap()).unwrap();
+        assert_eq!(f[0].nombre, v[0].nombre);
+        for (campo, cambio) in [
+            (
+                "nombre",
+                NombreShell {
+                    nombre: [0; 11],
+                    ..n.clone()
+                },
+            ),
+            (
+                "con_nombre",
+                NombreShell {
+                    con_nombre: 0,
+                    ..n.clone()
+                },
+            ),
+            (
+                "tecleado",
+                NombreShell {
+                    tecleado: [0; 11],
+                    ..n.clone()
+                },
+            ),
+            (
+                "largo",
+                NombreShell {
+                    largo: 4,
+                    ..n.clone()
+                },
+            ),
+            (
+                "desde_mision",
+                NombreShell {
+                    desde_mision: 0,
+                    ..n.clone()
+                },
+            ),
+        ] {
+            let mut p = v.clone();
+            p[0].nombre = Some(cambio);
+            let d = comparar(&v, &p).primera.unwrap();
+            assert!(d.contains(&format!("campo {campo}:")), "{d}");
+        }
+        // Sin el campo en el nativo (los volcados de antes), no se compara.
+        let viejo = leer_nativo(VOLCADO).unwrap();
+        assert_eq!(viejo[0].nombre, None);
+        let mut p = viejo.clone();
+        p[0].nombre = Some(n);
         assert!(comparar(&viejo, &p).primera.is_none());
     }
 

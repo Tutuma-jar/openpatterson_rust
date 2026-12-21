@@ -115,7 +115,12 @@ de misiones y guardar. `shell_vuelta_galeria` (F5) abandona un nivel con las ser
 medallas abiertas y recorre la galería: las diapositivas de la serie 1 (sin cambiar de serie), las diez de la 7,
 los vídeos de una misión y de las dos medallas, las diapositivas que no valen, las vueltas de las series y la
 vuelta al título (la entrada la hace `gen.py` de `oraculo_moh\f5`); su volcado trae además la serie y la
-diapositiva (`galeria`, `diapositivas`, `diapositiva`) y la prueba `f5_galeria` de `tools/oraculo` la compara. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
+diapositiva (`galeria`, `diapositivas`, `diapositiva`) y la prueba `f5_galeria` de `tools/oraculo` la compara.
+`shell_nombre` (F6, desde el arranque) y `shell_vuelta_nombre` (F6, 1_1 ganado sin nombre: `con_nombre 0`) guardan
+sin nombre desde la sala de guerra y desde el fin de misión: la pantalla del nombre con las flechas, aceptar sin
+letras, once letras, borrar, el triángulo, un nombre aceptado y guardar ya con nombre (las entradas las hace
+`gen.py` de `oraculo_moh\f6`); sus volcados traen el nombre (`nombre`, `con_nombre`, `tecleado`, `largo`,
+`desde_mision`) y la prueba `f6_nombre` de `tools/oraculo` los compara con el cursor de guardar igualado. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
 el cursor de guardar y cargar (sin tarjeta) y el progreso que el port apunta al guardar sin tarjeta. Regenerar una:
 
 ```text

@@ -48,7 +48,8 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
     musica=00000004 efectos=00000004 estereo=00000000 fondo=00000000 en_curso=00000000 niveles=00000000
     medallas=00000000 trucos=00000000 activos=00000000 abiertos=0000007F escenarios=0000001F totales=397A9E35
     misiones=E162AA85 sin_guardar=00000000 razon=00000004 nota=00000000 voz=00000000 galeria=FFFFFFFF
-    diapositivas=00000001 diapositiva=00000001
+    diapositivas=00000001 diapositiva=00000001 nombre=6E6F6E616D650000000000 con_nombre=00000000
+    tecleado=0000000000000000000000 largo=00000000 desde_mision=00000000
   ```
 
   (en una sola línea) `menu`: el nombre de `g_pCurMenu` (`-` si aún no hay); `cursor`: `id:nombre` del elemento
@@ -66,7 +67,10 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   en 4), `sin_guardar` (`g_UnsavedProgress`), `razon` (`g_LevelExitReason`), `nota` (`g_OverallRating`) y `voz`
   (`g_VoiceStatus[g_TitleVoiceChan]`, el byte que lee el título tras la opción 3). Desde F5, la galería: `galeria`
   (`GalleryData.set` de `m_gallery`, la serie elegida; `FFFFFFFF` sin serie o sin la pantalla), `diapositivas` y
-  `diapositiva` (`g_SlideSet` y `g_SlideIndex`). Los volcados de antes no los traen y entonces no se comparan.
+  `diapositiva` (`g_SlideSet` y `g_SlideIndex`). Desde F6, el nombre: `nombre` (los 0xB bytes de `GameOpts.name`,
+  dos cifras hexadecimales cada uno, en orden), `con_nombre` (`g_PlayerNamed`), `tecleado` y `largo` (`g_PNameText`,
+  0xB bytes como `nombre`, y `g_PNameLen`, de la pantalla del nombre) y `desde_mision` (`g_SaveFromMission`). Los
+  volcados de antes no los traen y entonces no se comparan.
 
   La línea del fotograma `n` se escribe en el primer VSync tras contar `g_ShellFrame` (`src/sistema.rs`, `tick`): de
   ordinario el de `Gfx_EndFrame`, ya hecho el `Menu_RunFrame` del fotograma, así que su estado es el que deja el
