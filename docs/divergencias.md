@@ -541,11 +541,18 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   los modelos 3D ni los actores animados (el empleado y el oficial del título, los modelos de algunas
   pantallas): solo las imágenes. El título es siempre `mtitle1` (el original alterna con `mtitle2` según
   `g_TitleCount`).
-- **Pantallas de la shell que faltan**: dos jugadores, galería, mando y nombre del jugador. Sus
+- **Pantallas de la shell que faltan**: dos jugadores, mando y nombre del jugador. Sus
   entradas del título y de opciones están deshabilitadas; la partida se llama «noname» y guardar no
   pide nombre. Las contraseñas que desbloquean personajes y escenarios de la partida a dos
   (`Code_Unlock`, `Code_OpenMpStage`) solo se apuntan en el progreso (`desbloqueado`, `escenarios`):
   sin la pantalla de dos jugadores no se ven.
+- **La galería con la serie de una medalla que ya no se tiene**: si al entrar en la galería la serie
+  elegida es la de la medalla Medal of Honor (8) sin esa medalla, o la de DWI (9) sin la suya (se eligió
+  antes en esta visita a la shell y luego se cargó otra partida o se empezó una nueva),
+  `Gallery_IsSetLocked` mira `g_GameOpts.mis[g_Missions[set].slot].done` con `set` 8 o 9, fuera de las 8
+  entradas de `g_Missions` (gallery_menu.c:61, `globals.h:6`): lee como `slot` los búferes del mando que la
+  siguen (`g_PadBufs`, 0x80038DF0) y de ahí un registro de misión fuera de `g_GameOpts`. El port la da por
+  cerrada y elige la primera abierta, como con cualquier serie cerrada.
 - **El dibujo en alambre** (`CHEAT_WIREFRAME`, `g_TspDebugDraw` 1) pinta el borde de las caras de los
   compartimentos con el color de su plaza, como `Compartment_DrawWire` (free_later.c:82: rojo, verde,
   azul, amarillo y negro las demás), pero de todas las caras de los compartimentos visibles, sin la

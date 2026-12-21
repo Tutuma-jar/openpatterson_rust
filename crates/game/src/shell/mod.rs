@@ -3,6 +3,7 @@
 pub mod dibujo;
 pub mod enigma;
 pub mod flujo;
+pub mod galeria;
 pub mod menus;
 pub mod progreso;
 

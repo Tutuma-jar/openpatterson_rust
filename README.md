@@ -276,7 +276,15 @@ del disco) parpadea en verde y al salir hace lo suyo: ganar un truco, dar por he
 apuntar un desbloqueo de la partida a dos o el código de medalla (con él, cada vida del nivel empieza con la
 salud que dejó el anterior); las de los extras llevan a los créditos de DreamWorks (X o START, página
 siguiente; triángulo, al título). Si la aplicación no puede leer esa tabla de `SHELL.BIN` (lo avisa en el
-registro: «sin contraseñas»), ninguna contraseña vale. La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
+registro: «sin contraseñas»), ninguna contraseña vale. En el título, «galería» (`m_gallery`): cada misión
+hecha abre su serie (salvo la séptima, que se abre con la sexta hecha o con el tercer nivel de la octava
+abierto, como en el original: `crates/game/src/shell/galeria.rs`), y la medalla Medal of Honor y la de DWI, la suya; arriba o izquierda pasan a la serie
+siguiente que esté abierta, abajo o derecha a la anterior; la X o START entran en la serie y, dentro, las
+flechas eligen entre su vídeo y sus diapositivas (la serie de la última misión y las de las medallas no tienen:
+suena que no) y la X o START lo abren; el triángulo vuelve a las series y, desde ellas, al título. En las diapositivas (`m_slide`), la X o
+START pasan a la siguiente (tras la décima, a la galería) y el triángulo vuelve. Como en el original, entrar
+en la galería no cambia la serie de las diapositivas: hasta que no se cambia de serie, se ven las de la
+primera misión. La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
 escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
 `OPENPATTERSON_DATOS` cambia la carpeta); en el navegador, en `localStorage`.
 

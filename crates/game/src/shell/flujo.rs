@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use super::dibujo::{self, Dibujo, Fundido, Lista, Sentido};
 use super::enigma::{self, Contrasenas, Creditos, Enigma};
+use super::galeria::{self, Galeria};
 use super::menus::{Menus, Pantalla};
 use super::progreso::{
     Lanzado, MEDALLA_DWI, MEDALLA_HONOR, MEDALLA_PLATA, MISIONES, Progreso, TRUCO_INVENCIBLE,
@@ -135,6 +136,12 @@ const ESPECIAL4: u8 = 13;
 const ARRIBA: u8 = 7;
 const ABAJO: u8 = 8;
 const PULSAR: u8 = 10;
+// Las de la galería (`GALLERY_*`, shell.h:1669-1673); sale con `CMD_EXIT` ([`VOLVER`]).
+const GALERIA_SIGUIENTE: u8 = 5;
+const GALERIA_ANTERIOR: u8 = 6;
+const GALERIA_VOLVER: u8 = 8;
+const GALERIA_ENTRAR: u8 = 9;
+const GALERIA_CAMBIAR: u8 = 10;
 
 // Efectos comunes.
 const SFX_MOVER: u16 = 5;
@@ -275,6 +282,8 @@ pub struct Shell {
     /// La pantalla de contraseñas y la de créditos.
     pub enigma: Enigma,
     pub creditos: Creditos,
+    /// La galería y sus diapositivas.
+    pub galeria: Galeria,
 }
 
 impl Shell {
@@ -335,6 +344,7 @@ impl Shell {
             contrasenas: Contrasenas::default(),
             enigma: Enigma::default(),
             creditos: Creditos::default(),
+            galeria: Galeria::default(),
         };
         s.ir("m_movie_ea");
         s
@@ -502,6 +512,9 @@ impl Shell {
         // página 1 sin variante (dwi_emp_menu.c:38-40).
         self.enigma.armada = false;
         self.creditos = Creditos::default();
+        // `GalleryMenu_Create` deja la galería sin serie (gallery_menu.c:40) y `SlideMenu_Create`, las diapositivas
+        // en la primera de la serie 1 (slide_menu.c:36-38).
+        self.galeria = Galeria::default();
         self.mando = Mando::default();
         self.razon = if resultado.is_some() {
             Razon::Ganado
@@ -645,11 +658,9 @@ impl Shell {
                 for (k, e) in p.elementos.iter_mut().enumerate() {
                     e.deshabilitado = t.get(k).is_some_and(|&v| v == 0);
                 }
-                // Fuera de esta versión: dos jugadores y galería.
-                for k in [4, 5] {
-                    if let Some(e) = p.elementos.get_mut(k) {
-                        e.deshabilitado = true;
-                    }
+                // Fuera de esta versión: dos jugadores.
+                if let Some(e) = p.elementos.get_mut(4) {
+                    e.deshabilitado = true;
                 }
                 p.cursor = if fila == 1 { 1 } else { 0 };
                 // La voz del fondo, con el volumen de efectos.
@@ -781,6 +792,8 @@ impl Shell {
                 self.enigma_entrar();
             }
             "m_dwiemp" => self.creditos_entrar(),
+            "m_gallery" => self.galeria_entrar(),
+            "m_slide" => self.diapositiva_entrar(),
             "m_save" => self.recursos("MSAVE"),
             "m_load" => self.recursos("MLOAD"),
             otra => {
@@ -796,6 +809,9 @@ impl Shell {
     // ---- dibujar ------------------------------------------------------------------------------
 
     fn antes_de_dibujar(&mut self) {
+        if self.nombre() == "m_gallery" {
+            self.galeria_dibujar();
+        }
         if self.nombre() == "m_war" {
             // La pregunta de partida nueva: el cartel (3) y la casilla marcada, «no» (4) o «sí» (5).
             let (pregunta, si) = (self.guerra_pregunta, self.guerra_si);
@@ -1138,6 +1154,19 @@ impl Shell {
                 }
                 0
             }
+            "m_gallery" => self.galeria_leer(),
+            "m_slide" => {
+                // `SlideMenu_OnInput` (slide_menu.c:127-145): aceptar pasa a la siguiente; triángulo vuelve.
+                if self.mando.alguno(Start, Cruz) {
+                    self.sonido(SFX_ACEPTAR);
+                    return SALIR;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ATRAS);
+                    return ANTERIOR;
+                }
+                0
+            }
             "m_save" | "m_load" => {
                 if self.aceptar() {
                     return ESPECIAL;
@@ -1187,6 +1216,18 @@ impl Shell {
         }
         if nombre == "m_enigma" {
             return self.enigma_orden(orden);
+        }
+        if nombre == "m_gallery" {
+            return self.galeria_orden(orden);
+        }
+        if nombre == "m_slide" {
+            // `SlideMenu_OnCommand` (slide_menu.c:111-118): aceptar, la diapositiva siguiente; volver, a la galería.
+            match orden {
+                SALIR => self.galeria.diapositiva += 1,
+                ANTERIOR => self.galeria.dejando = true,
+                _ => return,
+            }
+            return self.fundir_salida();
         }
         if nombre == "m_dwiemp" {
             // `DwiEmpMenu_OnCommand` (dwi_emp_menu.c:129): aceptar pasa la página; volver sale al título.
@@ -1477,6 +1518,18 @@ impl Shell {
             "m_enigma" => {
                 if self.enigma.bonus {
                     return self.a_nombre("m_dwiemp");
+                }
+                let e = self.enlace();
+                self.a(e)
+            }
+            "m_gallery" => self.galeria_siguiente(),
+            // `SlideMenu_OnCommand` (slide_menu.c:100-109): saliendo o pasada la décima, a la galería y a la
+            // primera; si no, al enlace del elemento (la misma pantalla, con la diapositiva siguiente).
+            "m_slide" => {
+                if self.galeria.dejando || self.galeria.diapositiva > galeria::DIAPOSITIVAS {
+                    self.a_nombre("m_gallery");
+                    self.galeria.diapositiva = 1;
+                    return;
                 }
                 let e = self.enlace();
                 self.a(e)
@@ -2189,6 +2242,168 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// `GalleryMenu_OnEnter` (gallery_menu.c:73-104): sus recursos (`s_GalleryRsc`, «data\scr1\mgal.rsc»), el
+    /// cursor en las misiones (`s_GalleryEnter_Item`) y, con la serie cerrada, la primera abierta. No toca las
+    /// diapositivas: siguen en la serie que dejó el último cambio de serie (o en la 1).
+    fn galeria_entrar(&mut self) {
+        self.salidas
+            .push(Salida::Recursos(vec![r"data\scr1\mgal.rsc".into()]));
+        self.galeria.salir = false;
+        let p = &mut self.menus.pantallas[self.actual];
+        p.cursor = p.elemento("m_gallery_i_mission").unwrap_or(0);
+        if galeria::cerrada(&self.progreso, self.galeria.serie) {
+            self.galeria.serie = galeria::primera(&self.progreso);
+        }
+    }
+
+    /// `GalleryMenu_OnDraw` (gallery_menu.c:260-284): de las diez imágenes del fondo desde la 3, solo la de la
+    /// serie (`set + 3`); las flechas (13 y 14) laten (periodo 10) con el cursor en las misiones y una serie.
+    fn galeria_dibujar(&mut self) {
+        let serie = self.galeria.serie;
+        let c = self.cursor();
+        let Some(f) = &mut self.p().fondo else {
+            return;
+        };
+        for k in 3..13 {
+            if let Some(o) = f.opciones.get_mut(k) {
+                o.oculta = !(serie != galeria::NINGUNA && k as i32 == serie + 3);
+            }
+        }
+        let periodo = if c == 0 && serie != galeria::NINGUNA {
+            10
+        } else {
+            -1
+        };
+        for k in [13, 14] {
+            if let Some(o) = f.opciones.get_mut(k) {
+                o.periodo = periodo;
+            }
+        }
+    }
+
+    /// `GalleryMenu_OnInput` (gallery_menu.c:287-334).
+    fn galeria_leer(&mut self) -> u8 {
+        use Boton::*;
+        let c = self.cursor();
+        let hay = self.galeria.serie != galeria::NINGUNA;
+        // Triángulo: en las misiones sale; en el vídeo o las diapositivas, vuelve a las misiones.
+        if self.mando.pulsado(Triangulo) {
+            if c == 0 {
+                self.sonido(SFX_ATRAS);
+                return VOLVER;
+            }
+            self.sonido(SFX_MOVER);
+            return GALERIA_VOLVER;
+        }
+        // Con una serie: aceptar entra en ella o, dentro, abre su vídeo o sus diapositivas.
+        if self.mando.alguno(Start, Cruz) && hay {
+            if c == 0 {
+                self.sonido(SFX_MOVER);
+                return GALERIA_ENTRAR;
+            }
+            return SALIR;
+        }
+        // Abajo y derecha: la serie anterior o el otro elemento; arriba e izquierda, la siguiente o el otro.
+        if self.mando.alguno(Abajo, Derecha) && hay {
+            self.sonido(SFX_MOVER);
+            return if c == 0 {
+                GALERIA_ANTERIOR
+            } else {
+                GALERIA_CAMBIAR
+            };
+        }
+        if self.mando.alguno(Arriba, Izquierda) && hay {
+            self.sonido(SFX_MOVER);
+            return if c == 0 {
+                GALERIA_SIGUIENTE
+            } else {
+                GALERIA_CAMBIAR
+            };
+        }
+        0
+    }
+
+    /// `GalleryMenu_OnCommand` (gallery_menu.c:186-254), con el fundido de entrada acabado.
+    fn galeria_orden(&mut self, orden: u8) {
+        if orden == VOLVER {
+            self.galeria.salir = true;
+            return self.fundir_salida();
+        }
+        if orden == GALERIA_VOLVER {
+            let p = self.p();
+            p.cursor = p.elemento("m_gallery_i_mission").unwrap_or(p.cursor);
+        }
+        if orden == GALERIA_ENTRAR {
+            let p = self.p();
+            p.cursor = p.elemento("m_gallery_i_history").unwrap_or(p.cursor);
+        }
+        if orden == GALERIA_CAMBIAR {
+            if self.cursor() == 1 {
+                dibujo::siguiente(self.p());
+            } else {
+                dibujo::anterior(self.p());
+            }
+        }
+        if orden == SALIR && self.cursor() != 0 {
+            // Las series 7 a 9 no tienen diapositivas.
+            if self.cursor() == 2 && self.galeria.sin_diapositivas() {
+                return self.sonido(0x17);
+            }
+            self.sonido(0x1A);
+            return self.fundir_salida();
+        }
+        if orden == ANTERIOR {
+            dibujo::anterior(self.p());
+        }
+        if orden == SIGUIENTE {
+            dibujo::siguiente(self.p());
+        }
+        if orden == GALERIA_SIGUIENTE || orden == GALERIA_ANTERIOR {
+            let p = self.progreso.clone();
+            self.galeria.cambiar(&p, orden == GALERIA_SIGUIENTE);
+        }
+    }
+
+    /// `GalleryMenu_OnCommand` acabado el fundido de salida (gallery_menu.c:162-184): al título, al vídeo de la
+    /// serie (`m_movie_gN`, o el de su medalla, del que se vuelve por el enlace: `g_MovieReturn` y
+    /// `g_MovieFromGallery`) o al enlace del elemento (las diapositivas).
+    fn galeria_siguiente(&mut self) {
+        if self.galeria.salir {
+            return self.a_nombre("m_title");
+        }
+        if self.cursor() != 1 {
+            let e = self.enlace();
+            return self.a(e);
+        }
+        let serie = self.galeria.serie;
+        if serie < galeria::SERIE_HONOR {
+            return self.a_nombre(&format!("m_movie_g{}", serie + 1));
+        }
+        if serie == galeria::SERIE_HONOR {
+            self.video_vuelta = 1;
+            self.a_nombre("m_movie_moh_medal");
+        } else {
+            self.video_vuelta = 2;
+            self.a_nombre("m_movie_mov_medal");
+        }
+        self.video_de_galeria = true;
+    }
+
+    /// `SlideMenu_OnEnter` (slide_menu.c:56-74): las imágenes 0, 2 y 1 del fondo con la l, la r y la s de la
+    /// diapositiva y su `.rsc`.
+    fn diapositiva_entrar(&mut self) {
+        let (rsc, [l, r, s]) = self.galeria.rutas_diapositiva();
+        if let Some(f) = &mut self.p().fondo {
+            for (k, n) in [(0, l), (2, r), (1, s)] {
+                if let Some(o) = f.opciones.get_mut(k) {
+                    o.nombre = n;
+                }
+            }
+        }
+        self.salidas.push(Salida::Recursos(vec![rsc]));
+        self.galeria.dejando = false;
     }
 
     fn audio_cambiar(&mut self, c: usize) {

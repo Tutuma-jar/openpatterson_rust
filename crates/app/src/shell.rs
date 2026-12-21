@@ -333,4 +333,73 @@ mod tests {
             assert_eq!(t.buscar(texto, &p, false), esperada, "contraseña {k:#x}");
         }
     }
+
+    /// La galería y las diapositivas piden su `.rsc` (`Salida::Recursos`) y la aplicación encuentra en él las
+    /// texturas de todas sus imágenes: las de la galería y las tres (l, r y s) de cada una de las diez
+    /// diapositivas de las ocho series.
+    #[test]
+    fn la_galeria_y_las_diapositivas_cargan_sus_texturas() {
+        use game::shell::flujo::Salida;
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut gpu = match pollster::block_on(render::Gpu::headless()) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("prueba saltada: {e}");
+                return;
+            }
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let mut sh = ShellApp::new(&mut disc).expect("la shell");
+        sh.shell.progreso.misiones[3].hecha = true;
+        let mut entrar = |sh: &mut ShellApp, pantalla: &str| {
+            sh.texturas.clear();
+            sh.shell.empezar_en(pantalla);
+            sh.shell.paso(botones(|_| false));
+            let rutas: Vec<String> = sh
+                .shell
+                .salidas
+                .iter()
+                .find_map(|o| match o {
+                    Salida::Recursos(r) => Some(r.clone()),
+                    _ => None,
+                })
+                .expect("pide sus recursos");
+            sh.cargar(&mut disc, &mut gpu, &rutas);
+            let p = &sh.shell.menus.pantallas[sh.shell.actual];
+            let mut nombres = Vec::new();
+            for e in p.fondo.iter().chain(&p.elementos) {
+                for img in e.rotulo.iter().chain(&e.opciones) {
+                    if !img.vacia() {
+                        nombres.push(img.nombre.to_ascii_lowercase());
+                    }
+                }
+            }
+            let faltan = nombres
+                .iter()
+                .filter(|n| !sh.texturas.contains_key(*n))
+                .count();
+            (nombres, faltan)
+        };
+        let (n, faltan) = entrar(&mut sh, "m_gallery");
+        assert_eq!(sh.shell.galeria.serie, 3);
+        assert_eq!((n.len(), faltan), (21, 0), "{n:?}");
+        for a in 1..=8 {
+            for b in 1..=10 {
+                sh.shell.galeria.diapositivas = a;
+                sh.shell.galeria.diapositiva = b;
+                let (n, faltan) = entrar(&mut sh, "m_slide");
+                assert_eq!(
+                    n,
+                    ["l", "s", "r"].map(|s| format!(r"mslide\m{a}\{b}\{s}.tim")),
+                    "{a}/{b}"
+                );
+                // Los `.rsc` de la serie 8 son copias de los de la 7 (sus imágenes se llaman `mslide\m7\…`): la
+                // galería no deja abrirlas (`(u32) (data->set - 7) < 3`, gallery_menu.c:208).
+                assert_eq!(faltan, if a == 8 { 3 } else { 0 }, "{a}/{b}");
+            }
+        }
+    }
 }
