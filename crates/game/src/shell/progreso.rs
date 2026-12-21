@@ -133,10 +133,18 @@ impl Zonas {
     }
 }
 
+/// El largo de `GameOpts.name` (`char name[0xB]`, shell.h:1435): diez letras y el 0.
+pub const LARGO_NOMBRE: usize = 0xB;
+/// El nombre de una partida sin nombre (`s_OptsSetDefaults_Fmt1`, SHELL.BIN 0x8003AAE4: «noname»), que ponen
+/// `Opts_SetDefaults` (shell_main.c:367) y `Opts_NewGame` (:809).
+pub const SIN_NOMBRE: &[u8] = b"noname";
+
 /// `GameOpts`: lo que se guarda.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progreso {
-    pub nombre: String,
+    /// `GameOpts.name`: el nombre del jugador, acabado en 0; lo que sigue al 0 queda de nombres anteriores
+    /// (`sprintf` y `strcpy` no lo tocan), como en el original.
+    pub nombre: [u8; LARGO_NOMBRE],
     pub disparos: u32,
     pub aciertos: u32,
     pub recibidos: u32,
@@ -168,8 +176,9 @@ pub struct Progreso {
 impl Default for Progreso {
     /// `Opts_SetDefaults` y `Opts_NewGame`.
     fn default() -> Self {
+        // `g_GameOpts` empieza a cero (.bss del SLUS) y `Opts_SetDefaults` escribe «noname».
         let mut p = Self {
-            nombre: "noname".into(),
+            nombre: [0; LARGO_NOMBRE],
             disparos: 0,
             aciertos: 0,
             recibidos: 0,
@@ -198,6 +207,7 @@ impl Default for Progreso {
             m.niveles[0].salud = 0x80_0000;
         }
         p.misiones[0].niveles[0].abierto = true;
+        p.poner_nombre(SIN_NOMBRE);
         p
     }
 }
@@ -232,8 +242,9 @@ impl Lanzado {
 }
 
 impl Progreso {
-    /// La versión del formato guardado.
-    pub const VERSION: u32 = 1;
+    /// La versión del formato guardado: la 2 lleva el nombre como `GameOpts.name` (once bytes); la 1, como texto
+    /// (siempre «noname», antes de la pantalla del nombre).
+    pub const VERSION: u32 = 2;
 
     /// En bytes, con la firma y la versión delante.
     pub fn guardar(&self) -> Vec<u8> {
@@ -243,15 +254,43 @@ impl Progreso {
         v
     }
 
-    /// Desde lo guardado; `None` si no es una partida o es de otra versión.
+    /// Desde lo guardado (versión 2, o la 1); `None` si no es una partida o es de otra versión.
     pub fn leer(datos: &[u8]) -> Option<Self> {
         let resto = datos.strip_prefix(b"OPMOH")?;
         let (v, resto) = resto.split_first_chunk::<4>()?;
-        if u32::from_le_bytes(*v) != Self::VERSION {
-            return None;
-        }
-        let p: Self = postcard::from_bytes(resto).ok()?;
+        let p: Self = match u32::from_le_bytes(*v) {
+            Self::VERSION => postcard::from_bytes(resto).ok()?,
+            1 => {
+                // En la 1 el nombre es el primer campo, un texto de postcard (largo y bytes); el resto es igual.
+                let (nombre, resto) = postcard::take_from_bytes::<String>(resto).ok()?;
+                let mut v2 = vec![0; LARGO_NOMBRE];
+                let b = nombre.as_bytes();
+                let n = b.len().min(LARGO_NOMBRE - 1);
+                v2[..n].copy_from_slice(&b[..n]);
+                v2.extend_from_slice(resto);
+                postcard::from_bytes(&v2).ok()?
+            }
+            _ => return None,
+        };
         (p.mision < 8 && p.nivel < 4).then_some(p)
+    }
+
+    /// Escribe el nombre como `sprintf`/`strcpy` en `GameOpts.name`: sus letras (como mucho diez) y el 0; lo que
+    /// sigue queda como estaba.
+    pub fn poner_nombre(&mut self, texto: &[u8]) {
+        let texto: Vec<u8> = texto.iter().copied().take_while(|&b| b != 0).collect();
+        let n = texto.len().min(LARGO_NOMBRE - 1);
+        self.nombre[..n].copy_from_slice(&texto[..n]);
+        self.nombre[n] = 0;
+    }
+
+    /// El nombre hasta el 0.
+    pub fn nombre_texto(&self) -> String {
+        self.nombre
+            .iter()
+            .take_while(|&&b| b != 0)
+            .map(|&b| char::from(b))
+            .collect()
     }
 
     fn nivel_reg(&mut self, mi: usize, l: usize) -> &mut RegistroNivel {
@@ -550,6 +589,7 @@ mod tests {
         let q = Progreso::leer(&p.guardar()).expect("leer lo guardado");
         assert_eq!(p, q);
         assert!(Progreso::leer(b"OPMOH\x02\0\0\0").is_none());
+        assert!(Progreso::leer(b"OPMOH\x03\0\0\0").is_none());
     }
 
     /// Con el código de medalla, la salud de cada vida es la guardada del nivel (la que dejó el anterior de la
@@ -569,5 +609,71 @@ mod tests {
         let l = p.lanzar();
         assert_eq!(l.id(), "1_2");
         assert_eq!(p.salud_vida(&l), Some(0x25_0000));
+    }
+
+    /// Una partida de la versión 1 escrita por el port de 8c310e9 (nombre «noname» como texto, la medalla 0x205,
+    /// la misión del registro 2 hecha con la nota 2 y 40 balas del arma 3 en su segundo nivel, efectos a 6 y en
+    /// curso la misión 2, nivel 1) se lee con el nombre en sus once bytes y el resto igual.
+    #[test]
+    fn lee_la_version_1() {
+        let h = concat!(
+            "4F504D4F4801000000066E6F6E616D6500000000000000000000000000000000000000000000000000007F1F04060000",
+            "020100000000000000000000850400000101010101010101010101010101808080080101010101010101010101010101",
+            "010000010101010101010101010101010100000101010101010101010101010101000000000101010101010101010101",
+            "010101808080080001010101010101010101010101010000010101010101010101010101010100000101010101010101",
+            "010101010101000000000101010101010101010101010101808080080001010150010101010101010101040000010101",
+            "010101010101010101010100000101010101010101010101010101000001000101010101010101010101010101808080",
+            "080001010101010101010101010101010000010101010101010101010101010100000101010101010101010101010101",
+            "000000000101010101010101010101010101808080080001010101010101010101010101010000010101010101010101",
+            "010101010100000101010101010101010101010101000000000101010101010101010101010101808080080001010101",
+            "010101010101010101010000010101010101010101010101010100000101010101010101010101010101000000000101",
+            "010101010101010101010101808080080001010101010101010101010101010000010101010101010101010101010100",
+            "000101010101010101010101010101000000000101010101010101010101010101808080080001010101010101010101",
+            "010101010000010101010101010101010101010100000101010101010101010101010101000000000101010101010101",
+            "010101010101808080080001010101010101010101010101010000010101010101010101010101010100000101010101",
+            "010101010101010101000000000101010101010101010101010101808080080001010101010101010101010101010000",
+            "01010101010101010101010101010000010101010101010101010101010100000000",
+        );
+        let datos: Vec<u8> = (0..h.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
+            .collect();
+        assert_eq!(&datos[5..9], &1u32.to_le_bytes());
+        let p = Progreso::leer(&datos).expect("leer la versión 1");
+        let mut q = Progreso {
+            medallas: 0x205,
+            volumen_efectos: 6,
+            mision: 2,
+            nivel: 1,
+            ..Progreso::default()
+        };
+        q.misiones[2].hecha = true;
+        q.misiones[2].niveles[1].nota = 2;
+        q.misiones[2].niveles[1].municion[3] = 40;
+        assert_eq!(p, q);
+        assert_eq!(&p.nombre, b"noname\0\0\0\0\0");
+        // Guardada otra vez, ya es de la 2 y se lee igual.
+        let v2 = p.guardar();
+        assert_eq!(&v2[5..9], &2u32.to_le_bytes());
+        assert_eq!(Progreso::leer(&v2), Some(q));
+        // Un texto de más de diez letras se corta en diez y el 0.
+        let mut largo = datos[..9].to_vec();
+        largo.push(12);
+        largo.extend_from_slice(b"ABCDEFGHIJKL");
+        largo.extend_from_slice(&datos[16..]);
+        assert_eq!(&Progreso::leer(&largo).unwrap().nombre, b"ABCDEFGHIJ\0");
+    }
+
+    /// El nombre se escribe como `sprintf`/`strcpy`: lo que sigue al 0 se queda.
+    #[test]
+    fn poner_nombre_como_strcpy() {
+        let mut p = Progreso::default();
+        p.poner_nombre(b"JIMMYPATTERSON");
+        assert_eq!(&p.nombre, b"JIMMYPATTE\0");
+        p.poner_nombre(SIN_NOMBRE);
+        assert_eq!(&p.nombre, b"noname\0TTE\0");
+        assert_eq!(p.nombre_texto(), "noname");
+        let q = Progreso::leer(&p.guardar()).unwrap();
+        assert_eq!(q.nombre, p.nombre);
     }
 }

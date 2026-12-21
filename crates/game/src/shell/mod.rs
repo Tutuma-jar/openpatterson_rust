@@ -5,6 +5,7 @@ pub mod enigma;
 pub mod flujo;
 pub mod galeria;
 pub mod menus;
+pub mod nombre;
 pub mod progreso;
 
 use std::io::{Read, Seek};

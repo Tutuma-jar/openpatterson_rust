@@ -429,8 +429,7 @@ pub fn leer_vuelta(texto: &str) -> Result<Vec<(String, Vec<usize>, i64)>, String
 /// `nat_shell_vuelta` en el nativo): una partida nueva con el progreso pedido, lo lanzado y el resultado, y
 /// [`Shell::volver`] con él (ganado, `razon 0`) o sin él (abandonado desde la pausa, `razon 1`).
 ///
-/// `con_nombre` no cambia nada en el port, que no tiene la pantalla del nombre (`docs/divergencias.md`): la
-/// partida ya se llama «noname».
+/// `con_nombre` es [`Shell::con_nombre`] (`g_PlayerNamed`).
 pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
     use game::partida::ResultadoNivel;
     let mut r = ResultadoNivel {
@@ -468,7 +467,7 @@ pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
             "trucos" => p.trucos = u,
             "codigo_medalla" => p.codigo_medalla = u,
             "sin_guardar" => s.sin_guardar = x != 0,
-            "con_nombre" => {}
+            "con_nombre" => s.con_nombre = x != 0,
             "parte" => *r.estadisticas.zonas.get_mut(i0).ok_or_else(fuera)? = u,
             "bajas_arma" => {
                 *r.bajas_arma.get_mut(i0).ok_or_else(fuera)? = u;

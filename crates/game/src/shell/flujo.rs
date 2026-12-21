@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use super::dibujo::{self, Dibujo, Fundido, Lista, Sentido};
 use super::enigma::{self, Contrasenas, Creditos, Enigma};
 use super::galeria::{self, Galeria};
-use super::menus::{Menus, Pantalla};
+use super::menus::{Elemento, Menus, Pantalla};
+use super::nombre::{self, NombreJugador};
 use super::progreso::{
     Lanzado, MEDALLA_DWI, MEDALLA_HONOR, MEDALLA_PLATA, MISIONES, Progreso, TRUCO_INVENCIBLE,
 };
@@ -136,6 +137,8 @@ const ESPECIAL4: u8 = 13;
 const ARRIBA: u8 = 7;
 const ABAJO: u8 = 8;
 const PULSAR: u8 = 10;
+// La de salir sin nombre de la pantalla del nombre (`PNAME_ACCEPT`, shell.h:1677).
+const NOMBRE_SALIR: u8 = 11;
 // Las de la galería (`GALLERY_*`, shell.h:1669-1673); sale con `CMD_EXIT` ([`VOLVER`]).
 const GALERIA_SIGUIENTE: u8 = 5;
 const GALERIA_ANTERIOR: u8 = 6;
@@ -284,6 +287,11 @@ pub struct Shell {
     pub creditos: Creditos,
     /// La galería y sus diapositivas.
     pub galeria: Galeria,
+    /// La pantalla del nombre del jugador.
+    pub jugador: NombreJugador,
+    /// La partida tiene nombre, tecleado o cargado (`g_PlayerNamed`, del SLUS: sigue al volver de un nivel); sin
+    /// él, guardar pide antes el nombre.
+    pub con_nombre: bool,
 }
 
 impl Shell {
@@ -345,6 +353,9 @@ impl Shell {
             enigma: Enigma::default(),
             creditos: Creditos::default(),
             galeria: Galeria::default(),
+            jugador: NombreJugador::default(),
+            // `Opts_SetDefaults` (shell_main.c:377).
+            con_nombre: false,
         };
         s.ir("m_movie_ea");
         s
@@ -358,6 +369,11 @@ impl Shell {
     /// La nota de la última evaluación (`g_OverallRating`).
     pub fn nota(&self) -> i16 {
         self.nota
+    }
+
+    /// Se guarda desde el fin de misión (`g_SaveFromMission`): al acabar, se vuelve a él.
+    pub fn guardar_desde_mision(&self) -> bool {
+        self.guardar_desde_mision
     }
 
     /// El nombre de la pantalla en curso.
@@ -560,6 +576,8 @@ impl Shell {
             let m = self.progreso.mision;
             self.progreso.nivel_de[m] = self.progreso.nivel;
             self.cargada = true;
+            // `Load_ApplyGame` (load_menu.c:378).
+            self.con_nombre = true;
             self.salidas.push(Salida::Opciones);
             self.sonido(SFX_ACEPTAR);
             self.fundir_salida();
@@ -790,6 +808,12 @@ impl Shell {
                 self.salidas
                     .push(Salida::Recursos(vec![r"DATA\SCR2\MENIGMA.RSC".into()]));
                 self.enigma_entrar();
+            }
+            "m_pname" => {
+                // `PNameMenu_OnEnter` (pname_menu.c:52), con `s_PNameRsc`.
+                self.salidas
+                    .push(Salida::Recursos(vec![nombre::RECURSOS.into()]));
+                self.nombre_entrar();
             }
             "m_dwiemp" => self.creditos_entrar(),
             "m_gallery" => self.galeria_entrar(),
@@ -1142,6 +1166,37 @@ impl Shell {
                 self.sonido(SFX_MOVER);
                 orden
             }
+            "m_pname" => {
+                // `PNameMenu_OnInput` (pname_menu.c:237): la X pulsa la tecla y suena según cuál (borrar 0x11,
+                // aceptar 0x18, una letra 0xF); el triángulo sale sin nombre con `SFX_ACCEPT`; las flechas,
+                // `SFX_MOVE`. START no hace nada.
+                if self.mando.pulsado(Cruz) {
+                    let id = match self.enigma_tecla() {
+                        nombre::TECLA_BORRAR => nombre::SFX_BORRAR,
+                        nombre::TECLA_ACEPTAR => nombre::SFX_ACEPTAR_NOMBRE,
+                        _ => nombre::SFX_LETRA,
+                    };
+                    self.sonido(id);
+                    return PULSAR;
+                }
+                if self.mando.pulsado(Triangulo) {
+                    self.sonido(SFX_ACEPTAR);
+                    return NOMBRE_SALIR;
+                }
+                let orden = if self.mando.pulsado(Arriba) {
+                    ARRIBA
+                } else if self.mando.pulsado(Abajo) {
+                    ABAJO
+                } else if self.mando.pulsado(Izquierda) {
+                    IZQUIERDA
+                } else if self.mando.pulsado(Derecha) {
+                    DERECHA
+                } else {
+                    return 0;
+                };
+                self.sonido(SFX_MOVER);
+                orden
+            }
             "m_dwiemp" => {
                 // `DwiEmpMenu_OnInput` (dwi_emp_menu.c:160).
                 if self.mando.alguno(Start, Cruz) {
@@ -1216,6 +1271,9 @@ impl Shell {
         }
         if nombre == "m_enigma" {
             return self.enigma_orden(orden);
+        }
+        if nombre == "m_pname" {
+            return self.nombre_orden(orden);
         }
         if nombre == "m_gallery" {
             return self.galeria_orden(orden);
@@ -1420,6 +1478,10 @@ impl Shell {
                     let m = self.progreso.mision;
                     return self.a_informe(m, 0);
                 }
+                // `WarMenu_OnCommand` (war_menu.c:132): guardar sin nombre pide antes el nombre.
+                if c == 3 && !self.con_nombre {
+                    return self.a_nombre("m_pname");
+                }
                 let e = self.enlace();
                 self.a(e)
             }
@@ -1485,7 +1547,12 @@ impl Shell {
                         self.a_nombre("m_title");
                     }
                     _ => {
+                        // `PostMisMenu_OnCommand`, `CMD_LEAVE` (post_mis_menu.c:236-242): sin nombre, antes a
+                        // pedirlo.
                         self.guardar_desde_mision = true;
+                        if !self.con_nombre {
+                            return self.a_nombre("m_pname");
+                        }
                         let e = self.menus.buscar("m_save");
                         self.a(e);
                     }
@@ -1518,6 +1585,20 @@ impl Shell {
             "m_enigma" => {
                 if self.enigma.bonus {
                     return self.a_nombre("m_dwiemp");
+                }
+                let e = self.enlace();
+                self.a(e)
+            }
+            // `PNameMenu_OnCommand` (pname_menu.c:106-118): salido con el triángulo, al fin de misión (y ya no se
+            // guarda desde él) o a la sala de guerra; aceptado el nombre, al enlace del teclado (guardar).
+            "m_pname" => {
+                if self.jugador.dejando {
+                    if self.guardar_desde_mision {
+                        self.a_nombre("m_postmis");
+                        self.guardar_desde_mision = false;
+                        return;
+                    }
+                    return self.a_nombre("m_war");
                 }
                 let e = self.enlace();
                 self.a(e)
@@ -1566,6 +1647,8 @@ impl Shell {
             o.sonido_mono,
             o.solo_ambiente,
         );
+        // `sprintf(g_GameOpts.name, "noname")` (shell_main.c:809) deja lo que sigue al 0 del nombre de antes.
+        let mut nombre = o.nombre;
         self.progreso = Progreso {
             volumen_musica: a,
             volumen_efectos: b,
@@ -1573,8 +1656,12 @@ impl Shell {
             solo_ambiente: d,
             ..Progreso::default()
         };
+        std::mem::swap(&mut self.progreso.nombre, &mut nombre);
+        self.progreso.poner_nombre(super::progreso::SIN_NOMBRE);
         self.razon = Razon::Titulo;
         self.sin_guardar = false;
+        // `g_PlayerNamed = 0` (shell_main.c:869).
+        self.con_nombre = false;
     }
 
     // ---- título -------------------------------------------------------------------------------
@@ -2129,36 +2216,10 @@ impl Shell {
         }
         let c = self.cursor();
         let teclas = &mut self.menus.pantallas[self.actual].elementos[c];
-        // El teclado es una lista de 28 teclas en filas de 9, 9 y 10 (la última, enviar): arriba y abajo son 9 o 10
-        // pasos (:178-223).
-        let ultima = |e: &super::menus::Elemento| e.opcion + 1 >= e.opciones.len();
+        // El teclado, con las vueltas de enigma_menu.c:178-223.
+        mover_teclado(teclas, orden);
         match orden {
             SALIR => self.fundir_salida(),
-            DERECHA => dibujo::derecha(teclas),
-            IZQUIERDA => dibujo::izquierda(teclas),
-            ABAJO => {
-                let era_ultima = ultima(teclas);
-                for _ in 0..9 {
-                    dibujo::derecha(teclas);
-                }
-                if !era_ultima && (teclas.opcion < 9 || ultima(teclas)) {
-                    dibujo::derecha(teclas);
-                }
-            }
-            ARRIBA => {
-                if ultima(teclas) {
-                    for _ in 0..10 {
-                        dibujo::izquierda(teclas);
-                    }
-                } else {
-                    if teclas.opcion < 9 {
-                        dibujo::izquierda(teclas);
-                    }
-                    for _ in 0..9 {
-                        dibujo::izquierda(teclas);
-                    }
-                }
-            }
             PULSAR => self.enigma_pulsar(),
             _ => {}
         }
@@ -2224,6 +2285,76 @@ impl Shell {
             o.alt = alt;
         }
         self.enigma.largo = (largo + 1).min(9);
+    }
+
+    /// `PNameMenu_OnEnter` (pname_menu.c:52): sin letras ni salida; y lo de `PNameMenu_OnLeave` (:71) de la visita
+    /// anterior, las casillas sin letra.
+    fn nombre_entrar(&mut self) {
+        self.jugador.entrar();
+        let p = &mut self.menus.pantallas[self.actual];
+        if let Some(i) = p.elemento(nombre::CASILLAS) {
+            for o in &mut p.elementos[i].opciones {
+                o.nombre = "NULL".into();
+            }
+        }
+    }
+
+    /// `PNameMenu_OnCommand` (pname_menu.c:98), con el fundido hecho y de entrada: el triángulo sale sin nombre
+    /// (`g_PNameLeaving = 1` y fundido), las flechas mueven por el teclado y la X pulsa la tecla.
+    fn nombre_orden(&mut self, orden: u8) {
+        if orden == NOMBRE_SALIR {
+            self.jugador.dejando = true;
+            return self.fundir_salida();
+        }
+        let c = self.cursor();
+        let teclas = &mut self.menus.pantallas[self.actual].elementos[c];
+        // El teclado, con las vueltas de pname_menu.c:125-174.
+        mover_teclado(teclas, orden);
+        if orden == PULSAR {
+            self.nombre_pulsar();
+        }
+    }
+
+    /// `PName_PressKey` (pname_menu.c:179): borrar, aceptar o una letra.
+    fn nombre_pulsar(&mut self) {
+        let tecla = self.enigma_tecla();
+        let i = self.actual;
+        let casillas = self.menus.pantallas[i].elemento(nombre::CASILLAS);
+        let casilla = match tecla {
+            nombre::TECLA_BORRAR => self.jugador.borrar(),
+            nombre::TECLA_ACEPTAR => {
+                // Con al menos una letra: `g_PlayerNamed = 1`, `strcpy(g_GameOpts.name, g_PNameText)` y fundido.
+                if self.jugador.aceptar(&mut self.progreso) {
+                    self.con_nombre = true;
+                    self.fundir_salida();
+                }
+                return;
+            }
+            _ => {
+                // Una letra: el código de la tecla (`cur->w`) y, en su casilla, la imagen del fondo de esa letra
+                // (`h == 0x309` y `w` el código), si la hay (:213-224).
+                let p = &self.menus.pantallas[i];
+                let c = p.elementos[p.cursor].opciones[tecla].w;
+                let letra = p.fondo.as_ref().and_then(|f| {
+                    f.opciones
+                        .iter()
+                        .find(|o| o.h == nombre::ALTO_LETRA && o.w == c)
+                        .map(|o| (o.nombre.clone(), o.alt))
+                });
+                let k = self.jugador.letra(c);
+                if let (Some((n, alt)), Some(e)) = (letra, casillas)
+                    && let Some(o) = self.menus.pantallas[i].elementos[e].opciones.get_mut(k)
+                {
+                    o.nombre = n;
+                    o.alt = alt;
+                }
+                return;
+            }
+        };
+        // Borrar: la casilla de `g_PNameLen` queda sin letra.
+        if let Some(o) = casillas.and_then(|e| self.p().elementos[e].opciones.get_mut(casilla)) {
+            o.nombre = "NULL".into();
+        }
     }
 
     /// `DwiEmpMenu_OnEnter` (dwi_emp_menu.c:61): el `.rsc` de la página (`s_DwiEmpEnter_Fmt3`,
@@ -2441,6 +2572,42 @@ impl Shell {
         if c < 2 {
             self.salidas.push(Salida::Opciones);
         }
+    }
+}
+
+/// Las flechas por el teclado de la máquina Enigma y del nombre: una lista de 28 teclas en filas de 9, 9 y 10 (la
+/// última, enviar o aceptar), en la que arriba y abajo son 9 o 10 pasos con las vueltas del original
+/// (`EnigmaMenu_OnCommand`, enigma_menu.c:178-223; `PNameMenu_OnCommand`, pname_menu.c:125-174, el mismo código).
+fn mover_teclado(teclas: &mut Elemento, orden: u8) {
+    // `menu->cur->option->next == NULL`: la última tecla.
+    let ultima = |e: &Elemento| e.opcion + 1 >= e.opciones.len();
+    match orden {
+        DERECHA => dibujo::derecha(teclas),
+        IZQUIERDA => dibujo::izquierda(teclas),
+        ABAJO => {
+            let era_ultima = ultima(teclas);
+            for _ in 0..9 {
+                dibujo::derecha(teclas);
+            }
+            if !era_ultima && (teclas.opcion < 9 || ultima(teclas)) {
+                dibujo::derecha(teclas);
+            }
+        }
+        ARRIBA => {
+            if ultima(teclas) {
+                for _ in 0..10 {
+                    dibujo::izquierda(teclas);
+                }
+            } else {
+                if teclas.opcion < 9 {
+                    dibujo::izquierda(teclas);
+                }
+                for _ in 0..9 {
+                    dibujo::izquierda(teclas);
+                }
+            }
+        }
+        _ => {}
     }
 }
 

@@ -402,4 +402,71 @@ mod tests {
             }
         }
     }
+
+    /// La pantalla del nombre pide `data\scr2\mpname.rsc` y la aplicación encuentra en él las texturas de todas sus
+    /// imágenes; las letras que se teclean van a sus casillas con la imagen del fondo de esa letra, ya cargada.
+    #[test]
+    fn la_pantalla_del_nombre_carga_sus_texturas() {
+        use game::shell::flujo::{Boton, Salida};
+        use game::shell::nombre;
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut gpu = match pollster::block_on(render::Gpu::headless()) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("prueba saltada: {e}");
+                return;
+            }
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let mut sh = ShellApp::new(&mut disc).expect("la shell");
+        sh.shell.empezar_en("m_pname");
+        sh.shell.paso(botones(|_| false));
+        let rutas: Vec<String> = sh
+            .shell
+            .salidas
+            .iter()
+            .find_map(|o| match o {
+                Salida::Recursos(r) => Some(r.clone()),
+                _ => None,
+            })
+            .expect("pide sus recursos");
+        assert_eq!(rutas, [nombre::RECURSOS]);
+        sh.cargar(&mut disc, &mut gpu, &rutas);
+        let p = &sh.shell.menus.pantallas[sh.shell.actual];
+        let mut nombres = Vec::new();
+        for e in p.fondo.iter().chain(&p.elementos) {
+            for img in e.rotulo.iter().chain(&e.opciones) {
+                if !img.vacia() {
+                    nombres.push(img.nombre.to_ascii_lowercase());
+                }
+            }
+        }
+        // El fondo (tres imágenes y las 26 letras) y las 28 teclas; las casillas, vacías.
+        assert_eq!(nombres.len(), 3 + 26 + 28, "{nombres:?}");
+        assert!(
+            nombres.iter().all(|n| sh.texturas.contains_key(n)),
+            "{nombres:?}"
+        );
+        for _ in 0..40 {
+            sh.shell.paso(botones(|_| false));
+        }
+        // La Q (la primera tecla) dos veces: sus casillas llevan la imagen de la letra, con textura.
+        for _ in 0..2 {
+            sh.shell.paso(botones(|b| b == Boton::Cruz));
+            sh.shell.paso(botones(|_| false));
+        }
+        let p = &sh.shell.menus.pantallas[sh.shell.actual];
+        let k = p.elemento(nombre::CASILLAS).unwrap();
+        let casillas: Vec<&str> = p.elementos[k]
+            .opciones
+            .iter()
+            .map(|o| o.nombre.as_str())
+            .collect();
+        assert_eq!(&casillas[..3], [r"mpname\q.tim", r"mpname\q.tim", "NULL"]);
+        assert!(sh.texturas.contains_key(r"mpname\q.tim"));
+        assert!(sh.primitivas().len() > 3 + 28);
+    }
 }

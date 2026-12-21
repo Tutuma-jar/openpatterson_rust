@@ -284,8 +284,12 @@ flechas eligen entre su vídeo y sus diapositivas (la serie de la última misió
 suena que no) y la X o START lo abren; el triángulo vuelve a las series y, desde ellas, al título. En las diapositivas (`m_slide`), la X o
 START pasan a la siguiente (tras la décima, a la galería) y el triángulo vuelve. Como en el original, entrar
 en la galería no cambia la serie de las diapositivas: hasta que no se cambia de serie, se ven las de la
-primera misión. La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
-escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
+primera misión. La partida se guarda desde el cuartel o tras una misión, en una sola ranura; si aún no tiene
+nombre (partida nueva), antes se pide (`m_pname`): las flechas recorren el teclado, la X pulsa la tecla (la flecha
+borra, la de la derecha acepta; como mucho diez letras, y la undécima sustituye a la décima) y el triángulo vuelve
+sin nombre a donde se vino; aceptado (con al menos una letra), se pasa a guardar. Una partida cargada ya tiene
+nombre. La ranura está, en
+escritorio, en `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
 `OPENPATTERSON_DATOS` cambia la carpeta); en el navegador, en `localStorage`.
 
 **Controles del nivel:**

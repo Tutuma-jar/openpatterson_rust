@@ -541,9 +541,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   los modelos 3D ni los actores animados (el empleado y el oficial del título, los modelos de algunas
   pantallas): solo las imágenes. El título es siempre `mtitle1` (el original alterna con `mtitle2` según
   `g_TitleCount`).
-- **Pantallas de la shell que faltan**: dos jugadores, mando y nombre del jugador. Sus
-  entradas del título y de opciones están deshabilitadas; la partida se llama «noname» y guardar no
-  pide nombre. Las contraseñas que desbloquean personajes y escenarios de la partida a dos
+- **Pantallas de la shell que faltan**: dos jugadores y mando. Sus
+  entradas del título y de opciones están deshabilitadas. Las contraseñas que desbloquean personajes y escenarios de la partida a dos
   (`Code_Unlock`, `Code_OpenMpStage`) solo se apuntan en el progreso (`desbloqueado`, `escenarios`):
   sin la pantalla de dos jugadores no se ven.
 - **La galería con la serie de una medalla que ya no se tiene**: si al entrar en la galería la serie
@@ -560,7 +559,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Partidas guardadas**: una sola ranura con el progreso (`GameOpts` sin la parte de los mandos) en
   postcard con firma y versión propias, en vez de los bloques de 8 KB de la tarjeta de memoria; no se
   leen partidas de tarjeta reales. `m_save` y `m_load` guardan o cargan al aceptar, sin la lista de
-  bloques de la tarjeta. Si no se puede escribir o leer, suena atrás y todo sigue igual (la partida,
+  bloques de la tarjeta. El nombre del jugador (`GameOpts.name`, de la pantalla del nombre) va en la partida, pero
+  no da nombre ni título al archivo (el original usa sus seis primeras letras y un número en el nombre del archivo
+  de la tarjeta y el nombre con el porcentaje en su título: `Save_MakeTitle`, save_menu.c:547-632). Las partidas de la versión 1
+  del formato (anteriores a la pantalla del nombre) se siguen leyendo, con «noname». Si no se puede escribir o leer, suena atrás y todo sigue igual (la partida,
   sin guardar), como en el original, pero sin el aviso de la tarjeta ni la espera de 0x3C pasos.
 - **Opciones de sonido**: se guardan y en la shell se aplican: el volumen de efectos, el silencio de
   `sfxStatus` 2 (también a lo que ya suena, `Snd_ApplyOptions`) y la mezcla en mono del audio de los

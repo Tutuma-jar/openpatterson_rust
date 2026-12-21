@@ -2493,3 +2493,215 @@ fn la_salud_del_codigo_de_medalla_en_el_nivel() {
         assert_eq!(m.jugadores[0].vida, esperada, "{id}");
     }
 }
+
+/// La pantalla del nombre (`pname_menu.c`): guardar sin nombre desde la sala de guerra o desde el fin de misión la
+/// abre; el teclado tiene las vueltas de la de contraseñas, la X suena según la tecla, el nombre va a
+/// `GameOpts.name` al aceptarlo y el triángulo sale sin nombre a donde se vino.
+#[test]
+fn la_pantalla_del_nombre() {
+    use game::shell::flujo::{Boton, Salida, Shell, botones};
+    use game::shell::nombre;
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let menus = game::shell::cargar(&mut disc, 1).expect("montar las pantallas");
+    let nueva = || Shell::new(menus.clone(), 1);
+    let quieto = |s: &mut Shell, n: usize| {
+        for _ in 0..n {
+            s.paso(botones(|_| false));
+        }
+    };
+    let pulsar = |s: &mut Shell, b: Boton| -> Vec<u16> {
+        s.paso(botones(|x| x == b));
+        let v = s
+            .salidas
+            .iter()
+            .filter_map(|o| match o {
+                Salida::Sonido { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        s.paso(botones(|_| false));
+        v
+    };
+    let tecla = |s: &Shell| s.menus.pantallas[s.actual].elementos[0].opcion;
+    let ir_y_pulsar = |s: &mut Shell, k: usize| -> Vec<u16> {
+        while tecla(s) != k {
+            pulsar(s, Boton::Derecha);
+        }
+        pulsar(s, Boton::Cruz)
+    };
+    let pname = menus.buscar("m_pname").expect("m_pname");
+    let teclas: Vec<i32> = {
+        let p = &menus.pantallas[pname];
+        assert_eq!(p.elementos[0].nombre, "m_pname_i_keys");
+        assert_eq!(p.elementos[0].nombre_enlace, "m_save");
+        assert_eq!(p.elementos[1].nombre, nombre::CASILLAS);
+        p.elementos[0].opciones.iter().map(|o| o.w).collect()
+    };
+    // 28 teclas: las letras con su código en `w` y, en la 0x12 y la 0x1B, borrar y aceptar.
+    assert_eq!(teclas.len(), 28);
+    let letras: String = teclas
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| ![nombre::TECLA_BORRAR, nombre::TECLA_ACEPTAR].contains(k))
+        .map(|(_, &w)| char::from(w as u8))
+        .collect();
+    assert_eq!(letras, "QWERTZUIOASDFGHJKLPYXCVBNM");
+    let teclear = |s: &mut Shell, texto: &[u8]| {
+        for &c in texto {
+            let k = teclas.iter().position(|&w| w == i32::from(c)).unwrap();
+            assert_eq!(ir_y_pulsar(s, k), [nombre::SFX_LETRA]);
+        }
+    };
+    let casillas = |s: &Shell| -> Vec<String> {
+        let p = &s.menus.pantallas[pname];
+        p.elementos[1]
+            .opciones
+            .iter()
+            .map(|o| o.nombre.clone())
+            .collect()
+    };
+    let a_guardar = |s: &mut Shell, desde: &str| {
+        s.empezar_en(desde);
+        quieto(s, 40);
+        let i = s.actual;
+        s.menus.pantallas[i].cursor = if desde == "m_war" { 3 } else { 0 };
+        pulsar(s, Boton::Cruz);
+        quieto(s, 40);
+    };
+
+    // Sala de guerra, guardar sin nombre: a la pantalla del nombre, que pide `data\scr2\mpname.rsc`.
+    let mut s = nueva();
+    assert!(!s.con_nombre);
+    s.empezar_en("m_war");
+    quieto(&mut s, 40);
+    let i = s.actual;
+    s.menus.pantallas[i].cursor = 3;
+    pulsar(&mut s, Boton::Cruz);
+    let mut rsc = None;
+    for _ in 0..40 {
+        s.paso(botones(|_| false));
+        rsc = rsc.or(s.salidas.iter().find_map(|o| match o {
+            Salida::Recursos(r) => Some(r.clone()),
+            _ => None,
+        }));
+    }
+    assert_eq!(s.actual, pname);
+    assert_eq!(rsc, Some(vec![nombre::RECURSOS.to_string()]));
+    assert_eq!(tecla(&s), 0);
+    assert!(casillas(&s).iter().all(|c| c == "NULL"));
+
+    // Las flechas, como en la de contraseñas (pname_menu.c:125-174); START no hace nada.
+    for (b, k) in [
+        (Boton::Abajo, 9),
+        (Boton::Abajo, 18),
+        (Boton::Abajo, 0),
+        (Boton::Arriba, 18),
+        (Boton::Izquierda, 17),
+        (Boton::Arriba, 8),
+        (Boton::Izquierda, 7),
+        (Boton::Derecha, 8),
+        (Boton::Derecha, 9),
+        (Boton::Arriba, 0),
+        (Boton::Izquierda, 27),
+        (Boton::Arriba, 17),
+        (Boton::Abajo, 26),
+        (Boton::Abajo, 8),
+    ] {
+        assert_eq!(pulsar(&mut s, b), [5]);
+        assert_eq!(tecla(&s), k, "{b:?}");
+    }
+    assert_eq!(pulsar(&mut s, Boton::Start), Vec::<u16>::new());
+
+    // Aceptar sin letras: suena 0x18 y no pasa nada.
+    assert_eq!(
+        ir_y_pulsar(&mut s, nombre::TECLA_ACEPTAR),
+        [nombre::SFX_ACEPTAR_NOMBRE]
+    );
+    quieto(&mut s, 40);
+    assert_eq!(s.actual, pname);
+    assert!(!s.con_nombre);
+
+    // Once letras: la décima se sustituye; borrar quita la décima y luego la novena.
+    teclear(&mut s, b"PATTERSONJI");
+    assert_eq!(&s.jugador.texto, b"PATTERSONI\0");
+    assert_eq!(casillas(&s)[0], r"mpname\p.tim");
+    assert_eq!(casillas(&s)[9], r"mpname\i.tim");
+    assert_eq!(
+        ir_y_pulsar(&mut s, nombre::TECLA_BORRAR),
+        [nombre::SFX_BORRAR]
+    );
+    assert_eq!((s.jugador.largo, casillas(&s)[9].as_str()), (9, "NULL"));
+    assert_eq!(pulsar(&mut s, Boton::Cruz), [nombre::SFX_BORRAR]);
+    assert_eq!(&s.jugador.texto, b"PATTERSO\0\0\0");
+    assert_eq!((s.jugador.largo, casillas(&s)[8].as_str()), (8, "NULL"));
+    teclear(&mut s, b"N");
+    assert_eq!(
+        ir_y_pulsar(&mut s, nombre::TECLA_ACEPTAR),
+        [nombre::SFX_ACEPTAR_NOMBRE]
+    );
+    assert!(s.con_nombre);
+    assert_eq!(&s.progreso.nombre, b"PATTERSON\0\0");
+    quieto(&mut s, 40);
+    // Al enlace del teclado: guardar, que guarda la partida con el nombre.
+    assert_eq!(s.nombre(), "m_save");
+    s.paso(botones(|x| x == Boton::Cruz));
+    assert!(s.salidas.contains(&Salida::Guardar));
+    let datos = s.progreso.guardar();
+    let leido = game::shell::progreso::Progreso::leer(&datos).unwrap();
+    assert_eq!(leido.nombre_texto(), "PATTERSON");
+    // Con nombre, guardar ya va directo.
+    a_guardar(&mut s, "m_war");
+    assert_eq!(s.nombre(), "m_save");
+
+    // El triángulo desde la sala de guerra: suena `SFX_ACCEPT` y vuelve a ella sin nombre.
+    let mut s = nueva();
+    a_guardar(&mut s, "m_war");
+    assert_eq!(s.actual, pname);
+    teclear(&mut s, b"AB");
+    assert_eq!(pulsar(&mut s, Boton::Triangulo), [6]);
+    quieto(&mut s, 40);
+    assert_eq!(s.nombre(), "m_war");
+    assert!(!s.con_nombre);
+    assert_eq!(&s.progreso.nombre, b"noname\0\0\0\0\0");
+    // Al volver, la pantalla empieza vacía.
+    a_guardar(&mut s, "m_war");
+    assert_eq!(s.actual, pname);
+    assert_eq!((s.jugador.texto, s.jugador.largo), ([0; 11], 0));
+    assert!(casillas(&s).iter().all(|c| c == "NULL"));
+
+    // Desde el fin de misión: el triángulo vuelve a él; aceptado, guardar y de ahí otra vez al fin de misión.
+    let mut s = nueva();
+    a_guardar(&mut s, "m_postmis");
+    assert_eq!(s.actual, pname);
+    assert_eq!(pulsar(&mut s, Boton::Triangulo), [6]);
+    quieto(&mut s, 40);
+    assert_eq!(s.nombre(), "m_postmis");
+    a_guardar(&mut s, "m_postmis");
+    assert_eq!(s.actual, pname);
+    teclear(&mut s, b"QWERTZUIO");
+    ir_y_pulsar(&mut s, nombre::TECLA_ACEPTAR);
+    assert_eq!(&s.progreso.nombre, b"QWERTZUIO\0\0");
+    quieto(&mut s, 40);
+    assert_eq!(s.nombre(), "m_save");
+    assert_eq!(pulsar(&mut s, Boton::Triangulo), [7]);
+    quieto(&mut s, 40);
+    assert_eq!(s.nombre(), "m_postmis");
+    a_guardar(&mut s, "m_postmis");
+    assert_eq!(s.nombre(), "m_save");
+    // Una partida nueva no tiene nombre («noname», con lo que seguía al 0) y una cargada, sí.
+    s.empezar_en("m_war");
+    quieto(&mut s, 40);
+    let i = s.actual;
+    s.menus.pantallas[i].cursor = 4;
+    pulsar(&mut s, Boton::Cruz);
+    quieto(&mut s, 40);
+    assert!(!s.con_nombre);
+    assert_eq!(&s.progreso.nombre, b"noname\0IO\0\0");
+    s.cargado(Some(leido));
+    assert!(s.con_nombre);
+    assert_eq!(s.progreso.nombre_texto(), "PATTERSON");
+}
