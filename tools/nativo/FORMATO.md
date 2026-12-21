@@ -47,7 +47,8 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
     mision=00000000 nivel=00000000 dificultad=00000000 hecho=00000000 opciones=AF35FC3B mando=00000000
     musica=00000004 efectos=00000004 estereo=00000000 fondo=00000000 en_curso=00000000 niveles=00000000
     medallas=00000000 trucos=00000000 activos=00000000 abiertos=0000007F escenarios=0000001F totales=397A9E35
-    misiones=E162AA85 sin_guardar=00000000 razon=00000004 nota=00000000 voz=00000000
+    misiones=E162AA85 sin_guardar=00000000 razon=00000004 nota=00000000 voz=00000000 galeria=FFFFFFFF
+    diapositivas=00000001 diapositiva=00000001
   ```
 
   (en una sola línea) `menu`: el nombre de `g_pCurMenu` (`-` si aún no hay); `cursor`: `id:nombre` del elemento
@@ -63,7 +64,9 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   `weaponKills[13]`, `evalPicNew` y `medalCode`, 4 bytes cada uno), `misiones` (FNV-1a de `GameOpts.mis`: por nivel la
   munición, 13 de 2 bytes, la nota en 2, la salud y si está abierto en 4; tras los cuatro niveles, `done` y `played`
   en 4), `sin_guardar` (`g_UnsavedProgress`), `razon` (`g_LevelExitReason`), `nota` (`g_OverallRating`) y `voz`
-  (`g_VoiceStatus[g_TitleVoiceChan]`, el byte que lee el título tras la opción 3).
+  (`g_VoiceStatus[g_TitleVoiceChan]`, el byte que lee el título tras la opción 3). Desde F5, la galería: `galeria`
+  (`GalleryData.set` de `m_gallery`, la serie elegida; `FFFFFFFF` sin serie o sin la pantalla), `diapositivas` y
+  `diapositiva` (`g_SlideSet` y `g_SlideIndex`). Los volcados de antes no los traen y entonces no se comparan.
 
   La línea del fotograma `n` se escribe en el primer VSync tras contar `g_ShellFrame` (`src/sistema.rs`, `tick`): de
   ordinario el de `Gfx_EndFrame`, ya hecho el `Menu_RunFrame` del fotograma, así que su estado es el que deja el

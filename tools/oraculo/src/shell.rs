@@ -29,6 +29,9 @@ pub struct EstadoShell {
     pub progreso: Option<ProgresoShell>,
     /// La voz que vigila el título suena al acabar el fotograma (`voz`, solo el nativo; sin el campo, no).
     pub voz: bool,
+    /// La galería (F5): la serie elegida (`GalleryData.set`, -1 sin serie), `g_SlideSet` y `g_SlideIndex`; los
+    /// volcados de antes no la traen.
+    pub galeria: Option<[u32; 3]>,
 }
 
 /// Los campos del progreso que trae cada línea del volcado de `nativo_shell` (`tools/nativo/FORMATO.md`), en
@@ -205,6 +208,11 @@ fn linea_filtrada(e: &EstadoShell) -> String {
         }
         t.push_str(&format!(" voz={:08X}", u32::from(e.voz)));
     }
+    if let Some([g, s, d]) = e.galeria {
+        t.push_str(&format!(
+            " galeria={g:08X} diapositivas={s:08X} diapositiva={d:08X}"
+        ));
+    }
     t.push('\n');
     t
 }
@@ -246,6 +254,14 @@ pub fn leer_nativo(texto: &str) -> Result<Vec<EstadoShell>, String> {
             mando: hex(l, "mando")? as u16,
             progreso: leer_progreso(l)?,
             voz: campo(l, "voz").is_some() && hex(l, "voz")? == 1,
+            galeria: match campo(l, "galeria") {
+                Some(_) => Some([
+                    hex(l, "galeria")?,
+                    hex(l, "diapositivas")?,
+                    hex(l, "diapositiva")?,
+                ]),
+                None => None,
+            },
         });
     }
     if v.is_empty() {
@@ -303,6 +319,11 @@ fn estado(s: &Shell, paso: u32, hecho: bool) -> EstadoShell {
         mando: 0,
         progreso: Some(progreso_port(s)),
         voz: false,
+        galeria: Some([
+            s.galeria.serie as u32,
+            s.galeria.diapositivas as u32,
+            s.galeria.diapositiva as u32,
+        ]),
     }
 }
 
@@ -565,9 +586,18 @@ fn diferencia(n: &EstadoShell, p: &EstadoShell) -> Option<String> {
             .collect(),
         _ => Vec::new(),
     };
+    let galeria: Vec<(&str, String, String)> = match (n.galeria, p.galeria) {
+        (Some(a), Some(b)) => ["galeria", "diapositivas", "diapositiva"]
+            .into_iter()
+            .zip(a.into_iter().zip(b))
+            .map(|(k, (x, y))| (k, format!("{x:08X}"), format!("{y:08X}")))
+            .collect(),
+        _ => Vec::new(),
+    };
     campos
         .into_iter()
         .chain(progreso)
+        .chain(galeria)
         .find(|(_, a, b)| a != b)
         .map(|(k, a, b)| format!("fotograma {} campo {k}: nativo {a}, port {b}", n.paso))
 }
@@ -646,6 +676,24 @@ fin shell_entry volvió vsync=9 paso=00000002 menu=m_b
         let inf = comparar(&v, &p);
         assert_eq!(inf.distintos, 1);
         assert!(inf.primera.unwrap().contains("campo opcion"));
+    }
+
+    #[test]
+    fn la_galeria_se_lee_se_filtra_y_se_compara() {
+        let l = "paso=00000001 semilla=0 menu=m_gallery cursor=00000000:m_gallery_i_mission opcion=00000000 lanzar=0 mision=00000000 nivel=00000000 dificultad=0 hecho=00000000 opciones=0 mando=00000000 galeria=FFFFFFFF diapositivas=00000001 diapositiva=00000001\n";
+        let v = leer_nativo(l).unwrap();
+        assert_eq!(v[0].galeria, Some([0xFFFF_FFFF, 1, 1]));
+        let f = leer_nativo(&filtrar(l).unwrap()).unwrap();
+        assert_eq!(f[0].galeria, v[0].galeria);
+        let mut p = v.clone();
+        p[0].galeria = Some([2, 1, 1]);
+        assert!(comparar(&v, &p).primera.unwrap().contains("campo galeria"));
+        // Sin el campo en el nativo (los volcados de antes), no se compara.
+        let viejo = leer_nativo(VOLCADO).unwrap();
+        assert_eq!(viejo[0].galeria, None);
+        let mut p = viejo.clone();
+        p[0].galeria = Some([2, 1, 1]);
+        assert!(comparar(&viejo, &p).primera.is_none());
     }
 
     #[test]

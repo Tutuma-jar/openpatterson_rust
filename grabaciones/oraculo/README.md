@@ -111,7 +111,11 @@ teclado arriba y abajo, borrar, una mala, ocho buenas y los créditos del equipo
 todas; la entrada la hace `gen.py` de `oraculo_moh\f4`). Desde la vuelta de un nivel
 (`shell_vuelta_*`, con su `.vuelta`): continuar, repetir, la pregunta de salir, el nivel incompleto, el
 abandonado, el último de una misión (1_3), el 8_2, una medalla de misión, las de la campaña, el registro
-de misiones y guardar. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
+de misiones y guardar. `shell_vuelta_galeria` (F5) abandona un nivel con las series 2, 4, 6 y las de las dos
+medallas abiertas y recorre la galería: las diapositivas de la serie 1 (sin cambiar de serie), las diez de la 7,
+los vídeos de una misión y de las dos medallas, las diapositivas que no valen, las vueltas de las series y la
+vuelta al título (la entrada la hace `gen.py` de `oraculo_moh\f5`); su volcado trae además la serie y la
+diapositiva (`galeria`, `diapositivas`, `diapositiva`) y la prueba `f5_galeria` de `tools/oraculo` la compara. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
 el cursor de guardar y cargar (sin tarjeta) y el progreso que el port apunta al guardar sin tarjeta. Regenerar una:
 
 ```text

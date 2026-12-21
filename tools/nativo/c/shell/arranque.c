@@ -220,6 +220,19 @@ s32 nat_volcado(char *out) {
        aplicación. */
     p = texto(p, " voz=");
     p = hex(p, (u32) g_VoiceStatus[g_TitleVoiceChan]);
+    /* La galería (F5): la serie elegida (GalleryData.set de m_gallery; -1 sin serie, o sin la pantalla creada) y las
+       diapositivas, g_SlideSet y g_SlideIndex. */
+    {
+        Menu *g = FindMenuByName("m_gallery");
+        GalleryData *d = g != NULL ? (GalleryData *) g->data : NULL;
+
+        p = texto(p, " galeria=");
+        p = hex(p, d != NULL ? (u32) d->set : 0xFFFFFFFF);
+        p = texto(p, " diapositivas=");
+        p = hex(p, (u32) g_SlideSet);
+        p = texto(p, " diapositiva=");
+        p = hex(p, (u32) g_SlideIndex);
+    }
     *p = 0;
     return p - out;
 }
