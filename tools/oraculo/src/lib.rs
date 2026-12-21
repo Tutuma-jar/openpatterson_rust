@@ -13,6 +13,7 @@
 //! - [`presentacion`]: el comparador P, los sonidos pedidos por paso (y el resumen de la tabla de ordenación y de
 //!   la SPU del nativo).
 //! - [`shell`]: la shell del port frente al volcado de `nativo_shell`, estado de los menús por fotograma.
+//! - [`modelos`]: los triángulos de los actores de la shell frente a la presentación de `nativo_shell`.
 //!
 //! Solo escritorio: en wasm32 la crate compila vacía.
 
@@ -23,6 +24,7 @@ pub mod comparar;
 pub mod correr;
 pub mod entrada;
 pub mod llamadas;
+pub mod modelos;
 pub mod nivel;
 pub mod presentacion;
 pub mod shell;

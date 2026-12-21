@@ -237,9 +237,24 @@ fn oraculo(args: &[String]) -> Result<Resultado, String> {
             } else {
                 None
             };
-            let port = oraculo::shell::port(&mut disco, &n, vuelta.as_deref())?;
+            // `shell_X.gt3`: los triángulos de los actores del nativo (F8), que se comparan con los del port.
+            let mut triangulos = std::collections::BTreeMap::new();
+            let port = oraculo::shell::port_con(&mut disco, &n, vuelta.as_deref(), |s, paso| {
+                triangulos.insert(paso + 1, oraculo::modelos::del_port(s));
+            })?;
             let inf = oraculo::shell::comparar(&n, &port);
-            (inf.texto(), inf.primera)
+            let mut t = inf.texto();
+            let mut primera = inf.primera;
+            let g = path.with_extension("gt3");
+            if g.exists() {
+                let r = std::fs::read_to_string(&g).map_err(|e| format!("{}: {e}", g.display()))?;
+                let m =
+                    oraculo::modelos::comparar(&oraculo::modelos::resumen(&r)?, &triangulos, None);
+                t.push_str("actores\n");
+                t.push_str(&m.texto());
+                primera = primera.or(m.primera);
+            }
+            (t, primera)
         } else {
             let g = leer(path)?;
             let port = oraculo::correr::port(&mut disco, &g)?;

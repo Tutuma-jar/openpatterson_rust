@@ -12,6 +12,7 @@ nativo del decomp (`tools/nativo`) y se pueda comparar con el port paso a paso.
 | `X.estado` | Lo que da hoy `replay oraculo` para ese escenario (primera diferencia, primera de cada campo, objetos sin pareja). Se compara en cada pasada: si cambia, `replay oraculo` sale con 1. |
 | `shell_X.nativo` | El volcado de `nativo_shell` con la entrada `shell_X.entrada`, filtrado (`oraculo filtrar-shell`): por fotograma de la shell, pantalla y elemento elegido como FNV-1a de su nombre, opción, misión y nivel que se lanzan, `g_ShellDone`, los botones que leyó el juego, el progreso y las opciones (`tools/nativo/FORMATO.md`, «Volcado») y si suena la voz del título. Los fotogramas iguales al anterior no se escriben. Sin `.opgrab`: el port repite esos botones (`oraculo::shell`). |
 | `shell_X.entrada` | La entrada de `nativo_shell` (por fotogramas, `tools/nativo/src/entrada.rs`). |
+| `shell_X.gt3` | Los triángulos de los actores del título que dibujó el nativo en cada paso (F8): cuántos y la huella FNV-1a de sus puntos, UV, colores, página y paleta (`oraculo filtrar-modelos`). Ningún dato del juego. |
 | `shell_X.vuelta` | Si está, la shell arrancó como al volver de un nivel (`nativo_shell --vuelta`): el resultado del nivel y el progreso de antes; el port arranca igual (`oraculo::shell::vuelta`). |
 
 ## Comandos
@@ -141,10 +142,24 @@ SELECT, el triángulo y la izquierda del stick que queda por leer) y la salida s
 (las entradas las hace `gen.py` de `oraculo_moh\f7`). Sus volcados traen los dos mandos (`mando2`, `conectados`,
 `tipos`, `sticks`), que el port repite, y el control (`jugador`, `control`, `calibracion`, `calib`), que se compara;
 la prueba es `f7_mando` de `tools/oraculo`. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
-el cursor de guardar y cargar (sin tarjeta) y el progreso que el port apunta al guardar sin tarjeta. Regenerar una:
+el cursor de guardar y cargar (sin tarjeta) y el progreso que el port apunta al guardar sin tarjeta.
+Desde F8, los volcados traen `cuenta_titulo` y `titulo` (`g_TitleCount` y `g_TitleVariant`), que se comparan en
+todas, y cada `shell_X.gt3` (de las que pasan por el título) los triángulos de los actores del nativo por paso:
+cuántos y su huella (`oraculo filtrar-modelos` de la presentación de `nativo_shell`, sin los datos del disco), que
+`replay oraculo` compara con los del port (sección `actores` del `.estado`). `shell_modelos` (desde el arranque,
+`mtitle2`) y `shell_vuelta_titulo1` (al volver de un nivel con `cuenta_titulo 0x10`: `mtitle1`) recorren el cursor
+del título (sin pasar por dos jugadores, que el port deshabilita), entran y salen de opciones y esperan al vídeo
+de demostración (las entradas las hace `gen.py` de `oraculo_moh\f8`); la prueba es `f8_modelos`. Regenerar una:
 
 ```text
 nativo_shell --pasos N --entrada grabaciones/oraculo/shell_X.entrada [--vuelta grabaciones/oraculo/shell_X.vuelta] --volcado <carpeta>/shell.vol
 oraculo filtrar-shell <carpeta>/shell.vol grabaciones/oraculo/shell_X.nativo
 oraculo shell <imagen.cue> grabaciones/oraculo/shell_X.nativo [grabaciones/oraculo/shell_X.vuelta]
+```
+
+Con los actores, además `--presentacion <carpeta>/shell.pres` en `nativo_shell` y:
+
+```text
+oraculo filtrar-modelos <carpeta>/shell.pres grabaciones/oraculo/shell_X.gt3
+oraculo modelos <imagen.cue> <carpeta>/shell.vol <carpeta>/shell.pres [grabaciones/oraculo/shell_X.vuelta]
 ```

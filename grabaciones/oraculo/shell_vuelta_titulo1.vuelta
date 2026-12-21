@@ -1,0 +1,5 @@
+# 1_1 abandonado desde la pausa con g_TitleCount 0x10: Shell_Init lo deja en 0x11 y sale mtitle1
+mision 0
+nivel 0
+razon 1
+cuenta_titulo 0x10

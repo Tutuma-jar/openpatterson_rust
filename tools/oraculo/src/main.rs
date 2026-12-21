@@ -10,6 +10,8 @@
 //! oraculo presentacion <imagen> <grabación.opgrab> <presentación del nativo>
 //! oraculo filtrar-presentacion <presentación del nativo> <salida>
 //! oraculo filtrar-shell <volcado de nativo_shell> <salida>
+//! oraculo modelos <imagen> <volcado de nativo_shell> <presentación de nativo_shell o .gt3> [vuelta]
+//! oraculo filtrar-modelos <presentación de nativo_shell> <salida>
 //! oraculo mando <grabación.opgrab> <salida.opgrab> [--jugador 0] [--esquema N] [--invertir 0|1] [--ayuda 0|1] [--rapida 0|1] [--zoom 0|1] [--pasos N]
 //! ```
 //!
@@ -35,6 +37,9 @@
 //!   la presentación del nativo (`--presentacion`), y el resumen de su tabla de ordenación y de la SPU.
 //! - `filtrar-shell` deja el volcado de `nativo_shell` sin los nombres del disco (lo que se guarda en
 //!   `grabaciones/oraculo` como `shell_*.nativo`).
+//! - `modelos` repite el volcado en la shell del port como `shell` y compara paso a paso los triángulos de los
+//!   actores con los de la presentación de `nativo_shell` (`oraculo::modelos`); `filtrar-modelos` deja de ella
+//!   solo cuántos hay en cada paso y su huella (lo que se guarda como `shell_*.gt3`).
 //!
 //! Código de salida: 0 si va bien (en `comparar`, si es igual), 1 si `comparar` da diferencias y 2 si
 //! hay un error.
@@ -73,6 +78,8 @@ mod cli {
   oraculo presentacion <imagen> <grabación.opgrab> <presentación del nativo>
   oraculo filtrar-presentacion <presentación del nativo> <salida>
   oraculo filtrar-shell <volcado de nativo_shell> <salida>
+  oraculo modelos <imagen> <volcado de nativo_shell> <presentación de nativo_shell o .gt3> [vuelta]
+  oraculo filtrar-modelos <presentación de nativo_shell> <salida>
   oraculo mando <grabación.opgrab> <salida.opgrab> [--jugador 0] [--esquema N] [--invertir 0|1] [--ayuda 0|1] [--rapida 0|1] [--zoom 0|1] [--pasos N]";
 
     type Partidos<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
@@ -296,6 +303,28 @@ mod cli {
                     gr.comandos.len()
                 );
                 std::fs::write(salida, gr.to_bytes()).map_err(|e| format!("{salida}: {e}"))?;
+                Ok(true)
+            }
+            ("modelos", [imagen, v, p, resto @ ..]) if resto.len() <= 1 => {
+                let mut disco =
+                    disc::open_path(Path::new(imagen)).map_err(|e| format!("{imagen}: {e}"))?;
+                let nativo = oraculo::shell::leer_nativo(&leer(v)?)?;
+                let vuelta = resto.first().map(|r| leer(r)).transpose()?;
+                let pres = leer(p)?;
+                let resumen = oraculo::modelos::resumen(&pres)?;
+                let detalle = oraculo::modelos::leer_nativo(&pres)?;
+                let mut port = BTreeMap::new();
+                oraculo::shell::port_con(&mut disco, &nativo, vuelta.as_deref(), |s, paso| {
+                    // El paso `n` del port dibuja lo que el nativo pinta en su paso `n + 1`.
+                    port.insert(paso + 1, oraculo::modelos::del_port(s));
+                })?;
+                let inf = oraculo::modelos::comparar(&resumen, &port, Some(&detalle));
+                print!("{}", inf.texto());
+                Ok(inf.primera.is_none())
+            }
+            ("filtrar-modelos", [p, salida]) => {
+                let t = oraculo::modelos::filtrar(&leer(p)?)?;
+                std::fs::write(salida, t).map_err(|e| format!("{salida}: {e}"))?;
                 Ok(true)
             }
             ("filtrar-shell", [v, salida]) => {
