@@ -1,0 +1,5 @@
+# 1_1 ganado (no es el último de la misión 1): la evaluación (m_pmeval) sin tocar nada (F9: la cifra suelta).
+# (nativo_shell, por fotogramas, VSync/2). Volcado: shell_pmeval.nativo (oraculo filtrar-shell); se compara con la shell del port en replay oraculo.
+# Arranca como al volver de un nivel: nativo_shell --vuelta shell_pmeval.vuelta. Con --presentacion, shell_pmeval.ot.
+@fotogramas
+40*0000

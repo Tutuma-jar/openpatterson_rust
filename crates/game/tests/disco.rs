@@ -961,6 +961,28 @@ fn flujo_de_la_shell() {
         s.paso(botones(|_| false));
     }
     assert!(s.dibujos.len() > 20, "{} dibujos", s.dibujos.len());
+    // La cifra suelta de la evaluación (`PmEvalMenu_OnEnter`, pm_eval_menu.c:68-90, no oculta
+    // `m_pmeval_dummy_numbers`): es el primer elemento, el elegido (`MenuItem_New`, menu.c), y con el
+    // estilo 8 (`MenuItem_DrawStyle8`, menu_draw.c:148-166) se dibuja su opción actual, el «0».
+    {
+        let p = &s.menus.pantallas[s.actual];
+        let e = &p.elementos[0];
+        assert_eq!(e.nombre, "m_pmeval_dummy_numbers");
+        assert_eq!((e.estilo, p.cursor, e.opcion), (8, 0, 0));
+        assert!(!e.oculto);
+        let o = &e.opciones[0];
+        assert_eq!((o.nombre.as_str(), o.x, o.y), (r"mpmeval\0.tim", 16, 99));
+        assert!(
+            s.dibujos
+                .iter()
+                .any(|d| matches!(d, game::shell::dibujo::Pieza::Imagen(d)
+                if d.nombre == o.nombre && (d.x, d.y) == (o.x, o.y))),
+            "no se dibuja {} en ({}, {})",
+            o.nombre,
+            o.x,
+            o.y
+        );
+    }
     // Evaluación → fin de misión → continuar (el cursor empieza en «guardar», que hay progreso).
     let mut i = 0;
     while s.nombre() != "m_postmis" {

@@ -13,6 +13,7 @@ nativo del decomp (`tools/nativo`) y se pueda comparar con el port paso a paso.
 | `shell_X.nativo` | El volcado de `nativo_shell` con la entrada `shell_X.entrada`, filtrado (`oraculo filtrar-shell`): por fotograma de la shell, pantalla y elemento elegido como FNV-1a de su nombre, opción, misión y nivel que se lanzan, `g_ShellDone`, los botones que leyó el juego, el progreso y las opciones (`tools/nativo/FORMATO.md`, «Volcado») y si suena la voz del título. Los fotogramas iguales al anterior no se escriben. Sin `.opgrab`: el port repite esos botones (`oraculo::shell`). |
 | `shell_X.entrada` | La entrada de `nativo_shell` (por fotogramas, `tools/nativo/src/entrada.rs`). |
 | `shell_X.gt3` | Los triángulos de los actores del título que dibujó el nativo en cada paso (F8): cuántos y la huella FNV-1a de sus puntos, UV, colores, página y paleta (`oraculo filtrar-modelos`). Ningún dato del juego. |
+| `shell_X.ot` | El resumen de cada tabla de ordenación que dibujó el nativo en cada paso (`--presentacion`, solo las líneas `@` y `ot`: cuántas primitivas de cada clase). Ningún dato del juego. |
 | `shell_X.vuelta` | Si está, la shell arrancó como al volver de un nivel (`nativo_shell --vuelta`): el resultado del nivel y el progreso de antes; el port arranca igual (`oraculo::shell::vuelta`). |
 
 ## Comandos
@@ -149,7 +150,11 @@ cuántos y su huella (`oraculo filtrar-modelos` de la presentación de `nativo_s
 `replay oraculo` compara con los del port (sección `actores` del `.estado`). `shell_modelos` (desde el arranque,
 `mtitle2`) y `shell_vuelta_titulo1` (al volver de un nivel con `cuenta_titulo 0x10`: `mtitle1`) recorren el cursor
 del título (sin pasar por dos jugadores, que el port deshabilita), entran y salen de opciones y esperan al vídeo
-de demostración (las entradas las hace `gen.py` de `oraculo_moh\f8`); la prueba es `f8_modelos`. Regenerar una:
+de demostración (las entradas las hace `gen.py` de `oraculo_moh\f8`); la prueba es `f8_modelos`.
+`shell_pmeval` (F9) vuelve de 1_1 ganado y se queda en la evaluación de fin de misión sin tocar nada; su
+`shell_pmeval.ot` (las líneas `@` y `ot` de la presentación) dice cuántos `POLY_FT4` dibuja el nativo en cada paso
+(33: las imágenes de la pantalla, las cifras de los números y el «0» suelto de `m_pmeval_dummy_numbers`), y la
+prueba `f9_pantallas` de `tools/oraculo` exige que el port dibuje las mismas imágenes. Regenerar una:
 
 ```text
 nativo_shell --pasos N --entrada grabaciones/oraculo/shell_X.entrada [--vuelta grabaciones/oraculo/shell_X.vuelta] --volcado <carpeta>/shell.vol

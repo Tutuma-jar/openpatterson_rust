@@ -1,0 +1,87 @@
+# FT4 de nativo_shell por paso (el último DrawOTag del paso): --entrada shell_pmeval.entrada --vuelta shell_pmeval.vuelta --pasos 40 --presentacion
+@ 1
+ot n=4 F4:1 FT4:2 MODO:1
+ot n=4 F4:1 FT4:2 MODO:1
+ot n=4 F4:1 FT4:2 MODO:1
+ot n=4 F4:1 FT4:2 MODO:1
+ot n=4 F4:1 FT4:2 MODO:1
+ot n=4 F4:1 FT4:2 MODO:1
+ot n=4 F4:1 FT4:2 MODO:1
+@ 2
+ot n=35 F4:1 FT4:33 MODO:1
+@ 3
+ot n=35 F4:1 FT4:33 MODO:1
+@ 4
+ot n=35 F4:1 FT4:33 MODO:1
+@ 5
+ot n=35 F4:1 FT4:33 MODO:1
+@ 6
+ot n=35 F4:1 FT4:33 MODO:1
+@ 7
+ot n=35 F4:1 FT4:33 MODO:1
+@ 8
+ot n=35 F4:1 FT4:33 MODO:1
+@ 9
+ot n=33 FT4:33
+@ 10
+ot n=33 FT4:33
+@ 11
+ot n=33 FT4:33
+@ 12
+ot n=33 FT4:33
+@ 13
+ot n=33 FT4:33
+@ 14
+ot n=33 FT4:33
+@ 15
+ot n=33 FT4:33
+@ 16
+ot n=33 FT4:33
+@ 17
+ot n=33 FT4:33
+@ 18
+ot n=33 FT4:33
+@ 19
+ot n=33 FT4:33
+@ 20
+ot n=33 FT4:33
+@ 21
+ot n=33 FT4:33
+@ 22
+ot n=33 FT4:33
+@ 23
+ot n=33 FT4:33
+@ 24
+ot n=33 FT4:33
+@ 25
+ot n=33 FT4:33
+@ 26
+ot n=33 FT4:33
+@ 27
+ot n=33 FT4:33
+@ 28
+ot n=33 FT4:33
+@ 29
+ot n=33 FT4:33
+@ 30
+ot n=33 FT4:33
+@ 31
+ot n=33 FT4:33
+@ 32
+ot n=33 FT4:33
+@ 33
+ot n=33 FT4:33
+@ 34
+ot n=33 FT4:33
+@ 35
+ot n=33 FT4:33
+@ 36
+ot n=33 FT4:33
+@ 37
+ot n=33 FT4:33
+@ 38
+ot n=33 FT4:33
+@ 39
+ot n=33 FT4:33
+@ 40
+ot n=33 FT4:33

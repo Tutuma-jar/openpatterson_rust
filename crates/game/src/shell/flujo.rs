@@ -2260,10 +2260,9 @@ impl Shell {
             fav.oculto = mejor.1 == 0;
             fav.opcion = mejor.0;
         }
-        // Las cifras son un elemento oculto que hace de letra.
-        if let Some(cifras) = e.get_mut(0) {
-            cifras.oculto = true;
-        }
+        // Nadie oculta las cifras (`m_pmeval_dummy_numbers`, `PmEvalMenu_OnEnter`, pm_eval_menu.c:68-90): son el
+        // primer elemento, el elegido, y con el estilo 8 (`MenuItem_DrawStyle8`, menu_draw.c:148-166) se ve su
+        // opción actual, el «0», además de hacer de letra para los números (`PmEval_BuildNumber`).
         // `PmEval_ShowMission`: solo el rótulo de la misión y el nivel (sus `w` y `h` hacen de marca).
         if let Some(mis) = e.get_mut(1) {
             let t = (l.mision as i32 + 1, l.nivel as i32 + 1);

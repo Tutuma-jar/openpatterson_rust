@@ -529,10 +529,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   shell con semilla fija, no del `rand()` común de la libc, que el original siembra con `g_TitleCount`
   en `Shell_Init` y que sigue corriendo en los niveles; solo cambia qué sonido, espera, frase o foto
   toca.
-- **La cifra suelta de las estadísticas**: el elemento de las cifras (`m_eval_dummy_numbers`) se deja
-  a la vista como en el código del original (nadie lo oculta, es el elegido y con el estilo 8 se ve su
-  «0» en (16, 99), sobre el borde de la carpeta). Está comprobado en el código, no con una captura del
-  original. En la evaluación de fin de misión (`m_pmeval`) el port aún lo oculta.
 - **Los vídeos** se leen sector a sector al ritmo que marca su audio XA (los sectores de audio por
   segundo por cada cuántos viene uno), no con la velocidad del lector de `MenuMovie.doubleSpeed`, que
   solo vale para los vídeos sin audio; el resultado es el mismo. Se muestra el último fotograma completo
@@ -542,8 +538,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   enteros), y sus triángulos salen iguales que los del nativo paso a paso, pero los pinta la GPU del port, no la
   de la consola: el relleno, la interpolación del color y de la textura entre vértices y el borde de cada
   triángulo pueden diferir en algún píxel. Del motor de modelos de la shell solo está lo que usan los datos del
-  disco (las mallas GT3 de los dos títulos); los otros tipos de malla, el mapa de entorno, la mezcla de luces y
-  los modelos sueltos de las pantallas (`MenuModel`) no, porque ningún guion los usa (informe F8).
+  disco (las mallas GT3 de los dos títulos); los otros tipos de malla, el mapa de entorno y los modelos sueltos de
+  las pantallas (`MenuModel`) no, porque ningún guion los usa (informe F8). La mezcla de luces tampoco, porque en el
+  original es código muerto: `Model_Draw` llama a `Model_StepLightBlend`, pero nadie prepara `lightBlend` y sale
+  siempre con -8 (model.c:526-538).
 - **Pantallas de la shell que faltan**: dos jugadores. Su
   entrada del título está deshabilitada. Las contraseñas que desbloquean personajes y escenarios de la partida a dos
   (`Code_Unlock`, `Code_OpenMpStage`) solo se apuntan en el progreso (`desbloqueado`, `escenarios`):

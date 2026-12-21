@@ -1,0 +1,18 @@
+# 1_1 ganado (no es el último de la misión 1): de vuelta, a m_pmeval (F9, la cifra suelta)
+mision 0
+nivel 0
+razon 0
+completo 1
+salud 0x733333
+objetivos 2
+cumplidos 2
+disparos 200
+aciertos 120
+recibidos 14
+rotos 5
+bajas 30
+parte.0 20
+parte.3 30
+parte.10 7
+bajas_arma.1 25
+con_nombre 1
