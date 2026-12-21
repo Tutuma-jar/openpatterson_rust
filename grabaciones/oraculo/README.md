@@ -128,6 +128,12 @@ sin nombre desde la sala de guerra y desde el fin de misión: la pantalla del no
 letras, once letras, borrar, el triángulo, un nombre aceptado y guardar ya con nombre (las entradas las hace
 `gen.py` de `oraculo_moh\f6`); sus volcados traen el nombre (`nombre`, `con_nombre`, `tecleado`, `largo`,
 `desde_mision`) y la prueba `f6_nombre` de `tools/oraculo` los compara con el cursor de guardar igualado.
+`mando_0_1_1`, `mando_2_1_1`, `mando_3_1_1`, `mando_4_1_1` y `mando_level2p_12_1` (F7) son `apuntar_stick_1_1`,
+`apuntar_1_1` y `apuntar_level2p_12_1` con otros esquemas y opciones del mando, recortadas antes de donde la de
+base se separa del nativo por otra cosa: `oraculo mando <grabación> <salida> --esquema N --invertir 1 --zoom 1
+--pasos 400` (lo que no cabe en los botones del esquema pasa a lo que dan los botones más parecidos). El oráculo le
+pasa al nativo las opciones de la grabación (`--esquema`, `--invertir`, `--ayuda`, `--rapida`, `--zoom`); la prueba
+`f7_mando_nivel` exige que ningún campo del jugador difiera.
 `shell_mando` y `shell_mando2` (F7, desde el arranque) recorren las pantallas del mando: con un mando digital, el
 esquema (cambiado y dejado como estaba, y aceptado), las filas y el jugador 2 sin su mando; con el mando 1
 analógico y el 2 digital, el jugador 2 con su mando, la calibración de los dos sticks (posiciones buenas y malas,

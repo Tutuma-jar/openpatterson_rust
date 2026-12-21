@@ -1,0 +1,15 @@
+398 pasos comparados (nativo hasta el 399, port hasta el 400)
+primera diferencia: paso 1 rand.semilla: nativo 1687282666 port 3692236519
+  obj(1402).floorY: desde el paso 33 (11 pasos): paso 33 obj[00080007].floorY: nativo 0 port 17891328
+  obj(1402).pos.x: desde el paso 206 (194 pasos): paso 206 obj[00080007].pos.x: nativo -574816256 port -574881792
+  obj(1402).pos.y: desde el paso 216 (10 pasos): paso 216 obj[00080007].pos.y: nativo 17891328 port 17825792
+  obj(1402).pos.z: desde el paso 339 (16 pasos): paso 339 obj[00080007].pos.z: nativo 1028849664 port 1028784128
+  obj(1402).prevPos.x: desde el paso 207 (193 pasos): paso 207 obj[00080007].prevPos.x: nativo -574816256 port -574881792
+  obj(1402).prevPos.y: desde el paso 217 (10 pasos): paso 217 obj[00080007].prevPos.y: nativo 17891328 port 17825792
+  obj(1402).prevPos.z: desde el paso 340 (16 pasos): paso 340 obj[00080007].prevPos.z: nativo 1028849664 port 1028784128
+  obj(1402).rot.y: desde el paso 356 (21 pasos): paso 356 obj[00080007].rot.y: nativo -48365568 port 203292672
+  obj(1771).pos.x: desde el paso 6 (394 pasos): paso 6 obj[00070006].pos.x: nativo -785911808 port -786563072
+  obj(1771).pos.z: desde el paso 6 (394 pasos): paso 6 obj[00070006].pos.z: nativo 863719424 port 862584832
+  objetos de tipo 13F4: desde el paso 381 (1 pasos): paso 381 objetos de tipo 13F4: nativo 1 port 0
+  rand.semilla: desde el paso 1 (398 pasos): paso 1 rand.semilla: nativo 1687282666 port 3692236519
+  sin pareja nativo obj[00090008]: desde el paso 381 (1 pasos)

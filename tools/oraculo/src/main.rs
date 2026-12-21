@@ -10,6 +10,7 @@
 //! oraculo presentacion <imagen> <grabación.opgrab> <presentación del nativo>
 //! oraculo filtrar-presentacion <presentación del nativo> <salida>
 //! oraculo filtrar-shell <volcado de nativo_shell> <salida>
+//! oraculo mando <grabación.opgrab> <salida.opgrab> [--jugador 0] [--esquema N] [--invertir 0|1] [--ayuda 0|1] [--rapida 0|1] [--zoom 0|1] [--pasos N]
 //! ```
 //!
 //! - `entrada` pasa una grabación al archivo de entrada del nativo (el mando por paso).
@@ -71,7 +72,8 @@ mod cli {
   oraculo shell <imagen> <volcado de nativo_shell> [vuelta]
   oraculo presentacion <imagen> <grabación.opgrab> <presentación del nativo>
   oraculo filtrar-presentacion <presentación del nativo> <salida>
-  oraculo filtrar-shell <volcado de nativo_shell> <salida>";
+  oraculo filtrar-shell <volcado de nativo_shell> <salida>
+  oraculo mando <grabación.opgrab> <salida.opgrab> [--jugador 0] [--esquema N] [--invertir 0|1] [--ayuda 0|1] [--rapida 0|1] [--zoom 0|1] [--pasos N]";
 
     type Partidos<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
 
@@ -233,6 +235,67 @@ mod cli {
             ("filtrar-presentacion", [p, salida]) => {
                 let t = oraculo::presentacion::filtrar(&leer(p)?);
                 std::fs::write(salida, t).map_err(|e| format!("{salida}: {e}"))?;
+                Ok(true)
+            }
+            ("mando", [g, salida]) => {
+                // La grabación con otras opciones del mando: los comandos no cambian (el oráculo los pasa a botones
+                // con el esquema de la grabación).
+                let mut gr = grabacion(g)?;
+                let j: usize = opcion(&opciones, "jugador")
+                    .map_or(Ok(0), |v| v.parse().map_err(|e| format!("--jugador: {e}")))?;
+                let m = &mut gr.arranque.partida.mandos;
+                if m.len() <= j {
+                    m.resize(j + 1, sim::OpcionesMando::default());
+                }
+                let m = &mut m[j];
+                let bit = |k: &str| -> Result<Option<bool>, String> {
+                    opcion(&opciones, k)
+                        .map(|v| match v {
+                            "0" => Ok(false),
+                            "1" => Ok(true),
+                            _ => Err(format!("--{k}: 0 o 1")),
+                        })
+                        .transpose()
+                };
+                if let Some(e) = opcion(&opciones, "esquema") {
+                    m.esquema = e
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|e| *e <= 5)
+                        .ok_or("--esquema: de 0 a 5")?;
+                }
+                for (k, x) in [
+                    ("invertir", &mut m.invertir),
+                    ("ayuda", &mut m.ayuda),
+                    ("rapida", &mut m.rapida),
+                    ("zoom", &mut m.zoom),
+                ] {
+                    if let Some(b) = bit(k)? {
+                        *x = b;
+                    }
+                }
+                // Con `--pasos`, solo los primeros.
+                if let Some(n) = opcion(&opciones, "pasos") {
+                    let n: usize = n.parse().map_err(|e| format!("--pasos: {e}"))?;
+                    gr.comandos.truncate(n);
+                }
+                // Lo que no cabe en los botones del esquema nuevo, como lo dan los botones más parecidos: así el
+                // port juega lo mismo que el nativo.
+                let cfg = gr.arranque.partida.mando(j).config();
+                let mut cambiados = 0;
+                for paso in &mut gr.comandos {
+                    if let Some(c) = paso.get_mut(j)
+                        && sim::mando::pad(&cfg, c).is_err()
+                    {
+                        *c = sim::mando::comando(&cfg, &sim::mando::pad_aproximado(&cfg, c));
+                        cambiados += 1;
+                    }
+                }
+                println!(
+                    "{salida}: {} pasos, {cambiados} cambiados al esquema",
+                    gr.comandos.len()
+                );
+                std::fs::write(salida, gr.to_bytes()).map_err(|e| format!("{salida}: {e}"))?;
                 Ok(true)
             }
             ("filtrar-shell", [v, salida]) => {

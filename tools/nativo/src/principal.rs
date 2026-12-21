@@ -100,6 +100,11 @@ struct Opciones {
     /// LEVEL y LEVEL2P: `g_GameOpts.cheatsOn` (`CHEAT_*`, `level.h`), los trucos encendidos (`CHEAT_DROPS` 0x1: lo que
     /// suelta el que muere es un potenciador al azar; `CHEAT_AMMO` 0x40, `CHEAT_INVINCIBLE` 0x80…).
     trucos: u32,
+    /// LEVEL y LEVEL2P: las opciones del mando de cada jugador en `g_GameOpts`, en el orden de [`MANDO`]: el esquema
+    /// (`p1Config`, 0 a 4; con el mando digital `PlayerApplyOptions` carga el 5 sea cual sea), invertir la vista
+    /// (`p1InvertY`), la ayuda al apuntar (`p1AutoAim`), la mira rápida (`p1FastAim`) y el zoom (`p1ZoomAim`); las de
+    /// serie de `Opts_SetDefaults`: 1, 0, 1, 0 y 0.
+    mandos: [[u32; 5]; 2],
     /// Shell: la vuelta de un nivel (`--vuelta`), como pares (clave, valor) de [`VUELTA`].
     vuelta: Option<Vec<i32>>,
 }
@@ -182,6 +187,41 @@ fn leer_vuelta(ruta: &std::path::Path) -> Result<Vec<i32>, String> {
     Ok(kv)
 }
 
+/// Las opciones del mando de [`Opciones::mandos`]: su nombre en la línea de órdenes (con un 2 detrás, las del jugador
+/// 2) y su desplazamiento en `g_GameOpts` para el jugador 1 (`GameOpts`, shell.h:1474-1486; las del jugador 2, 0x14
+/// más allá, y el esquema, 4).
+const MANDO: [(&str, u32); 5] = [
+    ("esquema", 0x108),
+    ("invertir", 0xDC),
+    ("ayuda", 0xE0),
+    ("rapida", 0xE8),
+    ("zoom", 0xEC),
+];
+/// Las de `Opts_SetDefaults` (shell_main.c:326-378).
+const MANDO_DE_SERIE: [u32; 5] = [1, 0, 1, 0, 0];
+
+/// `--esquema`, `--invertir2`…: el jugador y la opción de [`MANDO`].
+fn opcion_de_mando(x: &str) -> Option<(usize, usize)> {
+    let x = x.strip_prefix("--")?;
+    let (n, j) = match x.strip_suffix('2') {
+        Some(n) => (n, 1),
+        None => (x, 0),
+    };
+    MANDO.iter().position(|(m, _)| *m == n).map(|k| (j, k))
+}
+
+/// La cabecera de la traza con las opciones del mando que no son las de serie (`mando1=E,I,A,R,Z`); sin ellas, nada,
+/// y la cabecera de las trazas de antes no cambia.
+fn cabecera_mandos(o: &Opciones) -> String {
+    let mut t = String::new();
+    for (j, m) in o.mandos.iter().enumerate() {
+        if *m != MANDO_DE_SERIE {
+            t += &format!(" mando{}={},{},{},{},{}", j + 1, m[0], m[1], m[2], m[3], m[4]);
+        }
+    }
+    t
+}
+
 fn opciones() -> Result<Opciones, String> {
     let mut o = Opciones {
         disco: std::env::var_os("OPENPATTERSON_DISC")
@@ -215,6 +255,7 @@ fn opciones() -> Result<Opciones, String> {
         limite: 0,
         armas: 0,
         trucos: 0,
+        mandos: [MANDO_DE_SERIE; 2],
         vuelta: None,
     };
     let mut a = std::env::args().skip(1);
@@ -284,6 +325,10 @@ fn opciones() -> Result<Opciones, String> {
             "--limite" if PROGRAMA == Programa::Level2p => o.limite = num(v()?)?,
             "--armas" if PROGRAMA == Programa::Level2p => o.armas = num(v()?)?,
             "--trucos" if PROGRAMA != Programa::Shell => o.trucos = num(v()?)?,
+            x if PROGRAMA != Programa::Shell && opcion_de_mando(x).is_some() => {
+                let (j, k) = opcion_de_mando(x).unwrap();
+                o.mandos[j][k] = num(v()?)?;
+            }
             "--sdk-prueba" => {
                 let x = v()?;
                 let (n, f) = x.split_once(':').ok_or("--sdk-prueba N:ARCHIVO")?;
@@ -362,22 +407,24 @@ fn main() {
             t,
             &match PROGRAMA {
                 Programa::Level => format!(
-                    "mision={} nivel={}{} dificultad={} semilla={}",
+                    "mision={} nivel={}{}{} dificultad={} semilla={}",
                     o.mision,
                     o.nivel,
                     if o.trucos != 0 { format!(" trucos={:#x}", o.trucos) } else { String::new() },
+                    cabecera_mandos(&o),
                     o.dificultad,
                     o.semilla
                 ),
                 // Los trucos solo si hay alguno: la cabecera de las trazas de antes no cambia.
                 Programa::Level2p => format!(
-                    "programa=level2p escenario={} personaje1={} personaje2={} limite={} armas={}{} dificultad={} semilla={}",
+                    "programa=level2p escenario={} personaje1={} personaje2={} limite={} armas={}{}{} dificultad={} semilla={}",
                     o.escenario,
                     o.personaje1,
                     o.personaje2,
                     o.limite,
                     o.armas,
                     if o.trucos != 0 { format!(" trucos={:#x}", o.trucos) } else { String::new() },
+                    cabecera_mandos(&o),
                     o.dificultad,
                     o.semilla
                 ),
@@ -453,6 +500,17 @@ mod arranque {
     const G_MULT_CHAR2: u32 = 0x8003_9C7C;
     /// `g_GameOpts.cheatsOn` (`GameOpts` de `level.h`: 0xD8 desde `g_GameOpts`, 0x800385CC).
     const G_CHEATS_ON: u32 = 0x8003_85CC + 0xD8;
+    const G_GAME_OPTS: u32 = 0x8003_85CC;
+
+    /// Las opciones del mando (`--esquema`…) en `g_GameOpts`, sobre las de serie de `nat_arranque_opciones`.
+    fn poner_mandos(o: &crate::Opciones) {
+        for (j, m) in o.mandos.iter().enumerate() {
+            for ((_, off), v) in crate::MANDO.iter().zip(m) {
+                let salto = if *off == 0x108 { 4 } else { 0x14 };
+                mem::w32(G_GAME_OPTS + off + salto * j as u32, *v);
+            }
+        }
+    }
     const AREA_OVERLAY: u32 = 0x8003_9D90;
     const G_OVERLAYS: u32 = 0x8003_85A8;
     const BSS: (u32, u32) = (0x800C_A2A0, 0x800D_17E8);
@@ -548,6 +606,7 @@ mod arranque {
                 Programa::Level => {
                     nat_arranque_opciones(o.mision as i32 - 1, o.nivel as i32 - 1, o.dificultad as i32);
                     mem::w32(G_CHEATS_ON, o.trucos);
+                    poner_mandos(o);
                 }
                 Programa::Level2p => {
                     // Misión 10 desde 0: la ranura 11 (Game_SetLaunch pone 0xB en multijugador).
@@ -558,6 +617,7 @@ mod arranque {
                     mem::w32(G_MULT_CHAR1, o.personaje1);
                     mem::w32(G_MULT_CHAR2, o.personaje2);
                     mem::w32(G_CHEATS_ON, o.trucos);
+                    poner_mandos(o);
                 }
                 Programa::Shell => {}
             }

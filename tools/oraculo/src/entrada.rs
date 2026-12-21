@@ -206,6 +206,7 @@ pub fn opciones_nativo(g: &Grabacion) -> Result<Vec<String>, String> {
         if o.trucos != 0 {
             v.extend(["--trucos".into(), format!("{:#x}", o.trucos)]);
         }
+        v.extend(opciones_mando(a, 2));
         return Ok(v);
     }
     let (m, l) = crate::nivel::nativo(&a.nivel)
@@ -227,7 +228,34 @@ pub fn opciones_nativo(g: &Grabacion) -> Result<Vec<String>, String> {
     if a.partida.trucos != 0 {
         v.extend(["--trucos".into(), format!("{:#x}", a.partida.trucos)]);
     }
+    v.extend(opciones_mando(a, 1));
     Ok(v)
+}
+
+/// Las opciones del mando de los jugadores de `a` que no son las de serie, como las pide el nativo (`--esquema`,
+/// `--invertir`, `--ayuda`, `--rapida` y `--zoom`; con un 2 detrás, las del jugador 2). El esquema 5 no se pide: es el
+/// del mando digital, y `PlayerApplyOptions` lo carga por sí mismo con la entrada sin ejes.
+fn opciones_mando(a: &sim::Arranque, jugadores: usize) -> Vec<String> {
+    let serie = sim::OpcionesMando::default();
+    let mut v = Vec::new();
+    for j in 0..jugadores {
+        let m = a.partida.mando(j);
+        let sufijo = if j == 0 { "" } else { "2" };
+        if m.esquema != serie.esquema && m.esquema != mando::DIGITAL {
+            v.extend([format!("--esquema{sufijo}"), m.esquema.to_string()]);
+        }
+        for (n, x, y) in [
+            ("invertir", m.invertir, serie.invertir),
+            ("ayuda", m.ayuda, serie.ayuda),
+            ("rapida", m.rapida, serie.rapida),
+            ("zoom", m.zoom, serie.zoom),
+        ] {
+            if x != y {
+                v.extend([format!("--{n}{sufijo}"), u8::from(x).to_string()]);
+            }
+        }
+    }
+    v
 }
 
 #[cfg(test)]
