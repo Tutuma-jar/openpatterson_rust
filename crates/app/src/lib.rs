@@ -259,6 +259,9 @@ pub struct Visor {
     raton: (f64, f64),
     /// La vibración del mando propio.
     vibrador: vibracion::Vibrador,
+    /// La opción de vibración del jugador 1 (`p1Vibration`, la de la pantalla de control): sin ella el mando no
+    /// vibra (`PadRead` de LEVEL deja `g_PadVibOn` en 0).
+    vibra: bool,
     fog: bool,
     sonidos: sonido::Sonidos,
     /// Lo que ocupa la pantalla: el nivel o una pantalla sin mundo.
@@ -364,6 +367,35 @@ fn guardar_png(path: &str, img: &render::Image) {
     }
 }
 
+/// Si el mando es digital (`mando=digital` en la línea de órdenes o en la dirección): LEVEL carga entonces el
+/// esquema 5 (`PlayerApplyOptions`, player.c:346-377).
+fn mando_digital() -> bool {
+    platform::arg("mando").as_deref() == Some("digital")
+}
+
+/// El arranque de un nivel lanzado desde la shell (`Shell_Exit` y lo que LEVEL lee de `g_GameOpts`): el de `base`
+/// (la línea de órdenes) en el nivel `l`, con los trucos encendidos en la shell (`cheatsOn`, `SecretMenu`) además de
+/// los de `base`, la salud de cada vida con el código de medalla y las opciones del mando del jugador 1
+/// (`PlayerApplyOptions`: el esquema, el 5 con el mando digital, la vista del revés, FAST AIM, ZOOM AIM y la ayuda
+/// al apuntar).
+fn arranque_de_shell(
+    base: &Arranque,
+    p: &game::shell::progreso::Progreso,
+    l: &game::shell::progreso::Lanzado,
+    digital: bool,
+) -> Arranque {
+    Arranque {
+        nivel: l.id(),
+        partida: sim::OpcionesPartida {
+            trucos: base.partida.trucos | p.trucos_activos,
+            salud: p.salud_vida(l),
+            mandos: vec![p.mandos[0].opciones(digital)],
+            ..base.partida.clone()
+        },
+        ..base.clone()
+    }
+}
+
 /// El arranque de los parámetros de la línea de órdenes (o de la dirección).
 fn arranque_de_parametros() -> Arranque {
     Arranque {
@@ -407,6 +439,10 @@ fn opciones_partida() -> sim::OpcionesPartida {
     }
     if let Some(t) = platform::arg("trucos").as_deref().and_then(numero_trucos) {
         o.trucos |= t;
+    }
+    // Con el mando digital, el jugador propio con el esquema 5 y lo demás de serie.
+    if mando_digital() {
+        o.mandos = vec![game::shell::progreso::MandoJugador::default().opciones(true)];
     }
     o
 }
@@ -915,8 +951,14 @@ impl Visor {
             c.guinada = g as i32;
             c.cabeceo = p as i32;
         }
-        if input.mando().is_some() {
-            con_mando(input, &mut c);
+        if let Some(pad) = pad_del_mando(input) {
+            // El esquema y la vista del revés del jugador propio (los que carga `PlayerApplyOptions`).
+            let cfg = self
+                .escena
+                .as_ref()
+                .and_then(|e| e.mundo.jugadores.get(self.yo))
+                .map_or(sim::mando::esquema(1, false), |j| j.mando.config());
+            con_mando(&cfg, &pad, &mut c);
         }
         c
     }
@@ -970,7 +1012,9 @@ impl Visor {
                 .filter(|&n| n <= hud::FIN_REAPARICION)
         };
         if let Some(v) = e.mundo.jugadores.get(self.yo).and_then(|j| j.vibracion) {
-            self.vibrador.pedir(v);
+            if self.vibra {
+                self.vibrador.pedir(v);
+            }
         }
         if let Some(t) = &mut self.sesion.traza {
             t.anotar(&e.mundo);
@@ -1508,19 +1552,13 @@ impl Visor {
                     },
                     Salida::Jugar(l) => {
                         let dotacion = sh.shell.progreso.dotacion(&l);
-                        let base = &self.sesion.grabacion.arranque;
-                        // Los trucos encendidos en la shell (`g_GameOpts.cheatsOn`, `SecretMenu`), con los que
-                        // pida la línea de órdenes.
-                        let a = Arranque {
-                            nivel: l.id(),
-                            partida: sim::OpcionesPartida {
-                                trucos: base.partida.trucos | sh.shell.progreso.trucos_activos,
-                                // La salud de cada vida con el código de medalla (contraseña).
-                                salud: sh.shell.progreso.salud_vida(&l),
-                                ..base.partida.clone()
-                            },
-                            ..base.clone()
-                        };
+                        let a = arranque_de_shell(
+                            &self.sesion.grabacion.arranque,
+                            &sh.shell.progreso,
+                            &l,
+                            mando_digital(),
+                        );
+                        self.vibra = sh.shell.progreso.mandos[0].vibracion;
                         // `Shell_Exit`: la imagen de misión nueva o fase siguiente con su barra
                         // mientras carga el nivel.
                         let p = &sh.shell.progreso;
@@ -1893,6 +1931,7 @@ impl App for Visor {
             camera: Camera::default(),
             raton: (0.0, 0.0),
             vibrador: vibracion::Vibrador::default(),
+            vibra: true,
             fog: true,
             sonidos: sonido::Sonidos::new(),
             pantalla: Pantalla::Nivel,
@@ -2375,10 +2414,9 @@ fn marcador(e: &Escena) -> Vec<String> {
 /// del decomp). Los botones son los mantenidos y los pulsados y soltados desde el paso anterior; los
 /// sticks pasan a los bytes del mando analógico. Las acciones se suman a las del teclado y los ejes
 /// que ya da el teclado se quedan.
-fn con_mando(input: &Input, c: &mut Comando) {
-    let Some(m) = input.mando() else {
-        return;
-    };
+/// El mando como lo lee el juego (`PadRead`): los botones y los cuatro ejes en bytes.
+fn pad_del_mando(input: &Input) -> Option<sim::mando::Pad> {
+    let m = input.mando()?;
     let [ix, iy, dx, dy] = m.ejes;
     let mut ejes = [0; 4];
     ejes[sim::mando::EJE_IX] = sim::mando::byte_de_eje(ix);
@@ -2389,10 +2427,13 @@ fn con_mando(input: &Input, c: &mut Comando) {
         .map(|k| 1u16 << k)
         .filter(|&b| input.boton_mando(b))
         .fold(0, |a, b| a | b);
-    let d = sim::mando::comando(
-        &sim::mando::esquema(1, false),
-        &sim::mando::Pad { botones, ejes },
-    );
+    Some(sim::mando::Pad { botones, ejes })
+}
+
+/// Suma a `c` (el del teclado y el ratón) lo que da el mando `pad` con el esquema `cfg` (`CtlLoadScheme`): sus
+/// acciones y, en los ejes que el teclado deja a 0, los suyos.
+fn con_mando(cfg: &sim::mando::Config, pad: &sim::mando::Pad, c: &mut Comando) {
+    let d = sim::mando::comando(cfg, pad);
     c.acciones |= d.acciones;
     for (actual, mando) in [
         (&mut c.andar, d.andar),
@@ -2410,6 +2451,77 @@ fn con_mando(input: &Input, c: &mut Comando) {
 mod tests {
     use super::*;
     use render::Gpu;
+
+    /// Un nivel lanzado desde la shell lleva las opciones del mando del jugador 1 de la partida (`PlayerApplyOptions`):
+    /// su esquema (el 5 con el mando digital), la vista del revés, FAST AIM, ZOOM AIM y la ayuda al apuntar; y los
+    /// trucos de la shell con los de la línea de órdenes.
+    #[test]
+    fn el_nivel_de_la_shell_lleva_el_mando() {
+        let base = Arranque {
+            nivel: "1_1".into(),
+            semilla: 7,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            partida: sim::OpcionesPartida {
+                trucos: 0x40,
+                ..Default::default()
+            },
+        };
+        let mut p = game::shell::progreso::Progreso {
+            trucos_activos: 0x80,
+            ..Default::default()
+        };
+        p.mandos[0] = game::shell::progreso::MandoJugador {
+            invertir: true,
+            ayuda: false,
+            rapida: true,
+            zoom: true,
+            config: 3,
+            ..Default::default()
+        };
+        // El jugador 2 no cuenta en un nivel de LEVEL.
+        p.mandos[1].config = 2;
+        let l = game::shell::progreso::Lanzado {
+            mision: 1,
+            nivel: 0,
+        };
+        let a = arranque_de_shell(&base, &p, &l, false);
+        assert_eq!(a.nivel, l.id());
+        assert_eq!(a.semilla, 7);
+        assert_eq!(a.partida.trucos, 0xC0);
+        let o = sim::OpcionesMando {
+            esquema: 3,
+            invertir: true,
+            zoom: true,
+            rapida: true,
+            ayuda: false,
+        };
+        assert_eq!(a.partida.mandos, vec![o]);
+        let a = arranque_de_shell(&base, &p, &l, true);
+        assert_eq!(
+            a.partida.mandos,
+            vec![sim::OpcionesMando { esquema: 5, ..o }]
+        );
+    }
+
+    /// El mando se traduce con el esquema del jugador: la X dispara en el 1 y enfunda en el 2; los ejes que da el
+    /// teclado se quedan.
+    #[test]
+    fn el_mando_con_el_esquema_del_jugador() {
+        let pad = sim::mando::Pad {
+            botones: platform::mando::boton::CRUZ,
+            ejes: [sim::mando::CENTRO; 4],
+        };
+        for (n, accion) in [(1, accion::DISPARAR), (2, accion::ENFUNDAR)] {
+            let mut c = Comando {
+                andar: 127,
+                ..Comando::default()
+            };
+            con_mando(&sim::mando::esquema(n, false), &pad, &mut c);
+            assert_eq!((c.acciones, c.andar), (accion, 127), "esquema {n}");
+        }
+    }
 
     #[test]
     fn vista_en_unidades() {

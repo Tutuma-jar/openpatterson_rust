@@ -139,6 +139,57 @@ pub const LARGO_NOMBRE: usize = 0xB;
 /// `Opts_SetDefaults` (shell_main.c:367) y `Opts_NewGame` (:809).
 pub const SIN_NOMBRE: &[u8] = b"noname";
 
+/// La calibración de serie de un stick (`Calib_ResetRange`, calib_menu.c:297-310): el centro (128, 128) y las cuatro
+/// esquinas desde (0, 0) en el sentido de las agujas del reloj.
+pub const CALIBRACION: [u8; 10] = [0x80, 0x80, 0, 0, 0xFF, 0, 0xFF, 0xFF, 0, 0xFF];
+
+/// Las opciones del mando de un jugador en `GameOpts` (shell.h:1472-1530).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MandoJugador {
+    /// `pNInvertY`: la vista del revés.
+    pub invertir: bool,
+    /// `pNAutoAim`: la ayuda al apuntar.
+    pub ayuda: bool,
+    /// `pNVibration`.
+    pub vibracion: bool,
+    /// `pNFastAim`: la mira rápida.
+    pub rapida: bool,
+    /// `pNZoomAim`: el zum al apuntar.
+    pub zoom: bool,
+    /// `pNConfig`: el esquema (0 a 4).
+    pub config: u8,
+    /// `pNPad1CenterX…` y `pNPad2CenterX…`: la calibración de los dos sticks (`g_CalibRange`).
+    pub calibracion: [[u8; 10]; 2],
+}
+
+impl Default for MandoJugador {
+    /// `Opts_SetDefaults` (shell_main.c:340-365).
+    fn default() -> Self {
+        Self {
+            invertir: false,
+            ayuda: true,
+            vibracion: true,
+            rapida: false,
+            zoom: false,
+            config: 1,
+            calibracion: [CALIBRACION; 2],
+        }
+    }
+}
+
+impl MandoJugador {
+    /// Las opciones de la partida (`PlayerApplyOptions`, player.c:296-380), con el mando digital o no.
+    pub fn opciones(&self, digital: bool) -> sim::OpcionesMando {
+        sim::OpcionesMando {
+            esquema: sim::mando::efectivo(u32::from(self.config), digital),
+            invertir: self.invertir,
+            zoom: self.zoom,
+            rapida: self.rapida,
+            ayuda: self.ayuda,
+        }
+    }
+}
+
 /// `GameOpts`: lo que se guarda.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progreso {
@@ -171,6 +222,10 @@ pub struct Progreso {
     pub trucos: u32,
     pub trucos_activos: u32,
     pub misiones: [RegistroMision; 10],
+    /// Las opciones del mando de los dos jugadores (desde la versión 3).
+    pub mandos: [MandoJugador; 2],
+    /// `GameOpts.curPlayer`: el jugador de la pantalla de control (0 o 1).
+    pub jugador_mando: u8,
 }
 
 impl Default for Progreso {
@@ -202,6 +257,8 @@ impl Default for Progreso {
             trucos: 0,
             trucos_activos: 0,
             misiones: [RegistroMision::default(); 10],
+            mandos: [MandoJugador::default(); 2],
+            jugador_mando: 0,
         };
         for m in &mut p.misiones {
             m.niveles[0].salud = 0x80_0000;
@@ -242,9 +299,9 @@ impl Lanzado {
 }
 
 impl Progreso {
-    /// La versión del formato guardado: la 2 lleva el nombre como `GameOpts.name` (once bytes); la 1, como texto
-    /// (siempre «noname», antes de la pantalla del nombre).
-    pub const VERSION: u32 = 2;
+    /// La versión del formato guardado: la 3 lleva las opciones del mando; la 2, el nombre como `GameOpts.name`
+    /// (once bytes); la 1, como texto (siempre «noname», antes de la pantalla del nombre).
+    pub const VERSION: u32 = 3;
 
     /// En bytes, con la firma y la versión delante.
     pub fn guardar(&self) -> Vec<u8> {
@@ -254,12 +311,21 @@ impl Progreso {
         v
     }
 
-    /// Desde lo guardado (versión 2, o la 1); `None` si no es una partida o es de otra versión.
+    /// Desde lo guardado (versión 3, la 2 o la 1); `None` si no es una partida o es de otra versión. Las de antes
+    /// de la 3 traen las opciones del mando de serie.
     pub fn leer(datos: &[u8]) -> Option<Self> {
         let resto = datos.strip_prefix(b"OPMOH")?;
         let (v, resto) = resto.split_first_chunk::<4>()?;
+        // Lo que la 3 añade al final, de serie, para leer las de antes.
+        let mandos_de_serie =
+            || postcard::to_allocvec(&([MandoJugador::default(); 2], 0u8)).expect("serializar");
         let p: Self = match u32::from_le_bytes(*v) {
             Self::VERSION => postcard::from_bytes(resto).ok()?,
+            2 => {
+                let mut v3 = resto.to_vec();
+                v3.extend(mandos_de_serie());
+                postcard::from_bytes(&v3).ok()?
+            }
             1 => {
                 // En la 1 el nombre es el primer campo, un texto de postcard (largo y bytes); el resto es igual.
                 let (nombre, resto) = postcard::take_from_bytes::<String>(resto).ok()?;
@@ -268,6 +334,7 @@ impl Progreso {
                 let n = b.len().min(LARGO_NOMBRE - 1);
                 v2[..n].copy_from_slice(&b[..n]);
                 v2.extend_from_slice(resto);
+                v2.extend(mandos_de_serie());
                 postcard::from_bytes(&v2).ok()?
             }
             _ => return None,
@@ -614,6 +681,89 @@ mod tests {
     /// Una partida de la versión 1 escrita por el port de 8c310e9 (nombre «noname» como texto, la medalla 0x205,
     /// la misión del registro 2 hecha con la nota 2 y 40 balas del arma 3 en su segundo nivel, efectos a 6 y en
     /// curso la misión 2, nivel 1) se lee con el nombre en sus once bytes y el resto igual.
+    /// Una partida de la versión 2 (escrita por el port de d8e7f8c: «JIMMY», las medallas 0x205, efectos a 6, en curso
+    /// la misión 2, nivel 1, con la misión del registro 2 hecha y la nota 2 en su segundo nivel) se lee con las
+    /// opciones del mando de serie (`Opts_SetDefaults`); guardada otra vez es de la 3 y guarda las que se cambien.
+    #[test]
+    fn lee_la_version_2() {
+        let h = concat!(
+            "4F504D4F48020000004A494D4D5900000000000000000000000000000000000000000000000000000000000000007F1F",
+            "040600000201000000000000000000008504000001010101010101010101010101018080800801010101010101010101",
+            "010101010100000101010101010101010101010101000001010101010101010101010101010000000001010101010101",
+            "010101010101018080800800010101010101010101010101010100000101010101010101010101010101000001010101",
+            "010101010101010101010000000001010101010101010101010101018080800800010101010101010101010101010400",
+            "000101010101010101010101010101000001010101010101010101010101010000010001010101010101010101010101",
+            "018080800800010101010101010101010101010100000101010101010101010101010101000001010101010101010101",
+            "010101010000000001010101010101010101010101018080800800010101010101010101010101010100000101010101",
+            "010101010101010101000001010101010101010101010101010000000001010101010101010101010101018080800800",
+            "010101010101010101010101010100000101010101010101010101010101000001010101010101010101010101010000",
+            "000001010101010101010101010101018080800800010101010101010101010101010100000101010101010101010101",
+            "010101000001010101010101010101010101010000000001010101010101010101010101018080800800010101010101",
+            "010101010101010100000101010101010101010101010101000001010101010101010101010101010000000001010101",
+            "010101010101010101018080800800010101010101010101010101010100000101010101010101010101010101000001",
+            "010101010101010101010101010000000001010101010101010101010101018080800800010101010101010101010101",
+            "0101000001010101010101010101010101010000010101010101010101010101010100000000",
+        );
+        let datos: Vec<u8> = (0..h.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
+            .collect();
+        assert_eq!(&datos[5..9], &2u32.to_le_bytes());
+        let mut p = Progreso::leer(&datos).expect("leer la versión 2");
+        let mut q = Progreso {
+            medallas: 0x205,
+            volumen_efectos: 6,
+            mision: 2,
+            nivel: 1,
+            ..Progreso::default()
+        };
+        q.poner_nombre(b"JIMMY");
+        q.misiones[2].hecha = true;
+        q.misiones[2].niveles[1].nota = 2;
+        assert_eq!(p, q);
+        for m in &p.mandos {
+            assert_eq!(
+                (m.invertir, m.ayuda, m.vibracion, m.rapida, m.zoom, m.config),
+                (false, true, true, false, false, 1)
+            );
+            assert_eq!(
+                m.calibracion,
+                [[0x80, 0x80, 0, 0, 0xFF, 0, 0xFF, 0xFF, 0, 0xFF]; 2]
+            );
+        }
+        assert_eq!(p.jugador_mando, 0);
+        p.mandos[1] = MandoJugador {
+            invertir: true,
+            ayuda: false,
+            vibracion: false,
+            rapida: true,
+            zoom: true,
+            config: 4,
+            calibracion: [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], CALIBRACION],
+        };
+        p.jugador_mando = 1;
+        let v3 = p.guardar();
+        assert_eq!(&v3[5..9], &3u32.to_le_bytes());
+        assert_eq!(Progreso::leer(&v3), Some(p));
+    }
+
+    /// Las opciones de la partida que salen de las del mando (`PlayerApplyOptions`, player.c:346-377): el esquema
+    /// 1 a 4 el suyo, el 0 el 0, y con el mando digital el 5.
+    #[test]
+    fn opciones_del_mando() {
+        let mut m = MandoJugador::default();
+        assert_eq!(m.opciones(false), sim::OpcionesMando::default());
+        assert_eq!(m.opciones(true).esquema, 5);
+        m.config = 0;
+        m.invertir = true;
+        m.zoom = true;
+        let o = m.opciones(false);
+        assert_eq!(
+            (o.esquema, o.invertir, o.zoom, o.rapida, o.ayuda),
+            (0, true, true, false, true)
+        );
+    }
+
     #[test]
     fn lee_la_version_1() {
         let h = concat!(
@@ -652,10 +802,10 @@ mod tests {
         q.misiones[2].niveles[1].municion[3] = 40;
         assert_eq!(p, q);
         assert_eq!(&p.nombre, b"noname\0\0\0\0\0");
-        // Guardada otra vez, ya es de la 2 y se lee igual.
-        let v2 = p.guardar();
-        assert_eq!(&v2[5..9], &2u32.to_le_bytes());
-        assert_eq!(Progreso::leer(&v2), Some(q));
+        // Guardada otra vez, ya es de la 3 y se lee igual.
+        let v3 = p.guardar();
+        assert_eq!(&v3[5..9], &3u32.to_le_bytes());
+        assert_eq!(Progreso::leer(&v3), Some(q));
         // Un texto de más de diez letras se corta en diez y el 0.
         let mut largo = datos[..9].to_vec();
         largo.push(12);

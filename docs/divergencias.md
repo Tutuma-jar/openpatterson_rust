@@ -176,9 +176,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   simulación. Las opciones de control de cada jugador (el esquema 0 a 5, la vista del revés, FAST AIM,
   ZOOM AIM y la ayuda al apuntar: lo que `PlayerApplyOptions` lleva al nivel) van en el arranque
   (`OpcionesPartida.mandos`); sin ellas, las de serie del original (`Opts_SetDefaults`: el esquema 1, sin
-  invertir, sin FAST AIM ni ZOOM AIM, con la ayuda). La aplicación aún manda las de serie. El ratón gira por
-  ángulos, sin la curva ni la zona muerta de un stick; gira siempre la vista, sin mover la mira ni frenarse
-  con un enemigo debajo. Los disparadores de botones de
+  invertir, sin FAST AIM ni ZOOM AIM, con la ayuda). La aplicación manda las del jugador 1 de la partida de la
+  shell (y el 5 con `mando=digital`, que no se puede cambiar a media partida: el original vuelve a aplicar las
+  opciones al cambiar de mando, `optionsWait`); el teclado y el ratón no siguen el esquema ni la vista del
+  revés. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick; gira siempre la vista, sin
+  mover la mira ni frenarse con un enemigo debajo. Los disparadores de botones de
   los programas de animación (`Obj_CheckAnimTriggers`) miran los botones que darían en su esquema
   las acciones del jugador 0 en este paso y en el anterior. Los de los objetos también: el original
   mira el mando del jugador que maneja el objeto.
@@ -554,13 +556,15 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   compartimentos con el color de su plaza, como `Compartment_DrawWire` (free_later.c:82: rojo, verde,
   azul, amarillo y negro las demás), pero de todas las caras de los compartimentos visibles, sin la
   lista de nodos visibles (`g_VisNodes`) ni su recorte; los objetos y el cielo van como siempre.
-- **Partidas guardadas**: una sola ranura con el progreso (`GameOpts` sin la parte de los mandos) en
+- **Partidas guardadas**: una sola ranura con el progreso (`GameOpts`, con las opciones del mando de los dos jugadores salvo
+  `pNDualShock`, que el original solo imprime) en
   postcard con firma y versión propias, en vez de los bloques de 8 KB de la tarjeta de memoria; no se
   leen partidas de tarjeta reales. `m_save` y `m_load` guardan o cargan al aceptar, sin la lista de
   bloques de la tarjeta. El nombre del jugador (`GameOpts.name`, de la pantalla del nombre) va en la partida, pero
   no da nombre ni título al archivo (el original usa sus seis primeras letras y un número en el nombre del archivo
   de la tarjeta y el nombre con el porcentaje en su título: `Save_MakeTitle`, save_menu.c:547-632). Las partidas de la versión 1
-  del formato (anteriores a la pantalla del nombre) se siguen leyendo, con «noname». Si no se puede escribir o leer, suena atrás y todo sigue igual (la partida,
+  del formato (anteriores a la pantalla del nombre) se siguen leyendo, con «noname»; las de la 1 y la 2, con las opciones
+  del mando de serie. Si no se puede escribir o leer, suena atrás y todo sigue igual (la partida,
   sin guardar), como en el original, pero sin el aviso de la tarjeta ni la espera de 0x3C pasos.
 - **Opciones de sonido**: se guardan y en la shell se aplican: el volumen de efectos, el silencio de
   `sfxStatus` 2 (también a lo que ya suena, `Snd_ApplyOptions`) y la mezcla en mono del audio de los

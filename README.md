@@ -264,6 +264,7 @@ local (con CORS) en vez de pedirlo.
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
 | `bot` | el jugador propio juega solo con comandos al azar desde esa semilla, para probar la red sin manos |
+| `mando` | `digital`: el mando cuenta como uno digital, sin sticks: el nivel carga el esquema 5 (el del mando digital del original: X disparar, triángulo saltar, círculo cambiar de arma, cuadrado usar, L2 agacharse, R2 apuntar —mantenido, la cruceta mira arriba y abajo—, L1 y R1 de lado; cada vez que se pulsa L2 o R2 la vista se queda a la altura que tiene o se suelta) |
 | `desarrollo` | sin valor: las herramientas de desarrollo (V, Retroceso, F y M; N y B nunca) también en la partida que lanza la shell |
 
 **Controles de la shell** (con un mando, sus botones; con el teclado como mando): flechas o W, A, S, D para moverse; espacio, la X
@@ -321,7 +322,9 @@ nunca, porque la campaña la lleva la shell:
 | M | en un nivel sin guiones, pasar los objetos con esqueleto a su siguiente animación |
 
 **Con un mando** (el primero conectado; en escritorio con `gilrs`, en el navegador con la Gamepad
-API), el esquema de control de serie del original, con los nombres del de PlayStation:
+API), el esquema de control de la partida (el que se guarda con ella; con `mando=digital`, el 5), con la vista
+del revés si se pidió; el teclado y el ratón no cambian con el esquema. El de serie del original, con los
+nombres del de PlayStation:
 
 | botón | qué hace |
 |---|---|
@@ -341,7 +344,7 @@ API), el esquema de control de serie del original, con los nombres del de PlaySt
 | L1 + L2 + R1 + R2 con X y abajo | truco: el daño por cuatro |
 
 El mando vibra al disparar, al recibir un golpe, con las explosiones cercanas y con la ametralladora
-fija, como en el original.
+fija, como en el original, si la vibración de la partida está puesta (lo está de serie).
 
 Lo que el visor hace distinto del original está en [`docs/divergencias.md`](docs/divergencias.md).
 

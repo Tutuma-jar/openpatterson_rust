@@ -1649,11 +1649,15 @@ impl Shell {
         );
         // `sprintf(g_GameOpts.name, "noname")` (shell_main.c:809) deja lo que sigue al 0 del nombre de antes.
         let mut nombre = o.nombre;
+        // Tampoco toca las opciones del mando (`Opts_NewGame`, shell_main.c:804-871).
+        let (mandos, jugador_mando) = (o.mandos, o.jugador_mando);
         self.progreso = Progreso {
             volumen_musica: a,
             volumen_efectos: b,
             sonido_mono: c,
             solo_ambiente: d,
+            mandos,
+            jugador_mando,
             ..Progreso::default()
         };
         std::mem::swap(&mut self.progreso.nombre, &mut nombre);
