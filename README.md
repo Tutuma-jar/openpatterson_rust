@@ -275,7 +275,8 @@ triángulo (volver). En opciones, «trucos» (`m_secret`) enciende y apaga con l
 del disco) parpadea en verde y al salir hace lo suyo: ganar un truco, dar por hecha o abrir una misión,
 apuntar un desbloqueo de la partida a dos o el código de medalla (con él, cada vida del nivel empieza con la
 salud que dejó el anterior); las de los extras llevan a los créditos de DreamWorks (X o START, página
-siguiente; triángulo, al título). La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
+siguiente; triángulo, al título). Si la aplicación no puede leer esa tabla de `SHELL.BIN` (lo avisa en el
+registro: «sin contraseñas»), ninguna contraseña vale. La partida se guarda desde el cuartel o tras una misión, en una sola ranura: en
 escritorio, `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
 `OPENPATTERSON_DATOS` cambia la carpeta); en el navegador, en `localStorage`.
 
