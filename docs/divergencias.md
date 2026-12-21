@@ -461,7 +461,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Los objetos que se borran** (`Obj_Delete`) salen de la lista en el momento; en el original se
   marcan y siguen hasta el final del fotograma. Lo que el guion hace después con ellos en el mismo
   paso va igual: su efecto sale en el sitio donde estaban (el guion 133 de las cajas de 2_2 se borra y
-  luego pide su explosión) y, si los borra su `MSG_HURT`, cuentan como rotos y sueltan lo suyo.
+  luego pide su explosión), los mensajes que mandan pasan los filtros con su entidad (el guion 32 de
+  2_3 se borra y luego avisa a la puerta con su etiqueta) y, si los borra su `MSG_HURT`, cuentan como
+  rotos y sueltan lo suyo. Un mensaje directo a uno ya borrado no corre su guion.
 - **La ametralladora fija** (`FIXED_GUN`) se monta, gira, cabecea y dispara como en el original
   (`Player_OnDamage`, `Player_UpdateMounted`, `FixedGun_Update`), con estas diferencias:
   - los soldados la encuentran (consulta 8 del tipo 0x1772) y le piden que pase a sus programas 2 y

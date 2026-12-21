@@ -711,8 +711,10 @@ impl Mundo {
         obj: Option<Handle>,
         ent: Option<u16>,
     ) -> Option<&'a DefEntidad> {
+        // Un emisor borrado en este paso sigue siendo de su entidad (`Obj_Delete` solo lo marca).
+        let borrado = |h: Handle| self.borrados.iter().find(|b| b.0 == h).and_then(|b| b.3);
         let e = match obj {
-            Some(h) => self.entidad_de(esc, h)?,
+            Some(h) => self.entidad_de(esc, h).or_else(|| borrado(h)).or(ent)?,
             None => ent?,
         };
         esc.guion.entidades.get(usize::from(e))
@@ -1008,11 +1010,12 @@ impl Mundo {
         self.guiones.banderas_obj.retain(|(x, _)| *x != h);
         self.guiones.dentro.retain(|d| d.h != h);
         self.marcar_muerta(esc, h);
+        let ent = self.entidad_de(esc, h);
         self.enemigos.retain(|e| e.entidad != h);
         self.objetos.retain(|o| o.entidad != h);
         if let Some(e) = self.entidades.get(h) {
             let (pos, guinada) = (e.pos, e.rot[1].unidades());
-            self.borrados.push((h, pos, guinada));
+            self.borrados.push((h, pos, guinada, ent));
         }
         self.entidades.borrar(h);
     }
@@ -1603,7 +1606,9 @@ impl Mundo {
             }
             2 => {
                 let m = p.saca().i();
-                self.mandar(esc, m, yo, ev.ent, None, None);
+                // El emisor aunque se acabe de borrar: su entidad sigue en `borrados` para los filtros
+                // (el guion 32 de 2_3 se borra y luego manda el 32 a la puerta con su etiqueta).
+                self.mandar(esc, m, ev.obj, ev.ent, None, None);
             }
             3 => {
                 let bits = p.saca().i() as u32;

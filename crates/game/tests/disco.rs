@@ -2916,3 +2916,62 @@ fn no_se_levanta_en_los_pasajes_bajos() {
     assert!(fallos.is_empty(), "{fallos:#?}");
     assert!(probados > 0);
 }
+
+/// La puerta de 2_3 que vuelan las cajas: la caja 118 (guion 33) estalla al romperse y manda el
+/// mensaje 32 a quien comparte su etiqueta, la caja 147 (guion 32), que estalla, se borra y luego
+/// lo manda a la puerta 65 (otra etiqueta), que estalla y se borra. Como en el original
+/// (`Obj_Delete` solo marca el objeto), el emisor ya borrado sigue siendo de su entidad.
+#[test]
+fn las_cajas_de_2_3_vuelan_la_puerta() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "2_3").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let a = Arranque {
+        nivel: "2_3".into(),
+        semilla: 1,
+        jugadores: 1,
+        animacion: None,
+        vista: None,
+        partida: Default::default(),
+    };
+    let mut m = partida::crear(&nivel, &a);
+    m.paso(&esc, &[Comando::default()]);
+    let def = |ent: u16| {
+        esc.objetos
+            .iter()
+            .position(|d| d.entidad == ent)
+            .expect("su objeto") as u16
+    };
+    let mut h = std::collections::BTreeMap::new();
+    for ent in [118, 147, 65] {
+        let d = def(ent);
+        // Como `Entity_Spawn` desde el guion: el objeto y su mensaje 0.
+        let x = match m.objetos.iter().find(|o| o.def == d) {
+            Some(o) => o.entidad,
+            None => {
+                let x = m.add_objeto(&esc, d).expect("crearlo");
+                m.guiones.objetos[usize::from(ent)] = Some(x);
+                m.guiones.creadas[usize::from(ent)] = true;
+                m.mensaje_directo(&esc, Some(x), None, sim::guion::msg::INIT);
+                x
+            }
+        };
+        h.insert(ent, x);
+    }
+    m.paso(&esc, &[Comando::default()]);
+    let k = m.objetos.iter().position(|o| o.entidad == h[&118]).unwrap();
+    m.tocar_objeto(&esc, k, 1 << 30, true, false, None, false);
+    for _ in 0..90 {
+        m.paso(&esc, &[Comando::default()]);
+    }
+    for ent in [118, 147, 65] {
+        assert!(
+            m.entidades.get(h[&ent]).is_none(),
+            "la entidad {ent} sigue en pie"
+        );
+    }
+}
