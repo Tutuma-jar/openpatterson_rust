@@ -48,6 +48,13 @@ Hasta N3, en `4_1`, `4_2`, `4_3`, `5_3` y `9_2` el nativo caía con la entrada (
 registro guardado (`tools/nativo/parches/n3_marcos.txt`). Desde N3 sus `X.nativo` llegan a los 1800
 pasos; los otros 17 escenarios regenerados con el nativo arreglado salen idénticos.
 
+## La escalera de lado en LEVEL2P (F7)
+
+`escalera_level2p_12_3.opgrab` es la grabación `dig_12_3` de T9 (`oraculo_moh\vectores_t9\dig_12_3`, hecha con el
+nativo en el bucle; sin `.nativo` aquí): el jugador 1 sube de lado por una escalera desde el paso 627. La prueba
+`escalera_de_lado_level2p` de `tools/oraculo/tests/t9_level2p.rs` compara su posición en los pasos 620 a 640 con la
+del nativo (`jugadores.txt` de T9, copiada en la prueba).
+
 ## Apuntar (T3)
 
 `apuntar_1_1`: la grabación de `nivel_1_1` con el jugador apuntando (R2) entre los pasos 60 y 700: mueve la mira

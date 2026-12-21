@@ -1497,3 +1497,66 @@ fn recogibles_de_la_escena() {
     eprintln!("recogibles_de_la_escena: {n} recogibles ({girados} con algún ángulo)");
     assert!(!con_datos() || (n > 0 && girados > 0), "{n} {girados}");
 }
+
+/// De lado en la escalera, en LEVEL2P se sube un poco más: `Player_Control` suma 0x1000 a `vel.y` con el eje de lado
+/// distinto de 0 y un tope de escalera (level2p/player.c:3122-3123; LEVEL no lo hace, level/player.c:2388-2389). La
+/// grabación `escalera_level2p_12_3` (la `dig_12_3` de T9, en el repo) sube al jugador 1 por una escalera de lado desde
+/// el paso 627: su posición es la del nativo (`jugadores.txt` de T9) en los pasos 620 a 640. Sin la suma, en el 627
+/// sube 0x118000 en vez de 0x117000. Necesita `OPENPATTERSON_DISC`.
+#[test]
+fn escalera_de_lado_level2p() {
+    let Some(p) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
+    let ruta = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../grabaciones/oraculo/escalera_level2p_12_3.opgrab");
+    let gr = sim::Grabacion::from_bytes(&std::fs::read(ruta).unwrap()).unwrap();
+    let nivel = game::nivel::cargar_con(&mut d, &gr.arranque.nivel, &gr.arranque.partida)
+        .expect("cargar el nivel");
+    let mut m = game::partida::crear(&nivel, &gr.arranque);
+    let esc = game::escenario::escenario(&nivel);
+    // `jugadores.txt` de `dig_12_3`, el jugador 1 (`g_pPlayerObj2`) al final de cada paso: x, y, z.
+    const NATIVO: [(u32, [i32; 3]); 21] = [
+        (620, [-281903448, 57475072, 256252901]),
+        (621, [-283369816, 57475072, 256238053]),
+        (622, [-285094232, 57475072, 256238565]),
+        (623, [-287064408, 57475072, 256224997]),
+        (624, [-289263960, 57475072, 256208869]),
+        (625, [-291672408, 57475072, 256205797]),
+        (626, [-294269272, 57475072, 256190693]),
+        (627, [-296501592, 56332288, 255654117]),
+        (628, [-298676568, 55189504, 254916837]),
+        (629, [-299410235, 54046720, 253977602]),
+        (630, [-299418059, 52903936, 252847474]),
+        (631, [-299434376, 51761152, 251537589]),
+        (632, [-299475442, 50618368, 250060363]),
+        (633, [-299492233, 49475584, 248427956]),
+        (634, [-299504591, 48332800, 246652782]),
+        (635, [-299533378, 47190016, 244751355]),
+        (636, [-299522365, 47321088, 243850240]),
+        (637, [-299510219, 47583232, 242662770]),
+        (638, [-299502709, 47976448, 241205448]),
+        (639, [-299498950, 48500736, 241720951]),
+        (640, [-299487430, 49156096, 242027383]),
+    ];
+    let mut vistos = 0;
+    for (i, c) in gr.comandos.iter().enumerate() {
+        m.paso(&esc, c);
+        let paso = i as u32 + 1;
+        if let Some((_, pos)) = NATIVO.iter().find(|(p, _)| *p == paso) {
+            let e = m.entidad_jugador(1).unwrap();
+            assert_eq!(
+                [e.pos.x.0, e.pos.y.0, e.pos.z.0],
+                *pos,
+                "paso {paso}: el jugador 1"
+            );
+            vistos += 1;
+        }
+        if paso >= 640 {
+            break;
+        }
+    }
+    assert_eq!(vistos, NATIVO.len());
+}

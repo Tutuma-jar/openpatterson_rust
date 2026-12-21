@@ -1045,9 +1045,15 @@ impl Jugador {
                 let v = self.ejes[ANDAR].leer(c.andar, ACEL_ANDAR);
                 self.avance = Fx(-self.partida.lento(-v));
             }
-            self.vel.x = Fx(self
+            let v = self
                 .partida
-                .lento(self.ejes[LATERAL].leer(c.lateral, ACEL_ANDAR)));
+                .lento(self.ejes[LATERAL].leer(c.lateral, ACEL_ANDAR));
+            // En LEVEL2P, de lado en la escalera sube un poco más (level2p/player.c:3122-3123; no está en
+            // level/player.c:2388-2389).
+            if self.mira_2p && escalera && v != 0 {
+                self.vel.y += Fx(0x1000);
+            }
+            self.vel.x = Fx(v);
         }
         // Con el potenciador de parado (LEVEL2P), quieto.
         if self.partida.tiene(crate::partida::Poder::Parado) {
