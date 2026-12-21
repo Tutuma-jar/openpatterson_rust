@@ -365,16 +365,21 @@ impl crate::Mundo {
             // hacia arriba; un octavo, hasta 3 por paso); el del ratón, lo que sube a esa distancia.
             // La cruceta cabecea sin triángulo (`CtlDigitalUpdate(pad, AXIS_PITCH, 0)`: sin el botón
             // que lo habilita), y en el comando sin triángulo es andar; sin ella, el stick derecho y,
-            // si no, el izquierdo (`CtlAxisValueWith(pad, 0, 2, 0)`).
+            // si no, el izquierdo (`CtlAxisValueWith(pad, 0, 2, 0)`). En todos los esquemas el cabeceo y andar
+            // comparten la cruceta, con el botón que los habilita al revés (`CtlLoadScheme`); con la vista
+            // invertida, la cruceta y el stick de andar cabecean del revés (el cabeceo del comando ya lo
+            // está), y el stick de andar solo cabecea con `g_CtlAxesOn` ([`Jugador::cabeceo_del_andar`]).
             let boton = |e: i8| e == 127 || e <= -127;
             let e = if boton(c.mirar) || !boton(c.andar) {
                 c.mirar
+            } else if j.mando.invertir {
+                c.andar.saturating_neg()
             } else {
                 c.andar
             };
             let mut eje = j.ejes[CABECEO].leer(e, ACEL_GIRO);
             if eje == 0 && c.andar != 0 && !boton(c.andar) {
-                eje = j.ejes[CABECEO].stick(c.andar);
+                eje = j.cabeceo_del_andar(c.andar);
             }
             let raton = -((i64::from(c.cabeceo) * 1257) >> 12) as i32;
             let paso = ((-eje) >> 3)

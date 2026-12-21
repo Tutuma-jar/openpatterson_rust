@@ -1,17 +1,18 @@
 //! Una grabación del port como archivo de entrada del nativo (`tools/nativo/src/entrada.rs`).
 //!
 //! Una línea por paso: los botones en el formato de `g_PadButtons` y los cuatro ejes, en hexadecimal
-//! (`N*` repite la línea). Todas las líneas llevan ejes, así que el mando es analógico (0x73) en todo
-//! el recorrido: con él, LEVEL carga el esquema de control de las opciones (el 1, el del port), y no
-//! hay cambio de modo a mitad (`PlayerApplyOptions` cargaría el 5 de un mando digital y pararía al
-//! jugador 30 fotogramas).
+//! (`N*` repite la línea). Con un esquema analógico todas las líneas llevan ejes, así que el mando es
+//! analógico (0x73) en todo el recorrido: con él, LEVEL carga el esquema de control de las opciones
+//! (`--esquema`, el del jugador en la grabación), y no hay cambio de modo a mitad (`PlayerApplyOptions`
+//! cargaría el 5 de un mando digital y pararía al jugador 30 fotogramas). Con el esquema 5, el del
+//! mando digital, ninguna lleva ejes (0x41).
 //!
 //! La línea `t` la toma el nativo en el VSync en que `g_TickCount` vale `t`, y la lee el `PadUpdate`
 //! del fotograma que lleva `g_TickCount` a `t + 1`: es el comando `t` de la grabación (el port da el
 //! paso `t + 1` con `comandos[t]`). En un fotograma que da dos pasos (el primero tras cargar), el
 //! segundo vuelve a leer el mismo búfer: el nativo se salta una línea ahí, como haría la consola.
 
-use sim::mando::{self, NoCabe, Pad};
+use sim::mando::{self, Config, NoCabe, Pad};
 use sim::{Comando, Grabacion};
 
 /// La entrada del nativo de una grabación.
@@ -22,18 +23,23 @@ pub struct Entrada {
     /// Los pasos cuyo comando no tiene mando exacto, con el motivo: van con el más cercano
     /// ([`mando::pad_aproximado`]).
     pub aproximados: Vec<(usize, NoCabe)>,
+    /// El mando es digital (el esquema 5): las líneas van sin ejes.
+    pub digital: bool,
 }
 
 impl Entrada {
-    /// La entrada de una lista de comandos.
-    pub fn de_comandos<'a>(comandos: impl IntoIterator<Item = &'a Comando>) -> Self {
-        let mut e = Self::default();
+    /// La entrada de una lista de comandos con el esquema `cfg`.
+    pub fn de_comandos<'a>(cfg: &Config, comandos: impl IntoIterator<Item = &'a Comando>) -> Self {
+        let mut e = Self {
+            digital: !cfg.analogico,
+            ..Self::default()
+        };
         for (i, c) in comandos.into_iter().enumerate() {
-            let p = match mando::pad(c) {
+            let p = match mando::pad(cfg, c) {
                 Ok(p) => p,
                 Err(no) => {
                     e.aproximados.push((i, no));
-                    mando::pad_aproximado(c)
+                    mando::pad_aproximado(cfg, c)
                 }
             };
             e.pasos.push(p);
@@ -50,6 +56,7 @@ impl Entrada {
             ));
         }
         Ok(Self::de_comandos(
+            &g.arranque.partida.mando(jugador).config(),
             g.comandos.iter().map(|paso| &paso[jugador]),
         ))
     }
@@ -64,10 +71,7 @@ impl Entrada {
         while i < self.pasos.len() {
             let p = self.pasos[i];
             let n = self.pasos[i..].iter().take_while(|&&q| q == p).count();
-            let linea = format!(
-                "{:04X} {:02X} {:02X} {:02X} {:02X}",
-                p.botones, p.ejes[0], p.ejes[1], p.ejes[2], p.ejes[3]
-            );
+            let linea = self.linea(p);
             if n > 1 {
                 s += &format!("{n}*{linea}\n");
             } else {
@@ -79,6 +83,18 @@ impl Entrada {
         s
     }
 
+    /// La línea de un mando: sin ejes si es digital.
+    fn linea(&self, p: Pad) -> String {
+        if self.digital {
+            format!("{:04X}", p.botones)
+        } else {
+            format!(
+                "{:04X} {:02X} {:02X} {:02X} {:02X}",
+                p.botones, p.ejes[0], p.ejes[1], p.ejes[2], p.ejes[3]
+            )
+        }
+    }
+
     /// El texto de la entrada de dos mandos: en cada línea, el de `self` y, tras `|`, el de `otro` (el
     /// mando 2 de `nativo_level2p`). Si una es más corta, se sigue sin pulsar nada.
     pub fn texto_dos(&self, otro: &Entrada, cabecera: &str) -> String {
@@ -86,12 +102,6 @@ impl Entrada {
         for l in cabecera.lines() {
             s += &format!("# {l}\n");
         }
-        let linea = |p: Pad| {
-            format!(
-                "{:04X} {:02X} {:02X} {:02X} {:02X}",
-                p.botones, p.ejes[0], p.ejes[1], p.ejes[2], p.ejes[3]
-            )
-        };
         let reposo = Pad {
             botones: 0,
             ejes: [0x80; 4],
@@ -107,7 +117,7 @@ impl Entrada {
         while i < n {
             let p = par(i);
             let k = (i..n).take_while(|&j| par(j) == p).count();
-            let l = format!("{} | {}", linea(p.0), linea(p.1));
+            let l = format!("{} | {}", self.linea(p.0), otro.linea(p.1));
             if k > 1 {
                 s += &format!("{k}*{l}\n");
             } else {
@@ -241,7 +251,8 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let e = Entrada::de_comandos(&cs);
+        let uno = mando::esquema(1, false);
+        let e = Entrada::de_comandos(&uno, &cs);
         assert_eq!(e.aproximados.len(), 1);
         assert_eq!(e.aproximados[0].0, 3);
         assert!(e.aproximados[0].1.raton);
@@ -252,7 +263,13 @@ mod tests {
         let v = Entrada::leer(&t).unwrap();
         assert_eq!(v, e.pasos);
         for (i, p) in v.iter().enumerate().take(3) {
-            assert_eq!(mando::comando(p), cs[i]);
+            assert_eq!(mando::comando(&uno, p), cs[i]);
         }
+        // Con el mando digital (el esquema 5), sin ejes.
+        let cinco = mando::esquema(mando::DIGITAL, false);
+        let e = Entrada::de_comandos(&cinco, &cs[2..3]);
+        assert!(e.digital);
+        assert_eq!(e.aproximados.len(), 1);
+        assert!(e.texto("").starts_with("1040\n") || e.texto("").starts_with("0040\n"));
     }
 }

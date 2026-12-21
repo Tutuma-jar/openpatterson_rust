@@ -13,6 +13,7 @@ use crate::entidad::{Entidad, Handle};
 use crate::escenario::{Escalera, Escenario};
 use crate::fijo::{Angulo, Fx, Vec3Fx};
 use crate::grabacion::truco;
+use crate::mando::OpcionesMando;
 use crate::paredes::{Choque, deslizar};
 use crate::rand::Rand;
 use crate::suelo::suelo;
@@ -126,16 +127,21 @@ pub mod modo {
     pub const AUTOMATICA: u8 = 8;
     pub const PESADA: u8 = 9;
 }
-/// La opción ZOOM AIM (`g_GameOpts.p1ZoomAim`): apagada de serie (`Opts_SetDefaults`,
-/// `shell_main.c:345`), y el port no tiene la pantalla de opciones de control que la enciende.
-/// `PlayerApplyOptions` (`player.c:332-340`) la lleva a `crossRange` y a `PL_ZOOM_AIM`.
-pub const ZOOM_AIM: bool = false;
-/// Lo que puede apartarse la mira del centro (`crossRangeX`, `crossRangeY`): 0xD0 y 0x56 con ZOOM AIM,
-/// 0x40 y 0x1E sin ella (`PlayerApplyOptions`).
-pub const RANGO_MIRA: [i32; 2] = if ZOOM_AIM { [0xD0, 0x56] } else { [0x40, 0x1E] };
-/// El de la partida a dos (`PlayerApplyOptions` de LEVEL2P, `level2p/player.c:847-855`): la mitad de alto,
-/// 0x2B con ZOOM AIM y 0xF sin ella.
-pub const RANGO_MIRA_2P: [i32; 2] = if ZOOM_AIM { [0xD0, 0x2B] } else { [0x40, 0xF] };
+/// Lo que puede apartarse la mira del centro (`crossRangeX`, `crossRangeY`) con la opción ZOOM AIM
+/// (`pNZoomAim`, apagada de serie: `Opts_SetDefaults`, shell_main.c:345) o sin ella, en LEVEL
+/// (`PlayerApplyOptions`, player.c:332-340: 0xD0 y 0x56, o 0x40 y 0x1E) o en la partida a dos
+/// (`level2p/player.c:847-855`: la mitad de alto, 0x2B o 0xF).
+pub const fn rango_mira_con(zoom: bool, dos: bool) -> [i32; 2] {
+    match (zoom, dos) {
+        (true, false) => [0xD0, 0x56],
+        (false, false) => [0x40, 0x1E],
+        (true, true) => [0xD0, 0x2B],
+        (false, true) => [0x40, 0xF],
+    }
+}
+/// [`rango_mira_con`] sin ZOOM AIM, la de serie: en LEVEL y en la partida a dos.
+pub const RANGO_MIRA: [i32; 2] = rango_mira_con(false, false);
+pub const RANGO_MIRA_2P: [i32; 2] = rango_mira_con(false, true);
 /// Lo que la mira de la partida a dos está más arriba que la de LEVEL: su pantalla es la mitad de alta,
 /// con el centro en la línea 0x3C y no en la 0x78, y las constantes verticales de la mira de LEVEL2P son
 /// las de LEVEL menos esto (`crossY` 0x47 y no 0x83, la del lanzacohetes 0x37 y no 0x73:
@@ -412,6 +418,12 @@ pub struct Jugador {
     /// [`truco::DE_PARTIDA`](crate::grabacion::truco::DE_PARTIDA)). Con el de munición empieza (y
     /// reaparece) con todas las armas cargadas al máximo.
     pub trucos: u32,
+    /// Sus opciones de control (`PlayerApplyOptions`): el esquema, la vista del revés, ZOOM AIM y FAST
+    /// AIM ([`Jugador::aplicar_opciones`]).
+    pub mando: OpcionesMando,
+    /// El cabeceo fijo del modo de apuntar 2 (`PL_PITCH_LOCK`): apuntar libre (L2 y R2 en el esquema
+    /// 5) lo pone y lo quita, y agacharse y levantarse lo quitan (`Player_Crouch`, `Player_Stand`).
+    pub cabeceo_fijo: bool,
     /// La munición con la que empieza cada arma de `g_Weapons` (vacía: la del escenario), la que
     /// dejó el nivel anterior de la misión ([`crate::armas::Armas::dotacion`]).
     pub dotacion: Vec<i16>,
@@ -467,29 +479,25 @@ impl Jugador {
     /// o, sin ella, los pasos del fundido. `c` es el comando del mando con el esquema 1
     /// ([`crate::mando::comando`], antes de los mandos cambiados), así que los botones son los de las
     /// acciones de X, triángulo, círculo, cuadrado, L2 y R2 (L3, que vuelve a centrar la mira, no
-    /// cuenta). Sin cuerpo, la cruceta y los sticks, que aquí son ejes, no cuentan. En la partida, con
-    /// su cuerpo: acabada la animación del cuerpo al empezar el paso (`BODY_ENDED`), y también la
-    /// cruceta y L1 y R1 (los ejes como botón, ±127; los dos de un par a la vez se anulan en el
-    /// comando y no cuentan).
+    /// cuenta). Con otro esquema, los botones de sus acciones ([`crate::mando::botones_de_acciones`]).
+    /// Sin cuerpo, la cruceta y los sticks, que aquí son ejes, no cuentan. En la partida, con su
+    /// cuerpo: acabada la animación del cuerpo al empezar el paso (`BODY_ENDED`), y también los
+    /// botones de los ejes (±127: la cruceta, L1 y R1).
     pub fn reaparece_antes(&self, c: &Comando) -> bool {
-        const BOTONES: u16 = accion::DISPARAR
-            | accion::SALTAR
-            | accion::ENFUNDAR
-            | accion::USAR
-            | accion::AGACHARSE
-            | accion::APUNTAR;
-        let acciones = c.acciones;
+        const BOTONES: u16 = 0xF0FF;
+        let botones =
+            crate::mando::botones_de_acciones(&self.mando.config(), c.acciones) & BOTONES != 0;
         if let Some(k) = &self.partida.cuerpo {
             let cruceta = [c.andar, c.lateral, c.girar, c.mirar]
                 .iter()
                 .any(|&v| v == 127 || v <= -127);
-            return self.muerte > 1 && k.acabada_antes && (acciones & BOTONES != 0 || cruceta);
+            return self.muerte > 1 && k.acabada_antes && (botones || cruceta);
         }
         let acabada = match &self.camara {
             Some(c) => c.acabada(),
             None => self.fundido >= PASOS_MUERTE,
         };
-        self.muerte > 1 && acabada && acciones & BOTONES != 0
+        self.muerte > 1 && acabada && botones
     }
 
     /// Un jugador nuevo de la entidad `entidad`, en `inicio`, de pie. Empieza **en el aire**
@@ -553,6 +561,8 @@ impl Jugador {
             golpes: [0; 4],
             aviso: None,
             trucos: 0,
+            mando: OpcionesMando::default(),
+            cabeceo_fijo: false,
             dotacion: Vec::new(),
             salud_vida: None,
             montado: None,
@@ -651,6 +661,18 @@ impl Jugador {
         self.armas.culatazo = armas::DANO_CULATAZO_PARTIDA;
     }
 
+    /// `PlayerApplyOptions` (player.c:296-380) con las opciones `o`, al empezar (`Player_Init`): el
+    /// esquema y la vista del revés (que lleva el comando, [`crate::mando::comando`], y aquí cuentan para
+    /// el modo de apuntar, el stick de andar que cabecea y el agacharse del esquema 5), ZOOM AIM (el
+    /// margen de la mira, [`rango_mira_con`], y el zum al apuntar), FAST AIM, y sin el cabeceo fijo. La
+    /// espera que pone (`optionsWait`) la quita `Player_Init` (player.c:1200), y el port no cambia de mando
+    /// a mitad del nivel.
+    pub fn aplicar_opciones(&mut self, o: OpcionesMando) {
+        self.mando = o;
+        self.cabeceo_fijo = false;
+        self.rango_mira = rango_mira_con(o.zoom, self.mira_2p);
+    }
+
     /// Vuelve al punto de inicio, de pie y parado, con la salud llena.
     pub fn reaparecer(&mut self, e: &mut Entidad) {
         let vuelo = self.vuelo;
@@ -664,6 +686,8 @@ impl Jugador {
             previo: self.previo,
             vuelo,
             trucos: self.trucos,
+            // Las opciones de control no se vuelven a aplicar (`Player_Reset` no llama a `PlayerApplyOptions`).
+            mando: self.mando,
             dotacion,
             // `Player_Init` guarda los trucos.
             truco_salto: self.truco_salto,
@@ -826,6 +850,7 @@ impl Jugador {
             enfundar: pulsadas & accion::ENFUNDAR != 0,
             usar: pulsadas & accion::USAR != 0,
             apuntar: c.tiene(accion::APUNTAR),
+            zoom: self.mando.zoom,
         };
         let s = self
             .armas
@@ -849,11 +874,11 @@ impl Jugador {
             .escalera
             .and_then(|k| esc.escaleras.get(usize::from(k)))
             .is_some_and(|l| alcanza(l, e.pos));
-        self.actualizar(esc, pulsadas);
+        self.actualizar(esc, c, pulsadas);
         if escalera && self.agachado {
             self.levantarse();
         }
-        self.controlar(e, c, escalera, modo);
+        self.controlar(e, c, pulsadas, escalera, modo);
         if !escalera && self.ancla.is_none() {
             self.gravedad = true;
         }
@@ -886,7 +911,7 @@ impl Jugador {
     }
 
     /// Salto, agacharse y la altura del ojo (`Player_Update`, 0x8007A6B0).
-    fn actualizar(&mut self, esc: &Escenario, pulsadas: u16) {
+    fn actualizar(&mut self, esc: &Escenario, c: &Comando, pulsadas: u16) {
         if !self.armas.apuntando
             && self.en_suelo
             && pulsadas & accion::SALTAR != 0
@@ -900,8 +925,11 @@ impl Jugador {
                 self.partida.salto_aire = true;
             }
         }
-        // CTL_CROUCH alterna: al agacharse solo cambia la meta del ojo; al llegar, Player_Crouch.
-        if pulsadas & accion::AGACHARSE != 0 {
+        // CTL_CROUCH alterna: al agacharse solo cambia la meta del ojo; al llegar, Player_Crouch. En el
+        // esquema 5 no con R2 (`g_CtlActExcl`).
+        if pulsadas & accion::AGACHARSE != 0
+            && !crate::mando::agacharse_anulado(&self.mando.config(), c)
+        {
             if self.agachado {
                 self.levantarse();
             } else {
@@ -949,6 +977,7 @@ impl Jugador {
     /// andar y de lado a la cuarta parte. `altura` es la de agachado del escenario.
     pub fn agacharse(&mut self, altura: i32) {
         self.agachado = true;
+        self.cabeceo_fijo = false;
         if !self.sobre {
             self.altura = altura;
             self.centro_limites = 0;
@@ -963,6 +992,7 @@ impl Jugador {
     /// y de lado a su escala y el ojo a −240.
     pub fn levantarse(&mut self) {
         self.agachado = false;
+        self.cabeceo_fijo = false;
         self.altura = ALTURA;
         self.centro_limites = crate::objetos::CENTRO_DE_PIE as i16;
         for k in [ANDAR, LATERAL] {
@@ -985,12 +1015,12 @@ impl Jugador {
         self.girando = guinada != 0 || c.guinada != 0;
     }
 
-    /// Los ejes del mando (`Player_Control`, 0x8007F300, con el cabeceo del modo de apuntar 1).
+    /// Los ejes del mando (`Player_Control`, 0x8007F300, con el cabeceo de los modos de apuntar 1 y 2).
     /// En la escalera, andar sube o baja; si no se mueve por ella, se vuelve a leer el eje (y avanza
     /// otra vez su aceleración, como en el original) para andar.
     /// Apuntando, los pies se quedan en `aimAnchor`, sin gravedad ni suelo, y el eje de lado solo deja
     /// asomarse (al doble, suavizado); al dejar de apuntar vuelven al ancla.
-    fn controlar(&mut self, e: &mut Entidad, c: &Comando, escalera: bool, m: u8) {
+    fn controlar(&mut self, e: &mut Entidad, c: &Comando, pulsadas: u16, escalera: bool, m: u8) {
         if self.armas.apuntando {
             let a = *self.ancla.get_or_insert(e.pos);
             self.gravedad = false;
@@ -1025,19 +1055,38 @@ impl Jugador {
             self.avance = Fx::CERO;
         }
         // Manteniendo `CTL_FREE_AIM` el original no lee la guiñada ni el cabeceo con la mira móvil
-        // (`Player_CenterCrosshair` en vez de `PlayerAxis(AXIS_YAW)` y `PlayerAxisWith`, player.c:3160-3166),
-        // ni el cabeceo en los demás modos (`PlayerPitchCenter` en vez de `PlayerAxisWithFlag`, modo de
-        // apuntar 1, :3265-3268): sus controles digitales se quedan con el valor y la velocidad de antes.
+        // (`Player_CenterCrosshair` en vez de `PlayerAxis(AXIS_YAW)` y `PlayerAxisWith`, player.c:2420-2421).
+        // En los demás modos lee la guiñada y el cabeceo según el modo de apuntar (player.c:2514-2547): con
+        // el 1, manteniéndolo, `PlayerPitchCenter` en vez de `PlayerAxisWithFlag`; con el 2 (el del esquema
+        // 5), pulsarlo fija o suelta el cabeceo (`PL_PITCH_LOCK`) y, suelto, lee el cabeceo apuntando
+        // (`PlayerAxisWith`) y si no lo devuelve al centro. Lo que no se lee se queda con el valor y la
+        // velocidad de antes. El modo 0 no lo carga ningún esquema (`CtlSetAimMode` solo con 1 y 2).
+        let cfg = self.mando.config();
         let libre = c.tiene(accion::APUNTAR_LIBRE);
-        let g = if libre && m < modo::APUNTAR_PRECISION {
+        let movil = m < modo::APUNTAR_PRECISION;
+        let (leer_cabeceo, centrar) = if movil {
+            (!libre, false)
+        } else if cfg.modo_apuntar == 2 {
+            if pulsadas & accion::APUNTAR_LIBRE != 0 {
+                self.cabeceo_fijo = !self.cabeceo_fijo;
+            }
+            let suelto = !self.cabeceo_fijo;
+            (
+                suelto && self.armas.apuntando,
+                suelto && !self.armas.apuntando,
+            )
+        } else {
+            (!libre, libre)
+        };
+        let g = if libre && movil {
             0
         } else {
             self.ejes[GUINADA].leer(c.girar, ACEL_GIRO)
         };
-        let mut p = if libre {
-            0
-        } else {
+        let mut p = if leer_cabeceo {
             self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO)
+        } else {
+            0
         };
         // Sin cabeceo, el stick de andar también sube y baja la mira o la vista: con la mira móvil
         // siempre (`PlayerAxisWith`) y en los demás modos solo apuntando (`PlayerAxisWithFlag`). Es
@@ -1046,6 +1095,7 @@ impl Jugador {
         // en el comando es lo de en medio (±127 son botones, [`crate::mando::STICK_MAX`]), leído como
         // los demás sticks.
         if p == 0
+            && leer_cabeceo
             && cabeceo_con_andar(m, self.armas.apuntando)
             && c.andar != 0
             && c.andar.unsigned_abs() < 127
@@ -1068,7 +1118,7 @@ impl Jugador {
         let (g, p) = if m < modo::APUNTAR_PRECISION {
             self.mira_movil(m, c, g, p)
         } else {
-            self.mira_fija(m, c, g, p)
+            self.mira_fija(m, g, p, centrar)
         };
         self.girar(e, c, g, p);
         // `spin.y` es lo que el cuerpo gira para seguir a donde apunta (`Player_UpdateAim`): con la mira móvil
@@ -1113,10 +1163,14 @@ impl Jugador {
         }
     }
 
-    /// `PlayerScaleAim`: el giro con la mira móvil a 3/8 (sin FAST AIM, como de serie) y el freno.
-    /// Pública para las pruebas del oráculo.
+    /// `PlayerScaleAim` (player.c:2307-2320): el giro con la mira móvil a 3/8 sin FAST AIM
+    /// (`PL_SLOW_AIM`, como de serie) y a 9/16 con ella, y el freno. Pública para las pruebas del oráculo.
     pub fn escala_movil(&self, v: i32) -> i32 {
-        self.frenar((v >> 1) - (v >> 3))
+        self.frenar(if self.mando.rapida {
+            (v >> 1) + (v >> 4)
+        } else {
+            (v >> 1) - (v >> 3)
+        })
     }
 
     /// `PlayerScale`: con la mira telescópica, a la octava parte; con la mira móvil, `PlayerScaleAim`;
@@ -1227,7 +1281,7 @@ impl Jugador {
 
     /// Los demás modos: los ejes giran la vista, rebajados (`PlayerScale`); la mira, en su sitio. Con
     /// `CTL_FREE_AIM` el cabeceo vuelve poco a poco al centro (`PlayerPitchCenter`).
-    fn mira_fija(&mut self, m: u8, c: &Comando, g: i32, p: i32) -> (i32, i32) {
+    fn mira_fija(&mut self, m: u8, g: i32, p: i32, centrar: bool) -> (i32, i32) {
         if m != self.modo_previo {
             self.desvio = [0; 2];
             self.sobre_enemigo = 0;
@@ -1239,7 +1293,7 @@ impl Jugador {
             self.cruz = [i32::from(x), i32::from(y) - self.subida_mira()];
         }
         let g = self.escala(m, g);
-        if c.tiene(accion::APUNTAR_LIBRE) {
+        if centrar {
             self.cabeceo = Angulo(cabeceo_al_centro(self.cabeceo.0));
             return (g, 0);
         }
@@ -1375,9 +1429,14 @@ impl Jugador {
     }
 
     /// El cabeceo que da el stick de andar `andar` cuando se lee como cabeceo (`CtlAxisValueWith(pad, 0, 2, 1)`: el
-    /// stick de andar con la configuración del cabeceo). Pública para las pruebas del oráculo.
+    /// stick de andar con la configuración del cabeceo, del revés con la vista invertida). Solo con los esquemas
+    /// que lo encienden (`g_CtlAxesOn`: no el 0 ni el 5); si no, 0. Pública para las pruebas del oráculo.
     pub fn cabeceo_del_andar(&self, andar: i8) -> i32 {
-        self.ejes[CABECEO].stick(andar)
+        if !self.mando.config().ejes_con {
+            return 0;
+        }
+        let v = self.ejes[CABECEO].stick(andar);
+        if self.mando.invertir { -v } else { v }
     }
 
     /// El empujón del último golpe en cada paso (`Player_Update`, player.c:1286-1301), tras los mandos:

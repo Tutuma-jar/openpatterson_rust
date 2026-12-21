@@ -44,7 +44,8 @@ fn ida_y_vuelta_exacta() {
         let vuelta = Entrada::leer(&e.texto(nombre)).unwrap();
         assert_eq!(vuelta.len(), g.comandos.len(), "{nombre}");
         for (k, (p, c)) in vuelta.iter().zip(&g.comandos).enumerate() {
-            assert_eq!(sim::mando::comando(p), c[0], "{nombre}, paso {k}");
+            let cfg = g.arranque.partida.mando(0).config();
+            assert_eq!(sim::mando::comando(&cfg, p), c[0], "{nombre}, paso {k}");
         }
         oraculo::entrada::opciones_nativo(g).unwrap_or_else(|x| panic!("{nombre}: {x}"));
     }

@@ -2705,3 +2705,52 @@ fn la_pantalla_del_nombre() {
     assert!(s.con_nombre);
     assert_eq!(s.progreso.nombre_texto(), "PATTERSON");
 }
+
+/// La ayuda al apuntar (`p1AutoAim`, cd.c:740): con ella (de serie) los soldados de 1_1 nacen con las piezas de
+/// golpe al doble del radio del modelo (`RENDER_WIDE_PARTS`, enemy.c:505-507); sin ella, con el del modelo.
+#[test]
+fn la_ayuda_al_apuntar_ensancha_las_piezas() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
+    let esc = escenario::escenario(&nivel);
+    let radios = |ayuda: bool| {
+        let a = Arranque {
+            nivel: "1_1".into(),
+            semilla: 1,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            partida: sim::OpcionesPartida {
+                mandos: vec![sim::OpcionesMando {
+                    ayuda,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        };
+        let mut m = partida::crear(&nivel, &a);
+        m.add_enemigo(&esc, 0).expect("crear el soldado");
+        let e = m.enemigos.last().unwrap();
+        let modelo = esc.golpe(e.modelo).expect("piezas del modelo");
+        let radios: Vec<(i32, i32)> =
+            e.c.piezas
+                .iter()
+                .zip(&modelo.partes)
+                .map(|(p, m)| (p[1], m.radio))
+                .collect();
+        (e.ancho, radios)
+    };
+    let (ancho, con) = radios(true);
+    assert_eq!(ancho, 2);
+    assert!(
+        !con.is_empty() && con.iter().all(|&(p, m)| p == 2 * m),
+        "{con:?}"
+    );
+    let (ancho, sin) = radios(false);
+    assert_eq!(ancho, 1);
+    assert!(sin.iter().all(|&(p, m)| p == m), "{sin:?}");
+}

@@ -345,7 +345,8 @@ impl Mundo {
                     );
                     cargador == d.cargador || reserva < d.cargador
                 });
-            j.armas.mando = [c.botones(), j.previo.botones()];
+            let cfg = j.mando.config();
+            j.armas.mando = [c.botones(&cfg), j.previo.botones(&cfg)];
             j.previo = original;
             j.desmontado = false;
             j.vibracion = None;
@@ -1078,7 +1079,9 @@ impl Mundo {
             }
             crate::escenario::ClaseActor::Perro => 0,
         };
-        match Enemigo::new(esc, def, h, instancia) {
+        // La ayuda al apuntar es la del jugador 1 (`g_LevelParams.autoAim = p1AutoAim`, cd.c:740).
+        let ayuda = self.jugadores.first().is_none_or(|j| j.mando.ayuda);
+        match Enemigo::new(esc, def, h, instancia, ayuda) {
             Some(mut e) => {
                 let vista = self.vista(esc);
                 let blanco = enemigo::blanco(&vista, e.c.pos);
@@ -1557,12 +1560,112 @@ mod tests {
         assert_eq!(a, b);
     }
 
+    /// El esquema 5, el del mando digital (`CtlLoadScheme`, control.c:353-377): modo de apuntar 2 y
+    /// agacharse anulado con R2.
+    #[test]
+    fn el_esquema_del_mando_digital() {
+        use crate::mando::{OpcionesMando, boton, comando, esquema};
+        let cinco = esquema(5, false);
+        let pad = |botones| {
+            comando(
+                &cinco,
+                &crate::mando::Pad {
+                    botones,
+                    ..Default::default()
+                },
+            )
+        };
+        let mut m = mundo(1);
+        m.jugadores[0].aplicar_opciones(OpcionesMando {
+            esquema: 5,
+            ..Default::default()
+        });
+        for _ in 0..5 {
+            paso(&mut m, &[Comando::default()]);
+        }
+        // Sin apuntar, el cabeceo vuelve al centro (`PlayerPitchCenter`, player.c:2543).
+        let p0 = 0x100_0000;
+        m.jugadores[0].cabeceo = Angulo(p0);
+        paso(&mut m, &[Comando::default()]);
+        assert_eq!(
+            m.jugadores[0].cabeceo.0,
+            crate::jugador::cabeceo_al_centro(p0)
+        );
+        // L2 y R2 fijan el cabeceo (`PL_PITCH_LOCK`, player.c:2534-2535); L2 con R2 no agacha
+        // (`g_CtlActExcl`, control.c:357).
+        paso(&mut m, &[pad(boton::L2 | boton::R2)]);
+        assert!(m.jugadores[0].cabeceo_fijo);
+        assert!(!m.jugadores[0].agachado);
+        m.jugadores[0].cabeceo = Angulo(p0);
+        for _ in 0..3 {
+            paso(&mut m, &[Comando::default()]);
+        }
+        assert_eq!(m.jugadores[0].cabeceo.0, p0);
+        // Otra vez lo suelta; L2 solo agacha, y agacharse quita el cabeceo fijo (`Player_Crouch`).
+        paso(&mut m, &[pad(boton::L2 | boton::R2)]);
+        assert!(!m.jugadores[0].cabeceo_fijo);
+        paso(&mut m, &[Comando::default()]);
+        paso(&mut m, &[pad(boton::L2 | boton::R2)]);
+        assert!(m.jugadores[0].cabeceo_fijo);
+        paso(&mut m, &[Comando::default()]);
+        paso(&mut m, &[pad(boton::L2)]);
+        assert!(m.jugadores[0].agachado);
+        for _ in 0..30 {
+            paso(&mut m, &[Comando::default()]);
+        }
+        assert!(!m.jugadores[0].cabeceo_fijo);
+        // Con el esquema 1 (modo de apuntar 1), sin apuntar libre el cabeceo se queda.
+        let mut m = mundo(1);
+        m.jugadores[0].cabeceo = Angulo(p0);
+        paso(&mut m, &[Comando::default()]);
+        assert_eq!(m.jugadores[0].cabeceo.0, p0);
+    }
+
+    /// El stick de andar cabecea solo con `g_CtlAxesOn` (no en los esquemas 0 y 5) y, con la vista
+    /// invertida, del revés (`CtlAxisValueWith` lee el stick de andar con la configuración del cabeceo).
+    #[test]
+    fn el_stick_de_andar_y_la_vista_invertida() {
+        use crate::mando::OpcionesMando;
+        let mut m = mundo(1);
+        let j = &mut m.jugadores[0];
+        let v = j.cabeceo_del_andar(100);
+        assert!(v > 0);
+        for (esquema, invertir, esperado) in [
+            (0, false, 0),
+            (5, false, 0),
+            (2, false, v),
+            (3, true, -v),
+            (4, false, v),
+        ] {
+            j.aplicar_opciones(OpcionesMando {
+                esquema,
+                invertir,
+                ..Default::default()
+            });
+            assert_eq!(j.cabeceo_del_andar(100), esperado, "{esquema}");
+        }
+        // FAST AIM (`PlayerScaleAim`, player.c:2307-2312): 9/16 y no 3/8.
+        assert_eq!(j.escala_movil(0x10_0000), 0x6_0000);
+        j.aplicar_opciones(OpcionesMando {
+            rapida: true,
+            ..Default::default()
+        });
+        assert_eq!(j.escala_movil(0x10_0000), 0x9_0000);
+        // ZOOM AIM: el margen de la mira (`PlayerApplyOptions`, player.c:332-340).
+        assert_eq!(j.rango_mira, [0x40, 0x1E]);
+        j.aplicar_opciones(OpcionesMando {
+            zoom: true,
+            ..Default::default()
+        });
+        assert_eq!(j.rango_mira, [0xD0, 0x56]);
+    }
+
     /// Si cambia, algo ha cambiado el resultado de la simulación: si es a propósito, se actualiza.
     #[test]
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x50A6_8640_D060_EC32);
+        assert_eq!(m.huella(), 0x14B9_7898_140B_791A);
     }
 
     #[test]

@@ -1188,6 +1188,7 @@ fn enemy_on_damage_como(nombre: &str) {
             modelo: q.modelo,
             clase: q.clase,
             instancia: q.instancia,
+            ancho: sim::enemigo::ANCHO_PIEZAS,
             anim,
             c,
         };
@@ -1275,6 +1276,7 @@ fn golpe_del_jugador(
         modelo: q.modelo,
         clase: q.clase,
         instancia: q.instancia,
+        ancho: sim::enemigo::ANCHO_PIEZAS,
         anim,
         c,
     };
@@ -2150,6 +2152,7 @@ fn enemy_alert_step() {
                 modelo: q.modelo,
                 clase: q.clase,
                 instancia: q.instancia,
+                ancho: sim::enemigo::ANCHO_PIEZAS,
                 anim,
                 c: cuerpo_que_ve(l, o)?,
             }))

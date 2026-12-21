@@ -8,11 +8,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::comando::Comando;
 use crate::escenario::Escenario;
+use crate::mando::OpcionesMando;
 use crate::mundo::Mundo;
 
 /// Versión del formato de [`Grabacion`]. Sube cuando cambia el formato o la simulación de forma que
 /// las grabaciones viejas ya no dan lo mismo.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// Firma del principio de un archivo de grabación (`.opgrab`).
 const FIRMA: &[u8; 8] = b"OPGRAB\r\n";
@@ -60,6 +61,46 @@ pub struct OpcionesPartida {
     /// que empieza cada vida del jugador: la guardada para el nivel (`LevelRec.health`; `Player_NewLife`,
     /// main_loop.c:312-318). Sin él, la llena. Solo en LEVEL. Desde la versión 7.
     pub salud: Option<i32>,
+    /// Las opciones de control de cada jugador (las de la pantalla de control de la shell que
+    /// `PlayerApplyOptions` lleva al nivel), por número de jugador; los que no tienen, las de serie
+    /// ([`OpcionesMando::default`]). Desde la versión 8.
+    pub mandos: Vec<OpcionesMando>,
+}
+
+impl OpcionesPartida {
+    /// Las opciones de control del jugador `i`.
+    pub fn mando(&self, i: usize) -> OpcionesMando {
+        self.mandos.get(i).copied().unwrap_or_default()
+    }
+}
+
+/// [`OpcionesPartida`] de la versión 7, sin [`OpcionesPartida::mandos`].
+#[derive(Deserialize)]
+struct OpcionesPartidaV7 {
+    limite: Option<u8>,
+    armas: u8,
+    personajes: [u8; 2],
+    trucos: u32,
+    salud: Option<i32>,
+}
+
+/// [`Arranque`] de la versión 7.
+#[derive(Deserialize)]
+struct ArranqueV7 {
+    nivel: String,
+    semilla: u32,
+    jugadores: u8,
+    animacion: Option<u16>,
+    vista: Option<[i32; 5]>,
+    partida: OpcionesPartidaV7,
+}
+
+/// [`Grabacion`] de la versión 7.
+#[derive(Deserialize)]
+struct GrabacionV7 {
+    _version: u32,
+    arranque: ArranqueV7,
+    comandos: Vec<Vec<Comando>>,
 }
 
 /// [`OpcionesPartida`] de las versiones 5 y 6, sin [`OpcionesPartida::salud`].
@@ -79,6 +120,7 @@ impl From<OpcionesPartidaV6> for OpcionesPartida {
             personajes: o.personajes,
             trucos: o.trucos,
             salud: None,
+            mandos: Vec::new(),
         }
     }
 }
@@ -139,6 +181,7 @@ impl Default for OpcionesPartida {
             personajes: [1, 0],
             trucos: 0,
             salud: None,
+            mandos: Vec::new(),
         }
     }
 }
@@ -214,9 +257,34 @@ impl Grabacion {
         // La versión va la primera: las de la 4, la 5 y la 6 se leen con su forma. La 4 pasa con las
         // opciones de partida por defecto (la simulación de un jugador no ha cambiado); en la 4 y la 5, la
         // munición llena pasa a ser el truco de munición ([`truco::MUNICION`]); hasta la 6, sin la salud
-        // del código de medalla.
+        // del código de medalla; hasta la 7, sin las opciones de control (las de serie).
         let (version, _) = postcard::take_from_bytes::<u32>(datos)
             .map_err(|e| format!("grabación dañada: {e}"))?;
+        if version == 7 {
+            let g: GrabacionV7 =
+                postcard::from_bytes(datos).map_err(|e| format!("grabación dañada: {e}"))?;
+            let a = g.arranque;
+            let o = a.partida;
+            return Ok(Self {
+                version: VERSION,
+                arranque: Arranque {
+                    nivel: a.nivel,
+                    semilla: a.semilla,
+                    jugadores: a.jugadores,
+                    animacion: a.animacion,
+                    vista: a.vista,
+                    partida: OpcionesPartida {
+                        limite: o.limite,
+                        armas: o.armas,
+                        personajes: o.personajes,
+                        trucos: o.trucos,
+                        salud: o.salud,
+                        mandos: Vec::new(),
+                    },
+                },
+                comandos: g.comandos,
+            });
+        }
         if version == 6 {
             let g: GrabacionV6 =
                 postcard::from_bytes(datos).map_err(|e| format!("grabación dañada: {e}"))?;
@@ -473,12 +541,71 @@ mod tests {
                 personajes: [4, 5],
                 trucos: truco::INVENCIBLE,
                 salud: None,
+                mandos: Vec::new(),
             }
         );
         assert_eq!(leida.comandos, g.comandos);
         let mut nueva = g.clone();
         nueva.arranque.partida.salud = Some(0x30_0000);
         assert_eq!(Grabacion::from_bytes(&nueva.to_bytes()), Ok(nueva));
+    }
+
+    /// Las de la versión 7 (sin las opciones de control) se leen con las de serie; la 8 las guarda.
+    #[test]
+    fn lee_la_version_7() {
+        #[derive(Serialize)]
+        struct V7 {
+            version: u32,
+            nivel: String,
+            semilla: u32,
+            jugadores: u8,
+            animacion: Option<u16>,
+            vista: Option<[i32; 5]>,
+            limite: Option<u8>,
+            armas: u8,
+            personajes: [u8; 2],
+            trucos: u32,
+            salud: Option<i32>,
+            comandos: Vec<Vec<Comando>>,
+        }
+        let g = grabacion();
+        let a = &g.arranque;
+        let v7 = V7 {
+            version: 7,
+            nivel: a.nivel.clone(),
+            semilla: a.semilla,
+            jugadores: a.jugadores,
+            animacion: a.animacion,
+            vista: a.vista,
+            limite: None,
+            armas: 1,
+            personajes: [1, 0],
+            trucos: 0,
+            salud: Some(0x30_0000),
+            comandos: g.comandos.clone(),
+        };
+        let mut bytes = FIRMA.to_vec();
+        bytes.extend(postcard::to_allocvec(&v7).unwrap());
+        let leida = Grabacion::from_bytes(&bytes).unwrap();
+        assert_eq!(leida.version, VERSION);
+        assert_eq!(leida.arranque.partida.salud, Some(0x30_0000));
+        assert_eq!(leida.arranque.partida.armas, 1);
+        assert!(leida.arranque.partida.mandos.is_empty());
+        assert_eq!(leida.arranque.partida.mando(1), OpcionesMando::default());
+        assert_eq!(leida.comandos, g.comandos);
+        let mut nueva = g.clone();
+        nueva.arranque.partida.mandos = vec![
+            OpcionesMando {
+                esquema: 5,
+                invertir: true,
+                zoom: true,
+                rapida: true,
+                ayuda: false,
+            },
+            OpcionesMando::default(),
+        ];
+        assert_eq!(Grabacion::from_bytes(&nueva.to_bytes()), Ok(nueva.clone()));
+        assert_eq!(nueva.arranque.partida.mando(0).esquema, 5);
     }
 
     #[test]

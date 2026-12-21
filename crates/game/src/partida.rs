@@ -69,6 +69,11 @@ fn crear_seguido(
             m.jugadores[i].vuelo = true;
         }
     }
+    // Las opciones de control de cada jugador (`Player_Init` → `PlayerApplyOptions`), ya con todos los
+    // jugadores (la mira de la partida a dos).
+    for (i, j) in m.jugadores.iter_mut().enumerate() {
+        j.aplicar_opciones(a.partida.mando(i));
+    }
     // Con guiones, los soldados, perros y recogibles los crean ellos (`Scene_InitEntityScripts` y
     // `Func_Spawn`); sin guiones, todos al empezar.
     let guiones = !esc.guion.guiones.is_empty();

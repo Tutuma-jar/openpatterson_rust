@@ -1300,8 +1300,8 @@ fn set_push_dir() {
 /// mira de la pantalla partida (`crossRangeX`/`Y`, sin ZOOM AIM), `PL_SLOW_AIM` (FAST AIM apagado), quita
 /// `PL_PITCH_LOCK` y pone de pie (`eyeHeightGoal`). La espera `optionsWait` de 30 solo cuenta en el cambio de mando
 /// siguiente, que en las grabaciones no hay. El port: el jugador nuevo de la partida ([`game::partida::crear`]) con
-/// [`sim::jugador::RANGO_MIRA_2P`], de pie, sin ZOOM AIM ([`sim::jugador::ZOOM_AIM`]), el esquema 1 de
-/// `sim::mando::comando` y el giro lento siempre (`player_scale_aim`). `DROP_COMBO` (soltar un recogible) no se
+/// [`sim::jugador::RANGO_MIRA_2P`], de pie, y las opciones de control de la grabación ([`sim::OpcionesMando`]: el
+/// esquema, la inversión, ZOOM AIM y FAST AIM, con el giro lento sin ella, `player_scale_aim`). `DROP_COMBO` (soltar un recogible) no se
 /// mantiene en ninguna llamada de los datos: solo corre en el paso 0 y en el 1.
 #[test]
 fn player_apply_options() {
@@ -1320,26 +1320,30 @@ fn player_apply_options() {
             let pad = num(l, "pad") as usize;
             let j = &m.jugadores[pad];
             assert!(l.paso <= 1, "{donde}: solo al empezar");
-            let esquema = if l.paso == 0 { 5 } else { 1 };
+            let esquema = if l.paso == 0 {
+                5
+            } else {
+                i64::from(j.mando.esquema)
+            };
             assert_eq!(despues(l, "ctl.ctlScheme"), esquema, "{donde}: esquema");
             assert_eq!(
                 despues(l, "ctl.padType"),
                 i64::from(l.paso == 1),
                 "{donde}: tipo de mando"
             );
-            assert_eq!(despues(l, "ctl.ctlInvert"), 0, "{donde}: inversión");
+            assert_eq!(
+                despues(l, "ctl.ctlInvert"),
+                i64::from(j.mando.invertir),
+                "{donde}: inversión"
+            );
             assert_eq!(
                 [despues(l, "ctl.crossRangeX"), despues(l, "ctl.crossRangeY")],
                 j.rango_mira.map(i64::from),
                 "{donde}: recorrido de la mira"
             );
             let f = despues(l, "ctl.flags");
-            assert_eq!(
-                f & 0x40_0000 != 0,
-                sim::jugador::ZOOM_AIM,
-                "{donde}: PL_ZOOM_AIM"
-            );
-            assert_ne!(f & 0x8_0000, 0, "{donde}: PL_SLOW_AIM");
+            assert_eq!(f & 0x40_0000 != 0, j.mando.zoom, "{donde}: PL_ZOOM_AIM");
+            assert_eq!(f & 0x8_0000 != 0, !j.mando.rapida, "{donde}: PL_SLOW_AIM");
             assert_eq!(f & 0x10, 0, "{donde}: PL_PITCH_LOCK");
             assert_eq!(f & 0x2 != 0, j.agachado, "{donde}: agachado");
             assert_eq!(

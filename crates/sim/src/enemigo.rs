@@ -245,9 +245,9 @@ fn acoples(d: &crate::escenario::DefSoldado) -> Vec<Acople> {
     g.junta = MANO_GRANADA;
     vec![a, c, g]
 }
-/// Con la ayuda al apuntar, que el original trae puesta de serie (`p1AutoAim = 1`) y aquí va siempre,
-/// los soldados y los perros se crean con las piezas de choque al doble de radio (`RENDER_WIDE_PARTS`:
-/// `radius` y `baseRadius` × 2). El original dobla también `radiusSq`, que solo vale así hasta la
+/// Con la ayuda al apuntar (`g_LevelParams.autoAim`, la opción `p1AutoAim`, puesta de serie: cd.c:740,
+/// enemy.c:505-507, dog.c:122-125), los soldados y los perros se crean con las piezas de choque al doble de
+/// radio (`RENDER_WIDE_PARTS`: `radius` y `baseRadius` × 2; [`Enemigo::ancho`]). El original dobla también `radiusSq`, que solo vale así hasta la
 /// primera animación del canal 0, que lo rehace con el radio (`Obj_SetPartKinds`); aquí esa animación
 /// arranca al crearlo, así que las balas los ven siempre con el radio doble.
 const PIEZAS_ANCHAS: i32 = 2;
@@ -606,6 +606,9 @@ pub struct Enemigo {
     pub clase: ClaseActor,
     /// `Obj.instance` (`g_NextEnemyId`).
     pub instancia: i32,
+    /// Las veces que el radio de sus piezas es el de su modelo: [`PIEZAS_ANCHAS`] con la ayuda al apuntar
+    /// (`RENDER_WIDE_PARTS`), 1 sin ella.
+    pub ancho: i32,
     pub anim: Animador,
     pub c: Cuerpo,
 }
@@ -1123,6 +1126,8 @@ pub fn orden_del_personaje(
         modelo: quien.modelo,
         clase: quien.clase,
         instancia: quien.instancia,
+        // Las pruebas frente al nativo, que lleva la ayuda al apuntar de serie.
+        ancho: PIEZAS_ANCHAS,
         blanco,
     };
     Some(a.orden(&actor.anim, j, palabras, &mut cx, rand))
@@ -1155,6 +1160,8 @@ impl<'a> EntornoDelPersonaje<'a> {
             modelo: quien.modelo,
             clase: quien.clase,
             instancia: quien.instancia,
+            // Las pruebas frente al nativo, que lleva la ayuda al apuntar de serie.
+            ancho: PIEZAS_ANCHAS,
             blanco,
         }))
     }
@@ -1204,8 +1211,16 @@ impl<'a> EntornoDelPersonaje<'a> {
 }
 
 impl Enemigo {
-    /// Un soldado o un perro del nivel (`Enemy_Create`, `Dog_Create`) en su entidad.
-    pub fn new(esc: &Escenario, def: u16, entidad: Handle, instancia: i32) -> Option<Self> {
+    /// Un soldado o un perro del nivel (`Enemy_Create`, `Dog_Create`) en su entidad, con la ayuda al apuntar o
+    /// sin ella (`ayuda`).
+    pub fn new(
+        esc: &Escenario,
+        def: u16,
+        entidad: Handle,
+        instancia: i32,
+        ayuda: bool,
+    ) -> Option<Self> {
+        let ancho = if ayuda { PIEZAS_ANCHAS } else { 1 };
         let d = esc.soldados.get(usize::from(def))?;
         let actor = esc.actor(d.modelo)?;
         let perro = d.clase == ClaseActor::Perro;
@@ -1284,7 +1299,7 @@ impl Enemigo {
             .map(|g| {
                 g.partes
                     .iter()
-                    .map(|p| [p.clase, p.radio * PIEZAS_ANCHAS, p.dano])
+                    .map(|p| [p.clase, p.radio * ancho, p.dano])
                     .collect()
             })
             .unwrap_or_default();
@@ -1299,6 +1314,7 @@ impl Enemigo {
             modelo: d.modelo,
             clase: d.clase,
             instancia,
+            ancho,
             anim: a,
             c: Cuerpo {
                 pos,
@@ -1399,6 +1415,7 @@ impl Enemigo {
             modelo,
             clase,
             instancia,
+            ancho,
             anim,
             c,
         } = self;
@@ -1413,6 +1430,7 @@ impl Enemigo {
             modelo: *modelo,
             clase: *clase,
             instancia: *instancia,
+            ancho: *ancho,
             blanco,
         };
         // El perro (`Dog_Update`) ni mira los alcances ni dispara.
@@ -1484,6 +1502,7 @@ impl Enemigo {
             modelo,
             clase,
             instancia,
+            ancho,
             anim,
             c,
         } = self;
@@ -1501,6 +1520,7 @@ impl Enemigo {
             modelo: *modelo,
             clase: *clase,
             instancia: *instancia,
+            ancho: *ancho,
             blanco,
         };
         // `Entity_SpawnPosed` da ese paso antes de que `SpawnEntityDef` lo ponga en su sitio (`Obj_PlaceAtEntity`,
@@ -2170,11 +2190,12 @@ impl Enemigo {
 
 /// `Obj_SetPartKinds` en las piezas `piezas` (clase, radio y daño) de un soldado o un perro con las
 /// partes `partes` de su modelo: en las de las zonas `zonas`, la clase, el radio y el daño (16.16) dados;
-/// 0, sin cambiar; negativos, los de partida (el radio, el del modelo por [`PIEZAS_ANCHAS`], que es el
-/// `baseRadius` del original con `RENDER_WIDE_PARTS`).
+/// 0, sin cambiar; negativos, los de partida (el radio, el del modelo por `ancho`, que es el `baseRadius` del
+/// original: [`PIEZAS_ANCHAS`] con `RENDER_WIDE_PARTS`, 1 sin él).
 pub fn poner_piezas(
     piezas: &mut [[i32; 3]],
     partes: &[crate::escenario::Parte],
+    ancho: i32,
     zonas: i32,
     kind: i32,
     radio: i32,
@@ -2192,7 +2213,7 @@ pub fn poner_piezas(
         if radio > 0 {
             p[1] = radio;
         } else if radio < 0 {
-            p[1] = base.radio * PIEZAS_ANCHAS;
+            p[1] = base.radio * ancho;
         }
         if dano > 0 {
             p[2] = dano;
@@ -2202,7 +2223,8 @@ pub fn poner_piezas(
     }
 }
 
-/// Las veces que el radio de las piezas de los soldados y los perros es el de su modelo.
+/// Las veces que el radio de las piezas de los soldados y los perros es el de su modelo con la ayuda al
+/// apuntar.
 pub const ANCHO_PIEZAS: i32 = PIEZAS_ANCHAS;
 
 /// El entorno del programa de un personaje en su paso.
@@ -2217,6 +2239,8 @@ struct Ctx<'a> {
     modelo: u32,
     clase: ClaseActor,
     instancia: i32,
+    /// [`Enemigo::ancho`].
+    ancho: i32,
     blanco: Option<usize>,
 }
 
@@ -2440,12 +2464,20 @@ impl Ctx<'_> {
 
     /// `Obj_SetPartKinds`: en las piezas de las zonas `zonas`, la clase, el radio y el daño (16.16)
     /// dados; 0, sin cambiar; negativos, los de partida (el radio, el de su modelo por
-    /// [`PIEZAS_ANCHAS`]).
+    /// [`Enemigo::ancho`]).
     fn poner_piezas(&mut self, zonas: i32, kind: i32, radio: i32, dano: i32) {
         let Some(g) = self.esc.golpe(self.modelo) else {
             return;
         };
-        poner_piezas(&mut self.c.piezas, &g.partes, zonas, kind, radio, dano);
+        poner_piezas(
+            &mut self.c.piezas,
+            &g.partes,
+            self.ancho,
+            zonas,
+            kind,
+            radio,
+            dano,
+        );
     }
 
     /// `Ai_ReleaseScenePoint`: si el punto que tiene (`heldPoint`, que no se olvida) lo ocupa él, lo

@@ -3020,7 +3020,7 @@ fn obj_set_part_kinds() {
                 .collect();
             let mut piezas: Vec<[i32; 3]> =
                 antes.iter().map(|p| [p.clase, p.radio, p.dano]).collect();
-            sim::enemigo::poner_piezas(&mut piezas, &modelo, zonas, clase, radio, dano);
+            sim::enemigo::poner_piezas(&mut piezas, &modelo, ancho, zonas, clase, radio, dano);
             for (q, p) in port.iter_mut().zip(&piezas) {
                 (q.clase, q.radio, q.dano) = (p[0], p[1], p[2]);
             }

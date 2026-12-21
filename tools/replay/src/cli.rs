@@ -414,7 +414,8 @@ fn a_mando(c: &Comando) -> Comando {
     if d.girar == 0 && g.abs() > GIRO_MANDO {
         d.girar = if g > 0 { 127 } else { -127 };
     }
-    sim::mando::comando(&sim::mando::pad_aproximado(&d))
+    let uno = sim::mando::esquema(1, false);
+    sim::mando::comando(&uno, &sim::mando::pad_aproximado(&uno, &d))
 }
 
 /// El giro (unidades de 4096 por vuelta) que pide el ratón por debajo del cual [`a_mando`] no gira.

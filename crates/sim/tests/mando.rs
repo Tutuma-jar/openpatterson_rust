@@ -26,11 +26,12 @@ struct Cuenta {
 
 fn contar(g: &Grabacion) -> Cuenta {
     let mut n = Cuenta::default();
-    for c in g.comandos.iter().flatten() {
+    for (i, c) in g.comandos.iter().flat_map(|paso| paso.iter().enumerate()) {
+        let cfg = g.arranque.partida.mando(i).config();
         n.comandos += 1;
-        match mando::pad(c) {
+        match mando::pad(&cfg, c) {
             Ok(p) => {
-                assert_eq!(mando::comando(&p), *c, "{c:?} → {p:?}");
+                assert_eq!(mando::comando(&cfg, &p), *c, "{c:?} → {p:?}");
                 n.exactos += 1;
             }
             Err(NoCabe {
@@ -38,14 +39,15 @@ fn contar(g: &Grabacion) -> Cuenta {
                 acciones,
                 zona_muerta,
                 combinacion,
+                ..
             }) => {
                 n.raton += usize::from(raton);
                 n.acciones += usize::from(acciones != 0);
                 n.zona_muerta += usize::from(zona_muerta);
                 n.combinacion += usize::from(combinacion);
                 // Lo que sí cabe vuelve: el mando aproximado da el comando sin lo que no cabe.
-                let p = mando::pad_aproximado(c);
-                let d = mando::comando(&p);
+                let p = mando::pad_aproximado(&cfg, c);
+                let d = mando::comando(&cfg, &p);
                 assert_eq!(d.guinada, 0);
                 if !combinacion {
                     assert_eq!(d.acciones, c.acciones & d.acciones, "{c:?}");

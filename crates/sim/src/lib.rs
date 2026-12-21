@@ -40,4 +40,5 @@ pub use comando::{Comando, accion};
 pub use escenario::Escenario;
 pub use grabacion::{Arranque, Grabacion, OpcionesPartida, Traza};
 pub use jugador::{Inicio, Jugador};
+pub use mando::OpcionesMando;
 pub use mundo::Mundo;

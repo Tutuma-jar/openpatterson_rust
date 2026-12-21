@@ -163,7 +163,8 @@ pub struct MandosCambiados {
     /// Los botones (`PAD_*`) del sentido negativo y del positivo de cada uno (`Ctl.btnNeg`,
     /// `Ctl.btnPos`).
     pub botones: [[u16; 2]; 4],
-    /// Andar, de lado y el giro, del revés (`inv`); el cabeceo, del revés (`flip`).
+    /// Andar, de lado y el giro, del revés (`inv`); el cabeceo, del revés (`flip`): este, sin mirar la
+    /// vista invertida del jugador, que `CtlLoadSchemeAltered` sustituye.
     pub inv: bool,
     pub flip: bool,
 }
@@ -185,13 +186,19 @@ impl MandosCambiados {
         flip: false,
     };
 
-    /// Mandos al revés (efecto 1, control.c:589-593 y 622-635): los sticks y los botones del esquema
-    /// 1, todo del revés (el cabeceo, al contrario de como lo tenga el jugador, que aquí es el normal).
-    pub const REVES: Self = Self {
-        inv: true,
-        flip: true,
-        ..Self::NORMAL
-    };
+    /// Mandos al revés (efecto 1, control.c:589-593 y 622-635) para un jugador sin la vista invertida:
+    /// los sticks y los botones del esquema 1, todo del revés.
+    pub const REVES: Self = Self::reves(false);
+
+    /// [`MandosCambiados::REVES`] para un jugador con la vista invertida o no: el cabeceo, al contrario
+    /// de como lo tenga (`flip = !flip`).
+    pub const fn reves(invertir: bool) -> Self {
+        Self {
+            inv: true,
+            flip: !invertir,
+            ..Self::NORMAL
+        }
+    }
 
     /// Mandos al azar (efecto 2, control.c:531-588): del revés o no al azar (`flip` y luego `inv`), los
     /// cuatro sticks barajados sin repetir y los botones según el stick que le toca a cada uno: la
@@ -247,9 +254,20 @@ impl MandosCambiados {
     /// Cada control lee entonces sus botones, solo con triángulo suelto andar y pulsado el cabeceo,
     /// como en el esquema 1 (el `button` de cada control, que `CtlDigitalSetButtons` no cambia) y, sin
     /// ellos, su stick (`PlayerAxis`: el digital manda sobre el stick), del revés o no; andar y el
-    /// cabeceo vuelven al signo del comando. El ratón (`guinada`, `cabeceo`), que el original no
-    /// tiene, sigue en su eje, del revés con `inv` y `flip`.
-    pub fn aplicar(&self, c: Comando) -> Comando {
+    /// cabeceo vuelven al signo del comando. Con la vista invertida (`invertir`), el cabeceo del
+    /// comando viene del revés ([`crate::mando::esquema`]) y aquí se le quita primero: el del mando lo
+    /// da `flip`. El ratón (`guinada`, `cabeceo`), que el original no tiene ni invierte, sigue en su eje,
+    /// del revés con `inv` y con el cabeceo cambiado respecto al del jugador.
+    pub fn aplicar(&self, c: Comando, invertir: bool) -> Comando {
+        let raton = c;
+        let c = if invertir {
+            Comando {
+                mirar: c.mirar.saturating_neg().max(-127),
+                ..c
+            }
+        } else {
+            c
+        };
         let es_boton = |v: i8| v.unsigned_abs() >= 127;
         let triangulo = c.tiene(crate::comando::accion::SALTAR) || es_boton(c.mirar);
         // Los botones de los ejes del comando y los sticks (en unidades de `mando::stick`, positivos
@@ -298,12 +316,12 @@ impl MandosCambiados {
             } else {
                 c.guinada
             },
-            cabeceo: if self.flip {
-                c.cabeceo.wrapping_neg()
+            cabeceo: if self.flip != invertir {
+                raton.cabeceo.wrapping_neg()
             } else {
-                c.cabeceo
+                raton.cabeceo
             },
-            ..c
+            ..raton
         }
     }
 }
@@ -747,7 +765,7 @@ impl Mundo {
         p.empuje = if p.tiene(Poder::Empuje) { empuje } else { 0 };
         j.armas.cadencia = p.tiene(Poder::Cadencia).then_some(p.cadencia);
         match p.mandos {
-            Some(m) => m.aplicar(c),
+            Some(m) => m.aplicar(c, j.mando.invertir),
             None => c,
         }
     }
@@ -930,7 +948,10 @@ impl Mundo {
             }
         };
         match p {
-            Poder::Reves => self.jugadores[a].partida.mandos = Some(MandosCambiados::REVES),
+            Poder::Reves => {
+                let invertir = self.jugadores[a].mando.invertir;
+                self.jugadores[a].partida.mandos = Some(MandosCambiados::reves(invertir))
+            }
             Poder::Azar => {
                 self.jugadores[a].partida.mandos = Some(MandosCambiados::azar(&mut self.rand))
             }
@@ -1381,8 +1402,20 @@ mod tests {
             mirar: -10,
             ..Default::default()
         };
-        let r = MandosCambiados::REVES.aplicar(c);
+        let r = MandosCambiados::REVES.aplicar(c, false);
         assert_eq!((r.andar, r.lateral, r.girar, r.mirar), (-100, 50, -20, 10));
+        // Con la vista invertida, el comando ya trae el cabeceo del revés (10 con el mando que sin
+        // invertir da −10): al revés, al contrario de como lo tiene el jugador (`flip = !flip`), el del
+        // mando sin invertir.
+        let inv = Comando { mirar: 10, ..c };
+        let r = MandosCambiados::reves(true).aplicar(inv, true);
+        assert_eq!((r.andar, r.lateral, r.girar, r.mirar), (-100, 50, -20, -10));
+        // Al azar el cabeceo no mira la vista del jugador (`flip` sale del azar).
+        let m = MandosCambiados {
+            flip: false,
+            ..MandosCambiados::NORMAL
+        };
+        assert_eq!(m.aplicar(inv, true).mirar, -10);
     }
 
     /// Lo que lee el original de los cuatro controles con los mandos `m` y el mando `p` (`PlayerAxis`:
@@ -1412,7 +1445,8 @@ mod tests {
         // cambiados dan lo que leería el original: sin cambiar, el mismo comando; al revés, los ejes
         // cambiados de signo; al azar, cada control con su stick y sus botones.
         use crate::comando::accion;
-        use crate::mando::{Pad, comando, pad};
+        use crate::mando::{Pad, comando, esquema, pad};
+        let uno = esquema(1, false);
         let ejes = [0u8, 0x40, 0x80, 0x99, 0xC0, 0xFF];
         let mut rand = crate::rand::Rand::new(7);
         let azar: Vec<MandosCambiados> =
@@ -1421,25 +1455,28 @@ mod tests {
         for botones in (0..=u16::MAX).step_by(251) {
             for (i, &a) in ejes.iter().enumerate() {
                 for &b in &ejes {
-                    let c = comando(&Pad {
-                        botones,
-                        ejes: [a, b, ejes[(i + 2) % ejes.len()], b ^ 0x55],
-                    });
+                    let c = comando(
+                        &uno,
+                        &Pad {
+                            botones,
+                            ejes: [a, b, ejes[(i + 2) % ejes.len()], b ^ 0x55],
+                        },
+                    );
                     // Los trucos (L1, L2, R1 y R2 a la vez) no van en la partida (`Mundo::paso`): el
                     // comando no lleva L1 y R1 juntos, y aquí tampoco.
                     if c.tiene(accion::TRUCO_SALTO) || c.tiene(accion::TRUCO_DANO) {
                         continue;
                     }
-                    let p = pad(&c).unwrap();
-                    assert_eq!(MandosCambiados::NORMAL.aplicar(c), c, "{p:?}");
-                    let r = MandosCambiados::REVES.aplicar(c);
+                    let p = pad(&uno, &c).unwrap();
+                    assert_eq!(MandosCambiados::NORMAL.aplicar(c, false), c, "{p:?}");
+                    let r = MandosCambiados::REVES.aplicar(c, false);
                     assert_eq!(
                         [r.andar, r.lateral, r.mirar, r.girar],
                         [-c.andar, -c.lateral, -c.mirar, -c.girar],
                         "{p:?}"
                     );
                     for m in &azar {
-                        let r = m.aplicar(c);
+                        let r = m.aplicar(c, false);
                         assert_eq!(
                             [r.andar, r.lateral, r.mirar, r.girar],
                             del_mando(m, &p),

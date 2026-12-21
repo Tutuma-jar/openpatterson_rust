@@ -332,6 +332,8 @@ pub struct Mandos {
     pub enfundar: bool,
     pub usar: bool,
     pub apuntar: bool,
+    /// La opción ZOOM AIM del jugador (`PL_ZOOM_AIM`).
+    pub zoom: bool,
 }
 
 /// Las armas de `g_Weapons` (13).
@@ -731,7 +733,7 @@ impl Armas {
                 self.zoom_suave = false;
                 self.mira = true;
                 self.zoom_meta = ZOOM_MIRA;
-            } else if crate::jugador::ZOOM_AIM && d.zoom != 0 {
+            } else if c.zoom && d.zoom != 0 {
                 // Zum suave solo con ZOOM AIM (`PL_ZOOM_AIM`, `player.c:520`), apagada de serie.
                 self.mira = false;
                 self.zoom_suave = true;

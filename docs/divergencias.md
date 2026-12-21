@@ -173,12 +173,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   todo eso irá por paso de lógica y en cantidad fija.
 - **Comandos de acción, no de botón.** Cada jugador manda acciones (`CTL_*`), ejes y giros por paso,
   no el estado del mando; la traducción del mando o del teclado (`CtlLoadScheme`) queda fuera de la
-  simulación. El mando usa siempre el esquema de serie (el 1), sin elegir otro ni invertir la vista,
-  y si es digital no pasa al esquema 5. El ratón gira por ángulos, sin la curva ni la zona muerta de un stick; gira siempre la
-  vista, sin mover la mira ni frenarse con un enemigo debajo. Las opciones de control son las de serie
-  del original (`Opts_SetDefaults`): sin FAST AIM (la mira móvil a 3/8) y sin ZOOM AIM (la mira se aparta
-  hasta 0x40 y 0x1E del centro, 0x40 y 0xF en la partida a dos, y apuntar no acerca la vista). Los disparadores de botones de
-  los programas de animación (`Obj_CheckAnimTriggers`) miran los botones que darían en el esquema 1
+  simulación. Las opciones de control de cada jugador (el esquema 0 a 5, la vista del revés, FAST AIM,
+  ZOOM AIM y la ayuda al apuntar: lo que `PlayerApplyOptions` lleva al nivel) van en el arranque
+  (`OpcionesPartida.mandos`); sin ellas, las de serie del original (`Opts_SetDefaults`: el esquema 1, sin
+  invertir, sin FAST AIM ni ZOOM AIM, con la ayuda). La aplicación aún manda las de serie. El ratón gira por
+  ángulos, sin la curva ni la zona muerta de un stick; gira siempre la vista, sin mover la mira ni frenarse
+  con un enemigo debajo. Los disparadores de botones de
+  los programas de animación (`Obj_CheckAnimTriggers`) miran los botones que darían en su esquema
   las acciones del jugador 0 en este paso y en el anterior. Los de los objetos también: el original
   mira el mando del jugador que maneja el objeto.
 
@@ -361,9 +362,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   en una unidad.
 - **Lo que sueltan los enemigos** no se borra al quedar fuera de la vista (`OBJ_DELETE_OFFSCREEN`,
   150 pasos).
-- **La ayuda al apuntar va siempre puesta.** El original la trae de serie (`p1AutoAim`) y entonces
-  dobla las piezas de golpe de soldados y perros (`RENDER_WIDE_PARTS`); aquí no hay opción para
-  quitarla.
 - **Los centros de las piezas de golpe** de los enemigos se calculan al cargar, con las poses del disco,
   para cada fotograma de cada animación; el desplazamiento de la pieza se gira con `Quat_ToMatrix`.
 
@@ -679,8 +677,9 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   suelo, con el golpe de la caída (su muestra al azar de la simulación; el tono, de la aplicación) y
   el movimiento de la raíz de cada fotograma. Puede volver antes, cuando acaba la animación del cuerpo,
   con los botones de `g_PadButtons & 0xF0FF`: todos menos SELECT, START, L3 y R3. El port los mira en
-  el comando del esquema 1 (antes de los mandos cambiados), así que no ve L1 y R1 a la vez, ni arriba
-  y abajo a la vez, que se anulan en él. El cuerpo lanzado sale girado con la vista y no con el cuerpo
+  el comando (antes de los mandos cambiados): los de las acciones de su esquema y los ejes a ±127; no
+  ve el botón que habilita un control digital si no es de una acción (el círculo del esquema 2). El
+  cuerpo lanzado sale girado con la vista y no con el cuerpo
   («El cuerpo del jugador no gira hacia la mira»), y puede ir hacia otro sitio cuando las dos no
   coinciden. La aplicación aún lo pinta tumbado sin esa animación. Fuera de los mapas de partida, como
   antes.
@@ -702,7 +701,10 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   esa zona: siempre 1.
 - **Los mandos cambiados salen del comando.** `CtlLoadSchemeAltered` da a cada control (andar, de lado,
   el cabeceo y el giro) un stick y un par de botones, del revés o no; aquí igual, sobre el mando del
-  esquema 1 que da el comando (el de `sim::mando::pad`, el que recibe el nativo del oráculo). El
+  esquema 1 que da el comando (el de `sim::mando::pad`, el que recibe el nativo del oráculo), también
+  si el jugador tiene otro esquema: los botones que habilitan cada control son los del esquema 1
+  (triángulo). Con la vista invertida, el cabeceo del comando se pone primero al derecho, y al revés
+  queda al contrario de como lo tenga el jugador, como en el original (`flip = !flip`). El
   comando no lleva el stick de un eje mientras se pulsa su botón (la cruceta o L1 y R1 mandan), así que
   al azar un stick que pasa a otro control no cuenta mientras se pulsa el botón de su eje de antes. Sin
   cabeceo, el original lee el stick de andar con la configuración del cabeceo

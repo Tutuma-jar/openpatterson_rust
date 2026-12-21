@@ -2389,7 +2389,10 @@ fn con_mando(input: &Input, c: &mut Comando) {
         .map(|k| 1u16 << k)
         .filter(|&b| input.boton_mando(b))
         .fold(0, |a, b| a | b);
-    let d = sim::mando::comando(&sim::mando::Pad { botones, ejes });
+    let d = sim::mando::comando(
+        &sim::mando::esquema(1, false),
+        &sim::mando::Pad { botones, ejes },
+    );
     c.acciones |= d.acciones;
     for (actual, mando) in [
         (&mut c.andar, d.andar),
