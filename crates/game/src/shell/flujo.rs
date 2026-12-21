@@ -651,6 +651,12 @@ impl Shell {
         self.cuenta_titulo = self.cuenta_titulo.wrapping_add(1);
         self.variante = if self.cuenta_titulo & 1 != 0 { 1 } else { 2 };
         self.menus.usar_titulo(self.variante);
+        // `Menu_SetSoundFn(menu, Screen_PlaySfx)` (title_menu.c:69): las pistas de sus actores suenan.
+        if let Some(t) = self.menus.buscar("m_title") {
+            for a in &mut self.menus.pantallas[t].actores {
+                a.pista.con_sonido = true;
+            }
+        }
         self.vista = Vista::default();
     }
 
@@ -780,6 +786,16 @@ impl Shell {
         let i = self.actual;
         l.pantalla(&mut self.menus.pantallas[i], &self.vista);
         self.dibujos = l.ordenar();
+        // Lo que las pistas pidieron al cambiar de clave (`Screen_PlaySfx`, screen.c:191-211: el efecto al volumen de
+        // los efectos), en el orden de los actores.
+        let sonidos: Vec<i32> = self.menus.pantallas[i]
+            .actores
+            .iter_mut()
+            .filter_map(|a| a.pista.sonar.take())
+            .collect();
+        for id in sonidos {
+            self.sonido(id as u16);
+        }
         if !self.fundido.hecho {
             self.retardo = 8;
             self.entrada = false;

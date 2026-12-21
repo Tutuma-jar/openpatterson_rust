@@ -106,3 +106,51 @@ fn todas_las_grabaciones_de_la_shell_con_los_actores_del_nativo() {
     }
     assert_eq!(con, 16);
 }
+
+/// El sonido de las claves (`ActorTrack_Step`, actor_track.c:275-280, con `Screen_PlaySfx` de title_menu.c:69): en
+/// `mtitle2`, el actor 1 tiene `sfxId` 2 en la clave 4 y 1 en la 13. Medido con `nativo_shell --presentacion` y la
+/// entrada `shell_modelos.entrada`: el nativo enciende una voz en los pasos 204, 594, 1300, 1690 y 2244 con las
+/// muestras de los efectos 2, 1, 2, 1 y 2 (las direcciones de la SPU 0x0E7C0 y 0x09030), justo al llegar la pista a
+/// esas claves. El port, que presenta en el paso `n + 1` lo del `n`, los pide en los pasos de antes; con el port de
+/// antes de F8 no sonaban.
+#[test]
+fn el_sonido_de_las_claves_igual_que_el_nativo() {
+    use game::shell::flujo::Salida;
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let c = carpeta();
+    let nativo = std::fs::read_to_string(c.join("shell_modelos.nativo")).unwrap();
+    let nativo = leer_nativo(&nativo).unwrap();
+    let mut disco = disc::open_path(Path::new(&path)).unwrap();
+    let mut llegadas = Vec::new();
+    let mut antes = None;
+    port_con(&mut disco, &nativo, None, |s, paso| {
+        let p = &s.menus.pantallas[s.actual];
+        let Some(a) = p.actores.get(1) else {
+            antes = None;
+            return;
+        };
+        let k = a.pista.actual;
+        let sfx = a.pista.claves[k].sonido;
+        if antes != Some(k) && sfx > 0 {
+            let suena = s.salidas.iter().any(
+                |o| matches!(o, Salida::Sonido { id, tono: 0x10000 } if i32::from(*id) == sfx),
+            );
+            llegadas.push((paso + 1, sfx, suena));
+        }
+        antes = Some(k);
+    })
+    .unwrap();
+    assert_eq!(
+        llegadas,
+        [
+            (204, 2, true),
+            (594, 1, true),
+            (1300, 2, true),
+            (1690, 1, true),
+            (2244, 2, true)
+        ]
+    );
+}

@@ -10,9 +10,8 @@
 //! Lo que ningún dato del disco usa no está (informe F8): de los siete tipos de malla de `Model_Load`, solo GT3 (los
 //! cuatro actores de `mtitle1` y `mtitle2` llevan `flags` 3), así que tampoco el mapa de entorno
 //! (`Model_InitEnvMap`, `Model_UpdateEnvMap`); la mezcla de luces (`Model_StepLightBlend` sale siempre con -8: nadie
-//! escribe `lightBlend.steps`, model.c:526); los `MenuModel` (los dos registros de modelo, uno por título, se llaman
-//! `NULL` y `MenuModel_Load` no crea nada, menu.c:826); el sonido de las claves (nadie escribe
-//! `ActorTrack.onSound`: solo lo lee actor_track.c:275), y las cajas y contadores de depuración de `Model_Draw`.
+//! escribe `lightBlend.steps`, model.c:526); los `MenuModel` (los dos registros de modelo del disco se llaman
+//! `NULL` y `MenuModel_Load` no crea nada, menu.c:826), y las cajas y contadores de depuración de `Model_Draw`.
 
 use std::sync::Arc;
 
@@ -627,6 +626,12 @@ pub struct Pista {
     pub luz_alterna: bool,
     /// `ActorTrack_Prepare` ya calculó los pasos (`ready`).
     pub lista: bool,
+    /// La pantalla puso la función de sonido (`onSound`, `Menu_SetSoundFn`, inlines.h:202-209): el título, con
+    /// `Screen_PlaySfx` (title_menu.c:69).
+    pub con_sonido: bool,
+    /// El sonido que `ActorTrack_Step` pidió en el último paso (`cb(sfxId, sfxArg)`, actor_track.c:275-280), que la
+    /// shell toca; `Screen_PlaySfx` no usa `sfxArg`.
+    pub sonar: Option<i32>,
     faltan_buferes: bool,
     /// Los vértices mezclados (`vertBuf`), los de ahora en 16.16 (`vertCur`) y su paso (`vertDelta`).
     mezclados: Vec<[i16; 3]>,
@@ -762,6 +767,11 @@ impl Pista {
         c.n += 1;
         if c.n > c.pasos {
             self.a_la_siguiente(m);
+            // Con la función de sonido, el de la clave a la que se llega si lo tiene (`sfxId > 0`).
+            let s = self.claves[self.actual].sonido;
+            if self.con_sonido && s > 0 {
+                self.sonar = Some(s);
+            }
         } else {
             let paso = c.paso;
             for k in 0..16 {
@@ -962,6 +972,36 @@ pub fn dibujar_actores(actores: &mut [Actor], vista: &Vista, lista: &mut Lista) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ActorTrack_Step` al cambiar de clave: con la función de sonido, el de la clave a la que llega si es positivo
+    /// (actor_track.c:275-280); sin ella, ninguno; `ActorTrack_NextKey` no suena.
+    #[test]
+    fn sonido_al_cambiar_de_clave() {
+        for con in [false, true] {
+            let mut p = Pista::default();
+            for (pasos, sfx) in [(1, 0), (0, 7), (0, -1)] {
+                p.anadir(&sst::Key {
+                    sfx_id: sfx,
+                    ..clave(pasos, 0, 0, 0)
+                });
+            }
+            p.con_sonido = con;
+            let mut m = Modelo::crear(malla(), GT3, 0).unwrap();
+            assert_eq!(p.preparar(Some(&mut m)), 0);
+            let (v, mut g, mut l) = (Vista::default(), Gte::default(), Lista::default());
+            let mut oidos = Vec::new();
+            for _ in 0..4 {
+                p.paso(Some(&mut m), &v, &mut g, &mut l);
+                oidos.push(p.sonar.take());
+            }
+            // La clave 0 (1 paso) se deja en el segundo dibujo; la 1 (0 pasos) suena al llegar y se deja en el
+            // tercero; la 2 (`sfxId` -1) no suena.
+            let esperado = if con { Some(7) } else { None };
+            assert_eq!(oidos, [None, esperado, None, None], "con_sonido {con}");
+            p.siguiente(Some(&mut m));
+            assert_eq!(p.sonar, None);
+        }
+    }
 
     /// La división del GTE: con `H` 443 y z grandes, `H · 0x10000 / SZ` redondeado; con `H >= 2 · SZ`, desbordamiento.
     #[test]
