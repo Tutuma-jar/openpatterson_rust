@@ -445,13 +445,15 @@ impl Sonidos {
     }
 
     /// Tras un paso del mundo: arrancan sus sonidos nuevos y cada voz ajusta su volumen según dónde
-    /// está respecto al jugador `yo` (sus pies) y la mirada de `camara`.
-    pub fn paso(&mut self, nivel: &Nivel, mundo: &sim::Mundo, yo: usize, camara: &Camera) {
+    /// está respecto a los `oyentes`: cada jugador que escucha en este equipo (sus pies) y su cámara
+    /// ([`volumen_oyentes`]).
+    pub fn paso(&mut self, nivel: &Nivel, mundo: &sim::Mundo, oyentes: &[(usize, Camera)]) {
         let Some(audio) = &self.audio else { return };
         let hz = f64::from(audio.frecuencia());
-        let oyente = mundo
-            .entidad_jugador(yo)
-            .map(|e| [e.pos.x.0 >> 16, e.pos.y.0 >> 16, e.pos.z.0 >> 16]);
+        let oyentes: Vec<Oyente> = oyentes
+            .iter()
+            .filter_map(|(k, camara)| Oyente::new(mundo, *k, camara))
+            .collect();
         let compartida = Arc::clone(&self.mezcla);
         let Ok(mut mezcla) = compartida.lock() else {
             return;
@@ -541,7 +543,7 @@ impl Sonidos {
             let (Some(mut voz), Some(a)) = (self.voces[k], &mut mezcla.voces[k]) else {
                 continue;
             };
-            let calculado = match oyente {
+            let calculado = match oyentes.as_slice() {
                 // Apagándose: baja desde el último volumen ([`Voz::fundido`]).
                 _ if voz.fundido != 0 && voz.lados.is_some() => voz.lados.unwrap_or_default(),
                 // `AnimCmd_PlaySound` con `b & 3`: el primer cálculo, plano a la cuarta parte de lo
@@ -568,7 +570,7 @@ impl Sonidos {
                     }
                     [l.min(0x3FFF), r.min(0x3FFF)]
                 }
-                Some(p) if voz.banderas & voz::PLANO == 0 => volumen_3d(&voz, p, camara, &o),
+                [_, ..] if voz.banderas & voz::PLANO == 0 => volumen_oyentes(&voz, &oyentes, &o),
                 _ => {
                     let v = ((voz.volumen >> 10) * o.efectos) >> 8;
                     [v, v]
@@ -590,19 +592,18 @@ impl Sonidos {
         }
     }
 
-    /// Un sonido de la pausa ([`crate::pausa::Efecto`]): `Sound_Play` del banco 0 desde el jugador `yo`
-    /// (`Pause_Update`), en una voz libre que suena aunque la pausa calle lo demás; sin ninguna, no suena.
+    /// Un sonido de la pausa ([`crate::pausa::Efecto`]): `Sound_Play` del banco 0 desde el primero de los
+    /// `oyentes` (`Pause_Update`: `g_pPlayerObj`, también en LEVEL2P), en una voz libre que suena aunque la pausa calle lo demás; sin ninguna, no suena.
     pub fn efecto_pausa(
         &mut self,
         nivel: &Nivel,
         mundo: &sim::Mundo,
-        yo: usize,
-        camara: &Camera,
+        oyentes: &[(usize, Camera)],
         e: crate::pausa::Efecto,
     ) {
         let Some(audio) = &self.audio else { return };
         let hz = f64::from(audio.frecuencia());
-        let Some(j) = mundo.jugadores.get(yo) else {
+        let Some(j) = oyentes.first().and_then(|o| mundo.jugadores.get(o.0)) else {
             return;
         };
         let Some(ent) = mundo.entidades.get(j.entidad) else {
@@ -618,8 +619,11 @@ impl Sonidos {
         };
         let t = self.tono(&s);
         let voz = self.voz(&s);
-        let oyente = [ent.pos.x.0 >> 16, ent.pos.y.0 >> 16, ent.pos.z.0 >> 16];
-        let [l, r] = volumen_3d(&voz, oyente, camara, &self.opciones);
+        let oyentes: Vec<Oyente> = oyentes
+            .iter()
+            .filter_map(|(k, camara)| Oyente::new(mundo, *k, camara))
+            .collect();
+        let [l, r] = volumen_oyentes(&voz, &oyentes, &self.opciones);
         let Ok(mut mezcla) = self.mezcla.lock() else {
             return;
         };
@@ -837,12 +841,53 @@ pub fn volumen_voz_con(v: [i32; 3], alcance: u8, volumen: i32, o: &OpcionesSonid
     [((l * s) / 4096) << 6, ((r * s) / 4096) << 6]
 }
 
-/// El volumen izquierdo y derecho (0–0x3FFF) de una voz con posición vista desde `oyente` mirando como
-/// `camara` ([`al_oyente`] y [`volumen_voz_con`]) con las opciones `o`, recortado a 0x3FFF (divergencia «El
-/// volumen de cada lado»).
-fn volumen_3d(voz: &Voz, oyente: [i32; 3], camara: &Camera, o: &OpcionesSonido) -> [i32; 2] {
-    let v = al_oyente(&matriz_oyente(camara), voz.pos, oyente);
-    volumen_voz_con(v, voz.alcance, voz.volumen, o).map(|c| c.min(0x3FFF))
+/// `Sound_CalcVolume` de LEVEL2P (sound.c:698-730), con la voz en los ejes de cada jugador: el canal
+/// izquierdo es del primero y el derecho del segundo, cada uno según su distancia y a mitad de volumen. Sin
+/// estéreo, el mayor en los dos.
+pub fn volumen_voz_dos(
+    [a, b]: [[i32; 3]; 2],
+    alcance: u8,
+    volumen: i32,
+    o: &OpcionesSonido,
+) -> [i32; 2] {
+    let [mut l, mut r] = [a, b]
+        .map(|v| volumen_distancia_con(distancia_aprox(v).wrapping_abs(), alcance, o.efectos) >> 1);
+    if !o.estereo {
+        l = l.max(r);
+        r = l;
+    }
+    let s = volumen >> 16;
+    [((l * s) / 4096) << 6, ((r * s) / 4096) << 6]
+}
+
+/// Un jugador que escucha: sus pies, en unidades, y los ejes de su vista.
+struct Oyente {
+    pies: [i32; 3],
+    ejes: sim::gte::Matriz,
+}
+
+impl Oyente {
+    /// El jugador `k` de `mundo` con su cámara, si existe.
+    fn new(mundo: &sim::Mundo, k: usize, camara: &Camera) -> Option<Self> {
+        let e = mundo.entidad_jugador(k)?;
+        Some(Self {
+            pies: [e.pos.x, e.pos.y, e.pos.z].map(|c| c.0 >> 16),
+            ejes: matriz_oyente(camara),
+        })
+    }
+}
+
+/// El volumen izquierdo y derecho (0–0x3FFF) de una voz con posición para los que escuchan en este equipo:
+/// uno solo ([`volumen_voz_con`]) o los dos de la pantalla partida ([`volumen_voz_dos`]). Recortado a 0x3FFF
+/// (divergencia «El volumen de cada lado»); sin nadie, callada.
+fn volumen_oyentes(voz: &Voz, oyentes: &[Oyente], o: &OpcionesSonido) -> [i32; 2] {
+    let ve = |q: &Oyente| al_oyente(&q.ejes, voz.pos, q.pies);
+    match oyentes {
+        [] => [0; 2],
+        [a] => volumen_voz_con(ve(a), voz.alcance, voz.volumen, o),
+        [a, b, ..] => volumen_voz_dos([ve(a), ve(b)], voz.alcance, voz.volumen, o),
+    }
+    .map(|c| c.min(0x3FFF))
 }
 
 /// El audio del CD en mono (`Snd_SetCdMix(0x7F, 1)`, `DsMix`): cada lado lleva los dos canales a
@@ -958,6 +1003,47 @@ mod tests {
     fn distancia_aproximada() {
         assert_eq!(distancia_aprox([300, -100, 40]), 335);
         assert_eq!(distancia_aprox([0, 0, -1000]), 1000);
+    }
+
+    fn volumen_3d(v: &Voz, pies: [i32; 3], camara: &Camera, o: &OpcionesSonido) -> [i32; 2] {
+        let oyente = Oyente {
+            pies,
+            ejes: matriz_oyente(camara),
+        };
+        volumen_oyentes(v, &[oyente], o)
+    }
+
+    /// `Sound_CalcVolume` de LEVEL2P: cada canal, la distancia a un jugador a mitad de volumen, mire hacia
+    /// donde mire; sin estéreo, el mayor en los dos.
+    #[test]
+    fn con_dos_cada_canal_es_de_un_jugador() {
+        let o = OpcionesSonido::default();
+        let vol = 0x10000 << 7;
+        // El primero, encima de la voz; el segundo, donde queda la mitad (256 + 3456).
+        let [cerca, medio, lejos] = [[0; 3], [3712, 0, 0], [0, 0, 256 + 6912]];
+        let lleno = ((volumen_distancia(0, 0) >> 1) * 0x80 / 4096) << 6;
+        let mitad = ((volumen_distancia(3712, 0) >> 1) * 0x80 / 4096) << 6;
+        assert!(lleno > mitad && mitad > 0);
+        assert_eq!(volumen_voz_dos([cerca, medio], 0, vol, &o), [lleno, mitad]);
+        assert_eq!(volumen_voz_dos([medio, cerca], 0, vol, &o), [mitad, lleno]);
+        assert_eq!(volumen_voz_dos([lejos, medio], 0, vol, &o), [0, mitad]);
+        // El lado y la mirada no cuentan.
+        assert_eq!(
+            volumen_voz_dos([cerca, [-3712, 0, 0]], 0, vol, &o),
+            [lleno, mitad]
+        );
+        let mono = OpcionesSonido::de(4, 4, 1);
+        assert_eq!(volumen_voz_dos([lejos, medio], 0, vol, &mono), [mitad; 2]);
+        // Con las cámaras: la voz a la derecha del primero solo suena por la izquierda, la suya.
+        let c = Camera::default();
+        let [a, b] = [[0; 3], [20_000, 0, 0]].map(|pies| Oyente {
+            pies,
+            ejes: matriz_oyente(&c),
+        });
+        let [l, r] = volumen_oyentes(&voz([500, 0, 0]), &[a, b], &o);
+        assert!(l > 0);
+        assert_eq!(r, 0);
+        assert_eq!(volumen_oyentes(&voz([0; 3]), &[], &o), [0; 2]);
     }
 
     #[test]

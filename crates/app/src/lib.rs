@@ -46,7 +46,9 @@ pub use hud::{cifras, colores_anillo, lista_potenciadores};
 /// La pose de un fotograma y la mezcla al cambiar de animación (`RenderObj_UnpackPose`, `Obj_PoseSkeleton`), para
 /// las pruebas del oráculo; la esfera de límites de un modelo rígido por su caja (`Obj_SetBoundsFromBox`), también.
 pub use personajes::{Postura, limites_caja, mezcla, postura};
-pub use sonido::{al_oyente, matriz_oyente, volumen_distancia, volumen_voz};
+pub use sonido::{
+    OpcionesSonido, al_oyente, matriz_oyente, volumen_distancia, volumen_voz, volumen_voz_dos,
+};
 
 use std::f32::consts::{PI, TAU};
 
@@ -826,7 +828,8 @@ impl Visor {
             e.texturas = vec![0; e.escenario.texturas.len()];
             e.sync_texturas(gpu);
             // Lo que suena al crear la partida (el sonido de entrada del último nivel).
-            self.sonidos.paso(&e.nivel, &e.mundo, self.yo, &self.camera);
+            self.sonidos
+                .paso(&e.nivel, &e.mundo, &[(self.yo, self.camera)]);
         }
     }
 
@@ -1075,7 +1078,8 @@ impl Visor {
         if let Some(c) = camara(&e.mundo, self.yo, giro) {
             self.camera = c;
         }
-        self.sonidos.paso(&e.nivel, &e.mundo, self.yo, &self.camera);
+        self.sonidos
+            .paso(&e.nivel, &e.mundo, &[(self.yo, self.camera)]);
         // El guion pide la música (`Level_SetState(1)`): una vez por nivel.
         if e.mundo.guiones.musica && !self.sonidos.con_musica && !self.sonidos.reanudar() {
             match nivel::musica(&mut self.disc, &e.nivel.id) {
@@ -1219,7 +1223,8 @@ impl Visor {
             self.camera = c;
             self.prev = c;
         }
-        self.sonidos.paso(&e.nivel, &e.mundo, self.yo, &self.camera);
+        self.sonidos
+            .paso(&e.nivel, &e.mundo, &[(self.yo, self.camera)]);
     }
 
     /// Un paso de lógica en red: lo que llega del servidor, el comando local hacia él y los pasos que
@@ -2178,7 +2183,7 @@ impl App for Visor {
             // voces calladas (en red la partida sigue y suena con sus pasos).
             if let (Some(efecto), Some(e)) = (p.efecto, &self.escena) {
                 self.sonidos
-                    .efecto_pausa(&e.nivel, &e.mundo, self.yo, &self.camera, efecto);
+                    .efecto_pausa(&e.nivel, &e.mundo, &[(self.yo, self.camera)], efecto);
             }
             if salida == pausa::Salida::Nada && self.red.is_none() {
                 self.sonidos.paso_pausa();

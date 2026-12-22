@@ -2028,17 +2028,15 @@ fn volumenes(g: &str) -> std::collections::BTreeMap<(usize, u32), i32> {
         .collect()
 }
 
-/// `Sound_CalcVolume` (un jugador, desde `Sound_Update`): con el oyente de su `Sound_ToListener` (la llamada del mismo
+/// `Sound_CalcVolume` (desde `Sound_Update`): con el oyente de su `Sound_ToListener` (la llamada del mismo
 /// número en el mismo paso), la curva de la voz y su volumen (el de la traza, si no cambia en ese paso),
 /// `volumen_voz(al_oyente(…))` (la de `volumen_3d`, antes del recorte a 0x3FFF) da los volúmenes izquierdo y derecho
-/// del nativo.
+/// del nativo; en LEVEL2P, `volumen_voz_dos` con los dos oyentes.
 #[test]
 fn sound_calc_volume() {
-    let (mut vistas, mut sin_volumen, mut sin_oyente) = (0, 0, 0);
+    let (mut vistas, mut de_dos, mut sin_volumen, mut sin_oyente) = (0, 0, 0, 0);
     for g in grabaciones() {
-        if g.contains("level2p") {
-            continue;
-        }
+        let dos = g.contains("level2p");
         let calc = llamadas(&g, "Sound_CalcVolume");
         let oye = llamadas(&g, "Sound_ToListener");
         if calc.is_empty() {
@@ -2050,8 +2048,8 @@ fn sound_calc_volume() {
                 .next_back()
                 .map(|(_, &v)| v)
         };
-        // Las de `Sound_ToListener` por paso y voz (`&g_Voices[idx].x`, 0x8009115C + 0x34 · idx + 0x2C); los
-        // vectores guardan las llamadas distintas, así que solo casan las que están una vez.
+        // Las de `Sound_ToListener` por paso y voz (`&g_Voices[idx].x`: 0x8009115C, o 0x8008D440 en LEVEL2P, +
+        // 0x34 · idx + 0x2C); los vectores guardan las llamadas distintas, así que solo casan las que están una vez.
         let mut por_voz: std::collections::HashMap<(u32, u32), Vec<&Llamada>> = Default::default();
         for o in &oye {
             if let Some(Valor::Puntero(p)) = o.arg("vec").map(|a| a.valor.clone())
@@ -2075,14 +2073,40 @@ fn sound_calc_volume() {
                 sin_volumen += 1;
                 continue;
             }
-            let dir = 0x8009_115C + 0x34 * voz as u32 + 0x2C;
-            let Some([o]) = por_voz.get(&(c.paso, dir)).map(Vec::as_slice) else {
-                sin_oyente += 1;
-                continue;
+            let voces = if dos { 0x8008_D440 } else { 0x8009_115C };
+            let dir = voces + 0x34 * voz as u32 + 0x2C;
+            let oyen = por_voz.get(&(c.paso, dir)).map_or(&[][..], Vec::as_slice);
+            let [l, r] = match oyen {
+                [o] if !dos => {
+                    let (m, pos, pies) = oyente_nativo(o).expect("un jugador");
+                    app::volumen_voz(app::al_oyente(&m, pos, pies), n("range") as u8, a)
+                }
+                // LEVEL2P llama dos veces: con la cámara del jugador 1 y con la del 2, cuyo blanco no es
+                // `g_pPlayerObj` (la posición en sus ejes, la del nativo).
+                [p, q] if dos => {
+                    let (o1, o2) = match (oyente_nativo(p), oyente_nativo(q)) {
+                        (Some(o), None) => (o, q),
+                        (None, Some(o)) => (o, p),
+                        _ => {
+                            sin_oyente += 1;
+                            continue;
+                        }
+                    };
+                    let v2 = s16s::<3>(o2.bytes_despues.get("vec2").unwrap_or(&o2.bytes["vec2"]));
+                    let v1 = app::al_oyente(&o1.0, o1.1, o1.2);
+                    de_dos += 1;
+                    app::volumen_voz_dos(
+                        [v1, v2],
+                        n("range") as u8,
+                        a,
+                        &app::OpcionesSonido::default(),
+                    )
+                }
+                _ => {
+                    sin_oyente += 1;
+                    continue;
+                }
             };
-            let (m, pos, pies) = oyente_nativo(o).expect("un jugador");
-            let v = app::al_oyente(&m, pos, pies);
-            let [l, r] = app::volumen_voz(v, n("range") as u8, a);
             let nat = |k: &str| {
                 let b = c.bytes_despues.get(k).unwrap_or(&c.bytes[k]);
                 i32::from(i16::from_le_bytes([b[0], b[1]]))
@@ -2090,17 +2114,18 @@ fn sound_calc_volume() {
             assert_eq!(
                 [l, r],
                 [nat("outL"), nat("outR")],
-                "{g} paso {}: voz {voz}, volumen {a:#X}, {v:?}",
+                "{g} paso {}: voz {voz}, volumen {a:#X}",
                 c.paso
             );
             vistas += 1;
         }
     }
     eprintln!(
-        "sound_calc_volume: {vistas} llamadas, {sin_volumen} con el volumen de la voz cambiando, {sin_oyente} sin su Sound_ToListener"
+        "sound_calc_volume: {vistas} llamadas ({de_dos} con dos jugadores), {sin_volumen} con el volumen de la voz cambiando, {sin_oyente} sin su Sound_ToListener"
     );
     if std::env::var_os("ORACULO_VECTORES").is_some() {
         assert!(vistas > 500, "{vistas}");
+        assert!(de_dos > 0, "sin ninguna con dos jugadores");
     }
 }
 
