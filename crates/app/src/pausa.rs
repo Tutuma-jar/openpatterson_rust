@@ -12,6 +12,8 @@ use platform::{Input, Key};
 use render::Prim2d;
 use sim::Mundo;
 
+use crate::reparto::Reparto;
+
 /// Lo que pide el jugador en la pausa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Salida {
@@ -62,9 +64,13 @@ pub struct Teclas {
 }
 
 impl Teclas {
-    /// Las del teclado, si `teclado`, y las del mando de la plaza `plaza`: izquierda y derecha (A, D o la
-    /// cruceta), Intro o espacio (la X), Esc o P (START).
-    pub fn leer(input: &Input, teclado: bool, plaza: Option<usize>) -> Self {
+    /// Las de quien la abrió, el jugador `quien` (`g_PausePad`), con el mando de su plaza de `plazas`: la
+    /// cruceta, la X y START. Con el del jugador 1, también las del teclado, que en la pantalla partida valen
+    /// además si a ese jugador le falta el mando: izquierda y derecha o A y D, Intro o espacio (la X) y Esc o
+    /// P (START).
+    pub fn leer(input: &Input, quien: usize, plazas: [Option<usize>; 2]) -> Self {
+        let plaza = plazas[quien];
+        let teclado = quien == 0 || plaza.is_none();
         let aceptar = [Key::Enter, Key::NumpadEnter, Key::Space];
         let mover = [Key::ArrowLeft, Key::ArrowRight, Key::KeyA, Key::KeyD];
         let tecla = |teclas: &[Key]| teclado && teclas.iter().any(|&k| input.pressed(k));
@@ -83,10 +89,24 @@ impl Teclas {
     }
 }
 
+/// Quién abre la pausa en este paso y si es solo por la desconexión de su mando ([`que_abre`]): con START en
+/// su mando (`plazas`) o, el jugador 1, con Esc, P o al irse de la ventana (`ausente`); y en la pantalla
+/// partida (`dos`), quien se queda sin el suyo.
+pub fn quien_abre(
+    input: &Input,
+    ausente: bool,
+    plazas: [Option<usize>; 2],
+    dos: Option<&Reparto>,
+) -> Option<(usize, bool)> {
+    let mut start = plazas.map(|p| p.is_some_and(|p| input.pulsado_mando_de(p, boton::START)));
+    start[0] |= ausente || input.pressed(Key::Escape) || input.pressed(Key::KeyP);
+    que_abre(start, dos.map_or([false; 2], Reparto::abren))
+}
+
 /// Quién abre la pausa de la partida a dos y si es solo por la desconexión de su mando (`Pause_Update` de
 /// LEVEL2P), con los que han pulsado START y los que se han quedado sin mando: gana el primero, y un START
 /// de cualquiera hace que se abra como con START.
-pub fn que_abre(start: [bool; 2], faltan: [bool; 2]) -> Option<(usize, bool)> {
+fn que_abre(start: [bool; 2], faltan: [bool; 2]) -> Option<(usize, bool)> {
     let k = (0..2).find(|&k| start[k] || faltan[k])?;
     Some((k, start == [false; 2]))
 }
@@ -420,6 +440,50 @@ mod tests {
         assert_eq!(que_abre([no, no], [no, si]), Some((1, true)));
         assert_eq!(que_abre([no, no], [si, si]), Some((0, true)));
         assert_eq!(que_abre([no, si], [si, no]), Some((0, false)));
+    }
+
+    /// Los dos mandos conectados, con estos botones recién pulsados.
+    fn mandos(botones: [u16; 2]) -> Input {
+        let mut i = Input::default();
+        i.leer_mandos(botones.map(|botones| {
+            Some(platform::mando::Mando {
+                botones,
+                ejes: [0.0; 4],
+            })
+        }));
+        i
+    }
+
+    /// `g_PausePad`: la abre el START de cada mando, o la falta de uno, y solo la maneja el de quien la abrió.
+    #[test]
+    fn la_maneja_quien_la_abre() {
+        let plazas = [Some(0), Some(1)];
+        let r = Reparto::default();
+        let abre = |b| quien_abre(&mandos(b), false, plazas, Some(&r));
+        assert_eq!(abre([0, 0]), None);
+        assert_eq!(abre([0, boton::START]), Some((1, false)));
+        assert_eq!(abre([boton::START, 0]), Some((0, false)));
+        assert_eq!(
+            quien_abre(&mandos([0; 2]), true, plazas, Some(&r)),
+            Some((0, false))
+        );
+        // Con uno solo, el suyo es el primero y nadie abre por desconexión.
+        let mut r = Reparto::default();
+        r.paso([true; 2]);
+        r.paso([true, false]);
+        let i = mandos([0; 2]);
+        assert_eq!(
+            quien_abre(&i, false, [Some(0), None], Some(&r)),
+            Some((1, true))
+        );
+        assert_eq!(quien_abre(&i, false, [Some(0), None], None), None);
+
+        let i = mandos([boton::CRUZ, boton::START]);
+        let lee = |quien| {
+            let t = Teclas::leer(&i, quien, plazas);
+            (t.start, t.aceptar)
+        };
+        assert_eq!((lee(0), lee(1)), ((false, true), (true, false)));
     }
 
     /// Abierta por desconexión, START la cierra ya; abierta con START, tras 0xA pasos.

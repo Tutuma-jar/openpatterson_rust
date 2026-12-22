@@ -2,6 +2,7 @@
 //! 2, del 2 (`PadRead`, level/pad.c:150); aquí el jugador 1 tiene además el teclado y el ratón, así que
 //! con un solo mando es del 2.
 
+use platform::Input;
 use platform::mando::PLAZAS;
 
 /// La plaza del mando de cada jugador, que la conserva aunque se desconecte: el que vuelve a enchufarse
@@ -56,6 +57,15 @@ impl Reparto {
     /// La pausa se ha abierto: el jugador 1 ya está avisado.
     pub fn abierta(&mut self) {
         self.aviso = false;
+    }
+}
+
+/// La plaza del mando de cada jugador de este equipo: la de su reparto en la pantalla partida (`dos`) o, con
+/// uno solo, la del primer mando conectado.
+pub fn plazas(dos: Option<&Reparto>, input: &Input) -> [Option<usize>; 2] {
+    match dos {
+        Some(r) => [r.plaza(0), r.plaza(1)],
+        None => [Some(input.primera_plaza()), None],
     }
 }
 

@@ -72,7 +72,7 @@ const ANUNCIO_COLOR: [u8; 3] = [0x7F, 0x7F, 0xFF];
 
 /// Lo de la partida que el HUD no saca del mundo: las tablas de LEVEL2P, el nombre del personaje de
 /// cada jugador (`Match_CharacterName`) y las líneas del marcador que se enseñan (vacío, ninguna), que
-/// se escriben al enseñarlo y no cambian hasta que se vuelve a enseñar.
+/// se escriben al enseñarlo y, mientras se ve, las reescribe la vista (`VistaEscena::paso`).
 pub struct Partida<'a> {
     pub tablas2p: &'a assets::dos_jugadores::Tables2p,
     pub nombres: &'a [String],
@@ -648,7 +648,8 @@ fn mascara_mira(out: &mut Vec<Prim2d>, def: &ObjDef) {
 
 /// La de la media pantalla (`Player_DrawScope` de LEVEL2P, 0x800777C8): el modelo a la mitad de ancho y a
 /// un cuarto de alto alrededor de (0x100, 0x3C), los lados tapados con dos rectángulos y la cruz con dos
-/// líneas. Todo va a la misma entrada: se dibuja al revés de como se enlaza.
+/// líneas. Todo va a la misma entrada: se dibuja al revés de como se enlaza. En el disco no llega a verse:
+/// ningún mapa de partida trae el fusil ni la máscara.
 fn mascara_mitad(out: &mut Vec<Prim2d>, def: &ObjDef) {
     let linea = |a: [i16; 2], b: [i16; 2]| Prim2d::LineF2 {
         a,

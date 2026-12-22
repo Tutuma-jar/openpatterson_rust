@@ -187,6 +187,69 @@ struct VistaEscena {
     marcador_sim: bool,
 }
 
+/// Lo que mira la vista de un jugador en un paso.
+#[derive(Clone, Copy, Default)]
+struct PasoVista {
+    /// La simulación enseña su marcador (muerto).
+    marcador: bool,
+    muerto: bool,
+    /// Ha vuelto a la vida en este paso, con más jugadores en la partida.
+    vuelve: bool,
+    /// Ha muerto alguien en este paso.
+    muere: bool,
+    /// La partida: si tiene límite de tiempo, si ha acabado y por qué paso va.
+    con_tiempo: bool,
+    acabada: bool,
+    paso: u32,
+}
+
+impl VistaEscena {
+    /// Un paso de su marcador, con las líneas que tendría ahora, y de sus fundidos.
+    ///
+    /// El marcador lo enseña la simulación al morir y lo quita al volver o al acabar. Enseñado, se vuelve a
+    /// escribir al morir otro y, con límite de tiempo, cada 256 pasos, o 32 muerto (`Player_StartDeath`,
+    /// `Player_Update` y `Player_UpdateDead` de LEVEL2P). Los fundidos son los de reaparecer
+    /// (`Player_UpdateDead`).
+    fn paso(&mut self, p: PasoVista, lineas: &[String]) {
+        if p.marcador != self.marcador_sim {
+            self.marcador_sim = p.marcador;
+            self.marcador = if p.marcador {
+                lineas.to_vec()
+            } else {
+                Vec::new()
+            };
+        } else if !self.marcador.is_empty() {
+            let cada = if p.muerto { 0x1F } else { 0xFF };
+            if p.muere || (p.con_tiempo && p.paso & cada == 0) {
+                self.marcador = lineas.to_vec();
+            }
+        }
+        if p.acabada {
+            self.marcador.clear();
+        }
+        self.reaparicion = if p.vuelve {
+            Some(0)
+        } else {
+            self.reaparicion
+                .map(|n| n + 1)
+                .filter(|&n| n <= hud::FIN_REAPARICION)
+        };
+    }
+
+    /// SELECT con la partida en marcha: enseña o quita el marcador (`Player_ShowScore`, `Player_HideScore`);
+    /// muerto, nada.
+    fn select(&mut self, muerto: bool, lineas: Vec<String>) {
+        if muerto {
+            return;
+        }
+        self.marcador = if self.marcador.is_empty() {
+            lineas
+        } else {
+            Vec::new()
+        };
+    }
+}
+
 /// Un jugador de este equipo y su cámara: la del último paso y la de antes.
 #[derive(Clone, Copy)]
 struct Local {
@@ -228,6 +291,19 @@ impl Local {
 /// Los que oyen los sonidos ([`sonido::Sonidos::paso`]).
 fn oyentes(locales: &[Local]) -> Vec<(usize, Camera)> {
     locales.iter().map(|l| (l.jugador, l.camera)).collect()
+}
+
+/// El comando de cada jugador de la partida con las `entradas` de los de este equipo. Tras una partida en red
+/// el propio puede no ser el 0: los demás se quedan quietos.
+fn de_la_partida(locales: &[Local], entradas: &[Comando]) -> Vec<Comando> {
+    let mut out = Vec::new();
+    for (l, &c) in locales.iter().zip(entradas) {
+        if out.len() <= l.jugador {
+            out.resize(l.jugador + 1, Comando::default());
+        }
+        out[l.jugador] = c;
+    }
+    out
 }
 
 /// Qué jugadores de la partida lleva este equipo sin red: los dos en un mapa de partida a dos, en la
@@ -336,10 +412,7 @@ pub struct Visor {
     /// Lo que queda del movimiento del ratón por debajo de una unidad de ángulo.
     raton: (f64, f64),
     /// La vibración del mando de cada jugador de este equipo.
-    vibradores: [vibracion::Vibrador; 2],
-    /// La opción de vibración de cada uno (`p1Vibration`, `p2Vibration`, la de la pantalla de control): sin ella
-    /// el mando no vibra (`PadRead` deja `g_PadVibOn` en 0).
-    vibra: [bool; 2],
+    vibradores: vibracion::Vibradores,
     fog: bool,
     sonidos: sonido::Sonidos,
     /// Lo que ocupa la pantalla: el nivel o una pantalla sin mundo.
@@ -1002,34 +1075,26 @@ impl Visor {
     /// El comando de cada jugador de este equipo: el primero, del teclado, el ratón y su mando; el otro, del
     /// suyo. Con uno solo, su mando es el primero conectado.
     fn comandos(&mut self, input: &Input) -> Vec<Comando> {
-        let mut out = Vec::with_capacity(self.locales.len());
-        for k in 0..self.locales.len() {
-            let mut c = if k == 0 {
-                self.teclado(input)
-            } else {
-                Comando::default()
-            };
-            if let Some(pad) = self.plaza(k, input).and_then(|p| pad_del_mando(input, p)) {
-                // El esquema y la vista del revés del jugador (los que carga `PlayerApplyOptions`).
-                let cfg = self
-                    .escena
-                    .as_ref()
-                    .and_then(|e| e.mundo.jugadores.get(self.locales[k].jugador))
-                    .map_or(sim::mando::esquema(1, false), |j| j.mando.config());
-                con_mando(&cfg, &pad, &mut c);
-            }
-            out.push(c);
-        }
-        out
+        let teclado = self.teclado(input);
+        let plazas = self.plazas(input);
+        // El esquema y la vista del revés de cada uno (los que carga `PlayerApplyOptions`).
+        let esquemas = self.locales.iter().map(|l| {
+            self.escena
+                .as_ref()
+                .and_then(|e| e.mundo.jugadores.get(l.jugador))
+                .map_or(sim::mando::esquema(1, false), |j| j.mando.config())
+        });
+        comandos_de(teclado, input, plazas, esquemas)
     }
 
-    /// La plaza del mando del jugador `k` de este equipo.
-    fn plaza(&self, k: usize, input: &Input) -> Option<usize> {
-        if self.partida_en_dos() {
-            self.reparto.plaza(k)
-        } else {
-            Some(input.primera_plaza())
-        }
+    /// La plaza del mando de cada jugador de este equipo.
+    fn plazas(&self, input: &Input) -> [Option<usize>; 2] {
+        reparto::plazas(self.reparto_en_dos(), input)
+    }
+
+    /// De quién es cada mando, en la pantalla partida.
+    fn reparto_en_dos(&self) -> Option<&reparto::Reparto> {
+        self.partida_en_dos().then_some(&self.reparto)
     }
 
     /// La pantalla va partida en dos mitades.
@@ -1037,18 +1102,10 @@ impl Visor {
         self.locales.len() > 1
     }
 
-    /// Un paso de la vibración de cada mando (`PadRead`: la cuenta, cada paso).
+    /// Un paso de la vibración de cada mando.
     fn vibrar(&mut self, input: &Input) {
-        let mut motores = [(false, 0); platform::mando::PLAZAS];
-        for k in 0..self.vibradores.len() {
-            let m = self.vibradores[k].paso();
-            if k < self.locales.len()
-                && let Some(p) = self.plaza(k, input)
-            {
-                motores[p] = m;
-            }
-        }
-        platform::mando::motores(motores);
+        let plazas = self.plazas(input);
+        platform::mando::motores(self.vibradores.paso(plazas));
     }
 
     /// Lo que piden el teclado y el ratón. Las acciones cuentan aunque se suelten antes del paso.
@@ -1137,6 +1194,7 @@ impl Visor {
         e.negro.paso();
         let ahora_muertos = muertos(&e.mundo);
         let muerto_antes = |k: usize| antes_muertos.get(k).copied().unwrap_or(false);
+        let muere = (0..ahora_muertos.len()).any(|k| ahora_muertos[k] && !muerto_antes(k));
         let lineas = if e.escenario.partida.activa {
             marcador(e)
         } else {
@@ -1146,39 +1204,21 @@ impl Visor {
             let Some(j) = e.mundo.jugadores.get(l.jugador) else {
                 continue;
             };
-            // Su marcador: la simulación lo enseña al morir y lo quita al volver o al acabar. Enseñado, se
-            // vuelve a escribir al morir otro y, con límite de tiempo, cada 256 pasos, o 32 muerto
-            // (`Player_StartDeath`, `Player_Update` y `Player_UpdateDead` de LEVEL2P).
-            let sim = j.partida.marcador;
             let muerto = j.muerte > 0;
-            if sim != v.marcador_sim {
-                v.marcador_sim = sim;
-                v.marcador = if sim { lineas.clone() } else { Vec::new() };
-            } else if !v.marcador.is_empty() {
-                let muere_otro =
-                    (0..ahora_muertos.len()).any(|k| ahora_muertos[k] && !muerto_antes(k));
-                let cada = if muerto { 0x1F } else { 0xFF };
-                let toca = e.mundo.partida.limite_tiempo != -1 && e.mundo.paso & cada == 0;
-                if muere_otro || toca {
-                    v.marcador.clone_from(&lineas);
-                }
-            }
-            if e.mundo.partida.acabada {
-                v.marcador.clear();
-            }
-            // Con varios jugadores, al reaparecer, sus fundidos (`Player_UpdateDead` de LEVEL2P).
-            let vuelve = muerto_antes(l.jugador) && !muerto && e.mundo.jugadores.len() > 1;
-            v.reaparicion = if vuelve {
-                Some(0)
-            } else {
-                v.reaparicion
-                    .map(|n| n + 1)
-                    .filter(|&n| n <= hud::FIN_REAPARICION)
-            };
-            if let Some(q) = j.vibracion
-                && self.vibra[n]
-            {
-                self.vibradores[n].pedir(q);
+            v.paso(
+                PasoVista {
+                    marcador: j.partida.marcador,
+                    muerto,
+                    vuelve: muerto_antes(l.jugador) && !muerto && e.mundo.jugadores.len() > 1,
+                    muere,
+                    con_tiempo: e.mundo.partida.limite_tiempo != -1,
+                    acabada: e.mundo.partida.acabada,
+                    paso: e.mundo.paso,
+                },
+                &lineas,
+            );
+            if let Some(q) = j.vibracion {
+                self.vibradores.pedir(n, q);
             }
         }
         if let Some(t) = &mut self.sesion.traza {
@@ -1609,22 +1649,12 @@ impl Visor {
             self.abandonar();
             return;
         }
-        let vivo = |j: &sim::jugador::Jugador| j.muerte == 0;
-        if !e
-            .mundo
-            .jugadores
-            .get(self.locales[k].jugador)
-            .is_some_and(vivo)
-        {
+        let Some(j) = e.mundo.jugadores.get(self.locales[k].jugador) else {
             return;
-        }
-        let lineas = marcador(e);
+        };
+        let (muerto, lineas) = (j.muerte > 0, marcador(e));
         if let Some(v) = e.vistas.get_mut(k) {
-            v.marcador = if v.marcador.is_empty() {
-                lineas
-            } else {
-                Vec::new()
-            };
+            v.select(muerto, lineas);
         }
     }
 
@@ -1755,7 +1785,8 @@ impl Visor {
                             &l,
                             mando_digital(),
                         );
-                        self.vibra = [0, 1].map(|k| sh.shell.progreso.mandos[k].vibracion);
+                        self.vibradores.encendida =
+                            [0, 1].map(|k| sh.shell.progreso.mandos[k].vibracion);
                         // `Shell_Exit`: la imagen de misión nueva o fase siguiente con su barra
                         // mientras carga el nivel.
                         let p = &sh.shell.progreso;
@@ -2179,7 +2210,6 @@ impl App for Visor {
             }),
             raton: (0.0, 0.0),
             vibradores: Default::default(),
-            vibra: [true; 2],
             fog: true,
             sonidos: sonido::Sonidos::new(),
             pantalla: Pantalla::Nivel,
@@ -2412,10 +2442,7 @@ impl App for Visor {
             self.window.set_grab(true);
         }
         if let Some(quien) = self.pausa.as_ref().map(|p| p.jugador) {
-            // La maneja el mando de quien la abrió (`g_PausePad`); con el del jugador 1, también el teclado,
-            // que en la pantalla partida vale además si a ese jugador le falta el mando.
-            let plaza = self.plaza(quien, input);
-            let teclas = pausa::Teclas::leer(input, quien == 0 || plaza.is_none(), plaza);
+            let teclas = pausa::Teclas::leer(input, quien, self.plazas(input));
             let Some(p) = &mut self.pausa else { return };
             let salida = p.paso(teclas);
             // Lo que suena al mover la opción o pulsar la X, y el `Sound_Update` del fotograma con las
@@ -2449,20 +2476,9 @@ impl App for Visor {
         }
         // Sin red, al cambiar de ventana o minimizarla la partida se para con la pausa abierta.
         let ausente = self.ausente && self.red.is_none();
-        let start = [0, 1].map(|k| {
-            let teclado = k == 0 && (input.pressed(Key::Escape) || input.pressed(Key::KeyP));
-            let local = k < self.locales.len();
-            let mando = self.plaza(k, input).filter(|_| local);
-            teclado
-                || (k == 0 && ausente)
-                || mando.is_some_and(|p| input.pulsado_mando_de(p, boton::START))
-        });
-        let faltan = if self.partida_en_dos() {
-            self.reparto.abren()
-        } else {
-            [false; 2]
-        };
-        if let Some((quien, desconexion)) = pausa::que_abre(start, faltan)
+        let plazas = self.plazas(input);
+        if let Some((quien, desconexion)) =
+            pausa::quien_abre(input, ausente, plazas, self.reparto_en_dos())
             && !self.fundiendo()
         {
             let puede =
@@ -2481,10 +2497,9 @@ impl App for Visor {
                 return;
             }
         }
-        for k in 0..self.locales.len() {
-            let mando = self.plaza(k, input);
+        for (k, plaza) in plazas.into_iter().enumerate() {
             if (k == 0 && input.pressed(Key::KeyT))
-                || mando.is_some_and(|p| input.pulsado_mando_de(p, boton::SELECT))
+                || plaza.is_some_and(|p| input.pulsado_mando_de(p, boton::SELECT))
             {
                 self.select(k);
                 // Con la partida acabada, ha salido.
@@ -2515,14 +2530,7 @@ impl App for Visor {
             self.fin_de_tick();
             return;
         }
-        // Tras una partida en red el propio puede no ser el 0: los demás se quedan quietos.
-        let mut comandos = Vec::new();
-        for (l, c) in self.locales.iter().zip(entradas) {
-            if comandos.len() <= l.jugador {
-                comandos.resize(l.jugador + 1, Comando::default());
-            }
-            comandos[l.jugador] = c;
-        }
+        let mut comandos = de_la_partida(&self.locales, &entradas);
         match &mut self.sesion.modo {
             Modo::Libre | Modo::Red { .. } => {}
             Modo::Grabando => self.sesion.grabacion.comandos.push(comandos.clone()),
@@ -2641,6 +2649,26 @@ fn marcador(e: &Escena) -> Vec<String> {
         out.push(assets::dos_jugadores::linea_tiempo(d / 1800, d % 1800 / 30));
     }
     out
+}
+
+/// El comando de cada jugador de este equipo, uno por esquema de `esquemas`: el primero, el del `teclado` y el
+/// mando de su plaza de `plazas`; el otro, el del suyo.
+fn comandos_de(
+    teclado: Comando,
+    input: &Input,
+    plazas: [Option<usize>; 2],
+    esquemas: impl Iterator<Item = sim::mando::Config>,
+) -> Vec<Comando> {
+    let mut c = teclado;
+    esquemas
+        .zip(plazas)
+        .map(|(cfg, plaza)| {
+            if let Some(pad) = plaza.and_then(|p| pad_del_mando(input, p)) {
+                con_mando(&cfg, &pad, &mut c);
+            }
+            std::mem::take(&mut c)
+        })
+        .collect()
 }
 
 /// Añade al comando `c` el mando, traducido con el esquema de control de serie del original
@@ -2764,6 +2792,135 @@ mod tests {
             con_mando(&sim::mando::esquema(n, false), &pad, &mut c);
             assert_eq!((c.acciones, c.andar), (accion, 127), "esquema {n}");
         }
+    }
+
+    /// En la pantalla partida cada uno lleva lo de su mando con su esquema, y el primero además el teclado; y
+    /// cada comando va a su jugador.
+    #[test]
+    fn el_comando_de_cada_jugador() {
+        use platform::mando::Mando;
+        let mut input = Input::default();
+        let m = |botones| {
+            Some(Mando {
+                botones,
+                ejes: [0.0; 4],
+            })
+        };
+        input.leer_mandos([m(boton::CRUZ), m(boton::CRUZ)]);
+        let teclado = Comando {
+            andar: 127,
+            ..Comando::default()
+        };
+        let esquemas = || [1, 2].map(|n| sim::mando::esquema(n, false)).into_iter();
+        let c = comandos_de(teclado, &input, [Some(0), Some(1)], esquemas());
+        let ve = |c: &[Comando]| -> Vec<_> { c.iter().map(|c| (c.andar, c.acciones)).collect() };
+        assert_eq!(ve(&c), [(127, accion::DISPARAR), (0, accion::ENFUNDAR)]);
+        // El primero sin mando: el teclado.
+        let c = comandos_de(teclado, &input, [None, Some(0)], esquemas());
+        assert_eq!(ve(&c), [(127, 0), (0, accion::ENFUNDAR)]);
+        let dos = de_la_partida(&[Local::new(0), Local::new(1)], &c);
+        assert_eq!(ve(&dos), ve(&c));
+        // El que fue el 2 en una partida en red: el 0 y el 1, quietos.
+        let tras_red = de_la_partida(&[Local::new(2)], &c);
+        assert_eq!(ve(&tras_red), [(0, 0), (0, 0), (127, 0)]);
+    }
+
+    /// Los dos de la pantalla partida oyen, cada uno desde su cámara.
+    #[test]
+    fn oyen_los_dos() {
+        let mut l = [Local::new(0), Local::new(1)];
+        l[1].camera.yaw = 1.0;
+        let v: Vec<_> = oyentes(&l).iter().map(|(k, c)| (*k, c.yaw)).collect();
+        assert_eq!(v, [(0, 0.0), (1, 1.0)]);
+    }
+
+    /// El marcador de cada uno en LEVEL2P: al morir, al volver, con SELECT solo vivo, y cuándo se reescribe.
+    #[test]
+    fn el_marcador_de_cada_vista() {
+        let lineas = |s: &str| vec![s.to_owned()];
+        let mut v = VistaEscena::default();
+        let vivo = PasoVista {
+            con_tiempo: true,
+            paso: 1,
+            ..Default::default()
+        };
+        // Sin enseñar, nada lo escribe.
+        let muere = PasoVista {
+            muere: true,
+            ..vivo
+        };
+        v.paso(muere, &lineas("a"));
+        assert!(v.marcador.is_empty());
+        v.select(false, lineas("a"));
+        assert_eq!(v.marcador, ["a"]);
+        let en = |paso, muerto| PasoVista {
+            paso,
+            muerto,
+            marcador: muerto,
+            ..vivo
+        };
+        for (p, l, queda) in [
+            (vivo, "b", "a"),
+            (muere, "c", "c"),
+            (en(0x20, false), "d", "c"),
+            (en(0x100, false), "e", "e"),
+            // Al morir, se escribe; muerto, cada 32.
+            (en(0x101, true), "f", "f"),
+            (en(0x110, true), "g", "f"),
+            (en(0x120, true), "h", "h"),
+            (
+                PasoVista {
+                    con_tiempo: false,
+                    ..en(0x140, true)
+                },
+                "i",
+                "h",
+            ),
+        ] {
+            v.paso(p, &lineas(l));
+            assert_eq!(v.marcador, [queda]);
+        }
+        // Muerto, SELECT no lo quita; al volver, se quita; vivo, SELECT lo pone y lo quita.
+        v.select(true, lineas("j"));
+        assert_eq!(v.marcador, ["h"]);
+        v.paso(vivo, &lineas("k"));
+        assert!(v.marcador.is_empty());
+        v.select(true, lineas("k"));
+        assert!(v.marcador.is_empty());
+        v.select(false, lineas("k"));
+        assert_eq!(v.marcador, ["k"]);
+        v.select(false, lineas("l"));
+        assert!(v.marcador.is_empty());
+        // Acabada la partida, los resultados van en su lugar.
+        v.select(false, lineas("m"));
+        v.paso(
+            PasoVista {
+                acabada: true,
+                ..vivo
+            },
+            &lineas("n"),
+        );
+        assert!(v.marcador.is_empty());
+    }
+
+    /// Los fundidos de reaparecer son de la vista de quien vuelve, y duran sus pasos.
+    #[test]
+    fn el_fundido_de_cada_vista() {
+        let mut v = VistaEscena::default();
+        v.paso(PasoVista::default(), &[]);
+        assert_eq!(v.reaparicion, None);
+        let vuelve = PasoVista {
+            vuelve: true,
+            ..Default::default()
+        };
+        v.paso(vuelve, &[]);
+        assert_eq!(v.reaparicion, Some(0));
+        for n in 1..=hud::FIN_REAPARICION {
+            v.paso(PasoVista::default(), &[]);
+            assert_eq!(v.reaparicion, Some(n));
+        }
+        v.paso(PasoVista::default(), &[]);
+        assert_eq!(v.reaparicion, None);
     }
 
     /// Dos jugadores en este equipo solo en los mapas de partida; lo demás, uno.
@@ -2913,6 +3070,9 @@ mod tests {
         };
         let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
         let nivel = nivel::cargar(&mut disc, "12_1").expect("cargar el nivel");
+        // Ningún mapa de partida trae la máscara de la mira telescópica (ni el fusil): la de 1_2.
+        let con_mascara = nivel::cargar(&mut disc, "1_2").expect("cargar el nivel");
+        assert!(con_mascara.bsd.obj_def(hud::MODELO_MASCARA).is_some());
         let esc = game::escenario::escenario(&nivel);
         let mut mundo = game::partida::crear(
             &nivel,
@@ -2926,10 +3086,12 @@ mod tests {
         for j in &mut mundo.jugadores {
             j.armas.apuntando = true;
         }
+        let mundo = std::cell::RefCell::new(mundo);
         let nombres = ["A".to_owned(), "B".to_owned()];
-        let hud = |k: usize, pausa: Option<&pausa::Pausa>| {
+        let marcador = ["A 1".to_owned()];
+        let con = |k: usize, pausa: Option<&pausa::Pausa>, pantalla: hud::Pantalla| {
             hud::primitivas(
-                &mundo,
+                &mundo.borrow(),
                 &esc,
                 &nivel.tablas,
                 k,
@@ -2939,16 +3101,17 @@ mod tests {
                         k,
                         faltan: [false; 2],
                     }),
-                    ..Default::default()
+                    ..pantalla
                 },
-                nivel.bsd.obj_def(hud::MODELO_MASCARA),
+                con_mascara.bsd.obj_def(hud::MODELO_MASCARA),
                 Some(&hud::Partida {
                     tablas2p: &nivel.tablas2p,
                     nombres: &nombres,
-                    marcador: &[],
+                    marcador: &marcador,
                 }),
             )
         };
+        let hud = |k: usize, p: Option<&pausa::Pausa>| con(k, p, hud::Pantalla::default());
         let gris = [0x1E, 0x1E, 0x22];
         let separa = |p: &Prim2d| matches!(p, Prim2d::F4 { color, .. } if *color == gris);
         let propia =
@@ -2978,6 +3141,49 @@ mod tests {
             assert!(!v.iter().any(|p| separa(p) || propia(p)));
             let panel = |p: &&Prim2d| matches!(p, Prim2d::F4 { xy, color: [0x6D, 0x77, 0x52], .. } if xy[3] == [512, 0x78]);
             assert_eq!(v.iter().filter(panel).count(), 2);
+            // El marcador sigue en la pausa (una letra de su primera línea, en y 0x30).
+            let letra = |v: &[Prim2d]| {
+                v.iter()
+                    .any(|p| matches!(p, Prim2d::Sprt { xy, .. } if xy[1] == 0x30))
+            };
+            assert!(letra(&v) && letra(&hud(k, None)), "vista {k}");
+        }
+        // El fundido de reaparecer (51 en el paso 1) y el destello, de una mitad: 512 × 120, y 512 × 119.
+        let v = con(
+            1,
+            None,
+            hud::Pantalla {
+                reaparicion: Some(1),
+                destello: Some(0x33),
+                ..Default::default()
+            },
+        );
+        let tapa = |y, blend| Prim2d::F4 {
+            xy: [[0, 0], [512, 0], [0, y], [512, y]],
+            color: [0x33; 3],
+            blend: Some(blend),
+        };
+        assert!(v.contains(&tapa(0x78, 2)) && v.contains(&tapa(0x77, 1)));
+        // Con la mira telescópica, la máscara de la media pantalla: los lados, de 0x80, y la cruz por
+        // (0x100, 0x3C).
+        for j in &mut mundo.borrow_mut().jugadores {
+            j.armas.mira = true;
+        }
+        let v = hud(0, None);
+        let cruz = |a, b| Prim2d::LineF2 {
+            a,
+            b,
+            color: [0x80; 3],
+            blend: None,
+        };
+        assert!(v.contains(&cruz([0x80, 0x3C], [0x180, 0x3C])));
+        assert!(v.contains(&cruz([0x100, 0], [0x100, 0x78])));
+        for x in [0, 0x180] {
+            assert!(v.contains(&Prim2d::F4 {
+                xy: [[x, 0], [x + 0x80, 0], [x, 0x78], [x + 0x80, 0x78]],
+                color: [0xC, 4, 0],
+                blend: None,
+            }));
         }
     }
 
