@@ -707,6 +707,8 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
 - **En red, cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
   de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
   la línea 0x3C) y la aplicación la pinta a la misma altura respecto al centro de la pantalla entera.
+  Lo demás que se ve en los mapas de partida es, en red, lo de la pantalla partida: los cuerpos de los
+  otros, el marcador, que se reescribe mientras se ve, y SELECT, que muerto no hace nada.
   Como en LEVEL2P, con varios jugadores no se cuentan las estadísticas del nivel (`g_LevelShots`,
   `g_LevelMelee`, `g_LevelKills`…): solo las bajas de cada uno.
 - **La muerte en red es la de LEVEL.** Con más de un jugador, quien muere pasa por la cámara de la
@@ -762,8 +764,9 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   demás del mundo no se entera (en el original tampoco: solo lo lee `Player_Update`).
 - **Sin límite, la partida no acaba.** La opción de límites de la shell (`g_MultLimit`) se elige con
   `--limite` (0 a 7); sin ella no hay límite de bajas ni de tiempo. SELECT es la T en el teclado. El
-  marcador se escribe al enseñarlo (al morir o con SELECT) y, enseñado, al morir otro o, con límite de
-  tiempo, cada 256 pasos (cada 32 muerto), como en el original; cada jugador ve el suyo y sus resultados.
+  marcador se escribe al enseñarlo (al morir o con SELECT, que solo cuenta vivo) y, enseñado, al morir otro
+  (con más de dos jugadores, cualquiera) o, con límite de tiempo, cada 256 pasos (cada 32 muerto), como en
+  el original, con red o sin ella; cada jugador ve el suyo y sus resultados.
 - **Nada se borra fuera de la vista.** El original borra los objetos con `OBJ_DELETE_OFFSCREEN` tras
   unos fotogramas sin que los vea ninguna de las dos cámaras (`Obj_TickOffscreen`); aquí no se borra
   nada por no verse (ver **Combate**). Si se hace, con varios jugadores tiene que mirar las vistas de
