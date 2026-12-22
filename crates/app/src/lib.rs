@@ -399,6 +399,8 @@ pub struct Visor {
     ids: Vec<String>,
     escena: Option<Escena>,
     sesion: Sesion,
+    /// El arranque de la línea de órdenes (o de la dirección), del que salen los niveles que lanza la shell.
+    base: Arranque,
     red: Option<Red>,
     /// Los jugadores de este equipo, con una vista cada uno: el 0 (o la plaza que da el servidor) o, en la
     /// pantalla partida, los dos.
@@ -547,6 +549,30 @@ fn arranque_de_shell(
                 .map(|m| m.opciones(digital))
                 .collect(),
             ..base.partida.clone()
+        },
+        ..base.clone()
+    }
+}
+
+/// El arranque de la partida a dos `d` de la shell (`Shell_Exit` con `LAUNCH_MULTI` y lo que LEVEL2P lee de las
+/// `g_Mult*`): el de `base` en su nivel con dos jugadores, el límite, las armas y los personajes elegidos, y los trucos
+/// y las opciones del mando de cada uno como en [`arranque_de_shell`]. El código de medalla no cuenta en LEVEL2P.
+fn arranque_de_dos(
+    base: &Arranque,
+    p: &game::shell::progreso::Progreso,
+    d: &game::shell::dos::PartidaDos,
+    digital: bool,
+) -> Arranque {
+    Arranque {
+        nivel: d.id(),
+        jugadores: 2,
+        partida: sim::OpcionesPartida {
+            limite: Some(d.limite),
+            armas: d.armas,
+            personajes: d.personajes,
+            trucos: base.partida.trucos | p.trucos_activos,
+            salud: None,
+            mandos: p.mandos.iter().map(|m| m.opciones(digital)).collect(),
         },
         ..base.clone()
     }
@@ -1732,6 +1758,33 @@ impl Visor {
         self.window.set_grab(true);
     }
 
+    /// `Shell_Exit`: hacia el nivel `a`, con la munición `dotacion`, tras la `imagen` con su barra mientras carga.
+    fn lanzar(&mut self, a: Arranque, dotacion: Option<Vec<i16>>, imagen: game::shell::Fija) {
+        let Some(sh) = &self.shell else { return };
+        let p = &sh.shell.progreso;
+        self.vibradores.encendida = [0, 1].map(|k| p.mandos[k].vibracion);
+        // `Level_ReadOptions`: el nivel toma los volúmenes y el estéreo de las opciones.
+        self.sonidos.opciones(sonido::OpcionesSonido::de(
+            p.volumen_efectos,
+            p.volumen_musica,
+            p.sonido_mono,
+        ));
+        let color = fija::Fija::color_hacia_nivel(p.nivel == 0 || a.jugadores > 1);
+        match game::shell::imagen_fija(&mut self.disc, imagen) {
+            Ok(rgba) => {
+                self.mostrar_fija(rgba);
+                self.pantalla = Pantalla::Fija(
+                    Box::new(fija::Fija::hacia_nivel(color)),
+                    Tras::Nivel(Box::new(a), dotacion),
+                );
+            }
+            Err(e) => {
+                log::warn!("sin imagen de carga: {e}");
+                self.jugar(&a, dotacion);
+            }
+        }
+    }
+
     /// Pone a pantalla completa una imagen fija de la shell ([`game::shell::FIJA`]).
     fn mostrar_fija(&mut self, rgba: Vec<u8>) {
         let (width, height) = game::shell::FIJA;
@@ -1778,41 +1831,15 @@ impl Visor {
                         }
                     },
                     Salida::Jugar(l) => {
-                        let dotacion = sh.shell.progreso.dotacion(&l);
-                        let a = arranque_de_shell(
-                            &self.sesion.grabacion.arranque,
-                            &sh.shell.progreso,
-                            &l,
-                            mando_digital(),
-                        );
-                        self.vibradores.encendida =
-                            [0, 1].map(|k| sh.shell.progreso.mandos[k].vibracion);
-                        // `Shell_Exit`: la imagen de misión nueva o fase siguiente con su barra
-                        // mientras carga el nivel.
                         let p = &sh.shell.progreso;
-                        // `Level_ReadOptions`: el nivel toma los volúmenes y el estéreo de las opciones.
-                        self.sonidos.opciones(sonido::OpcionesSonido::de(
-                            p.volumen_efectos,
-                            p.volumen_musica,
-                            p.sonido_mono,
-                        ));
-                        let color = fija::Fija::color_hacia_nivel(p.nivel == 0);
-                        match game::shell::imagen_fija(
-                            &mut self.disc,
-                            game::shell::Fija::de_salida(p),
-                        ) {
-                            Ok(rgba) => {
-                                self.mostrar_fija(rgba);
-                                self.pantalla = Pantalla::Fija(
-                                    Box::new(fija::Fija::hacia_nivel(color)),
-                                    Tras::Nivel(Box::new(a), dotacion),
-                                );
-                            }
-                            Err(e) => {
-                                log::warn!("sin imagen de carga: {e}");
-                                self.jugar(&a, dotacion);
-                            }
-                        }
+                        let a = arranque_de_shell(&self.base, p, &l, mando_digital());
+                        let (dotacion, imagen) = (p.dotacion(&l), game::shell::Fija::de_salida(p));
+                        self.lanzar(a, dotacion, imagen);
+                    }
+                    Salida::JugarDos(d) => {
+                        let p = &sh.shell.progreso;
+                        let a = arranque_de_dos(&self.base, p, &d, mando_digital());
+                        self.lanzar(a, None, game::shell::Fija::MisionNueva);
                     }
                     Salida::Guardar => {
                         let datos = sh.shell.progreso.guardar();
@@ -2079,7 +2106,7 @@ impl Visor {
             let vacio = Input::default();
             for _ in 0..pasos {
                 if let Some(sh) = &mut self.shell {
-                    sh.paso(&vacio, &self.sonidos);
+                    sh.paso(&vacio, [None; 2], &self.sonidos);
                 }
                 self.atender_shell();
             }
@@ -2200,6 +2227,7 @@ impl App for Visor {
             ids,
             escena: None,
             sesion,
+            base: arranque.clone(),
             red,
             locales: vec![Local::new(0)],
             de_red,
@@ -2301,7 +2329,8 @@ impl App for Visor {
 
     fn tick(&mut self, input: &Input) {
         self.quietas();
-        if self.partida_en_dos() {
+        // En la shell lo lleva ella ([`reparto::Reparto::paso_shell`]).
+        if self.partida_en_dos() && !matches!(self.pantalla, Pantalla::Shell) {
             self.reparto
                 .paso(std::array::from_fn(|k| input.mando_de(k).is_some()));
         }
@@ -2432,7 +2461,11 @@ impl App for Visor {
 
         if let Pantalla::Shell = self.pantalla {
             if let Some(sh) = &mut self.shell {
-                sh.paso(input, &self.sonidos);
+                let plazas = self.reparto.paso_shell(
+                    std::array::from_fn(|k| input.mando_de(k).is_some()),
+                    sh.shell.mando_solo_del_segundo(),
+                );
+                sh.paso(input, plazas, &self.sonidos);
             }
             self.atender_shell();
             self.sonidos.bombear();
@@ -2774,6 +2807,151 @@ mod tests {
         assert_eq!(a.jugadores, 2);
         assert_eq!(a.partida.mandos[0], o);
         assert_eq!(a.partida.mandos[1].esquema, 2);
+    }
+
+    /// La partida a dos de la shell de principio a fin, con el teclado del jugador 1 y un solo mando, que es del 2: sin
+    /// él no se empieza; con él se eligen los personajes, las opciones y se lanza; el nivel de LEVEL2P lleva lo
+    /// elegido y corre; y al dejarlo se vuelve a `m_play` con todo como estaba, del que se sale al título, y la campaña
+    /// sigue siendo de uno.
+    #[test]
+    fn la_partida_a_dos_ida_y_vuelta() {
+        use game::shell::control::SFX_NO;
+        use game::shell::flujo::Salida;
+        use platform::mando::{Mando, PLAZAS, boton};
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let mut sh = shell::ShellApp::new(&mut disc).expect("la shell").shell;
+        let mut reparto = reparto::Reparto::default();
+        // Un paso como el de `Visor::tick`, con las teclas y el mando de la plaza 0 (`None`, sin enchufar).
+        let mut paso = |sh: &mut game::shell::flujo::Shell, teclas: &[Key], mando: Option<u16>| {
+            let mut input = Input::default();
+            let m = mando.map(|botones| Mando {
+                botones,
+                ejes: [0.0; 4],
+            });
+            input.leer_mandos([m, None]);
+            let conectadas: [bool; PLAZAS] = std::array::from_fn(|k| input.mando_de(k).is_some());
+            let plazas = reparto.paso_shell(conectadas, sh.mando_solo_del_segundo());
+            let t = shell::teclado_de_la_shell(|k| teclas.contains(&k));
+            sh.paso_con(&shell::pads_de_la_shell(&input, plazas, t, 2));
+            std::mem::take(&mut sh.salidas)
+        };
+        // Pulsa y suelta, y espera a que acabe lo que empiece.
+        let mut pulsa = |sh: &mut game::shell::flujo::Shell, teclas: &[Key], mando: Option<u16>| {
+            let mut v = Vec::new();
+            for n in 0..90 {
+                let (t, m) = if n < 4 {
+                    (teclas, mando)
+                } else {
+                    (&[][..], mando.map(|_| 0))
+                };
+                v.extend(paso(sh, t, m));
+            }
+            v
+        };
+        let suena = |v: &[Salida], n: u16| {
+            v.iter()
+                .any(|o| matches!(o, Salida::Sonido { id, .. } if *id == n))
+        };
+        sh.empezar_en("m_title");
+        pulsa(&mut sh, &[], None);
+        // Con las flechas hasta la partida a dos, y la X del espacio.
+        for _ in 0..3 {
+            pulsa(&mut sh, &[Key::ArrowRight], None);
+        }
+        pulsa(&mut sh, &[Key::Space], None);
+        assert_eq!(sh.nombre(), "m_play");
+        // Sin el mando del 2, la negativa.
+        let v = pulsa(&mut sh, &[Key::Space], None);
+        assert!(suena(&v, SFX_NO));
+        assert_eq!(sh.nombre(), "m_play");
+        // A los personajes: el 1 con el teclado y el 2 con el mando, cada uno el suyo.
+        pulsa(&mut sh, &[Key::ArrowLeft], Some(0));
+        pulsa(&mut sh, &[Key::Space], Some(0));
+        assert_eq!(sh.nombre(), "m_uniform");
+        pulsa(&mut sh, &[Key::KeyD], Some(0));
+        pulsa(&mut sh, &[Key::Space], Some(boton::DERECHA));
+        assert_eq!(sh.dos.fijados.map(|f| f.is_some()), [true, false]);
+        pulsa(&mut sh, &[], Some(boton::CRUZ));
+        assert_eq!(sh.nombre(), "m_play");
+        let personajes = sh.dos.partida.personajes;
+        assert_ne!(personajes, [1, 0]);
+        // Las opciones, con el teclado.
+        for _ in 0..2 {
+            pulsa(&mut sh, &[Key::ArrowRight], Some(0));
+        }
+        pulsa(&mut sh, &[Key::Enter], Some(0));
+        assert_eq!(sh.nombre(), "m_multopt");
+        pulsa(&mut sh, &[Key::Space], Some(0));
+        pulsa(&mut sh, &[Key::ArrowRight], Some(0));
+        pulsa(&mut sh, &[Key::Space], Some(0));
+        pulsa(&mut sh, &[Key::Escape], Some(0));
+        assert_eq!(sh.nombre(), "m_play");
+        let elegida = game::shell::dos::PartidaDos {
+            limite: 1,
+            armas: 1,
+            escenario: 0,
+            personajes,
+        };
+        assert_eq!(sh.dos.partida, elegida);
+        // Empezar: la primera fila es la anterior a la de las opciones.
+        while sh.menus.pantallas[sh.actual].cursor != game::shell::dos::FILA_EMPEZAR {
+            pulsa(&mut sh, &[Key::ArrowLeft], Some(0));
+        }
+        let v = pulsa(&mut sh, &[Key::Enter], Some(0));
+        let Some(Salida::JugarDos(d)) = v.iter().find(|o| matches!(o, Salida::JugarDos(_))) else {
+            panic!("no se lanza: {v:?}");
+        };
+        assert_eq!(*d, elegida);
+
+        // El nivel, con el truco de la línea de órdenes y el de la shell, y las opciones del mando de cada uno.
+        let base = Arranque {
+            nivel: "1_1".into(),
+            semilla: 7,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            partida: sim::OpcionesPartida {
+                trucos: 0x40,
+                ..Default::default()
+            },
+        };
+        sh.progreso.trucos_activos = 0x80;
+        sh.progreso.mandos[1].config = 2;
+        let a = arranque_de_dos(&base, &sh.progreso, d, false);
+        assert_eq!((a.nivel.as_str(), a.jugadores), ("12_4", 2));
+        let o = &a.partida;
+        assert_eq!((o.limite, o.armas, o.personajes), (Some(1), 1, personajes));
+        assert_eq!((o.trucos, o.salud), (0xC0, None));
+        assert_eq!([o.mando(0).esquema, o.mando(1).esquema], [1, 2]);
+        let nivel = nivel::cargar_con(&mut disc, &a.nivel, &a.partida).expect("el nivel");
+        assert!(nivel.partida);
+        assert_eq!(locales_de(nivel.partida, a.jugadores), [0, 1]);
+        let escenario = game::escenario::escenario(&nivel);
+        let mut mundo = game::partida::crear(&nivel, &a);
+        for _ in 0..30 {
+            mundo.paso(&escenario, &[Comando::default(); 2]);
+        }
+        assert!(escenario.partida.activa && mundo.jugadores.len() == 2);
+
+        // Se deja (la pausa o SELECT): otra vez en `m_play`, con lo elegido y sin tocar el progreso.
+        let antes = sh.progreso.clone();
+        sh.volver(None);
+        pulsa(&mut sh, &[], Some(0));
+        assert_eq!(sh.nombre(), "m_play");
+        assert_eq!((&sh.dos.partida, &sh.progreso), (&elegida, &antes));
+        pulsa(&mut sh, &[Key::Escape], Some(0));
+        assert_eq!(sh.nombre(), "m_title");
+        // Un nivel de la campaña sale otra vez de la línea de órdenes.
+        let l = game::shell::progreso::Lanzado {
+            mision: 1,
+            nivel: 0,
+        };
+        let a = arranque_de_shell(&base, &sh.progreso, &l, false);
+        assert_eq!((a.jugadores, a.partida.limite), (1, None));
     }
 
     /// El mando se traduce con el esquema del jugador: la X dispara en el 1 y enfunda en el 2; los ejes que da el

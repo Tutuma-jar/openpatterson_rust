@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use super::control::{self, Control};
 use super::dibujo::{self, Fundido, Lista, Pieza, Sentido};
+use super::dos::{self, Dos, PartidaDos};
 use super::enigma::{self, Contrasenas, Creditos, Enigma};
 use super::galeria::{self, Galeria};
 use super::menus::{Elemento, Menus, Pantalla};
@@ -321,6 +322,26 @@ impl Mando {
         self.pulsado_n(b.n())
     }
 
+    /// Una dirección con la cruceta o con el stick (`Any(BTN_LEFT, BTN_STICK_LEFT)`…).
+    fn hacia(&mut self, b: Boton) -> bool {
+        let stick = match b {
+            Boton::Izquierda => btn::STICK_IZQUIERDA,
+            Boton::Derecha => btn::STICK_DERECHA,
+            Boton::Arriba => btn::STICK_ARRIBA,
+            Boton::Abajo => btn::STICK_ABAJO,
+            _ => return self.pulsado(b),
+        };
+        self.alguno_n(b.n(), stick)
+    }
+
+    /// Qué mando ha pulsado X o START, mirando por el `orden` de la pantalla (`BTN1_CROSS`, `BTN1_START`…).
+    fn acepta(&mut self, orden: [(usize, usize); 4]) -> Option<usize> {
+        orden
+            .into_iter()
+            .find(|&(m, k)| self.pulsado_n(btn::propio(m, k)))
+            .map(|(m, _)| m)
+    }
+
     /// `Any`: de dos, el primero que esté (sin gastar el segundo si es el primero).
     fn alguno(&mut self, a: Boton, b: Boton) -> bool {
         self.pulsado(a) || self.pulsado(b)
@@ -361,6 +382,8 @@ pub enum Salida {
     },
     /// Jugar el nivel y llamar luego a [`Shell::volver`].
     Jugar(Lanzado),
+    /// Jugar la partida a dos y llamar luego a [`Shell::volver`].
+    JugarDos(PartidaDos),
     /// Guardar [`Shell::progreso`] y dar el resultado a [`Shell::guardado`].
     Guardar,
     /// Leer la partida guardada y dársela a [`Shell::cargado`].
@@ -389,6 +412,21 @@ pub const CUENTA_TITULO: u32 = 1;
 /// Dónde está `g_TitleCount` en el SLUS.
 pub const DIR_CUENTA_TITULO: u32 = 0x8003_9C68;
 
+/// El orden en que se miran X y START en el título (title_menu.c:412) y en la sala de guerra (war_menu.c:214, 229).
+const ACEPTA_UNO_A_UNO: [(usize, usize); 4] = [
+    (0, btn::P_CRUZ),
+    (0, btn::P_START),
+    (1, btn::P_CRUZ),
+    (1, btn::P_START),
+];
+/// El de las misiones (mission_menu.c:437-438).
+const ACEPTA_MISION: [(usize, usize); 4] = [
+    (0, btn::P_CRUZ),
+    (1, btn::P_CRUZ),
+    (0, btn::P_START),
+    (1, btn::P_START),
+];
+
 const SALIR: u8 = 2;
 const ANTERIOR: u8 = 3;
 const SIGUIENTE: u8 = 4;
@@ -412,6 +450,11 @@ const CTRL_VOLVER: u8 = 20;
 const ESQUEMA_DEJAR: u8 = 21;
 const CALIB_ACEPTAR: u8 = 22;
 const CALIB_REPETIR: u8 = 23;
+// Las de los personajes (`UNIFORM_*`), también con números propios: la del jugador 1 y la del 2.
+const UNIFORME_IZQUIERDA: [u8; 2] = [24, 25];
+const UNIFORME_DERECHA: [u8; 2] = [26, 27];
+const UNIFORME_FIJAR: [u8; 2] = [28, 29];
+const UNIFORME_SOLTAR: [u8; 2] = [30, 31];
 // Las de la galería (`GALLERY_*`, shell.h:1669-1673); sale con `CMD_EXIT` ([`VOLVER`]).
 const GALERIA_SIGUIENTE: u8 = 5;
 const GALERIA_ANTERIOR: u8 = 6;
@@ -567,6 +610,10 @@ pub struct Shell {
     pub galeria: Galeria,
     /// Las pantallas del mando.
     pub control: Control,
+    /// Las pantallas de dos jugadores.
+    pub dos: Dos,
+    /// La razón de antes de la partida a dos (`g_MultExitReason`), que se repone al volver.
+    pub razon_dos: Razon,
     /// La pantalla del nombre del jugador.
     pub jugador: NombreJugador,
     /// La partida tiene nombre, tecleado o cargado (`g_PlayerNamed`, del SLUS: sigue al volver de un nivel); sin
@@ -635,6 +682,8 @@ impl Shell {
             enigma: Enigma::default(),
             creditos: Creditos::default(),
             galeria: Galeria::default(),
+            dos: Dos::default(),
+            razon_dos: Razon::Ganado,
             jugador: NombreJugador::default(),
             control: Control::default(),
             // `Opts_SetDefaults` (shell_main.c:377).
@@ -854,7 +903,7 @@ impl Shell {
     }
 
     /// Se vuelve de un nivel (`Shell_Init` al volver): con `resultado` si se ganó, sin él si se
-    /// abandonó desde la pausa.
+    /// abandonó desde la pausa. De una partida a dos, a `m_play` con la razón de antes (shell_main.c:288-290).
     pub fn volver(&mut self, resultado: Option<ResultadoNivel>) {
         // `Shell_Exit` liberó las pantallas (`Menu_FreeAll`) y `Shell_Init` las crea de nuevo, con
         // el mando a cero (`memset(g_PadBtn*)`).
@@ -897,6 +946,10 @@ impl Shell {
             } else {
                 self.ir("m_pmeval");
             }
+        } else if self.dos.lanzada {
+            self.resultado = None;
+            self.razon = self.razon_dos;
+            self.ir("m_play");
         } else {
             self.ir("m_title");
         }
@@ -955,7 +1008,20 @@ impl Shell {
     fn lanzar(&mut self) {
         self.lanzado = self.progreso.lanzar();
         self.de_campana = true;
+        self.dos.lanzada = false;
         self.resultado = None;
+    }
+
+    /// `Game_SetLaunch(LAUNCH_MULTI)` (shell_main.c:909-913): la partida elegida; se apunta la razón de la última
+    /// salida y lo de la campaña no se toca.
+    fn lanzar_dos(&mut self) {
+        self.de_campana = false;
+        self.dos.lanzada = true;
+        self.razon_dos = self.razon;
+        self.resultado = None;
+        self.salidas.push(Salida::JugarDos(self.dos.partida));
+        self.entrar = true;
+        self.negro = true;
     }
 
     /// `m_movie_bN` de la misión `mi`, o el informe si no es su primer nivel.
@@ -1015,10 +1081,6 @@ impl Shell {
                 let t: Vec<u32> = p.tabla.iter().skip(fila * 7).take(7).copied().collect();
                 for (k, e) in p.elementos.iter_mut().enumerate() {
                     e.deshabilitado = t.get(k).is_some_and(|&v| v == 0);
-                }
-                // Fuera de esta versión: dos jugadores.
-                if let Some(e) = p.elementos.get_mut(4) {
-                    e.deshabilitado = true;
                 }
                 p.cursor = if fila == 1 { 1 } else { 0 };
                 // `View_Set(&k_TitleEnter_ViewPos, 0)` (title_menu.c:133-135).
@@ -1170,6 +1232,18 @@ impl Shell {
             "m_dwiemp" => self.creditos_entrar(),
             "m_gallery" => self.galeria_entrar(),
             "m_slide" => self.diapositiva_entrar(),
+            "m_play" => {
+                self.recursos(dos::RECURSOS_JUGAR);
+                self.jugar_entrar();
+            }
+            "m_uniform" => {
+                self.recursos(dos::RECURSOS_UNIFORME);
+                self.uniforme_entrar();
+            }
+            "m_multopt" => {
+                self.recursos(dos::RECURSOS_OPCIONES);
+                self.opciones_dos_entrar();
+            }
             "m_save" => self.recursos("MSAVE"),
             "m_load" => self.recursos("MLOAD"),
             otra => {
@@ -1190,6 +1264,16 @@ impl Shell {
         }
         if self.nombre() == "m_gallery" {
             self.galeria_dibujar();
+        }
+        if self.nombre() == "m_play" {
+            self.dos.girar();
+            let aspa = self.dos.aspa;
+            if let Some(f) = &mut self.p().fondo {
+                let aspas = f.opciones.iter_mut().skip(dos::VENTILADOR);
+                for (k, o) in aspas.take(dos::ASPAS).enumerate() {
+                    o.oculta = k != aspa;
+                }
+            }
         }
         if self.nombre() == "m_war" {
             // La pregunta de partida nueva: el cartel (3) y la casilla marcada, «no» (4) o «sí» (5).
@@ -1270,10 +1354,10 @@ impl Shell {
 
     fn izq_der(&mut self) -> u8 {
         use Boton::*;
-        if self.mando.pulsado(Izquierda) {
+        if self.mando.hacia(Izquierda) {
             self.sonido(SFX_MOVER);
             ANTERIOR
-        } else if self.mando.pulsado(Derecha) {
+        } else if self.mando.hacia(Derecha) {
             self.sonido(SFX_MOVER);
             SIGUIENTE
         } else {
@@ -1283,10 +1367,10 @@ impl Shell {
 
     fn cuatro(&mut self) -> u8 {
         use Boton::*;
-        if self.mando.alguno(Izquierda, Arriba) {
+        if self.mando.hacia(Izquierda) || self.mando.hacia(Arriba) {
             self.sonido(SFX_MOVER);
             ANTERIOR
-        } else if self.mando.alguno(Derecha, Abajo) {
+        } else if self.mando.hacia(Derecha) || self.mando.hacia(Abajo) {
             self.sonido(SFX_MOVER);
             SIGUIENTE
         } else {
@@ -1311,9 +1395,14 @@ impl Shell {
                     return ESPECIAL;
                 }
                 self.titulo_espera -= 1;
-                if self.aceptar() {
+                if let Some(m) = self.mando.acepta(ACEPTA_UNO_A_UNO) {
                     self.titulo_espera = ESPERA_TITULO;
-                    return SALIR;
+                    // El mando 2, solo desde la tercera opción (title_menu.c:417-428).
+                    if m == 0 || c >= 2 {
+                        return SALIR;
+                    }
+                    self.sonido(control::SFX_NO);
+                    return 0;
                 }
                 let o = self.izq_der();
                 if o != 0 {
@@ -1327,11 +1416,11 @@ impl Shell {
                         self.sonido(SFX_ATRAS);
                         return ESPECIAL2;
                     }
-                    if self.mando.alguno(Izquierda, Derecha) {
+                    if self.mando.hacia(Izquierda) || self.mando.hacia(Derecha) {
                         self.sonido(SFX_MOVER);
                         return ESPECIAL3;
                     }
-                    if self.aceptar() {
+                    if self.mando.acepta(ACEPTA_UNO_A_UNO).is_some() {
                         if self.guerra_si {
                             self.sonido(SFX_ACEPTAR);
                             return ESPECIAL4;
@@ -1345,8 +1434,13 @@ impl Shell {
                     self.sonido(SFX_ATRAS);
                     return VOLVER;
                 }
-                if self.aceptar() {
+                if let Some(m) = self.mando.acepta(ACEPTA_UNO_A_UNO) {
                     if c == 4 {
+                        // La partida nueva, solo con el mando 1 (war_menu.c:251-262).
+                        if m != 0 {
+                            self.sonido(control::SFX_NO);
+                            return 0;
+                        }
                         if self.sin_guardar {
                             self.sonido(0x20);
                             self.guerra_pregunta = true;
@@ -1361,7 +1455,12 @@ impl Shell {
                 self.izq_der()
             }
             "m_mission" => {
-                if self.aceptar() {
+                if let Some(m) = self.mando.acepta(ACEPTA_MISION) {
+                    // Lanzar el nivel, solo con el mando 1 (mission_menu.c:449-454).
+                    if !self.mision_lista && m != 0 {
+                        self.sonido(control::SFX_NO);
+                        return 0;
+                    }
                     self.sonido(SFX_ACEPTAR);
                     if self.mision_lista {
                         self.mision_lista = false;
@@ -1396,10 +1495,10 @@ impl Shell {
                     self.sonido(SFX_MOVER);
                     return ANTERIOR;
                 }
-                if self.mando.pulsado(Izquierda) {
+                if self.mando.hacia(Izquierda) {
                     return DERECHA;
                 }
-                if self.mando.pulsado(Derecha) {
+                if self.mando.hacia(Derecha) {
                     return SIGUIENTE;
                 }
                 0
@@ -1483,9 +1582,9 @@ impl Shell {
                     return SALIR;
                 }
                 let abierta = !self.p().elementos.get(c).is_none_or(|e| e.deshabilitado);
-                let orden = if self.mando.alguno(Izquierda, Arriba) {
+                let orden = if self.mando.hacia(Arriba) || self.mando.hacia(Izquierda) {
                     ANTERIOR
-                } else if self.mando.alguno(Derecha, Abajo) {
+                } else if self.mando.hacia(Abajo) || self.mando.hacia(Derecha) {
                     SIGUIENTE
                 } else {
                     return 0;
@@ -1511,13 +1610,13 @@ impl Shell {
                     }
                     return PULSAR;
                 }
-                let orden = if self.mando.pulsado(Arriba) {
+                let orden = if self.mando.hacia(Arriba) {
                     ARRIBA
-                } else if self.mando.pulsado(Abajo) {
+                } else if self.mando.hacia(Abajo) {
                     ABAJO
-                } else if self.mando.pulsado(Izquierda) {
+                } else if self.mando.hacia(Izquierda) {
                     IZQUIERDA
-                } else if self.mando.pulsado(Derecha) {
+                } else if self.mando.hacia(Derecha) {
                     DERECHA
                 } else {
                     return 0;
@@ -1525,6 +1624,9 @@ impl Shell {
                 self.sonido(SFX_MOVER);
                 orden
             }
+            "m_play" => self.jugar_leer(),
+            "m_uniform" => self.uniforme_leer(),
+            "m_multopt" => self.opciones_dos_leer(),
             "m_ctrl" => self.ctrl_leer(),
             "m_config" => self.esquema_leer(),
             "m_calib" => self.calib_leer(),
@@ -1545,13 +1647,13 @@ impl Shell {
                     self.sonido(SFX_ACEPTAR);
                     return NOMBRE_SALIR;
                 }
-                let orden = if self.mando.pulsado(Arriba) {
+                let orden = if self.mando.hacia(Arriba) {
                     ARRIBA
-                } else if self.mando.pulsado(Abajo) {
+                } else if self.mando.hacia(Abajo) {
                     ABAJO
-                } else if self.mando.pulsado(Izquierda) {
+                } else if self.mando.hacia(Izquierda) {
                     IZQUIERDA
-                } else if self.mando.pulsado(Derecha) {
+                } else if self.mando.hacia(Derecha) {
                     DERECHA
                 } else {
                     return 0;
@@ -1638,6 +1740,7 @@ impl Shell {
             return self.nombre_orden(orden);
         }
         match nombre.as_str() {
+            "m_uniform" => return self.uniforme_orden(orden),
             "m_ctrl" => return self.ctrl_orden(orden),
             "m_config" => return self.esquema_orden(orden),
             "m_calib" => return self.calib_orden(orden),
@@ -1777,6 +1880,7 @@ impl Shell {
                 }
             }
             ("m_audio", DERECHA) => self.audio_cambiar(c),
+            ("m_multopt", DERECHA) => self.opciones_dos_cambiar(c),
             ("m_secret", DERECHA) => self.secreto_cambiar(c),
             ("m_option", SALIR) => {
                 self.sonido(match c {
@@ -1975,6 +2079,8 @@ impl Shell {
                 let e = self.enlace();
                 self.a(e)
             }
+            // `PlayMenu_OnCommand` (play_menu.c:86-94): la primera fila sale de la shell a la partida.
+            "m_play" if c == dos::FILA_EMPEZAR => self.lanzar_dos(),
             "m_gallery" => self.galeria_siguiente(),
             // `SlideMenu_OnCommand` (slide_menu.c:100-109): saliendo o pasada la décima, a la galería y a la
             // primera; si no, al enlace del elemento (la misma pantalla, con la diapositiva siguiente).
@@ -2034,6 +2140,7 @@ impl Shell {
         };
         std::mem::swap(&mut self.progreso.nombre, &mut nombre);
         self.progreso.poner_nombre(super::progreso::SIN_NOMBRE);
+        self.dos.partida.nueva_partida();
         self.razon = Razon::Titulo;
         self.sin_guardar = false;
         // `g_PlayerNamed = 0` (shell_main.c:869).
@@ -2505,6 +2612,231 @@ impl Shell {
         } else {
             self.progreso.trucos_activos &= !bit;
         }
+    }
+
+    // ---- dos jugadores ------------------------------------------------------------------------
+
+    /// En esta pantalla un único mando es del segundo jugador, que el primero tiene el teclado: las de la partida a
+    /// dos y, con el jugador 2 elegido, las del mando. En el original cada mando es el de su puerto.
+    pub fn mando_solo_del_segundo(&self) -> bool {
+        match self.nombre() {
+            "m_play" | "m_uniform" | "m_multopt" => true,
+            "m_ctrl" | "m_config" | "m_calib" => self.control.jugador != 0,
+            _ => false,
+        }
+    }
+
+    /// Enseña o quita el aviso de que falta un mando.
+    fn jugar_aviso(&mut self, ver: bool) {
+        if let Some(f) = &mut self.p().fondo {
+            for k in dos::AVISO {
+                if let Some(o) = f.opciones.get_mut(k) {
+                    o.oculta = !ver;
+                }
+            }
+        }
+    }
+
+    /// `PlayMenu_OnEnter` (play_menu.c:48-67): el ventilador desde el principio y sin aviso.
+    fn jugar_entrar(&mut self) {
+        self.dos.aspa = 0;
+        self.dos.espera = 1;
+        self.jugar_aviso(false);
+    }
+
+    /// `PlayMenu_OnInput` (play_menu.c:177-226): el aviso mientras falte un mando (`g_PadType[i] == PADTYPE_NONE`), sin el que no se empieza.
+    fn jugar_leer(&mut self) -> u8 {
+        let falta = self.mando.tipo.contains(&tipo::NINGUNO);
+        self.jugar_aviso(falta);
+        if self.aceptar() {
+            match self.cursor() {
+                dos::FILA_PERSONAJES => self.sonido(dos::SFX_PERSONAJES),
+                dos::FILA_EMPEZAR if falta => {
+                    self.sonido(control::SFX_NO);
+                    return 0;
+                }
+                _ => self.sonido(SFX_ACEPTAR),
+            }
+            return SALIR;
+        }
+        if self.mando.pulsado(Boton::Triangulo) {
+            self.p().cursor = dos::FILA_VOLVER;
+            self.sonido(SFX_ATRAS);
+            return SALIR;
+        }
+        self.izq_der()
+    }
+
+    /// `UniformMenu_OnEnter` (uniform_menu.c:58): los dos jugadores encendidos, cada uno con su personaje y sin fijarlo.
+    fn uniforme_entrar(&mut self) {
+        let (personajes, bits) = (self.dos.partida.personajes, self.progreso.desbloqueado);
+        self.dos.fijados = [None; 2];
+        for (j, n) in personajes.into_iter().enumerate() {
+            self.uniforme_encender(j, true);
+            if let Some(e) = self.p().elementos.get_mut(j) {
+                dos::abiertas(e, n, bits);
+            }
+        }
+    }
+
+    /// El jugador `j` elige (`lit` y el vaivén del rótulo) o ya ha fijado el suyo.
+    fn uniforme_encender(&mut self, j: usize, elige: bool) {
+        if let Some(e) = self.p().elementos.get_mut(j) {
+            e.encendido = elige;
+            if let Some(r) = &mut e.rotulo {
+                r.periodo = if elige {
+                    dos::PERIODO_ELIGE
+                } else {
+                    dos::PERIODO_FIJADO
+                };
+            }
+        }
+    }
+
+    /// `UniformMenu_OnInput` (uniform_menu.c:215): cada uno con su mando. El triángulo suelta lo fijado o, sin nada fijado por nadie, sale;
+    /// si solo lo ha fijado el otro, no hace nada y se sigue leyendo.
+    fn uniforme_leer(&mut self) -> u8 {
+        for j in 0..2 {
+            if self.mando.pulsado_n(btn::propio(j, btn::P_TRIANGULO)) {
+                if self.dos.fijados[j].is_some() {
+                    return UNIFORME_SOLTAR[j];
+                }
+                if self.dos.fijados[1 - j].is_none() {
+                    self.sonido(SFX_ATRAS);
+                    return SALIR;
+                }
+            }
+        }
+        for (j, orden) in UNIFORME_FIJAR.into_iter().enumerate() {
+            if self.mando.pulsado_n(btn::propio(j, btn::P_CRUZ)) {
+                return orden;
+            }
+        }
+        for j in 0..2 {
+            for (cruceta, stick, orden) in [
+                (btn::P_IZQUIERDA, btn::P_STICK_IZQUIERDA, UNIFORME_IZQUIERDA),
+                (btn::P_DERECHA, btn::P_STICK_DERECHA, UNIFORME_DERECHA),
+            ] {
+                let pulsado = self
+                    .mando
+                    .alguno_n(btn::propio(j, cruceta), btn::propio(j, stick));
+                if pulsado && self.dos.fijados[j].is_none() {
+                    return orden[j];
+                }
+            }
+        }
+        0
+    }
+
+    /// `UniformMenu_OnCommand` (uniform_menu.c:122-207).
+    fn uniforme_orden(&mut self, orden: u8) {
+        if orden == SALIR {
+            return self.fundir_salida();
+        }
+        for j in 0..2 {
+            let libre = self.dos.fijados[j].is_none();
+            let Some(e) = self.p().elementos.get_mut(j) else {
+                return;
+            };
+            if libre && (orden == UNIFORME_IZQUIERDA[j] || orden == UNIFORME_DERECHA[j]) {
+                if orden == UNIFORME_IZQUIERDA[j] {
+                    dibujo::izquierda(e);
+                } else {
+                    dibujo::derecha(e);
+                }
+                self.sonido(dos::SFX_CAMBIAR);
+            } else if libre && orden == UNIFORME_FIJAR[j] {
+                let n = Some(e.opcion as u8);
+                // El que ya ha fijado el otro, no.
+                if self.dos.fijados[1 - j] == n {
+                    return self.sonido(control::SFX_NO);
+                }
+                self.sonido(dos::SFX_FIJAR);
+                self.dos.fijados[j] = n;
+                self.uniforme_encender(j, false);
+            } else if orden == UNIFORME_SOLTAR[j] {
+                self.dos.fijados[j] = None;
+                self.uniforme_encender(j, true);
+                self.sonido(SFX_ATRAS);
+            }
+        }
+        if let [Some(a), Some(b)] = self.dos.fijados {
+            self.dos.partida.personajes = [a, b];
+            self.fundir_salida();
+        }
+    }
+
+    /// `MultOptMenu_OnEnter` (mult_opt_menu.c:74): las filas con lo elegido y solo los escenarios abiertos. Si el elegido no lo está, se
+    /// marca el primero, pero `g_MultStage` no cambia hasta tocar la fila.
+    fn opciones_dos_entrar(&mut self) {
+        let (p, bits) = (self.dos.partida, self.progreso.escenarios);
+        for (fila, n, bits) in [
+            (dos::FILA_TIPO, p.limite, u32::MAX),
+            (dos::FILA_ARMAS, p.armas, u32::MAX),
+            (dos::FILA_ESCENARIO, p.escenario, bits),
+        ] {
+            if let Some(e) = self.p().elementos.get_mut(fila) {
+                dos::abiertas(e, n, bits);
+            }
+        }
+    }
+
+    /// `MultOptMenu_OnInput` (mult_opt_menu.c:194): solo el mando 1 mueve y cambia; el 2 vuelve con el triángulo y con lo demás suena la
+    /// negativa.
+    fn opciones_dos_leer(&mut self) -> u8 {
+        if self.mando.pulsado(Boton::Triangulo) {
+            self.sonido(SFX_ATRAS);
+            return SALIR;
+        }
+        for (cruceta, stick, orden) in [
+            (btn::P_IZQUIERDA, btn::P_STICK_IZQUIERDA, ANTERIOR),
+            (btn::P_DERECHA, btn::P_STICK_DERECHA, SIGUIENTE),
+        ] {
+            let (a, b) = (btn::propio(0, cruceta), btn::propio(0, stick));
+            if self.mando.alguno_n(a, b) {
+                self.sonido(SFX_MOVER);
+                return orden;
+            }
+        }
+        let (cruz, start) = (btn::propio(0, btn::P_CRUZ), btn::propio(0, btn::P_START));
+        if self.mando.alguno_n(cruz, start) {
+            return DERECHA;
+        }
+        // `Any6`, en su orden.
+        let segundo = [
+            btn::P_CRUZ,
+            btn::P_IZQUIERDA,
+            btn::P_STICK_IZQUIERDA,
+            btn::P_DERECHA,
+            btn::P_STICK_DERECHA,
+            btn::P_START,
+        ];
+        if segundo
+            .into_iter()
+            .any(|k| self.mando.pulsado_n(btn::propio(1, k)))
+        {
+            self.sonido(control::SFX_NO);
+        }
+        0
+    }
+
+    /// `MultOptMenu_OnCommand` con `CMD_RIGHT` (mult_opt_menu.c:134-185): la opción siguiente de la fila, que queda en su variable (`pOption`), y
+    /// su sonido.
+    fn opciones_dos_cambiar(&mut self, c: usize) {
+        let Some(e) = self.p().elementos.get_mut(c) else {
+            return;
+        };
+        dibujo::derecha(e);
+        let n = e.opcion;
+        let p = &mut self.dos.partida;
+        let (dato, id) = match c {
+            dos::FILA_ARMAS => (&mut p.armas, dos::SFX_ARMAS),
+            dos::FILA_ESCENARIO => (&mut p.escenario, dos::SFX_ESCENARIO),
+            _ if n < dos::PRIMERA_VICTORIAS => (&mut p.limite, dos::SFX_TIEMPO),
+            _ => (&mut p.limite, dos::SFX_VICTORIAS),
+        };
+        *dato = n as u8;
+        self.sonido(id);
     }
 
     // ---- contraseñas y créditos ---------------------------------------------------------------
@@ -3362,7 +3694,7 @@ impl Shell {
             return SALIR;
         }
         // Abajo y derecha: la serie anterior o el otro elemento; arriba e izquierda, la siguiente o el otro.
-        if self.mando.alguno(Abajo, Derecha) && hay {
+        if (self.mando.hacia(Abajo) || self.mando.hacia(Derecha)) && hay {
             self.sonido(SFX_MOVER);
             return if c == 0 {
                 GALERIA_ANTERIOR
@@ -3370,7 +3702,7 @@ impl Shell {
                 GALERIA_CAMBIAR
             };
         }
-        if self.mando.alguno(Arriba, Izquierda) && hay {
+        if (self.mando.hacia(Arriba) || self.mando.hacia(Izquierda)) && hay {
             self.sonido(SFX_MOVER);
             return if c == 0 {
                 GALERIA_SIGUIENTE

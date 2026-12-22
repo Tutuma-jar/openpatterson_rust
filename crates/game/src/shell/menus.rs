@@ -120,6 +120,9 @@ pub struct Elemento {
     pub oculto: bool,
     /// El cursor lo salta.
     pub deshabilitado: bool,
+    /// Se dibuja como el elegido aunque el cursor no esté en él (`MenuItem.lit`, `Menu_Draw`, menu.c:1473); lo ponen
+    /// los dos jugadores de `m_uniform`.
+    pub encendido: bool,
 }
 
 /// Una pantalla (`Menu`).

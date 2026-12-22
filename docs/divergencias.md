@@ -549,16 +549,17 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   las pantallas (`MenuModel`) no, porque ningún guion los usa (informe F8). La mezcla de luces tampoco, porque en el
   original es código muerto: `Model_Draw` llama a `Model_StepLightBlend`, pero nadie prepara `lightBlend` y sale
   siempre con -8 (model.c:526-538).
-- **Pantallas de la shell que faltan**: dos jugadores. Su
-  entrada del título está deshabilitada. Las contraseñas que desbloquean personajes y escenarios de la partida a dos
-  (`Code_Unlock`, `Code_OpenMpStage`) solo se apuntan en el progreso (`desbloqueado`, `escenarios`):
-  sin la pantalla de dos jugadores no se ven.
-- **El mando en la shell**: el teclado y el mando del ordenador son juntos el mando 1; el 2 no está
-  conectado. Su tipo (`Pad_CheckMode`) lo dice el parámetro `mando`: sin él, un DualShock (la pantalla
+- **Los mandos en la shell**: el jugador 1 tiene el teclado y, si lo hay, su mando, así que el mando 1 está
+  siempre conectado. Con dos mandos cada uno es el de su puerto; con uno solo, en el original es el del puerto en
+  que esté, y aquí es del 1 salvo en las pantallas de dos jugadores (`m_play`, `m_uniform`, `m_multopt`) y, con el
+  jugador 2 elegido, en las del mando (`m_ctrl`, `m_config`, `m_calib`), donde es del 2. Por eso en `m_play` el aviso
+  de que falta un mando y la negativa al empezar (`PlayMenu_OnInput`, `g_PadType`) salen solo si no hay ninguno, y
+  no si falta el del 1. En esas pantallas, si a alguien se le desenchufa el suyo, los que queden se reparten de
+  nuevo. El tipo de los dos (`Pad_CheckMode`) lo dice el parámetro `mando`: sin él, un DualShock (la pantalla
   de control enseña la vibración y no calibrar), `analogico` el analógico sin modo DualShock (el único
   que se calibra) y `digital` el digital (ni una ni otra). El tabulador es SELECT (repetir en la
   calibración). Lo puesto en las pantallas del mando vale para el mando (esquema, invertir, ayuda,
-  zoom, mira rápida y vibración del jugador 1); el ratón sigue como siempre. La calibración se guarda
+  zoom, mira rápida y vibración de cada jugador); el ratón sigue como siempre. La calibración se guarda
   pero, como en el original, no llega al nivel (`PlayerApplyOptions` usa la de serie). El arnés del
   nativo no tiene DualShock (su `PadInfoMode` da 0): ese tipo solo se prueba en el port.
 - **La galería con la serie de una medalla que ya no se tiene**: si al entrar en la galería la serie

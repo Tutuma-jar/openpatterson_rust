@@ -2,6 +2,7 @@
 
 pub mod control;
 pub mod dibujo;
+pub mod dos;
 pub mod enigma;
 pub mod flujo;
 pub mod galeria;

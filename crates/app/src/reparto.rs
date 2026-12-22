@@ -1,6 +1,7 @@
 //! De quién es cada mando en la pantalla partida. En la consola, el del puerto 1 es del jugador 1 y el del
 //! 2, del 2 (`PadRead`, level/pad.c:150); aquí el jugador 1 tiene además el teclado y el ratón, así que
-//! con un solo mando es del 2.
+//! con un solo mando es del 2. En la shell, eso vale en las pantallas de dos jugadores y del mando del 2; en las
+//! demás, un solo mando es del 1.
 
 use platform::Input;
 use platform::mando::PLAZAS;
@@ -36,6 +37,25 @@ impl Reparto {
         let faltan = self.plazas.map(|p| p.is_some_and(|p| !conectadas[p]));
         self.aviso = faltan[0] && (self.aviso || !self.faltan[0]);
         self.faltan = faltan;
+    }
+
+    /// Un paso en la shell, que no espera a nadie: quien se queda sin su mando lo pierde. Con `del_segundo` (la
+    /// pantalla pide al jugador 2), un único mando es suyo; si no, es del primero. Devuelve la plaza de cada uno, que
+    /// sigue en el nivel.
+    pub fn paso_shell(
+        &mut self,
+        conectadas: [bool; PLAZAS],
+        del_segundo: bool,
+    ) -> [Option<usize>; 2] {
+        self.paso(conectadas);
+        if !del_segundo || self.faltan != [false; 2] {
+            *self = Self::default();
+            self.paso(conectadas);
+        }
+        match [self.plaza(0), self.plaza(1)] {
+            [None, uno] if !del_segundo => [uno, None],
+            p => p,
+        }
     }
 
     /// La plaza del mando del jugador `j`, si está conectado.
@@ -75,6 +95,59 @@ mod tests {
 
     fn plazas(r: &Reparto) -> [Option<usize>; 2] {
         [r.plaza(0), r.plaza(1)]
+    }
+
+    /// En la partida a dos manda el reparto, también con los mandos cruzados; con uno solo, el primero conectado.
+    #[test]
+    fn las_plazas_son_las_del_reparto() {
+        use platform::mando::Mando;
+        let input = |conectadas: [bool; PLAZAS]| {
+            let mut i = Input::default();
+            i.leer_mandos(conectadas.map(|c| {
+                c.then_some(Mando {
+                    botones: 0,
+                    ejes: [0.0; 4],
+                })
+            }));
+            i
+        };
+        // El del jugador 2, enchufado antes, en la plaza 0; el del 1, en la 1.
+        let mut r = Reparto::default();
+        r.paso([true, false]);
+        r.paso([true, true]);
+        let i = input([true, true]);
+        assert_eq!(super::plazas(Some(&r), &i), [Some(1), Some(0)]);
+        assert_eq!(super::plazas(None, &i), [Some(0), None]);
+        assert_eq!(super::plazas(None, &input([false, true])), [Some(1), None]);
+        // Sin su mando, el de los demás no pasa a ser el suyo.
+        r.paso([true, false]);
+        assert_eq!(
+            super::plazas(Some(&r), &input([true, false])),
+            [None, Some(0)]
+        );
+    }
+
+    /// En la shell, un único mando es del primero salvo donde se pide al segundo; con dos, cada uno el suyo, y nadie
+    /// cambia de mando dentro de las pantallas de dos. Quien se queda sin él no abre luego la pausa del nivel.
+    #[test]
+    fn las_plazas_de_la_shell() {
+        let mut r = Reparto::default();
+        assert_eq!(r.paso_shell([false; 2], false), [None; 2]);
+        for (conectadas, plaza) in [([true, false], 0), ([false, true], 1)] {
+            assert_eq!(r.paso_shell(conectadas, false), [Some(plaza), None]);
+            assert_eq!(r.paso_shell(conectadas, true), [None, Some(plaza)]);
+        }
+        // El segundo mando llega en el título: cada uno el de su puerto.
+        assert_eq!(r.paso_shell([true, false], false), [Some(0), None]);
+        assert_eq!(r.paso_shell([true; 2], false), [Some(0), Some(1)]);
+        assert_eq!(r.paso_shell([true; 2], true), [Some(0), Some(1)]);
+        // El segundo se queda sin él: el que hay pasa a ser el suyo; al volver, del primero.
+        assert_eq!(r.paso_shell([true, false], true), [None, Some(0)]);
+        assert_eq!((r.faltan(), r.abren()), ([false; 2], [false; 2]));
+        assert_eq!(r.paso_shell([true; 2], true), [Some(1), Some(0)]);
+        // Lo mismo sigue en el nivel.
+        r.paso([true; 2]);
+        assert_eq!(plazas(&r), [Some(1), Some(0)]);
     }
 
     #[test]

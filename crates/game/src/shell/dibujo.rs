@@ -335,7 +335,8 @@ impl Lista {
             if e.oculto {
                 continue;
             }
-            if !self.elemento(e, i == cursor) {
+            let elegido = i == cursor || e.encendido;
+            if !self.elemento(e, elegido) {
                 break;
             }
         }

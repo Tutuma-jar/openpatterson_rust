@@ -212,9 +212,9 @@ determinista (`crates/sim`), que avanza con los comandos que salen del teclado y
 sesión se puede grabar y reproducir con el mismo resultado. Un modo vuelo de desarrollo, sin gravedad ni
 choques, deja recorrer el mapa como una cámara libre. Necesita la imagen propia del disco.
 
-Dos jugadores pueden jugar los mapas de partida en la misma pantalla, partida en dos mitades (ver
-**Controles del nivel**). También se juega en red, de 2 a 4 jugadores, en escritorio y en el navegador
-a la vez (ver **En red** más abajo).
+Dos jugadores pueden jugar los mapas de partida en la misma pantalla, partida en dos mitades, desde la shell como
+en el original (ver **Partida a dos desde la shell**) o con `jugadores` (ver **Con un mando**). También se juega en
+red, de 2 a 4 jugadores, en escritorio y en el navegador a la vez (ver **En red** más abajo).
 
 **Escritorio**
 
@@ -249,7 +249,7 @@ local (con CORS) en vez de pedirlo.
 | parámetro | qué hace |
 |---|---|
 | `nivel` | nivel con el que empieza, `misión_nivel`; el registro lista los que hay. Sin él (ni `reproducir`, `video` o `servidor`) se arranca en la shell, como el juego: vídeos de arranque, título y campaña |
-| `pantalla` | arranca la shell en esa pantalla (`m_title`, `m_war`, `m_mission`, `m_brief`, `m_option`…); `m_pmeval` y `m_postmis`, tras ganar el 1_1 con unas estadísticas de ejemplo (para capturas) |
+| `pantalla` | arranca la shell en esa pantalla (`m_title`, `m_war`, `m_mission`, `m_brief`, `m_option`, `m_play`…); `m_pmeval` y `m_postmis`, tras ganar el 1_1 con unas estadísticas de ejemplo (para capturas) |
 | `disco` | escritorio: la imagen (`.cue`, `.bin` o `.iso`); navegador: una dirección de donde descargarla |
 | `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados); el jugador arranca ahí en modo vuelo |
 | `animacion` | en un nivel sin guiones, número de la animación de pose con la que arrancan los objetos con esqueleto, que la repiten (con guiones, los crean ellos y corren su programa) |
@@ -278,13 +278,13 @@ toque por la paridad de lo que se ha pulsado en la shell (`g_TitleCount`). En op
 su esquema de botones (`m_config`: izquierda y derecha lo cambian, X o START lo aceptan y el triángulo lo deja
 como estaba), invertir la vista, la ayuda al apuntar, el zoom, la mira rápida, la vibración (con un DualShock)
 y calibrar (con el analógico, `mando=analogico`: `m_calib`, el stick y sus cinco posiciones con la X; SELECT
-repite). Lo del jugador 1 vale en los niveles que lance la shell y se guarda con la partida. En opciones,
+repite). Lo de cada jugador vale en los niveles que lance la shell y se guarda con la partida. En opciones,
 «trucos» (`m_secret`) enciende y apaga con la X los trucos ya ganados
 (los demás no salen o salen apagados, como en el original); valen en los niveles que lance la shell. En
 «contraseña» (`m_enigma`), la máquina Enigma: las flechas recorren el teclado, la X o START pulsan la tecla
 (la flecha borra, la de la derecha comprueba) y el triángulo vuelve. Una contraseña buena (las de `g_Codes`
 del disco) parpadea en verde y al salir hace lo suyo: ganar un truco, dar por hecha o abrir una misión,
-apuntar un desbloqueo de la partida a dos o el código de medalla (con él, cada vida del nivel empieza con la
+abrir un personaje o un escenario de la partida a dos o el código de medalla (con él, cada vida del nivel empieza con la
 salud que dejó el anterior); las de los extras llevan a los créditos de DreamWorks (X o START, página
 siguiente; triángulo, al título). Si la aplicación no puede leer esa tabla de `SHELL.BIN` (lo avisa en el
 registro: «sin contraseñas»), ninguna contraseña vale. En el título, «galería» (`m_gallery`): cada misión
@@ -302,6 +302,21 @@ sin nombre a donde se vino; aceptado (con al menos una letra), se pasa a guardar
 nombre. La ranura está, en
 escritorio, en `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
 `OPENPATTERSON_DATOS` cambia la carpeta); en el navegador, en `localStorage`.
+
+**Partida a dos desde la shell**: el jugador 1 lleva el teclado (y el ratón en el nivel) y un mando si hay dos; el
+2, un mando. En el título, la opción de dos jugadores (con la X o START de cualquiera de los dos)
+lleva a su sala (`m_play`), donde se elige entre empezar, las opciones, volver y los personajes:
+
+- **Empezar** suena que no, con un aviso en la pantalla, mientras no haya ningún mando conectado.
+- **Personajes** (`m_uniform`): cada uno cambia el suyo con izquierda y derecha y lo fija con la X; no puede ser el
+  que ya ha fijado el otro. El triángulo lo suelta y, sin nada fijado, vuelve. Con los dos fijados se vuelve solo.
+- **Opciones** (`m_multopt`), solo con el jugador 1: el tipo de partida (por tiempo o a tantas victorias), las armas y
+  el escenario; izquierda y derecha eligen la fila y la X la cambia. El triángulo de cualquiera de los dos vuelve.
+
+Los personajes y los escenarios que faltan se abren jugando la campaña o con las contraseñas, como en el original. Al
+acabar la partida (con SELECT) o al salir desde la pausa se vuelve a la sala, con todo como estaba. En las demás
+pantallas el mando 2 también mueve y elige, menos lo que el original deja solo al 1: las dos primeras opciones del
+título, la partida nueva y lanzar un nivel.
 
 **Controles del nivel:**
 
@@ -353,7 +368,7 @@ nombres del de PlayStation:
 | L1 + L2 + R1 + R2 con triángulo y arriba | truco: salta más y cae despacio |
 | L1 + L2 + R1 + R2 con X y abajo | truco: el daño por cuatro |
 
-**Dos jugadores en la misma pantalla** (`--nivel 12_1 --jugadores 2`, un mapa `12_n`): la mitad de arriba es
+**Dos jugadores en la misma pantalla** (desde la shell, o `--nivel 12_1 --jugadores 2`, un mapa `12_n`): la mitad de arriba es
 del jugador 1, que lleva el teclado, el ratón y un mando, y la de abajo del 2, que lleva el otro. Con dos
 mandos conectados al empezar, el primero es del 1; con uno solo, es del 2. Cada uno abre la pausa con su
 START (el 1, también con Esc o P) y solo quien la abre la maneja; también se abre si se desconecta un mando.

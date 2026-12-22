@@ -115,12 +115,18 @@ impl ShellApp {
         self.marco.clone()
     }
 
-    /// Un paso con el mando o con el teclado como el primer mando: flechas o WASD, Intro (START), espacio (X), Esc
-    /// o retroceso (triángulo) y tabulador (SELECT). El segundo mando no está conectado.
-    pub fn paso(&mut self, input: &Input, sonidos: &crate::sonido::Sonidos) {
+    /// Un paso con el mando de cada jugador, el de la plaza de `plazas`; el primero lleva además el teclado
+    /// ([`teclado_de_la_shell`]).
+    pub fn paso(
+        &mut self,
+        input: &Input,
+        plazas: [Option<usize>; 2],
+        sonidos: &crate::sonido::Sonidos,
+    ) {
         self.shell.voz_suena = self.vigilada.is_some_and(|k| sonidos.suena(k));
+        let teclas = teclado_de_la_shell(|k| input.held(k));
         self.shell
-            .paso_con(&[pad_de_la_shell(input, tipo_de_mando()), PadShell::default()]);
+            .paso_con(&pads_de_la_shell(input, plazas, teclas, tipo_de_mando()));
     }
 
     /// Carga las texturas de la pantalla en curso (`Screen_Enter`): del primer `.rsc` de `rutas`
@@ -341,8 +347,9 @@ fn tipo_de_mando() -> u8 {
     }
 }
 
-/// El primer mando de la shell: el mando y el teclado, juntos, siempre conectado.
-fn pad_de_la_shell(input: &Input, tipo: u8) -> PadShell {
+/// Los botones del mando 1 que dan en la shell las teclas pulsadas: flechas o WASD, Intro (START), espacio (X), Esc o
+/// retroceso (triángulo) y tabulador (SELECT).
+pub(crate) fn teclado_de_la_shell(pulsada: impl Fn(Key) -> bool) -> u16 {
     use game::shell::flujo::pad;
     let teclas: [(&[Key], u16); 8] = [
         (&[Key::ArrowUp, Key::KeyW], pad::ARRIBA),
@@ -354,25 +361,44 @@ fn pad_de_la_shell(input: &Input, tipo: u8) -> PadShell {
         (&[Key::Escape, Key::Backspace], pad::TRIANGULO),
         (&[Key::Tab], pad::SELECT),
     ];
-    let mut botones = (0..16)
-        .map(|k| 1u16 << k)
-        .filter(|&b| input.boton_mando(b))
-        .fold(0, |a, b| a | b);
-    for (t, b) in teclas {
-        if t.iter().any(|&k| input.held(k)) {
-            botones |= b;
+    teclas
+        .into_iter()
+        .filter(|(t, _)| t.iter().any(|&k| pulsada(k)))
+        .fold(0, |a, (_, b)| a | b)
+}
+
+/// Los dos mandos de la shell, cada uno en la plaza de su jugador. El primero está siempre conectado, que lleva también
+/// los botones del teclado (`teclas`); el segundo, si tiene mando.
+pub(crate) fn pads_de_la_shell(
+    input: &Input,
+    plazas: [Option<usize>; 2],
+    teclas: u16,
+    tipo: u8,
+) -> [PadShell; 2] {
+    std::array::from_fn(|j| {
+        let teclas = if j == 0 { teclas } else { 0 };
+        let mando = plazas[j].and_then(|k| Some((k, input.mando_de(k)?)));
+        let Some((k, m)) = mando else {
+            return if j == 0 {
+                PadShell {
+                    tipo,
+                    ..PadShell::digital(teclas)
+                }
+            } else {
+                PadShell::default()
+            };
+        };
+        PadShell {
+            conectado: true,
+            tipo,
+            botones: (0..16)
+                .map(|n| 1u16 << n)
+                .filter(|&b| input.boton_mando_de(k, b))
+                .fold(teclas, |a, b| a | b),
+            // En el orden de la shell: el izquierdo x e y y el derecho x e y.
+            sticks: m.ejes.map(sim::mando::byte_de_eje),
         }
-    }
-    // Los sticks, en el orden de la shell: el izquierdo x e y y el derecho x e y.
-    let sticks = input
-        .mando()
-        .map_or([0x80; 4], |m| m.ejes.map(sim::mando::byte_de_eje));
-    PadShell {
-        conectado: true,
-        tipo,
-        botones,
-        sticks,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -613,23 +639,125 @@ mod tests {
         assert!(sh.primitivas().len() > 3 + 28);
     }
 
-    /// Sin teclas ni mando, el primer mando de la shell está conectado, sin pulsar, con los sticks en el centro y el
-    /// tipo pedido.
+    /// Sin teclas ni mandos, el primer mando de la shell está conectado, sin pulsar, con los sticks en el centro y el
+    /// tipo pedido, y el segundo no está.
     #[test]
     fn el_mando_de_la_shell_sin_pulsar() {
         let input = Input::default();
-        let p = pad_de_la_shell(&input, tipo::ANALOGICO);
-        assert_eq!(
-            p,
-            PadShell {
-                conectado: true,
-                tipo: tipo::ANALOGICO,
-                botones: 0,
-                sticks: [0x80; 4],
-            }
-        );
+        for plazas in [[None; 2], [Some(0), Some(1)]] {
+            assert_eq!(
+                pads_de_la_shell(&input, plazas, 0, tipo::ANALOGICO),
+                [
+                    PadShell {
+                        conectado: true,
+                        tipo: tipo::ANALOGICO,
+                        botones: 0,
+                        sticks: [0x80; 4],
+                    },
+                    PadShell::default()
+                ]
+            );
+        }
         // Sin el parámetro `mando`, el DualShock.
         assert_eq!(tipo_de_mando(), tipo::DUALSHOCK);
+    }
+
+    /// Cada jugador lleva el mando de su plaza, y el teclado va con el primero.
+    #[test]
+    fn cada_uno_con_su_mando_en_la_shell() {
+        use game::shell::flujo::pad;
+        use platform::mando::{Mando, boton};
+        let mut input = Input::default();
+        input.leer_mandos([
+            Some(Mando {
+                botones: boton::CRUZ,
+                ejes: [1.0, 0.0, 0.0, 0.0],
+            }),
+            Some(Mando {
+                botones: boton::START,
+                ejes: [0.0; 4],
+            }),
+        ]);
+        let teclas = teclado_de_la_shell(|k| matches!(k, Key::ArrowLeft | Key::Escape));
+        assert_eq!(teclas, pad::IZQUIERDA | pad::TRIANGULO);
+        let lee = |plazas| {
+            pads_de_la_shell(&input, plazas, teclas, tipo::DUALSHOCK)
+                .map(|p| (p.conectado, p.botones, p.sticks[0]))
+        };
+        assert_eq!(
+            lee([Some(0), Some(1)]),
+            [(true, pad::CRUZ | teclas, 0xFF), (true, pad::START, 0x80)]
+        );
+        assert_eq!(
+            lee([Some(1), Some(0)]),
+            [(true, pad::START | teclas, 0x80), (true, pad::CRUZ, 0xFF)]
+        );
+        // Con uno solo, del segundo: al primero le queda el teclado.
+        assert_eq!(
+            lee([None, Some(0)]),
+            [(true, teclas, 0x80), (true, pad::CRUZ, 0xFF)]
+        );
+        assert_eq!(
+            lee([Some(0), None])[1],
+            (false, 0, 0x80),
+            "sin mando, el segundo no está"
+        );
+    }
+
+    /// Las pantallas de dos jugadores piden sus `.rsc` y tienen las texturas de todas sus imágenes (`GLOBAL2.RSC` y el
+    /// suyo).
+    #[test]
+    fn las_pantallas_de_dos_cargan_sus_texturas() {
+        use game::shell::flujo::Salida;
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut gpu = match pollster::block_on(render::Gpu::headless()) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("prueba saltada: {e}");
+                return;
+            }
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let mut sh = ShellApp::new(&mut disc).expect("la shell");
+        for (menu, rsc) in [
+            ("m_play", "MPLAY"),
+            ("m_uniform", "MUNIF"),
+            ("m_multopt", "MMULTOPT"),
+        ] {
+            sh.texturas.clear();
+            sh.shell.salidas.clear();
+            sh.shell.empezar_en(menu);
+            sh.shell.paso(botones(|_| false));
+            let rutas: Vec<String> = sh
+                .shell
+                .salidas
+                .iter()
+                .find_map(|o| match o {
+                    Salida::Recursos(r) => Some(r.clone()),
+                    _ => None,
+                })
+                .expect("pide sus recursos");
+            assert_eq!(rutas[0], format!(r"DATA\SCR1\{rsc}.RSC"));
+            sh.cargar(&mut disc, &mut gpu, &rutas);
+            let p = &sh.shell.menus.pantallas[sh.shell.actual];
+            let mut nombres = Vec::new();
+            for e in p.fondo.iter().chain(&p.elementos) {
+                for img in e.rotulo.iter().chain(&e.opciones) {
+                    if !img.vacia() {
+                        nombres.push(img.nombre.to_ascii_lowercase());
+                    }
+                }
+            }
+            assert!(nombres.len() > 5, "{nombres:?}");
+            let faltan: Vec<_> = nombres
+                .iter()
+                .filter(|n| !sh.texturas.contains_key(*n))
+                .collect();
+            assert!(faltan.is_empty(), "{menu}: {faltan:?}");
+        }
     }
 
     /// Las pantallas del mando con la aplicación (disco y GPU sin ventana): `m_ctrl` y `m_calib` piden sus `.rsc` y
