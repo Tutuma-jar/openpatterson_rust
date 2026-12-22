@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use crate::mando::Mando;
+use crate::mando::{Mando, PLAZAS};
 
 pub use winit::event::MouseButton;
 pub use winit::keyboard::KeyCode as Key;
@@ -22,9 +22,10 @@ pub struct Input {
     focused: bool,
     /// La ventana perdió el foco desde el paso anterior.
     desenfocada: bool,
-    mando: Option<Mando>,
-    /// Los botones del mando que se pulsaron desde el paso anterior.
-    mando_pulsados: u16,
+    /// El mando de cada plaza ([`crate::mando`]).
+    mandos: [Option<Mando>; PLAZAS],
+    /// Los botones de cada mando que se pulsaron desde el paso anterior.
+    mando_pulsados: [u16; PLAZAS],
 }
 
 impl Input {
@@ -54,20 +55,41 @@ impl Input {
         self.mouse
     }
 
+    /// La plaza del primer mando conectado (la 0 si no hay ninguno).
+    pub fn primera_plaza(&self) -> usize {
+        self.mandos.iter().position(Option::is_some).unwrap_or(0)
+    }
+
     /// El primer mando conectado, en su última lectura.
     pub fn mando(&self) -> Option<&Mando> {
-        self.mando.as_ref()
+        self.mando_de(self.primera_plaza())
     }
 
-    /// Algún botón de `mascara` ([`crate::mando::boton`]) del mando está pulsado, o se pulsó y se
+    /// Algún botón de `mascara` ([`crate::mando::boton`]) del primer mando está pulsado, o se pulsó y se
     /// soltó desde el paso anterior.
     pub fn boton_mando(&self, mascara: u16) -> bool {
-        (self.mando.map_or(0, |m| m.botones) | self.mando_pulsados) & mascara != 0
+        self.boton_mando_de(self.primera_plaza(), mascara)
     }
 
-    /// Algún botón de `mascara` del mando se pulsó desde el paso anterior.
+    /// Algún botón de `mascara` del primer mando se pulsó desde el paso anterior.
     pub fn pulsado_mando(&self, mascara: u16) -> bool {
-        self.mando_pulsados & mascara != 0
+        self.pulsado_mando_de(self.primera_plaza(), mascara)
+    }
+
+    /// El mando de la plaza `k`, en su última lectura; ninguno si no hay o si `k` no es una plaza.
+    pub fn mando_de(&self, k: usize) -> Option<&Mando> {
+        self.mandos.get(k)?.as_ref()
+    }
+
+    /// [`Self::boton_mando`] del mando de la plaza `k`.
+    pub fn boton_mando_de(&self, k: usize, mascara: u16) -> bool {
+        self.mando_de(k).is_some_and(|m| m.botones & mascara != 0)
+            || self.pulsado_mando_de(k, mascara)
+    }
+
+    /// [`Self::pulsado_mando`] del mando de la plaza `k`.
+    pub fn pulsado_mando_de(&self, k: usize, mascara: u16) -> bool {
+        self.mando_pulsados.get(k).is_some_and(|p| p & mascara != 0)
     }
 
     /// La ventana tiene el foco del teclado.
@@ -106,13 +128,16 @@ impl Input {
         self.mouse.1 += dy;
     }
 
-    /// Una lectura del mando: los botones que no estaban en la anterior cuentan como pulsados.
-    pub(crate) fn leer_mando(&mut self, mando: Option<Mando>) {
-        let antes = self.mando.map_or(0, |m| m.botones);
-        if let Some(m) = &mando {
-            self.mando_pulsados |= m.botones & !antes;
+    /// Una lectura de los mandos: los botones de cada uno que no estaban en la anterior cuentan como
+    /// pulsados.
+    pub fn leer_mandos(&mut self, mandos: [Option<Mando>; PLAZAS]) {
+        for (k, m) in mandos.iter().enumerate() {
+            let antes = self.mandos[k].map_or(0, |m| m.botones);
+            if let Some(m) = m {
+                self.mando_pulsados[k] |= m.botones & !antes;
+            }
         }
-        self.mando = mando;
+        self.mandos = mandos;
     }
 
     pub(crate) fn focus(&mut self, focused: bool) {
@@ -132,7 +157,7 @@ impl Input {
         self.pressed.clear();
         self.clicked.clear();
         self.mouse = (0.0, 0.0);
-        self.mando_pulsados = 0;
+        self.mando_pulsados = [0; PLAZAS];
         self.desenfocada = false;
     }
 }
@@ -182,20 +207,44 @@ mod tests {
         use crate::mando::boton;
         let mut i = Input::default();
         let m = |botones| {
+            let m = Mando {
+                botones,
+                ejes: [0.0; 4],
+            };
+            [Some(m), None]
+        };
+        i.leer_mandos(m(boton::CRUZ));
+        i.leer_mandos(m(0));
+        assert!(i.pulsado_mando(boton::CRUZ) && i.boton_mando(boton::CRUZ));
+        i.consumed();
+        assert!(!i.boton_mando(boton::CRUZ));
+        i.leer_mandos(m(boton::CRUZ | boton::START));
+        i.consumed();
+        i.leer_mandos(m(boton::CRUZ | boton::START));
+        assert!(!i.pulsado_mando(boton::CRUZ) && i.boton_mando(boton::START));
+    }
+
+    #[test]
+    fn cada_mando_lleva_sus_botones() {
+        use crate::mando::boton;
+        let mut i = Input::default();
+        let m = |botones| {
             Some(Mando {
                 botones,
                 ejes: [0.0; 4],
             })
         };
-        i.leer_mando(m(boton::CRUZ));
-        i.leer_mando(m(0));
-        assert!(i.pulsado_mando(boton::CRUZ) && i.boton_mando(boton::CRUZ));
+        i.leer_mandos([m(boton::CRUZ), m(boton::START)]);
+        assert!(i.pulsado_mando_de(0, boton::CRUZ) && !i.pulsado_mando_de(0, boton::START));
+        assert!(i.pulsado_mando_de(1, boton::START) && !i.pulsado_mando_de(1, boton::CRUZ));
+        assert!(i.boton_mando(boton::CRUZ) && !i.boton_mando(boton::START));
+        assert!(!i.boton_mando_de(2, u16::MAX));
         i.consumed();
-        assert!(!i.boton_mando(boton::CRUZ));
-        i.leer_mando(m(boton::CRUZ | boton::START));
-        i.consumed();
-        i.leer_mando(m(boton::CRUZ | boton::START));
-        assert!(!i.pulsado_mando(boton::CRUZ) && i.boton_mando(boton::START));
+        // Sin el de la primera plaza, el primero es el de la segunda.
+        i.leer_mandos([None, m(boton::START | boton::CIRCULO)]);
+        assert_eq!(i.primera_plaza(), 1);
+        assert!(i.pulsado_mando(boton::CIRCULO) && !i.pulsado_mando(boton::START));
+        assert!(i.mando_de(0).is_none());
     }
 
     #[test]

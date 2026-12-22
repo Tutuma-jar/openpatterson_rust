@@ -1,8 +1,9 @@
 //! El mando: botones con la disposición del de PlayStation y los dos sticks, leídos una vez por
 //! fotograma (`PadRead`), y sus dos motores de vibración.
 //!
-//! En escritorio va con `gilrs`; en el navegador, con la Gamepad API. Se usa el primer mando
-//! conectado.
+//! En escritorio va con `gilrs`; en el navegador, con la Gamepad API. Se leen los dos primeros mandos
+//! conectados (`g_PadButtons[0]` y `[1]`), cada uno en su plaza: al desconectarse uno, el otro sigue en
+//! la suya y el siguiente que se conecte ocupa la libre ([`repartir`]).
 
 use std::cell::Cell;
 
@@ -36,26 +37,59 @@ pub struct Mando {
     pub ejes: [f32; 4],
 }
 
+/// Cuántos mandos se leen: los dos puertos de la consola.
+pub const PLAZAS: usize = 2;
+
+/// Los motores de un mando: el pequeño (encendido o apagado) y la fuerza del grande.
+pub type Motores = (bool, u8);
+
 thread_local! {
-    /// Los motores pedidos: el pequeño (encendido o apagado) y la fuerza del grande.
-    static MOTORES: Cell<(bool, u8)> = const { Cell::new((false, 0)) };
+    /// Los motores pedidos para el mando de cada plaza.
+    static MOTORES: Cell<[Motores; PLAZAS]> = const { Cell::new([(false, 0); PLAZAS]) };
 }
 
-/// Pone los motores del mando: el pequeño encendido o apagado y el grande con fuerza `grande`
-/// (0 parado, 255 al máximo), como los dos bytes de la vibración del DualShock. Siguen así hasta
-/// que se cambien.
-pub fn motores(pequeno: bool, grande: u8) {
-    MOTORES.with(|m| m.set((pequeno, grande)));
+/// Pone los motores del mando de cada plaza: el pequeño encendido o apagado y el grande con su fuerza
+/// (0 parado, 255 al máximo), como los dos bytes de la vibración del DualShock. Siguen así hasta que se
+/// cambien.
+pub fn motores(m: [Motores; PLAZAS]) {
+    MOTORES.with(|c| c.set(m));
 }
+
+/// Reparte los mandos `conectados`, en su orden, por las plazas: el que ya tenía una sigue en ella, la
+/// de uno que se fue queda libre y los nuevos ocupan las libres.
+fn repartir<I: Copy + PartialEq>(plazas: &mut [Option<I>; PLAZAS], conectados: &[I]) {
+    for p in plazas.iter_mut() {
+        if p.is_some_and(|i| !conectados.contains(&i)) {
+            *p = None;
+        }
+    }
+    for &c in conectados {
+        if plazas.contains(&Some(c)) {
+            continue;
+        }
+        if let Some(libre) = plazas.iter_mut().find(|p| p.is_none()) {
+            *libre = Some(c);
+        }
+    }
+}
+
+/// Con qué se distingue un mando de otro mientras está conectado.
+#[cfg(not(target_arch = "wasm32"))]
+type Id = gilrs::GamepadId;
+/// Su `Gamepad.index`.
+#[cfg(target_arch = "wasm32")]
+type Id = u32;
 
 /// La lectura de los mandos y la salida a sus motores.
 pub(crate) struct Mandos {
     #[cfg(not(target_arch = "wasm32"))]
     gilrs: Option<gilrs::Gilrs>,
     #[cfg(not(target_arch = "wasm32"))]
-    efecto: Option<gilrs::ff::Effect>,
-    /// Los motores puestos en el mando.
-    puestos: (bool, u8),
+    efectos: [Option<gilrs::ff::Effect>; PLAZAS],
+    /// El mando de cada plaza.
+    plazas: [Option<Id>; PLAZAS],
+    /// Los motores puestos en el mando de cada plaza.
+    puestos: [Motores; PLAZAS],
 }
 
 impl Mandos {
@@ -74,16 +108,34 @@ impl Mandos {
                 }
             },
             #[cfg(not(target_arch = "wasm32"))]
-            efecto: None,
-            puestos: (false, 0),
+            efectos: [None, None],
+            plazas: [None; PLAZAS],
+            puestos: [(false, 0); PLAZAS],
         }
     }
 
-    /// Lee el primer mando conectado.
+    /// Pone cada mando de los `conectados` en su plaza ([`repartir`]). El que llega a una plaza llega con
+    /// los motores parados.
+    fn poner_plazas(&mut self, conectados: &[Id]) {
+        let antes = self.plazas;
+        repartir(&mut self.plazas, conectados);
+        for (k, a) in antes.iter().enumerate() {
+            if self.plazas[k] != *a {
+                self.puestos[k] = (false, 0);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.efectos[k] = None;
+                }
+            }
+        }
+    }
+
+    /// Lee el mando de cada plaza.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn leer(&mut self) -> Option<Mando> {
-        use gilrs::{Axis, Button};
-        let g = self.gilrs.as_mut()?;
+    pub(crate) fn leer(&mut self) -> [Option<Mando>; PLAZAS] {
+        let Some(g) = self.gilrs.as_mut() else {
+            return [None; PLAZAS];
+        };
         while let Some(ev) = g.next_event() {
             match ev.event {
                 gilrs::EventType::Connected => {
@@ -93,7 +145,15 @@ impl Mandos {
                 _ => {}
             }
         }
-        let (_, p) = g.gamepads().next()?;
+        let conectados: Vec<Id> = g.gamepads().map(|(id, _)| id).collect();
+        self.poner_plazas(&conectados);
+        self.plazas.map(|id| self.leer_uno(id?))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn leer_uno(&self, id: Id) -> Option<Mando> {
+        use gilrs::{Axis, Button};
+        let p = self.gilrs.as_ref()?.connected_gamepad(id)?;
         let mut botones = 0;
         for (b, bit) in [
             (Button::LeftTrigger2, boton::L2),
@@ -127,12 +187,22 @@ impl Mandos {
         Some(Mando { botones, ejes })
     }
 
-    /// Lee el primer mando conectado con el mapeo estándar.
+    /// Lee el mando de cada plaza con el mapeo estándar.
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn leer(&mut self) -> Option<Mando> {
-        let p = primer_mando()?;
-        let botones_js = js_sys::Array::from(&js_sys::Reflect::get(&p, &"buttons".into()).ok()?);
-        let ejes_js = js_sys::Array::from(&js_sys::Reflect::get(&p, &"axes".into()).ok()?);
+    pub(crate) fn leer(&mut self) -> [Option<Mando>; PLAZAS] {
+        let mandos = conectados();
+        let ids: Vec<Id> = mandos.iter().map(|(i, _)| *i).collect();
+        self.poner_plazas(&ids);
+        self.plazas.map(|id| {
+            let (_, p) = mandos.iter().find(|(i, _)| Some(*i) == id)?;
+            Self::leer_uno(p)
+        })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn leer_uno(p: &wasm_bindgen::JsValue) -> Option<Mando> {
+        let botones_js = js_sys::Array::from(&js_sys::Reflect::get(p, &"buttons".into()).ok()?);
+        let ejes_js = js_sys::Array::from(&js_sys::Reflect::get(p, &"axes".into()).ok()?);
         // El orden del mapeo estándar de la Gamepad API.
         const ORDEN: [u16; 16] = [
             boton::CRUZ,
@@ -167,32 +237,32 @@ impl Mandos {
         Some(Mando { botones, ejes })
     }
 
-    /// Lleva al mando los motores pedidos con [`motores`], si cambiaron.
+    /// Lleva a los mandos los motores pedidos con [`motores`], si cambiaron.
     pub(crate) fn vibrar(&mut self) {
         let pedidos = MOTORES.with(Cell::get);
-        if pedidos == self.puestos {
-            return;
+        for (k, m) in pedidos.into_iter().enumerate() {
+            if m != self.puestos[k] {
+                self.puestos[k] = m;
+                self.poner(k, m);
+            }
         }
-        self.puestos = pedidos;
-        self.poner(pedidos);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn poner(&mut self, (pequeno, grande): (bool, u8)) {
+    fn poner(&mut self, k: usize, (pequeno, grande): Motores) {
         use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Replay, Ticks};
         // Al soltar el efecto anterior se para.
-        self.efecto = None;
+        self.efectos[k] = None;
         let Some(g) = self.gilrs.as_mut() else {
             return;
         };
         if !pequeno && grande == 0 {
             return;
         }
-        let Some(id) = g
-            .gamepads()
-            .find(|(_, p)| p.is_ff_supported())
-            .map(|(id, _)| id)
-        else {
+        let Some(id) = self.plazas[k].filter(|id| {
+            g.connected_gamepad(*id)
+                .is_some_and(|p| p.is_ff_supported())
+        }) else {
             return;
         };
         // Hasta que se cambie: un segundo de sobra, que se renueva al pedir otro.
@@ -218,7 +288,7 @@ impl Mandos {
         match b.gamepads(&[id]).finish(g) {
             Ok(e) => {
                 if e.play().is_ok() {
-                    self.efecto = Some(e);
+                    self.efectos[k] = Some(e);
                 }
             }
             Err(e) => ::log::debug!("vibración: {e}"),
@@ -226,13 +296,14 @@ impl Mandos {
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn poner(&mut self, (pequeno, grande): (bool, u8)) {
+    fn poner(&mut self, k: usize, (pequeno, grande): Motores) {
         use js_sys::{Function, Object, Reflect};
         use wasm_bindgen::JsCast;
-        let Some(p) = primer_mando() else {
+        let mandos = conectados();
+        let Some((_, p)) = mandos.iter().find(|(i, _)| Some(*i) == self.plazas[k]) else {
             return;
         };
-        let Ok(act) = Reflect::get(&p, &"vibrationActuator".into()) else {
+        let Ok(act) = Reflect::get(p, &"vibrationActuator".into()) else {
             return;
         };
         if act.is_undefined() || act.is_null() {
@@ -265,17 +336,45 @@ impl Mandos {
     }
 }
 
-/// El primer mando conectado de `navigator.getGamepads()`.
+/// Los mandos conectados de `navigator.getGamepads()`, con su índice.
 #[cfg(target_arch = "wasm32")]
-fn primer_mando() -> Option<wasm_bindgen::JsValue> {
-    let nav = web_sys::window()?.navigator();
-    let lista = nav.get_gamepads().ok()?;
-    lista.iter().find(|p| {
-        !p.is_null()
-            && !p.is_undefined()
-            && js_sys::Reflect::get(p, &"connected".into())
-                .ok()
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-    })
+fn conectados() -> Vec<(Id, wasm_bindgen::JsValue)> {
+    let Some(lista) = web_sys::window().and_then(|w| w.navigator().get_gamepads().ok()) else {
+        return Vec::new();
+    };
+    lista
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| {
+            !p.is_null()
+                && !p.is_undefined()
+                && js_sys::Reflect::get(p, &"connected".into())
+                    .ok()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+        })
+        .map(|(i, p)| (i as Id, p))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cada_mando_sigue_en_su_plaza() {
+        let mut p: [Option<u32>; PLAZAS] = [None; PLAZAS];
+        repartir(&mut p, &[7]);
+        assert_eq!(p, [Some(7), None]);
+        // Los nuevos, en las libres; el tercero, sin plaza.
+        repartir(&mut p, &[3, 7, 9]);
+        assert_eq!(p, [Some(7), Some(3)]);
+        // Se va el de la primera: el otro no se mueve y el que esperaba la ocupa.
+        repartir(&mut p, &[3]);
+        assert_eq!(p, [None, Some(3)]);
+        repartir(&mut p, &[3, 9]);
+        assert_eq!(p, [Some(9), Some(3)]);
+        repartir(&mut p, &[]);
+        assert_eq!(p, [None, None]);
+    }
 }

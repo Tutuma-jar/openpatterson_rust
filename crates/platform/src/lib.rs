@@ -257,7 +257,7 @@ impl<A: App> Runner<A> {
         self.last = Some(now);
 
         let steps = self.clock.advance(elapsed);
-        self.input.leer_mando(self.mandos.leer());
+        self.input.leer_mandos(self.mandos.leer());
         for _ in 0..steps.count {
             app.tick(&self.input);
             self.input.consumed();

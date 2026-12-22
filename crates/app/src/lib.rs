@@ -2028,7 +2028,9 @@ impl App for Visor {
         self.quieto = true;
         // `PadRead`: la cuenta de la vibración, cada paso.
         let (pequeno, grande) = self.vibrador.paso();
-        platform::mando::motores(pequeno, grande);
+        let mut motores = [(false, 0); platform::mando::PLAZAS];
+        motores[input.primera_plaza()] = (pequeno, grande);
+        platform::mando::motores(motores);
         if let Pantalla::Video(v) = &mut self.pantalla {
             // `Movie_PollSkip`: se salta con START, triángulo, X, cuadrado o círculo; en el teclado,
             // con las teclas que la shell toma por START, X y triángulo.
