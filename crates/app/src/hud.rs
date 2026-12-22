@@ -93,7 +93,25 @@ pub struct Pantalla {
     pub destello: Option<u8>,
     /// Con varios jugadores, pasos desde que reapareció el propio ([`fundidos_reaparicion`]).
     pub reaparicion: Option<u8>,
+    /// En la pantalla partida, su mitad; `None`, la pantalla entera.
+    pub mitad: Option<Mitad>,
 }
+
+/// La media pantalla de un jugador (`DrawFrame` de LEVEL2P, display.c:131-182): 512 × 120.
+#[derive(Debug, Clone, Copy)]
+pub struct Mitad {
+    /// 0, la de arriba (el jugador 1), o 1, la de abajo.
+    pub k: usize,
+    /// Los jugadores a los que les falta el mando (`g_PadModeReset`), que lo dice la pausa.
+    pub faltan: [bool; 2],
+}
+
+/// Alto de la pantalla y de cada mitad.
+const ALTO: i16 = 0xF0;
+const ALTO_MITAD: i16 = 0x78;
+/// La línea de separación (`DrawSplitLine`, display.c:106): su color y sus dos líneas en cada mitad.
+const SEPARACION_COLOR: [u8; 3] = [0x1E, 0x1E, 0x22];
+const SEPARACION: [[i16; 2]; 2] = [[0x76, 0x78], [0, 2]];
 
 /// El último paso en que se ve algún fundido de la reaparición.
 pub const FIN_REAPARICION: u8 = 5 + 0x19;
@@ -118,6 +136,9 @@ pub fn fundidos_reaparicion(n: u8) -> [Option<u8>; 2] {
 /// flechas ni la aguja (`HitIndicator_Draw`: `g_Paused`), ni el aviso ni los textos de los guiones
 /// (`SaveLayers`). `mascara` es el modelo de la máscara de la mira telescópica del nivel
 /// ([`MODELO_MASCARA`]), si lo tiene.
+///
+/// En la pantalla partida ([`Pantalla::mitad`]), las de la vista de `yo` como en LEVEL2P: el radar y la
+/// línea de separación van encima de todo, y en la pausa solo faltan ellos (los demás textos siguen).
 #[allow(clippy::too_many_arguments)]
 pub fn primitivas(
     mundo: &Mundo,
@@ -131,9 +152,15 @@ pub fn primitivas(
 ) -> Vec<Prim2d> {
     let partida = partida.filter(|_| esc.partida.activa);
     let mut out = Vec::new();
+    let mitad = pantalla.mitad;
+    let alto = if mitad.is_some() { ALTO_MITAD } else { ALTO };
+    let textos_pausa = |p: &crate::pausa::Pausa| match (mitad, partida) {
+        (Some(m), Some(t)) => p.textos_mitad(m, tablas, t.tablas2p),
+        _ => p.textos(mundo, tablas),
+    };
     let tapar = |out: &mut Vec<Prim2d>| {
         if pantalla.negro {
-            out.push(restar(0xFF));
+            out.push(restar(0xFF, alto));
         }
         for k in pantalla
             .reaparicion
@@ -142,12 +169,14 @@ pub fn primitivas(
             .flatten()
             .flatten()
         {
-            out.push(restar(k));
+            out.push(restar(k, alto));
         }
-        // El destello: hasta viewW − 1 y viewH − 1 (`ScreenFlash_Create`).
+        // El destello: hasta viewW − 1 y viewH − 1 (`ScreenFlash_Create`); en LEVEL2P el ancho pasa de
+        // la pantalla.
         if let Some(k) = pantalla.destello {
+            let (x, y) = (if mitad.is_some() { 512 } else { 511 }, alto - 1);
             out.push(Prim2d::F4 {
-                xy: [[0, 0], [511, 0], [0, 239], [511, 239]],
+                xy: [[0, 0], [x, 0], [0, y], [x, y]],
                 color: [k; 3],
                 blend: Some(1),
             });
@@ -155,11 +184,11 @@ pub fn primitivas(
     };
     let (Some(j), Some(e)) = (mundo.jugadores.get(yo), mundo.entidad_jugador(yo)) else {
         if let Some(p) = pausa {
-            out.extend(p.panel());
+            out.extend(p.panel(alto));
         }
         tapar(&mut out);
         if let Some(p) = pausa {
-            out.extend(p.textos(mundo, tablas));
+            out.extend(textos_pausa(p));
         }
         return out;
     };
@@ -168,15 +197,20 @@ pub fn primitivas(
     // máscara (`Player_Draw`: `PL_SCOPE_MASK`).
     if j.armas.mira && j.muerte == 0 {
         if let Some(def) = mascara {
-            mascara_mira(&mut out, def);
+            if mitad.is_some() {
+                mascara_mitad(&mut out, def);
+            } else {
+                mascara_mira(&mut out, def);
+            }
         }
     } else if j.armas.apuntando && j.muerte == 0 {
         // Con las armas de tiro a tiro, en el punto al que apunta, proyectado (`Player_DrawAimCross`):
         // la mira llevada al mundo con el retroceso subiéndola (`Player_UpdateAim`); con una animación
         // que suelta la mira, en el último sitio, que es el mismo.
-        // En la partida a dos la mira es la de la media pantalla de LEVEL2P; aquí, en la pantalla
-        // entera, a la misma altura respecto a su centro.
-        let mut cruz = [j.cruz[0], j.cruz[1] + j.subida_mira()].map(|c| c as i16);
+        // En la partida a dos la mira es la de la media pantalla de LEVEL2P; en la pantalla entera (en
+        // red), a la misma altura respecto a su centro.
+        let subida = if mitad.is_some() { 0 } else { j.subida_mira() };
+        let mut cruz = [j.cruz[0], j.cruz[1] + subida].map(|c| c as i16);
         if j.modo(esc) == sim::jugador::modo::APUNTAR_TIRO {
             cruz[1] = cruz[1].wrapping_sub((j.armas.retroceso >> 16) as i16);
         }
@@ -188,15 +222,20 @@ pub fn primitivas(
     let ranura = usize::from(j.armas.ranura);
     icono(&mut out, ranura);
     if let Some(p) = pausa {
-        out.extend(p.panel());
+        out.extend(p.panel(alto));
     } else if partida.is_some() {
-        radar(&mut out, mundo, yo, j.vida, j.vida_max);
+        // En la pantalla partida va encima de los textos.
+        if mitad.is_none() {
+            radar(&mut out, mundo, yo, j.vida, j.vida_max);
+        }
     } else {
         aguja(&mut out, tablas, e.rot[1].unidades());
         flechas(&mut out, &j.golpes);
         anillo(&mut out, j.vida, j.vida_max, RADIO_FUERA, RADIO_DENTRO);
     }
     tapar(&mut out);
+    // En la pausa de un jugador los textos de la partida se guardan (`SaveLayers`); en la de dos, no.
+    let con_textos = pausa.is_none() || mitad.is_some();
     let mut textos: Vec<([i16; 2], String, [u8; 3], bool)> = Vec::new();
     // Los textos de la munición siempre están; el saludo los deja en blanco.
     if arma != Some(tipo::SALUDO) {
@@ -205,7 +244,7 @@ pub fn primitivas(
         textos.push((RESERVA, cifras(i32::from(reserva), 3), GRIS, false));
         textos.push((CARGADOR, cifras(i32::from(cargador), 2), GRIS, false));
     }
-    if pausa.is_none()
+    if con_textos
         && let Some(a) = j.aviso
         && let Some(c) = esc.recogibles.get(usize::from(a.clase))
         && let Some(texto) = aviso(tablas, c.efecto)
@@ -214,13 +253,11 @@ pub fn primitivas(
         let color = AVISO_COLOR.map(|s| s.saturating_mul(k));
         textos.push((AVISO, texto, color, true));
     }
-    if pausa.is_none()
-        && let Some(p) = partida
-    {
+    if con_textos && let Some(p) = partida {
         textos.extend(textos_partida(mundo, esc, p, yo));
     }
     // Los textos de los guiones (`ShowScriptText`): gris 0x80, semitransparentes.
-    for t in mundo.guiones.textos.iter().filter(|_| pausa.is_none()) {
+    for t in mundo.guiones.textos.iter().filter(|_| con_textos) {
         if let Some(s) = usize::try_from(t.indice)
             .ok()
             .and_then(|k| tablas.script_texts.get(k))
@@ -232,7 +269,15 @@ pub fn primitivas(
         texto(&mut out, tablas, *xy, s, *color, *semi);
     }
     if let Some(p) = pausa {
-        out.extend(p.textos(mundo, tablas));
+        out.extend(textos_pausa(p));
+    } else if let Some(m) = mitad {
+        radar(&mut out, mundo, yo, j.vida, j.vida_max);
+        let [a, b] = SEPARACION[m.k.min(1)];
+        out.push(Prim2d::F4 {
+            xy: [[0, a], [512, a], [0, b], [512, b]],
+            color: SEPARACION_COLOR,
+            blend: None,
+        });
     }
     out
 }
@@ -371,10 +416,10 @@ fn radar(out: &mut Vec<Prim2d>, mundo: &Mundo, yo: usize, vida: i32, vida_max: i
     out.extend(propia.iter().rev().copied());
 }
 
-/// Toda la pantalla restando `k` (modo de mezcla 2): a 255, negro.
-fn restar(k: u8) -> Prim2d {
+/// Toda la pantalla, de `alto` líneas, restando `k` (modo de mezcla 2): a 255, negro.
+fn restar(k: u8, alto: i16) -> Prim2d {
     Prim2d::F4 {
-        xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
+        xy: [[0, 0], [512, 0], [0, alto], [512, alto]],
         color: [k; 3],
         blend: Some(2),
     }
@@ -598,14 +643,46 @@ fn anillo(out: &mut Vec<Prim2d>, vida: i32, vida_max: i32, fuera: i32, dentro: i
 /// proyección 400, alrededor del centro de la pantalla. Van todos a la entrada 1 de la tabla de orden:
 /// se dibujan al revés.
 fn mascara_mira(out: &mut Vec<Prim2d>, def: &ObjDef) {
+    mascara(out, def, [0x1000, 0x780], 0x78);
+}
+
+/// La de la media pantalla (`Player_DrawScope` de LEVEL2P, 0x800777C8): el modelo a la mitad de ancho y a
+/// un cuarto de alto alrededor de (0x100, 0x3C), los lados tapados con dos rectángulos y la cruz con dos
+/// líneas. Todo va a la misma entrada: se dibuja al revés de como se enlaza.
+fn mascara_mitad(out: &mut Vec<Prim2d>, def: &ObjDef) {
+    let linea = |a: [i16; 2], b: [i16; 2]| Prim2d::LineF2 {
+        a,
+        b,
+        color: [0x80; 3],
+        blend: None,
+    };
+    let lado = |x: i16| Prim2d::F4 {
+        xy: [
+            [x, 0],
+            [x + 0x80, 0],
+            [x, ALTO_MITAD],
+            [x + 0x80, ALTO_MITAD],
+        ],
+        color: [0xC, 4, 0],
+        blend: None,
+    };
+    out.push(linea([0x80, 0x3C], [0x180, 0x3C]));
+    out.push(linea([0x100, 0], [0x100, ALTO_MITAD]));
+    out.push(lado(0x180));
+    out.push(lado(0));
+    mascara(out, def, [0x800, 0x400], 0x3C);
+}
+
+/// Los triángulos de la máscara `def` con la escala `[ex, ey]` (4.12), alrededor de la línea `cy`.
+fn mascara(out: &mut Vec<Prim2d>, def: &ObjDef, [ex, ey]: [i32; 2], cy: i32) {
     let Some(tris) = &def.tris_colored else {
         return;
     };
     let proyectar = |i: u16| {
         let v = def.verts.get(usize::from(i)).copied().unwrap_or_default();
-        let (x, y) = (i32::from(v[0]), (i32::from(v[1]) * 0x780) >> 12);
+        let (x, y) = ((i32::from(v[0]) * ex) >> 12, (i32::from(v[1]) * ey) >> 12);
         let z = (i32::from(v[2]) + 0xC9).max(1);
-        [0x100 + x * 400 / z, 0x78 + y * 400 / z].map(|c| c.clamp(-1024, 1023) as i16)
+        [0x100 + x * 400 / z, cy + y * 400 / z].map(|c| c.clamp(-1024, 1023) as i16)
     };
     let color = |i: u16| {
         let c = def.colors.get(usize::from(i)).copied().unwrap_or(0);

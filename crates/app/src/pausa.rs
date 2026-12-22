@@ -1,6 +1,10 @@
 //! El menú de pausa de un jugador (`Pause_Update`, `docs/motor/hud.md` del decomp): el panel con los
 //! objetivos, las bajas y continuar o salir, y la confirmación de salir. Vive en la aplicación: la
 //! simulación no avanza mientras dura.
+//!
+//! El de la pantalla partida (`Pause_Update` de LEVEL2P, main_loop.c:703-878) hace lo mismo con el mando
+//! del jugador que la abrió ([`Pausa::jugador`]), se abre también al desconectarse uno ([`que_abre`]) y
+//! reparte el panel y sus textos en las dos mitades ([`Pausa::textos_mitad`]).
 
 use assets::armas::{Pausa as T, Tables};
 use platform::mando::boton;
@@ -58,25 +62,33 @@ pub struct Teclas {
 }
 
 impl Teclas {
-    /// Las del teclado y el mando: izquierda y derecha (A, D o la cruceta), Intro o espacio (la X),
-    /// Esc o P (START).
-    pub fn leer(input: &Input) -> Self {
+    /// Las del teclado, si `teclado`, y las del mando de la plaza `plaza`: izquierda y derecha (A, D o la
+    /// cruceta), Intro o espacio (la X), Esc o P (START).
+    pub fn leer(input: &Input, teclado: bool, plaza: Option<usize>) -> Self {
         let aceptar = [Key::Enter, Key::NumpadEnter, Key::Space];
+        let mover = [Key::ArrowLeft, Key::ArrowRight, Key::KeyA, Key::KeyD];
+        let tecla = |teclas: &[Key]| teclado && teclas.iter().any(|&k| input.pressed(k));
+        let pulsado = |m: u16| plaza.is_some_and(|p| input.pulsado_mando_de(p, m));
+        let mando = plaza.and_then(|p| input.mando_de(p));
         Self {
-            start: input.pressed(Key::Escape)
-                || input.pressed(Key::KeyP)
-                || input.pulsado_mando(boton::START),
-            mover: [Key::ArrowLeft, Key::ArrowRight, Key::KeyA, Key::KeyD]
-                .iter()
-                .any(|&k| input.pressed(k))
-                || input.pulsado_mando(boton::IZQUIERDA | boton::DERECHA),
-            aceptar: aceptar.iter().any(|&k| input.pressed(k)) || input.pulsado_mando(boton::CRUZ),
-            aceptar_abajo: aceptar.iter().any(|&k| input.held(k)) || input.boton_mando(boton::CRUZ),
-            analogico: input.mando().is_some(),
-            lateral: input.mando().map_or(0, |m| eje(m.ejes[sim::mando::EJE_DX])),
-            giro: input.mando().map_or(0, |m| eje(m.ejes[sim::mando::EJE_IX])),
+            start: tecla(&[Key::Escape, Key::KeyP]) || pulsado(boton::START),
+            mover: tecla(&mover) || pulsado(boton::IZQUIERDA | boton::DERECHA),
+            aceptar: tecla(&aceptar) || pulsado(boton::CRUZ),
+            aceptar_abajo: (teclado && aceptar.iter().any(|&k| input.held(k)))
+                || plaza.is_some_and(|p| input.boton_mando_de(p, boton::CRUZ)),
+            analogico: mando.is_some(),
+            lateral: mando.map_or(0, |m| eje(m.ejes[sim::mando::EJE_DX])),
+            giro: mando.map_or(0, |m| eje(m.ejes[sim::mando::EJE_IX])),
         }
     }
+}
+
+/// Quién abre la pausa de la partida a dos y si es solo por la desconexión de su mando (`Pause_Update` de
+/// LEVEL2P), con los que han pulsado START y los que se han quedado sin mando: gana el primero, y un START
+/// de cualquiera hace que se abra como con START.
+pub fn que_abre(start: [bool; 2], faltan: [bool; 2]) -> Option<(usize, bool)> {
+    let k = (0..2).find(|&k| start[k] || faltan[k])?;
+    Some((k, start == [false; 2]))
 }
 
 /// Un eje del mando de escritorio (−1…1) como lo lee la partida (`sim::mando`).
@@ -103,6 +115,8 @@ const ESPERA_START: u8 = 0xA;
 /// El estado del menú.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pausa {
+    /// En la pantalla partida, el jugador cuyo mando la maneja (`g_PausePad`); con uno solo, 0.
+    pub jugador: usize,
     /// En la confirmación de salir (`g_PauseConfirm`).
     confirmar: bool,
     /// Elegido «continuar» en el menú (`g_PauseResumeSel`) y «no» en la confirmación (`g_PauseNoSel`).
@@ -134,6 +148,7 @@ impl Pausa {
     /// abre sigue con el menú y ya cuenta un paso de la espera de START.
     pub fn new() -> Self {
         Self {
+            jugador: 0,
             confirmar: false,
             continuar: true,
             no: true,
@@ -147,9 +162,22 @@ impl Pausa {
         }
     }
 
-    /// Un paso con las teclas del teclado y el mando ([`Teclas::leer`]).
-    pub fn entrada(&mut self, input: &Input) -> Salida {
-        self.paso(Teclas::leer(input))
+    /// La de la partida a dos que abre `jugador` ([`que_abre`]). Abierta por desconexión, START ya la
+    /// cierra (`g_PauseStartArmed`, `g_PauseStartDelay` a 0xA).
+    pub fn de_dos(jugador: usize, desconexion: bool) -> Self {
+        let p = Self {
+            jugador,
+            ..Self::new()
+        };
+        if desconexion {
+            Self {
+                armada: true,
+                espera: ESPERA_START,
+                ..p
+            }
+        } else {
+            p
+        }
     }
 
     /// Un paso de `Pause_Update`: izquierda y derecha (o los ejes, [`Teclas::analogico`]) cambian la opción; la X actúa al soltarla
@@ -234,11 +262,12 @@ impl Pausa {
 
     /// El panel (`Panel_Create(0, 0, 0x200, 0xF0, 1, 0x6D, 0x77, 0x52, 2, 0, 1)`): dos capas
     /// semitransparentes (mezcla 0) de toda la pantalla; el bisel queda fuera. `Panel_DrawAll` lo enlaza
-    /// tras los textos y los objetos: queda encima del icono y debajo de lo demás.
-    pub fn panel(&self) -> Vec<Prim2d> {
+    /// tras los textos y los objetos: queda encima del icono y debajo de lo demás. En la pantalla partida,
+    /// uno en cada mitad, de 0x78 de alto.
+    pub fn panel(&self, alto: i16) -> Vec<Prim2d> {
         (0..2)
             .map(|_| Prim2d::F4 {
-                xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
+                xy: [[0, 0], [512, 0], [0, alto], [512, alto]],
                 color: [0x6D, 0x77, 0x52],
                 blend: Some(0),
             })
@@ -303,11 +332,157 @@ impl Pausa {
         }
         out
     }
+
+    /// Los textos de la mitad `m` en la pantalla partida (`DrawMain`, `DrawConfirm`).
+    pub fn textos_mitad(
+        &self,
+        m: crate::hud::Mitad,
+        tablas: &Tables,
+        tablas2p: &assets::dos_jugadores::Tables2p,
+    ) -> Vec<Prim2d> {
+        let mut out = Vec::new();
+        for (t, xy, color) in self.lineas_mitad(m.k, m.faltan) {
+            let s = match t {
+                Linea::Pausa(t) => tablas.pause_texts.get(t as usize),
+                Linea::Conecta(k) => tablas2p.insert_controller.get(k),
+            };
+            let s = s.map_or("", String::as_str);
+            crate::hud::texto(&mut out, tablas, xy, s, color, false);
+        }
+        out
+    }
+
+    /// Qué dice, dónde y de qué color, la mitad `k`.
+    fn lineas_mitad(&self, k: usize, faltan: [bool; 2]) -> Vec<(Linea, [i16; 2], [u8; 3])> {
+        let naranja = [0x80, 0x60, 0x14];
+        let opcion = |elegida: bool| {
+            if elegida {
+                [0x80, 0x40, 0x40]
+            } else {
+                [0x3F; 3]
+            }
+        };
+        let ayuda = (Linea::Pausa(T::Ayuda), [0x30, 0x44], [0x5E; 3]);
+        let mut v = match (self.confirmar, k) {
+            (false, 0) => vec![(Linea::Pausa(T::Pausado), [0xDC, 0x1C], [0x80, 0x80, 0])],
+            (false, _) => vec![
+                ayuda,
+                (
+                    Linea::Pausa(T::Continuar),
+                    [0x64, 0x58],
+                    opcion(self.continuar),
+                ),
+                (
+                    Linea::Pausa(T::Salir),
+                    [0x184, 0x58],
+                    opcion(!self.continuar),
+                ),
+            ],
+            (true, 0) => vec![
+                (Linea::Pausa(T::Salir), [0xE8, 0x44], naranja),
+                (Linea::Pausa(T::Seguro), [0xB2, 0x66], naranja),
+            ],
+            (true, _) => vec![
+                ayuda,
+                (Linea::Pausa(T::Si), [0x136, 0x10], opcion(!self.no)),
+                (Linea::Pausa(T::No), [0xB2, 0x10], opcion(self.no)),
+            ],
+        };
+        if !self.confirmar && faltan.get(k) == Some(&true) {
+            let y = if k == 0 { 0x3A } else { 0x26 };
+            v.push((Linea::Conecta(k), [0x1C, y], [0x64; 3]));
+        }
+        v
+    }
+}
+
+/// Un texto de la pausa de dos: uno de los de la pausa de siempre o el del mando que le falta a un jugador
+/// (`s_InsertController1`, `s_InsertController2`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Linea {
+    Pausa(T),
+    Conecta(usize),
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `Pause_Update` de LEVEL2P: el jugador 1 gana al 2, y con un START de cualquiera la pausa empieza a
+    /// contar la espera aunque el otro se haya quedado sin mando.
+    #[test]
+    fn quien_abre_la_de_dos() {
+        let (si, no) = (true, false);
+        assert_eq!(que_abre([no, no], [no, no]), None);
+        assert_eq!(que_abre([si, no], [no, no]), Some((0, false)));
+        assert_eq!(que_abre([no, si], [no, no]), Some((1, false)));
+        assert_eq!(que_abre([si, si], [no, no]), Some((0, false)));
+        assert_eq!(que_abre([no, no], [no, si]), Some((1, true)));
+        assert_eq!(que_abre([no, no], [si, si]), Some((0, true)));
+        assert_eq!(que_abre([no, si], [si, no]), Some((0, false)));
+    }
+
+    /// Abierta por desconexión, START la cierra ya; abierta con START, tras 0xA pasos.
+    #[test]
+    fn por_desconexion_start_ya_cierra() {
+        let start = Teclas {
+            start: true,
+            ..NADA
+        };
+        let mut p = Pausa::de_dos(1, true);
+        assert_eq!((p.jugador, p.paso(start)), (1, Salida::Continuar));
+        let mut p = Pausa::de_dos(1, false);
+        assert_eq!(p.paso(start), Salida::Nada);
+        for _ in 0..ESPERA_START {
+            assert_eq!(p.paso(NADA), Salida::Nada);
+        }
+        assert_eq!(p.paso(start), Salida::Continuar);
+    }
+
+    /// Los textos de cada mitad (`DrawMain` y `DrawConfirm`, main_loop.c:657-702).
+    #[test]
+    fn los_textos_de_cada_mitad() {
+        let mut p = Pausa::de_dos(0, false);
+        let sitios = |p: &Pausa, k, faltan| -> Vec<_> {
+            p.lineas_mitad(k, faltan)
+                .into_iter()
+                .map(|(l, xy, _)| (l, xy))
+                .collect()
+        };
+        assert_eq!(
+            sitios(&p, 0, [true, true]),
+            [
+                (Linea::Pausa(T::Pausado), [0xDC, 0x1C]),
+                (Linea::Conecta(0), [0x1C, 0x3A])
+            ]
+        );
+        assert_eq!(
+            sitios(&p, 1, [true, true]),
+            [
+                (Linea::Pausa(T::Ayuda), [0x30, 0x44]),
+                (Linea::Pausa(T::Continuar), [0x64, 0x58]),
+                (Linea::Pausa(T::Salir), [0x184, 0x58]),
+                (Linea::Conecta(1), [0x1C, 0x26])
+            ]
+        );
+        assert_eq!(p.lineas_mitad(1, [false; 2])[1].2, [0x80, 0x40, 0x40]);
+        p.confirmar = true;
+        assert_eq!(
+            sitios(&p, 0, [true, true]),
+            [
+                (Linea::Pausa(T::Salir), [0xE8, 0x44]),
+                (Linea::Pausa(T::Seguro), [0xB2, 0x66])
+            ]
+        );
+        assert_eq!(
+            sitios(&p, 1, [true, true]),
+            [
+                (Linea::Pausa(T::Ayuda), [0x30, 0x44]),
+                (Linea::Pausa(T::Si), [0x136, 0x10]),
+                (Linea::Pausa(T::No), [0xB2, 0x10])
+            ]
+        );
+    }
 
     const NADA: Teclas = Teclas {
         start: false,

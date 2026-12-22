@@ -226,7 +226,8 @@ fn dibujos_v2(mundo: &Mundo, alpha: f32) -> Vec<crate::estallidos::Dibujo> {
 }
 
 pub struct Efectos {
-    mesh: MeshId,
+    /// La malla de cada vista: las imágenes van de cara a su cámara.
+    mallas: Vec<MeshId>,
     chispas: Vec<GrupoChispas>,
     estallidos: crate::estallidos::Estallidos,
     /// Generador de lo que es solo para verse (las chispas salen al azar en el original), aparte del
@@ -235,9 +236,9 @@ pub struct Efectos {
 }
 
 impl Efectos {
-    pub fn new(gpu: &mut Gpu) -> Self {
+    pub fn new() -> Self {
         Self {
-            mesh: gpu.create_mesh(&MeshData::new()),
+            mallas: Vec::new(),
             chispas: Vec::new(),
             estallidos: crate::estallidos::Estallidos::new(),
             azar: sim::rand::Rand::new(1),
@@ -275,14 +276,17 @@ impl Efectos {
         self.estallidos.destello()
     }
 
-    pub fn mesh(&self) -> MeshId {
-        self.mesh
+    pub fn meshes(&self) -> impl Iterator<Item = MeshId> + '_ {
+        self.mallas.iter().copied()
     }
 
-    /// Rehace la malla para este fotograma, mirando a `camara`, a `alpha` del paso siguiente.
+    /// Rehace la malla de la vista `k` para este fotograma, mirando a `camara`, a `alpha` del paso
+    /// siguiente.
+    #[allow(clippy::too_many_arguments)]
     pub fn actualizar(
-        &self,
+        &mut self,
         gpu: &mut Gpu,
+        k: usize,
         mundo: &Mundo,
         fogonazos: &[Vec3],
         propios: &[Vec3],
@@ -590,14 +594,18 @@ impl Efectos {
                 );
             }
         }
-        gpu.update_mesh(self.mesh, &m);
+        match self.mallas.get(k) {
+            Some(&mesh) => gpu.update_mesh(mesh, &m),
+            None => self.mallas.push(gpu.create_mesh(&m)),
+        }
     }
 
-    pub fn draw(&self) -> Draw {
-        Draw {
-            mesh: self.mesh,
+    /// Lo que se dibuja en la vista `k`.
+    pub fn draw(&self, k: usize) -> Option<Draw> {
+        Some(Draw {
+            mesh: *self.mallas.get(k)?,
             model: render::glam::Mat4::IDENTITY,
-        }
+        })
     }
 }
 
@@ -740,9 +748,9 @@ mod tests {
             granada: Default::default(),
             quieto: false,
         });
-        let efectos = Efectos::new(&mut gpu);
+        let mut efectos = Efectos::new();
         let camara = Camera::default();
-        efectos.actualizar(&mut gpu, &m, &[], &[], &camara, 0.0);
+        efectos.actualizar(&mut gpu, 0, &m, &[], &[], &camara, 0.0);
         let img = gpu.capture(
             &render::Frame {
                 camera: &camara,
@@ -751,7 +759,7 @@ mod tests {
                 fog: None,
                 anim_colors: None,
                 luz: None,
-                draws: &[efectos.draw()],
+                draws: &[efectos.draw(0).expect("la malla")],
                 encima: &[],
             },
             320,
@@ -761,7 +769,7 @@ mod tests {
         let fila = |x: usize| (0..240).map(|y| img.rgba[(y * 320 + x) * 4]).max().unwrap();
         assert!(fila(200) > 100, "{}", fila(200));
         assert!(fila(200) > fila(120), "{} {}", fila(200), fila(120));
-        gpu.free_mesh(efectos.mesh());
+        efectos.meshes().for_each(|m| gpu.free_mesh(m));
     }
 
     /// Un impacto en una pared delante de la cámara saca chispas rojizas, que se ven 5 pasos.
@@ -781,11 +789,11 @@ mod tests {
         let mut clut = [0u16; 16];
         clut[1] = 0x7FFF;
         gpu.upload_vram(0x3E0, 0xFD, 16, 1, &clut);
-        let mut efectos = Efectos::new(&mut gpu);
+        let mut efectos = Efectos::new();
         efectos.paso(&m);
         assert_eq!(efectos.chispas[0].chispas.len(), CHISPAS);
         let camara = Camera::default();
-        efectos.actualizar(&mut gpu, &m, &[], &[], &camara, 0.0);
+        efectos.actualizar(&mut gpu, 0, &m, &[], &[], &camara, 0.0);
         let img = gpu.capture(
             &render::Frame {
                 camera: &camara,
@@ -794,7 +802,7 @@ mod tests {
                 fog: None,
                 anim_colors: None,
                 luz: None,
-                draws: &[efectos.draw()],
+                draws: &[efectos.draw(0).expect("la malla")],
                 encima: &[],
             },
             320,
@@ -809,6 +817,6 @@ mod tests {
         assert_eq!(efectos.chispas.len(), 1);
         efectos.paso(&m);
         assert!(efectos.chispas.is_empty());
-        gpu.free_mesh(efectos.mesh());
+        efectos.meshes().for_each(|m| gpu.free_mesh(m));
     }
 }

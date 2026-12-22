@@ -24,6 +24,10 @@
 //! En red (`servidor`: `ws://equipo:7777`), el nivel y la semilla los pone el servidor y los comandos
 //! de cada paso, de todos los jugadores, llegan de él (`net`); la cámara va en el jugador propio y los
 //! demás se dibujan con su cuerpo (`cuerpos`).
+//!
+//! `jugadores` a 2 con un mapa de partida (`nivel` 12_n): los dos en este equipo, con la pantalla partida
+//! en dos mitades, como LEVEL2P. El 1 lleva el teclado, el ratón y el primer mando; el 2, el otro, o el
+//! único que haya (`reparto`).
 
 pub mod chispas;
 mod cielo;
@@ -35,6 +39,7 @@ pub mod fundido;
 mod hud;
 mod pausa;
 mod personajes;
+mod reparto;
 mod shell;
 mod sonido;
 mod vibracion;
@@ -95,8 +100,8 @@ struct Escena {
     personajes: personajes::Personajes,
     /// Los demás jugadores.
     cuerpos: cuerpos::Cuerpos,
-    /// El arma en primera persona.
-    arma: personajes::ArmaFp,
+    /// Lo de cada vista, en el orden de [`Visor::locales`].
+    vistas: Vec<VistaEscena>,
     /// La malla del modelo de cada clase de recogible (índice de `Escenario::recogibles`) y su escala.
     recogibles: Vec<Rigido>,
     /// La de cada arma de los soldados (por su modelo), con la que se dibuja el recogible que sueltan.
@@ -109,9 +114,6 @@ struct Escena {
     efectos: efectos::Efectos,
     /// El fundido a negro de `InitNewLife`, al empezar el nivel y cada vida.
     negro: fundido::FundidoVida,
-    /// Con varios jugadores, pasos desde que el propio reapareció, mientras duran sus fundidos
-    /// ([`hud::fundidos_reaparicion`]).
-    reaparicion: Option<u8>,
     /// El fotograma de cada textura animada que tienen las mallas de los compartimentos
     /// (`Escenario::texturas`, en su orden).
     texturas: Vec<i32>,
@@ -120,10 +122,6 @@ struct Escena {
     alambre: bool,
     /// En un mapa de partida, el nombre del personaje de cada jugador (`Match_CharacterName`).
     nombres: Vec<String>,
-    /// Las líneas del marcador del propio mientras se enseña (`Player_ShowScore`), que se escriben
-    /// al enseñarlo, y si lo enseñaba la simulación en el último paso.
-    marcador: Vec<String>,
-    marcador_sim: bool,
     /// Dónde estaba y cómo estaba girado cada objeto del escenario al empezar el último paso, para
     /// dibujarlo a medio camino entre ese paso y el actual (como los personajes). Se vacía al
     /// cambiar de mundo.
@@ -172,6 +170,73 @@ impl Escena {
                 .collect();
             gpu.update_mesh(mesh, &render::escena::tsp_mesh_con(tsp, &fotogramas));
         }
+    }
+}
+
+/// Lo que tiene la vista de un jugador de este equipo.
+#[derive(Default)]
+struct VistaEscena {
+    /// El arma en primera persona.
+    arma: personajes::ArmaFp,
+    /// Con varios jugadores, pasos desde que reapareció, mientras duran sus fundidos
+    /// ([`hud::fundidos_reaparicion`]).
+    reaparicion: Option<u8>,
+    /// Las líneas de su marcador mientras se enseña (`Player_ShowScore`), que se escriben al enseñarlo, y
+    /// si lo enseñaba la simulación en el último paso.
+    marcador: Vec<String>,
+    marcador_sim: bool,
+}
+
+/// Un jugador de este equipo y su cámara: la del último paso y la de antes.
+#[derive(Clone, Copy)]
+struct Local {
+    jugador: usize,
+    prev: Camera,
+    camera: Camera,
+}
+
+impl Local {
+    fn new(jugador: usize) -> Self {
+        Self {
+            jugador,
+            prev: Camera::default(),
+            camera: Camera::default(),
+        }
+    }
+
+    /// La cámara en `mundo`, sin camino desde la de antes.
+    fn saltar(&mut self, mundo: &Mundo) {
+        if let Some(c) = camara(mundo, self.jugador, (0, 0)) {
+            self.camera = c;
+            self.prev = c;
+        }
+    }
+
+    /// La cámara a `alpha` del último paso.
+    fn vista(&self, alpha: f32) -> Camera {
+        let (a, b) = (&self.prev, &self.camera);
+        Camera {
+            pos: a.pos.lerp(b.pos, alpha),
+            yaw: (a.yaw + (b.yaw - a.yaw) * alpha).rem_euclid(TAU),
+            pitch: a.pitch + (b.pitch - a.pitch) * alpha,
+            roll: a.roll + ((b.roll - a.roll + PI).rem_euclid(TAU) - PI) * alpha,
+            ..*b
+        }
+    }
+}
+
+/// Los que oyen los sonidos ([`sonido::Sonidos::paso`]).
+fn oyentes(locales: &[Local]) -> Vec<(usize, Camera)> {
+    locales.iter().map(|l| (l.jugador, l.camera)).collect()
+}
+
+/// Qué jugadores de la partida lleva este equipo sin red: los dos en un mapa de partida a dos, en la
+/// pantalla partida; si no, el primero.
+fn locales_de(mapa_de_partida: bool, jugadores: u8) -> &'static [usize] {
+    if mapa_de_partida && jugadores == 2 {
+        &[0, 1]
+    } else {
+        &[0]
     }
 }
 
@@ -259,19 +324,22 @@ pub struct Visor {
     escena: Option<Escena>,
     sesion: Sesion,
     red: Option<Red>,
-    /// El jugador propio: el 0, o la plaza que da el servidor.
-    yo: usize,
-    /// `bot`: el jugador propio juega solo, con comandos al azar (pruebas).
-    bot: Option<sim::bot::Bot>,
-    prev: Camera,
-    camera: Camera,
+    /// Los jugadores de este equipo, con una vista cada uno: el 0 (o la plaza que da el servidor) o, en la
+    /// pantalla partida, los dos.
+    locales: Vec<Local>,
+    /// La partida empezó en red: aunque luego se siga en local, el propio sigue siendo uno.
+    de_red: bool,
+    /// De quién es cada mando en la pantalla partida.
+    reparto: reparto::Reparto,
+    /// `bot`: los jugadores de este equipo juegan solos, con comandos al azar (pruebas).
+    bots: Option<[sim::bot::Bot; 2]>,
     /// Lo que queda del movimiento del ratón por debajo de una unidad de ángulo.
     raton: (f64, f64),
-    /// La vibración del mando propio.
-    vibrador: vibracion::Vibrador,
-    /// La opción de vibración del jugador 1 (`p1Vibration`, la de la pantalla de control): sin ella el mando no
-    /// vibra (`PadRead` de LEVEL deja `g_PadVibOn` en 0).
-    vibra: bool,
+    /// La vibración del mando de cada jugador de este equipo.
+    vibradores: [vibracion::Vibrador; 2],
+    /// La opción de vibración de cada uno (`p1Vibration`, `p2Vibration`, la de la pantalla de control): sin ella
+    /// el mando no vibra (`PadRead` deja `g_PadVibOn` en 0).
+    vibra: [bool; 2],
     fog: bool,
     sonidos: sonido::Sonidos,
     /// Lo que ocupa la pantalla: el nivel o una pantalla sin mundo.
@@ -385,7 +453,7 @@ fn mando_digital() -> bool {
 
 /// El arranque de un nivel lanzado desde la shell (`Shell_Exit` y lo que LEVEL lee de `g_GameOpts`): el de `base`
 /// (la línea de órdenes) en el nivel `l`, con los trucos encendidos en la shell (`cheatsOn`, `SecretMenu`) además de
-/// los de `base`, la salud de cada vida con el código de medalla y las opciones del mando del jugador 1
+/// los de `base`, la salud de cada vida con el código de medalla y las opciones del mando de cada jugador
 /// (`PlayerApplyOptions`: el esquema, el 5 con el mando digital, la vista del revés, FAST AIM, ZOOM AIM y la ayuda
 /// al apuntar).
 fn arranque_de_shell(
@@ -399,26 +467,52 @@ fn arranque_de_shell(
         partida: sim::OpcionesPartida {
             trucos: base.partida.trucos | p.trucos_activos,
             salud: p.salud_vida(l),
-            mandos: vec![p.mandos[0].opciones(digital)],
+            mandos: p
+                .mandos
+                .iter()
+                .take(usize::from(base.jugadores))
+                .map(|m| m.opciones(digital))
+                .collect(),
             ..base.partida.clone()
         },
         ..base.clone()
     }
 }
 
+/// Los jugadores de `--jugadores` en el nivel `nivel`: 2 solo en los mapas de partida (`12_n`), los únicos
+/// de LEVEL2P.
+fn jugadores_locales(nivel: &str, pedidos: Option<&str>) -> u8 {
+    match pedidos.and_then(|s| s.parse().ok()) {
+        Some(2) if nivel.starts_with("12_") => 2,
+        None | Some(1) => 1,
+        Some(n) => {
+            log::warn!("{n} jugadores en {nivel}: solo hay dos, en los mapas 12_n; juega uno");
+            1
+        }
+    }
+}
+
 /// El arranque de los parámetros de la línea de órdenes (o de la dirección).
 fn arranque_de_parametros() -> Arranque {
+    let nivel = platform::arg("nivel")
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "1_1".into());
+    let jugadores = jugadores_locales(&nivel, platform::arg("jugadores").as_deref());
+    let mut partida = opciones_partida();
+    // Con el mando digital, los jugadores de este equipo con el esquema 5 y lo demás de serie.
+    if mando_digital() {
+        let m = game::shell::progreso::MandoJugador::default().opciones(true);
+        partida.mandos = vec![m; usize::from(jugadores)];
+    }
     Arranque {
-        nivel: platform::arg("nivel")
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "1_1".into()),
+        nivel,
         semilla: platform::arg("semilla")
             .and_then(|s| s.parse().ok())
             .unwrap_or(1),
-        jugadores: 1,
+        jugadores,
         animacion: platform::arg("animacion").and_then(|a| a.parse().ok()),
         vista: platform::arg("vista").as_deref().and_then(parse_vista),
-        partida: opciones_partida(),
+        partida,
     }
 }
 
@@ -449,10 +543,6 @@ fn opciones_partida() -> sim::OpcionesPartida {
     }
     if let Some(t) = platform::arg("trucos").as_deref().and_then(numero_trucos) {
         o.trucos |= t;
-    }
-    // Con el mando digital, el jugador propio con el esquema 5 y lo demás de serie.
-    if mando_digital() {
-        o.mandos = vec![game::shell::progreso::MandoJugador::default().opciones(true)];
     }
     o
 }
@@ -666,6 +756,10 @@ impl Visor {
             }
         };
         let mundo = game::partida::crear(&nivel, arranque);
+        if !self.de_red {
+            let locales = locales_de(nivel.partida, arranque.jugadores);
+            self.locales = locales.iter().map(|&k| Local::new(k)).collect();
+        }
         // Los demás jugadores llevan el personaje de su paridad.
         let nombres = (0..mundo.jugadores.len())
             .map(|k| nivel::nombre_personaje(&nivel.tablas2p, o.personajes, k))
@@ -681,9 +775,9 @@ impl Visor {
                 .copied()
                 .chain(old.personajes.meshes())
                 .chain(old.cuerpos.meshes())
-                .chain(old.arma.mesh())
+                .chain(old.vistas.iter().filter_map(|v| v.arma.mesh()))
                 .chain(old.sky.iter().flat_map(|s| s.meshes()))
-                .chain(std::iter::once(old.efectos.mesh()))
+                .chain(old.efectos.meshes())
             {
                 gpu.free_mesh(id);
             }
@@ -767,8 +861,15 @@ impl Visor {
             proyectiles.map(|p| p.is_some())
         );
         let personajes = personajes_de(gpu, &nivel, &mundo, &mut sin_malla);
-        let mut arma = personajes::ArmaFp::default();
-        arma.sync(gpu, &nivel.bsd, &escenario, &mundo, self.yo);
+        let mut vistas = Vec::new();
+        for l in &mut self.locales {
+            l.camera = Camera::default();
+            l.prev = l.camera;
+            l.saltar(&mundo);
+            let mut v = VistaEscena::default();
+            v.arma.sync(gpu, &nivel.bsd, &escenario, &mundo, l.jugador);
+            vistas.push(v);
+        }
         let mut cuerpos = cuerpos::Cuerpos::new(gpu, &nivel);
         cuerpos.sync(gpu, &nivel.bsd, &nivel.tablas2p, &escenario, &mundo);
         log::info!(
@@ -777,7 +878,7 @@ impl Visor {
             personajes.len()
         );
         let sky = cielo::SkyMeshes::new(gpu, &nivel.bsd.scene);
-        let efectos = efectos::Efectos::new(gpu);
+        let efectos = efectos::Efectos::new();
         let s = &nivel.bsd.scene;
         log::info!(
             "nivel {id}: {} compartimentos, {tris} triángulos, niebla {} ({:?}), fondo {:?}, cielo {:?}, en {:.0} ms",
@@ -795,8 +896,6 @@ impl Visor {
                 e.rot[1].unidades()
             );
         }
-        self.camera = camara(&mundo, self.yo, (0, 0)).unwrap_or_default();
-        self.prev = self.camera;
         let tormenta = cielo::Tormenta::new(escenario.mision, escenario.nivel);
         let negro = fundido::FundidoVida::al_empezar(mundo.jugadores.len());
         self.escena = Some(Escena {
@@ -808,7 +907,7 @@ impl Visor {
             objetos,
             personajes,
             cuerpos,
-            arma,
+            vistas,
             recogibles,
             recogibles_arma,
             proyectiles,
@@ -817,11 +916,8 @@ impl Visor {
             efectos,
             negro,
             alambre,
-            reaparicion: None,
             texturas: Vec::new(),
             nombres,
-            marcador: Vec::new(),
-            marcador_sim: false,
             objetos_antes: Vec::new(),
         });
         if let Some(e) = &mut self.escena {
@@ -829,7 +925,7 @@ impl Visor {
             e.sync_texturas(gpu);
             // Lo que suena al crear la partida (el sonido de entrada del último nivel).
             self.sonidos
-                .paso(&e.nivel, &e.mundo, &[(self.yo, self.camera)]);
+                .paso(&e.nivel, &e.mundo, &oyentes(&self.locales));
         }
     }
 
@@ -903,9 +999,60 @@ impl Visor {
         self.sesion.traza = None;
     }
 
-    /// El comando del jugador 0 desde el teclado, el ratón y el mando. Las acciones cuentan aunque se
-    /// suelten antes del paso.
-    fn comando(&mut self, input: &Input) -> Comando {
+    /// El comando de cada jugador de este equipo: el primero, del teclado, el ratón y su mando; el otro, del
+    /// suyo. Con uno solo, su mando es el primero conectado.
+    fn comandos(&mut self, input: &Input) -> Vec<Comando> {
+        let mut out = Vec::with_capacity(self.locales.len());
+        for k in 0..self.locales.len() {
+            let mut c = if k == 0 {
+                self.teclado(input)
+            } else {
+                Comando::default()
+            };
+            if let Some(pad) = self.plaza(k, input).and_then(|p| pad_del_mando(input, p)) {
+                // El esquema y la vista del revés del jugador (los que carga `PlayerApplyOptions`).
+                let cfg = self
+                    .escena
+                    .as_ref()
+                    .and_then(|e| e.mundo.jugadores.get(self.locales[k].jugador))
+                    .map_or(sim::mando::esquema(1, false), |j| j.mando.config());
+                con_mando(&cfg, &pad, &mut c);
+            }
+            out.push(c);
+        }
+        out
+    }
+
+    /// La plaza del mando del jugador `k` de este equipo.
+    fn plaza(&self, k: usize, input: &Input) -> Option<usize> {
+        if self.partida_en_dos() {
+            self.reparto.plaza(k)
+        } else {
+            Some(input.primera_plaza())
+        }
+    }
+
+    /// La pantalla va partida en dos mitades.
+    fn partida_en_dos(&self) -> bool {
+        self.locales.len() > 1
+    }
+
+    /// Un paso de la vibración de cada mando (`PadRead`: la cuenta, cada paso).
+    fn vibrar(&mut self, input: &Input) {
+        let mut motores = [(false, 0); platform::mando::PLAZAS];
+        for k in 0..self.vibradores.len() {
+            let m = self.vibradores[k].paso();
+            if k < self.locales.len()
+                && let Some(p) = self.plaza(k, input)
+            {
+                motores[p] = m;
+            }
+        }
+        platform::mando::motores(motores);
+    }
+
+    /// Lo que piden el teclado y el ratón. Las acciones cuentan aunque se suelten antes del paso.
+    fn teclado(&mut self, input: &Input) -> Comando {
         let mut c = Comando::default();
         let eje =
             |pos: Key, neg: Key| 127 * (i8::from(input.held(pos)) - i8::from(input.held(neg)));
@@ -962,15 +1109,6 @@ impl Visor {
             c.guinada = g as i32;
             c.cabeceo = p as i32;
         }
-        if let Some(pad) = pad_del_mando(input) {
-            // El esquema y la vista del revés del jugador propio (los que carga `PlayerApplyOptions`).
-            let cfg = self
-                .escena
-                .as_ref()
-                .and_then(|e| e.mundo.jugadores.get(self.yo))
-                .map_or(sim::mando::esquema(1, false), |j| j.mando.config());
-            con_mando(&cfg, &pad, &mut c);
-        }
         c
     }
 
@@ -992,39 +1130,55 @@ impl Visor {
             .entidades
             .iter()
             .find_map(|(_, e)| e.anim.as_ref().map(|a| a.actual));
-        let muerto = e.mundo.jugadores.get(self.yo).is_some_and(|j| j.muerte > 0);
+        let muertos =
+            |m: &Mundo| -> Vec<bool> { m.jugadores.iter().map(|j| j.muerte > 0).collect() };
+        let antes_muertos = muertos(&e.mundo);
         e.mundo.paso(&e.escenario, c);
         e.negro.paso();
-        // El marcador del propio: la simulación lo enseña al morir y lo quita al volver o al acabar.
-        let sim = e
-            .mundo
-            .jugadores
-            .get(self.yo)
-            .is_some_and(|j| j.partida.marcador);
-        if sim != e.marcador_sim {
-            e.marcador_sim = sim;
-            e.marcador = if sim { marcador(e) } else { Vec::new() };
-        }
-        if e.mundo.partida.acabada {
-            e.marcador.clear();
-        }
-        // Con varios jugadores, al reaparecer el propio, sus fundidos (`Player_UpdateDead` de LEVEL2P).
-        let vuelve = muerto
-            && e.mundo.jugadores.len() > 1
-            && e.mundo
-                .jugadores
-                .get(self.yo)
-                .is_some_and(|j| j.muerte == 0);
-        e.reaparicion = if vuelve {
-            Some(0)
+        let ahora_muertos = muertos(&e.mundo);
+        let muerto_antes = |k: usize| antes_muertos.get(k).copied().unwrap_or(false);
+        let lineas = if e.escenario.partida.activa {
+            marcador(e)
         } else {
-            e.reaparicion
-                .map(|n| n + 1)
-                .filter(|&n| n <= hud::FIN_REAPARICION)
+            Vec::new()
         };
-        if let Some(v) = e.mundo.jugadores.get(self.yo).and_then(|j| j.vibracion) {
-            if self.vibra {
-                self.vibrador.pedir(v);
+        for (n, (l, v)) in self.locales.iter().zip(&mut e.vistas).enumerate() {
+            let Some(j) = e.mundo.jugadores.get(l.jugador) else {
+                continue;
+            };
+            // Su marcador: la simulación lo enseña al morir y lo quita al volver o al acabar. Enseñado, se
+            // vuelve a escribir al morir otro y, con límite de tiempo, cada 256 pasos, o 32 muerto
+            // (`Player_StartDeath`, `Player_Update` y `Player_UpdateDead` de LEVEL2P).
+            let sim = j.partida.marcador;
+            let muerto = j.muerte > 0;
+            if sim != v.marcador_sim {
+                v.marcador_sim = sim;
+                v.marcador = if sim { lineas.clone() } else { Vec::new() };
+            } else if !v.marcador.is_empty() {
+                let muere_otro =
+                    (0..ahora_muertos.len()).any(|k| ahora_muertos[k] && !muerto_antes(k));
+                let cada = if muerto { 0x1F } else { 0xFF };
+                let toca = e.mundo.partida.limite_tiempo != -1 && e.mundo.paso & cada == 0;
+                if muere_otro || toca {
+                    v.marcador.clone_from(&lineas);
+                }
+            }
+            if e.mundo.partida.acabada {
+                v.marcador.clear();
+            }
+            // Con varios jugadores, al reaparecer, sus fundidos (`Player_UpdateDead` de LEVEL2P).
+            let vuelve = muerto_antes(l.jugador) && !muerto && e.mundo.jugadores.len() > 1;
+            v.reaparicion = if vuelve {
+                Some(0)
+            } else {
+                v.reaparicion
+                    .map(|n| n + 1)
+                    .filter(|&n| n <= hud::FIN_REAPARICION)
+            };
+            if let Some(q) = j.vibracion
+                && self.vibra[n]
+            {
+                self.vibradores[n].pedir(q);
             }
         }
         if let Some(t) = &mut self.sesion.traza {
@@ -1051,8 +1205,10 @@ impl Visor {
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.sync_texturas(gpu);
-        e.arma
-            .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
+        for (l, v) in self.locales.iter().zip(&mut e.vistas) {
+            v.arma
+                .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, l.jugador);
+        }
         if let Some(s) = &mut e.sky {
             s.tick(gpu);
         }
@@ -1075,11 +1231,13 @@ impl Visor {
             );
         }
         let giro = self.red.as_ref().map_or((0, 0), |r| r.cliente.prediccion());
-        if let Some(c) = camara(&e.mundo, self.yo, giro) {
-            self.camera = c;
+        for l in &mut self.locales {
+            if let Some(c) = camara(&e.mundo, l.jugador, giro) {
+                l.camera = c;
+            }
         }
         self.sonidos
-            .paso(&e.nivel, &e.mundo, &[(self.yo, self.camera)]);
+            .paso(&e.nivel, &e.mundo, &oyentes(&self.locales));
         // El guion pide la música (`Level_SetState(1)`): una vez por nivel.
         if e.mundo.guiones.musica && !self.sonidos.con_musica && !self.sonidos.reanudar() {
             match nivel::musica(&mut self.disc, &e.nivel.id) {
@@ -1129,11 +1287,18 @@ impl Visor {
         self.pasar_nivel();
     }
 
+    /// Las cámaras, sin camino desde el paso anterior.
+    fn quietas(&mut self) {
+        for l in &mut self.locales {
+            l.prev = l.camera;
+        }
+    }
+
     /// `Level_ShowEndScreen`: con todo callado, la imagen del juego se apaga
     /// ([`Pantalla::Apagando`]) y luego viene la de fin ([`Visor::mostrar_fin`]).
     fn apagar(&mut self, fin: Option<(String, [u8; 3])>) {
         self.sonidos.callar();
-        self.prev = self.camera;
+        self.quietas();
         self.pantalla = Pantalla::Apagando { vsync: 0, fin };
     }
 
@@ -1188,9 +1353,8 @@ impl Visor {
             e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
             e.sync_texturas(gpu);
             e.sync_cuerpos(gpu);
-            if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
-                self.camera = c;
-                self.prev = c;
+            for l in &mut self.locales {
+                l.saltar(&e.mundo);
             }
         }
     }
@@ -1214,17 +1378,18 @@ impl Visor {
         self.sonidos.callar();
         e.efectos.reiniciar();
         e.negro = fundido::FundidoVida::nuevo();
-        e.reaparicion = None;
+        for v in &mut e.vistas {
+            v.reaparicion = None;
+        }
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.sync_texturas(gpu);
         e.sync_cuerpos(gpu);
-        if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
-            self.camera = c;
-            self.prev = c;
+        for l in &mut self.locales {
+            l.saltar(&e.mundo);
         }
         self.sonidos
-            .paso(&e.nivel, &e.mundo, &[(self.yo, self.camera)]);
+            .paso(&e.nivel, &e.mundo, &oyentes(&self.locales));
     }
 
     /// Un paso de lógica en red: lo que llega del servidor, el comando local hacia él y los pasos que
@@ -1266,7 +1431,7 @@ impl Visor {
                 g.arranque.semilla,
                 g.comandos.len()
             );
-            self.yo = yo;
+            self.locales = vec![Local::new(yo)];
             self.ponerse_al_dia(g);
         }
         let Some(r) = &mut self.red else { return };
@@ -1281,12 +1446,14 @@ impl Visor {
         }
         // La predicción ha cambiado aunque no haya habido paso.
         let giro = r.cliente.prediccion();
-        if let Some(c) = self
-            .escena
-            .as_ref()
-            .and_then(|e| camara(&e.mundo, self.yo, giro))
-        {
-            self.camera = c;
+        for l in &mut self.locales {
+            if let Some(c) = self
+                .escena
+                .as_ref()
+                .and_then(|e| camara(&e.mundo, l.jugador, giro))
+            {
+                l.camera = c;
+            }
         }
     }
 
@@ -1314,14 +1481,15 @@ impl Visor {
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.sync_texturas(gpu);
-        e.arma
-            .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
+        for (l, v) in self.locales.iter().zip(&mut e.vistas) {
+            v.arma
+                .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, l.jugador);
+        }
         // Dos veces: el paso anterior queda igual al actual y la interpolación no salta.
         e.sync_cuerpos(gpu);
         e.sync_cuerpos(gpu);
-        if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
-            self.camera = c;
-            self.prev = c;
+        for l in &mut self.locales {
+            l.saltar(&e.mundo);
         }
         log::info!(
             "al día: {} pasos en {:.0} ms",
@@ -1331,9 +1499,11 @@ impl Visor {
         self.sesion.grabacion = g;
     }
 
-    /// Lo que se dibuja con la cámara `camera`; `anim` guarda los colores animados para el fotograma.
+    /// Lo que se dibuja en la vista `k`, con la cámara `camera`; `anim` guarda los colores animados para el
+    /// fotograma.
     fn frame_desc<'a>(
         &self,
+        k: usize,
         camera: &'a Camera,
         draws: &'a [Draw],
         encima: &'a [Draw],
@@ -1352,6 +1522,7 @@ impl Visor {
             };
         };
         let s = &e.nivel.bsd.scene;
+        let jugador = e.mundo.jugadores.get(self.locales[k].jugador);
         // La distancia de la niebla del archivo, o la que puso un guion (`Level_SetState(0, …)`), sin
         // signo (`Compartment_DrawPolys` la lee con LHU). Con 0, el color lejano es el de fondo.
         let dist = e
@@ -1366,11 +1537,7 @@ impl Visor {
             } else {
                 s.back_color
             },
-            near_z: e
-                .mundo
-                .jugadores
-                .get(self.yo)
-                .map_or(250, |j| tsp_near_z(j, &e.escenario)),
+            near_z: jugador.map_or(250, |j| tsp_near_z(j, &e.escenario)),
         });
         let colores = e.mundo.colores.as_ref();
         *anim = colores.map(|c| c.actuales()).unwrap_or_default();
@@ -1381,13 +1548,10 @@ impl Visor {
             } else {
                 s.back_color
             },
-            // Con el cabeceo del jugador (`PlayerCtl.pitch`), no el de la mirada.
-            sky: (s.sky_color != [0; 3]).then(|| {
-                let cabeceo = e
-                    .mundo
-                    .jugadores
-                    .get(self.yo)
-                    .map_or(0, |j| j.cabeceo.0 >> 16);
+            // Con el cabeceo del jugador (`PlayerCtl.pitch`), no el de la mirada. En la pantalla partida no
+            // hay cielo (`DrawFrame` de LEVEL2P).
+            sky: (s.sky_color != [0; 3] && !self.partida_en_dos()).then(|| {
+                let cabeceo = jugador.map_or(0, |j| j.cabeceo.0 >> 16);
                 let base = e.tormenta.as_ref().map_or(0, |t| t.base);
                 render::cielo::sky_bands(s.sky_color, cabeceo, base)
             }),
@@ -1399,36 +1563,44 @@ impl Visor {
         }
     }
 
-    /// El HUD del jugador propio, con el menú de pausa.
-    fn hud(&self) -> Vec<render::Prim2d> {
-        self.escena.as_ref().map_or_else(Vec::new, |e| {
-            hud::primitivas(
-                &e.mundo,
-                &e.escenario,
-                &e.nivel.tablas,
-                self.yo,
-                self.pausa.as_ref(),
-                hud::Pantalla {
-                    negro: e.negro.color().is_some()
-                        || (e.mundo.jugadores.len() == 1
-                            && e.mundo.jugadores.first().is_some_and(|j| j.negro_muerte())),
-                    destello: e.efectos.destello(),
-                    reaparicion: e.reaparicion,
-                },
-                e.nivel.bsd.obj_def(hud::MODELO_MASCARA),
-                Some(&hud::Partida {
-                    tablas2p: &e.nivel.tablas2p,
-                    nombres: &e.nombres,
-                    marcador: &e.marcador,
+    /// El HUD de la vista `k`, con el menú de pausa.
+    fn hud(&self, k: usize) -> Vec<render::Prim2d> {
+        let Some(e) = &self.escena else {
+            return Vec::new();
+        };
+        let Some(v) = e.vistas.get(k) else {
+            return Vec::new();
+        };
+        hud::primitivas(
+            &e.mundo,
+            &e.escenario,
+            &e.nivel.tablas,
+            self.locales[k].jugador,
+            self.pausa.as_ref(),
+            hud::Pantalla {
+                negro: e.negro.color().is_some()
+                    || (e.mundo.jugadores.len() == 1
+                        && e.mundo.jugadores.first().is_some_and(|j| j.negro_muerte())),
+                destello: e.efectos.destello(),
+                reaparicion: v.reaparicion,
+                mitad: self.partida_en_dos().then(|| hud::Mitad {
+                    k,
+                    faltan: self.reparto.faltan(),
                 }),
-            )
-        })
+            },
+            e.nivel.bsd.obj_def(hud::MODELO_MASCARA),
+            Some(&hud::Partida {
+                tablas2p: &e.nivel.tablas2p,
+                nombres: &e.nombres,
+                marcador: &v.marcador,
+            }),
+        )
     }
 
-    /// SELECT en un mapa de partida (`MainLoop` de LEVEL2P): acabada la partida, sale
-    /// (`Match_End`); si no, enseña o quita el marcador del propio (`Player_ShowScore`,
+    /// SELECT del jugador `k` de este equipo en un mapa de partida: acabada la partida, sale (`MainLoop` de
+    /// LEVEL2P, `Match_End`); si no, y está vivo, enseña o quita su marcador (`Player_ShowScore`,
     /// `Player_HideScore`).
-    fn select(&mut self) {
+    fn select(&mut self, k: usize) {
         let Some(e) = &mut self.escena else { return };
         if !e.escenario.partida.activa {
             return;
@@ -1437,10 +1609,22 @@ impl Visor {
             self.abandonar();
             return;
         }
-        if e.marcador.is_empty() {
-            e.marcador = marcador(e);
-        } else {
-            e.marcador.clear();
+        let vivo = |j: &sim::jugador::Jugador| j.muerte == 0;
+        if !e
+            .mundo
+            .jugadores
+            .get(self.locales[k].jugador)
+            .is_some_and(vivo)
+        {
+            return;
+        }
+        let lineas = marcador(e);
+        if let Some(v) = e.vistas.get_mut(k) {
+            v.marcador = if v.marcador.is_empty() {
+                lineas
+            } else {
+                Vec::new()
+            };
         }
     }
 
@@ -1450,7 +1634,7 @@ impl Visor {
     fn fundiendo(&self) -> bool {
         self.escena.as_ref().is_some_and(|e| {
             e.negro.vivo()
-                || e.reaparicion.is_some()
+                || e.vistas.iter().any(|v| v.reaparicion.is_some())
                 || (e.mundo.jugadores.len() == 1
                     && e.mundo.jugadores.first().is_some_and(|j| j.fundido > 0))
         })
@@ -1571,7 +1755,7 @@ impl Visor {
                             &l,
                             mando_digital(),
                         );
-                        self.vibra = sh.shell.progreso.mandos[0].vibracion;
+                        self.vibra = [0, 1].map(|k| sh.shell.progreso.mandos[k].vibracion);
                         // `Shell_Exit`: la imagen de misión nueva o fase siguiente con su barra
                         // mientras carga el nivel.
                         let p = &sh.shell.progreso;
@@ -1627,19 +1811,19 @@ impl Visor {
         }
     }
 
-    /// Lo que va delante de todo el mundo: el arma en primera persona.
-    fn encima(&self, camera: &Camera) -> Vec<Draw> {
+    /// Lo que va delante de todo el mundo en la vista `k`: el arma en primera persona.
+    fn encima(&self, k: usize, camera: &Camera) -> Vec<Draw> {
         self.escena
             .as_ref()
-            .and_then(|e| e.arma.draw(camera))
+            .and_then(|e| e.vistas.get(k)?.arma.draw(camera))
             .into_iter()
             .collect()
     }
 
-    /// Los compartimentos, los objetos, los recogibles, los personajes y, centrados en el ojo, las
-    /// estrellas y la luna. Los objetos que el original recorta (`OBJ_CULL_DRAW`) no se dibujan con su
+    /// Lo de la vista `k`: los compartimentos, los objetos, los recogibles, los personajes y, centrados en el
+    /// ojo, las estrellas y la luna (en la pantalla partida, no). Los objetos que el original recorta (`OBJ_CULL_DRAW`) no se dibujan con su
     /// esfera de límites entera más allá de la distancia de visión (`Obj_BoundsInView`).
-    fn draws(&self, camera: &Camera, alpha: f32) -> Vec<Draw> {
+    fn draws(&self, k: usize, camera: &Camera, alpha: f32) -> Vec<Draw> {
         let Some(e) = &self.escena else {
             return Vec::new();
         };
@@ -1698,7 +1882,8 @@ impl Visor {
                 model: en_sitio(entre(p.previo, p.pos, alpha), rot, scale),
             })
         });
-        let sky = e.sky.iter().flat_map(|s| s.meshes()).map(|mesh| Draw {
+        let cielo = e.sky.iter().filter(|_| !self.partida_en_dos());
+        let sky = cielo.flat_map(|s| s.meshes()).map(|mesh| Draw {
             mesh,
             model: Mat4::from_translation(eye),
         });
@@ -1760,11 +1945,85 @@ impl Visor {
                 }),
         )
         .chain(e.personajes.draws(alpha, &vista))
-        .chain(e.cuerpos.draws(self.yo, alpha))
+        .chain(e.cuerpos.draws(self.locales[k].jugador, alpha))
         .chain(recogibles)
         .chain(proyectiles)
-        .chain(std::iter::once(e.efectos.draw()))
+        .chain(e.efectos.draw(k))
         .collect()
+    }
+
+    /// Dibuja las vistas a `alpha` del último paso, en la ventana o, con `captura`, en una imagen; con
+    /// `apagado`, la imagen por ese brillo (`Screen_FadeOut`; 0x80, tal cual).
+    fn dibujar(&mut self, alpha: f32, apagado: Option<u8>, captura: bool) -> Option<render::Image> {
+        let camaras: Vec<Camera> = self.locales.iter().map(|l| l.vista(alpha)).collect();
+        if let Some(e) = &mut self.escena {
+            let gpu = self.renderer.gpu();
+            e.personajes.posar(gpu, &e.nivel.bsd, alpha);
+            e.cuerpos.posar(gpu, &e.nivel.bsd, alpha);
+            if let (Some(s), [camera]) = (&e.sky, camaras.as_slice()) {
+                s.mirar(gpu, camera);
+            }
+            for (k, (camera, v)) in camaras.iter().zip(&mut e.vistas).enumerate() {
+                v.arma.posar(gpu, &e.nivel.bsd, alpha);
+                let propios: Vec<Vec3> = v
+                    .arma
+                    .fogonazo(camera)
+                    .into_iter()
+                    .chain(e.personajes.fijas.iter().copied())
+                    .collect();
+                let fogonazos = &e.personajes.fogonazos;
+                e.efectos
+                    .actualizar(gpu, k, &e.mundo, fogonazos, &propios, camera, alpha);
+            }
+        }
+        /// Lo que se dibuja en una vista.
+        struct Parte {
+            draws: Vec<Draw>,
+            encima: Vec<Draw>,
+            hud: Vec<render::Prim2d>,
+            anim: Vec<[u8; 3]>,
+        }
+        let alto = if camaras.len() > 1 { 0x78 } else { 0xF0 };
+        let mut partes: Vec<Parte> = camaras
+            .iter()
+            .enumerate()
+            .map(|(k, camera)| {
+                let mut hud = self.hud(k);
+                if let Some(b) = apagado {
+                    let gris = (u32::from(b) * 255 / 0x80).min(255) as u8;
+                    hud.push(render::Prim2d::F4 {
+                        xy: [[0, 0], [512, 0], [0, alto], [512, alto]],
+                        color: [gris; 3],
+                        blend: Some(render::MULTIPLICA),
+                    });
+                }
+                Parte {
+                    draws: self.draws(k, camera, alpha),
+                    encima: self.encima(k, camera),
+                    hud,
+                    anim: Vec::new(),
+                }
+            })
+            .collect();
+        let vistas: Vec<(Frame, &[render::Prim2d])> = partes
+            .iter_mut()
+            .zip(&camaras)
+            .enumerate()
+            .map(|(k, (p, camera))| {
+                let f = self.frame_desc(k, camera, &p.draws, &p.encima, &mut p.anim);
+                (f, p.hud.as_slice())
+            })
+            .collect();
+        let vistas: Vec<render::Vista> = vistas
+            .iter()
+            .map(|(frame, hud)| render::Vista { frame, hud })
+            .collect();
+        if captura {
+            return Some(self.renderer.capture_vistas(&vistas));
+        }
+        self.window.pre_present_notify();
+        self.renderer.render_vistas(&vistas);
+        None
     }
 
     /// `--captura`: dibuja un fotograma en un PNG y sale, tras avanzar `--pasos` pasos con los comandos
@@ -1816,39 +2075,8 @@ impl Visor {
             self.avanzar(&c);
             self.fin_de_tick();
         }
-        let camera = self.camera;
-        if let Some(e) = &mut self.escena {
-            let gpu = self.renderer.gpu();
-            e.personajes.posar(gpu, &e.nivel.bsd, 1.0);
-            e.arma.posar(gpu, &e.nivel.bsd, 1.0);
-            e.cuerpos.posar(gpu, &e.nivel.bsd, 1.0);
-            if let Some(s) = &e.sky {
-                s.mirar(gpu, &camera);
-            }
-        }
-        if let Some(e) = &self.escena {
-            let fogonazos = &e.personajes.fogonazos;
-            let propios: Vec<Vec3> = e
-                .arma
-                .fogonazo(&camera)
-                .into_iter()
-                .chain(e.personajes.fijas.iter().copied())
-                .collect();
-            e.efectos.actualizar(
-                self.renderer.gpu(),
-                &e.mundo,
-                fogonazos,
-                &propios,
-                &camera,
-                1.0,
-            );
-        }
-        let draws = self.draws(&camera, 1.0);
-        let encima = self.encima(&camera);
-        let mut anim = Vec::new();
-        let frame = self.frame_desc(&camera, &draws, &encima, &mut anim);
-        let prims = self.hud();
-        let img = self.renderer.capture_with_hud(&frame, &prims);
+        self.quietas();
+        let img = self.dibujar(1.0, None, true).expect("la captura");
         guardar_png(path, &img);
         std::process::exit(if self.escena.is_some() { 0 } else { 1 });
     }
@@ -1862,8 +2090,10 @@ impl Visor {
         if let Some(e) = &mut self.escena {
             e.sync_cuerpos(self.renderer.gpu());
         }
-        if (self.camera.yaw - self.prev.yaw).abs() > PI {
-            self.prev.yaw = self.camera.yaw;
+        for l in &mut self.locales {
+            if (l.camera.yaw - l.prev.yaw).abs() > PI {
+                l.prev.yaw = l.camera.yaw;
+            }
         }
     }
 }
@@ -1931,6 +2161,7 @@ impl App for Visor {
             },
         };
         let arranque = sesion.grabacion.arranque.clone();
+        let de_red = red.is_some();
         let mut visor = Self {
             window,
             renderer,
@@ -1939,13 +2170,16 @@ impl App for Visor {
             escena: None,
             sesion,
             red,
-            yo: 0,
-            bot: platform::arg("bot").map(|s| sim::bot::Bot::new(s.parse().unwrap_or(1))),
-            prev: Camera::default(),
-            camera: Camera::default(),
+            locales: vec![Local::new(0)],
+            de_red,
+            reparto: reparto::Reparto::default(),
+            bots: platform::arg("bot").map(|s| {
+                let semilla = s.parse().unwrap_or(1);
+                [semilla, semilla + 1].map(sim::bot::Bot::new)
+            }),
             raton: (0.0, 0.0),
-            vibrador: vibracion::Vibrador::default(),
-            vibra: true,
+            vibradores: Default::default(),
+            vibra: [true; 2],
             fog: true,
             sonidos: sonido::Sonidos::new(),
             pantalla: Pantalla::Nivel,
@@ -2036,15 +2270,15 @@ impl App for Visor {
     }
 
     fn tick(&mut self, input: &Input) {
-        self.prev = self.camera;
+        self.quietas();
+        if self.partida_en_dos() {
+            self.reparto
+                .paso(std::array::from_fn(|k| input.mando_de(k).is_some()));
+        }
         self.ausente = (self.ausente || input.desenfocada()) && !input.focused();
         // Lo vuelve a `false` [`Self::avanzar`] si el mundo da un paso.
         self.quieto = true;
-        // `PadRead`: la cuenta de la vibración, cada paso.
-        let (pequeno, grande) = self.vibrador.paso();
-        let mut motores = [(false, 0); platform::mando::PLAZAS];
-        motores[input.primera_plaza()] = (pequeno, grande);
-        platform::mando::motores(motores);
+        self.vibrar(input);
         if let Pantalla::Video(v) = &mut self.pantalla {
             // `Movie_PollSkip`: se salta con START, triángulo, X, cuadrado o círculo; en el teclado,
             // con las teclas que la shell toma por START, X y triángulo.
@@ -2177,13 +2411,18 @@ impl App for Visor {
         if input.clicked(MouseButton::Left) && !self.window.grabbed() {
             self.window.set_grab(true);
         }
-        if let Some(p) = &mut self.pausa {
-            let salida = p.entrada(input);
+        if let Some(quien) = self.pausa.as_ref().map(|p| p.jugador) {
+            // La maneja el mando de quien la abrió (`g_PausePad`); con el del jugador 1, también el teclado,
+            // que en la pantalla partida vale además si a ese jugador le falta el mando.
+            let plaza = self.plaza(quien, input);
+            let teclas = pausa::Teclas::leer(input, quien == 0 || plaza.is_none(), plaza);
+            let Some(p) = &mut self.pausa else { return };
+            let salida = p.paso(teclas);
             // Lo que suena al mover la opción o pulsar la X, y el `Sound_Update` del fotograma con las
             // voces calladas (en red la partida sigue y suena con sus pasos).
             if let (Some(efecto), Some(e)) = (p.efecto, &self.escena) {
                 self.sonidos
-                    .efecto_pausa(&e.nivel, &e.mundo, &[(self.yo, self.camera)], efecto);
+                    .efecto_pausa(&e.nivel, &e.mundo, &oyentes(&self.locales), efecto);
             }
             if salida == pausa::Salida::Nada && self.red.is_none() {
                 self.sonidos.paso_pausa();
@@ -2210,26 +2449,48 @@ impl App for Visor {
         }
         // Sin red, al cambiar de ventana o minimizarla la partida se para con la pausa abierta.
         let ausente = self.ausente && self.red.is_none();
-        if (input.pressed(Key::Escape)
-            || input.pressed(Key::KeyP)
-            || input.pulsado_mando(boton::START)
-            || ausente)
+        let start = [0, 1].map(|k| {
+            let teclado = k == 0 && (input.pressed(Key::Escape) || input.pressed(Key::KeyP));
+            let local = k < self.locales.len();
+            let mando = self.plaza(k, input).filter(|_| local);
+            teclado
+                || (k == 0 && ausente)
+                || mando.is_some_and(|p| input.pulsado_mando_de(p, boton::START))
+        });
+        let faltan = if self.partida_en_dos() {
+            self.reparto.abren()
+        } else {
+            [false; 2]
+        };
+        if let Some((quien, desconexion)) = pausa::que_abre(start, faltan)
             && !self.fundiendo()
         {
-            self.window.set_grab(false);
-            if self.escena.is_some() && !matches!(self.sesion.modo, Modo::Reproduciendo { .. }) {
+            let puede =
+                self.escena.is_some() && !matches!(self.sesion.modo, Modo::Reproduciendo { .. });
+            // Al reproducir los mandos no cuentan: solo suelta el ratón quien lo pide.
+            if puede || !desconexion {
+                self.window.set_grab(false);
+            }
+            if puede {
                 self.ausente = false;
-                self.pausa = Some(pausa::Pausa::new());
+                self.reparto.abierta();
+                self.pausa = Some(pausa::Pausa::de_dos(quien, desconexion));
                 if self.red.is_none() {
                     self.sonidos.pausar(true);
                 }
                 return;
             }
         }
-        if input.pressed(Key::KeyT) || input.pulsado_mando(boton::SELECT) {
-            self.select();
-            if self.escena.is_none() {
-                return;
+        for k in 0..self.locales.len() {
+            let mando = self.plaza(k, input);
+            if (k == 0 && input.pressed(Key::KeyT))
+                || mando.is_some_and(|p| input.pulsado_mando_de(p, boton::SELECT))
+            {
+                self.select(k);
+                // Con la partida acabada, ha salido.
+                if self.escena.is_none() || !matches!(self.pantalla, Pantalla::Nivel) {
+                    return;
+                }
             }
         }
         if input.pressed(Key::KeyN) && self.herramientas() {
@@ -2243,20 +2504,28 @@ impl App for Visor {
             log::info!("niebla: {}", if self.fog { "sí" } else { "no" });
         }
 
-        let mut entrada = self.comando(input);
-        if let Some(b) = &mut self.bot {
-            entrada = b.comando();
+        let mut entradas = self.comandos(input);
+        if let Some(bots) = &mut self.bots {
+            for (c, b) in entradas.iter_mut().zip(bots) {
+                *c = b.comando();
+            }
         }
-        // Tras una partida en red el propio puede no ser el 0: los demás se quedan quietos.
-        let mut comandos = vec![Comando::default(); self.yo + 1];
         if self.red.is_some() {
-            self.tick_red(entrada);
+            self.tick_red(entradas.first().copied().unwrap_or_default());
             self.fin_de_tick();
             return;
         }
+        // Tras una partida en red el propio puede no ser el 0: los demás se quedan quietos.
+        let mut comandos = Vec::new();
+        for (l, c) in self.locales.iter().zip(entradas) {
+            if comandos.len() <= l.jugador {
+                comandos.resize(l.jugador + 1, Comando::default());
+            }
+            comandos[l.jugador] = c;
+        }
         match &mut self.sesion.modo {
             Modo::Libre | Modo::Red { .. } => {}
-            Modo::Grabando => self.sesion.grabacion.comandos.push(vec![entrada]),
+            Modo::Grabando => self.sesion.grabacion.comandos.push(comandos.clone()),
             Modo::Reproduciendo { siguiente } => {
                 match self.sesion.grabacion.comandos.get(*siguiente) {
                     Some(c) => {
@@ -2270,9 +2539,6 @@ impl App for Visor {
                     }
                 }
             }
-        }
-        if !matches!(self.sesion.modo, Modo::Reproduciendo { .. }) {
-            comandos[self.yo] = entrada;
         }
         self.avanzar(&comandos);
         self.fin_de_tick();
@@ -2300,40 +2566,6 @@ impl App for Visor {
             } else {
                 self.captura = Some(path);
             }
-        }
-        let camera = Camera {
-            pos: self.prev.pos.lerp(self.camera.pos, alpha),
-            yaw: (self.prev.yaw + (self.camera.yaw - self.prev.yaw) * alpha).rem_euclid(TAU),
-            pitch: self.prev.pitch + (self.camera.pitch - self.prev.pitch) * alpha,
-            roll: self.prev.roll
-                + ((self.camera.roll - self.prev.roll + PI).rem_euclid(TAU) - PI) * alpha,
-            ..self.camera
-        };
-        if let Some(e) = &mut self.escena {
-            let gpu = self.renderer.gpu();
-            e.personajes.posar(gpu, &e.nivel.bsd, alpha);
-            e.arma.posar(gpu, &e.nivel.bsd, alpha);
-            e.cuerpos.posar(gpu, &e.nivel.bsd, alpha);
-            if let Some(s) = &e.sky {
-                s.mirar(gpu, &camera);
-            }
-        }
-        if let Some(e) = &self.escena {
-            let fogonazos = &e.personajes.fogonazos;
-            let propios: Vec<Vec3> = e
-                .arma
-                .fogonazo(&camera)
-                .into_iter()
-                .chain(e.personajes.fijas.iter().copied())
-                .collect();
-            e.efectos.actualizar(
-                self.renderer.gpu(),
-                &e.mundo,
-                fogonazos,
-                &propios,
-                &camera,
-                alpha,
-            );
         }
         if let Pantalla::Video(_) = self.pantalla {
             self.window.pre_present_notify();
@@ -2370,22 +2602,7 @@ impl App for Visor {
             self.renderer.render_2d([0; 3], &[barra]);
             return;
         }
-        let draws = self.draws(&camera, alpha);
-        let encima = self.encima(&camera);
-        let mut anim = Vec::new();
-        let frame = self.frame_desc(&camera, &draws, &encima, &mut anim);
-        self.window.pre_present_notify();
-        let mut prims = self.hud();
-        // `Screen_FadeOut`: la imagen por su brillo (de 0x80, tal cual).
-        if let Some(b) = apagado {
-            let k = (u32::from(b) * 255 / 0x80).min(255) as u8;
-            prims.push(render::Prim2d::F4 {
-                xy: [[0, 0], [512, 0], [0, 240], [512, 240]],
-                color: [k; 3],
-                blend: Some(render::MULTIPLICA),
-            });
-        }
-        self.renderer.render_with_hud(&frame, &prims);
+        self.dibujar(alpha, apagado, false);
     }
 
     fn resize(&mut self, width: u32, height: u32) {
@@ -2431,9 +2648,9 @@ fn marcador(e: &Escena) -> Vec<String> {
 /// del decomp). Los botones son los mantenidos y los pulsados y soltados desde el paso anterior; los
 /// sticks pasan a los bytes del mando analógico. Las acciones se suman a las del teclado y los ejes
 /// que ya da el teclado se quedan.
-/// El mando como lo lee el juego (`PadRead`): los botones y los cuatro ejes en bytes.
-fn pad_del_mando(input: &Input) -> Option<sim::mando::Pad> {
-    let m = input.mando()?;
+/// El mando de la plaza `plaza` como lo lee el juego (`PadRead`): los botones y los cuatro ejes en bytes.
+fn pad_del_mando(input: &Input, plaza: usize) -> Option<sim::mando::Pad> {
+    let m = input.mando_de(plaza)?;
     let [ix, iy, dx, dy] = m.ejes;
     let mut ejes = [0; 4];
     ejes[sim::mando::EJE_IX] = sim::mando::byte_de_eje(ix);
@@ -2442,7 +2659,7 @@ fn pad_del_mando(input: &Input) -> Option<sim::mando::Pad> {
     ejes[sim::mando::EJE_DY] = sim::mando::byte_de_eje(dy);
     let botones = (0..16)
         .map(|k| 1u16 << k)
-        .filter(|&b| input.boton_mando(b))
+        .filter(|&b| input.boton_mando_de(plaza, b))
         .fold(0, |a, b| a | b);
     Some(sim::mando::Pad { botones, ejes })
 }
@@ -2497,7 +2714,7 @@ mod tests {
             config: 3,
             ..Default::default()
         };
-        // El jugador 2 no cuenta en un nivel de LEVEL.
+        // El jugador 2 no cuenta con uno solo.
         p.mandos[1].config = 2;
         let l = game::shell::progreso::Lanzado {
             mision: 1,
@@ -2520,6 +2737,15 @@ mod tests {
             a.partida.mandos,
             vec![sim::OpcionesMando { esquema: 5, ..o }]
         );
+        // En la partida a dos, las de cada uno.
+        let dos = Arranque {
+            jugadores: 2,
+            ..base
+        };
+        let a = arranque_de_shell(&dos, &p, &l, false);
+        assert_eq!(a.jugadores, 2);
+        assert_eq!(a.partida.mandos[0], o);
+        assert_eq!(a.partida.mandos[1].esquema, 2);
     }
 
     /// El mando se traduce con el esquema del jugador: la X dispara en el 1 y enfunda en el 2; los ejes que da el
@@ -2538,6 +2764,24 @@ mod tests {
             con_mando(&sim::mando::esquema(n, false), &pad, &mut c);
             assert_eq!((c.acciones, c.andar), (accion, 127), "esquema {n}");
         }
+    }
+
+    /// Dos jugadores en este equipo solo en los mapas de partida; lo demás, uno.
+    #[test]
+    fn cuantos_juegan_en_este_equipo() {
+        for (nivel, pedidos, n) in [
+            ("12_1", None, 1),
+            ("12_1", Some("1"), 1),
+            ("12_1", Some("2"), 2),
+            ("12_1", Some("3"), 1),
+            ("1_1", Some("2"), 1),
+        ] {
+            assert_eq!(jugadores_locales(nivel, pedidos), n, "{nivel} {pedidos:?}");
+        }
+        assert_eq!(locales_de(true, 2), [0, 1]);
+        assert_eq!(locales_de(true, 1), [0]);
+        // Las grabaciones a dos en un nivel de LEVEL se ven desde el primero, como antes.
+        assert_eq!(locales_de(false, 2), [0]);
     }
 
     #[test]
@@ -2654,6 +2898,86 @@ mod tests {
                     .write_image_data(&img.rgba)
                     .unwrap();
             }
+        }
+    }
+
+    /// El HUD de las dos mitades en un mapa de partida (`DrawFrame` de LEVEL2P): nada empieza por debajo de las
+    /// 120 líneas; encima de todo, el radar y la línea de separación (y 0x76 a 0x78 arriba, 0 a 2 abajo), que
+    /// en la pausa faltan; la mira, donde la lleva la simulación (0x100, 0x47); y los dos paneles.
+    #[test]
+    fn el_hud_de_cada_mitad() {
+        use render::Prim2d;
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let nivel = nivel::cargar(&mut disc, "12_1").expect("cargar el nivel");
+        let esc = game::escenario::escenario(&nivel);
+        let mut mundo = game::partida::crear(
+            &nivel,
+            &Arranque {
+                nivel: "12_1".into(),
+                jugadores: 2,
+                ..Default::default()
+            },
+        );
+        mundo.paso(&esc, &[]);
+        for j in &mut mundo.jugadores {
+            j.armas.apuntando = true;
+        }
+        let nombres = ["A".to_owned(), "B".to_owned()];
+        let hud = |k: usize, pausa: Option<&pausa::Pausa>| {
+            hud::primitivas(
+                &mundo,
+                &esc,
+                &nivel.tablas,
+                k,
+                pausa,
+                hud::Pantalla {
+                    mitad: Some(hud::Mitad {
+                        k,
+                        faltan: [false; 2],
+                    }),
+                    ..Default::default()
+                },
+                nivel.bsd.obj_def(hud::MODELO_MASCARA),
+                Some(&hud::Partida {
+                    tablas2p: &nivel.tablas2p,
+                    nombres: &nombres,
+                    marcador: &[],
+                }),
+            )
+        };
+        let gris = [0x1E, 0x1E, 0x22];
+        let separa = |p: &Prim2d| matches!(p, Prim2d::F4 { color, .. } if *color == gris);
+        let propia =
+            |p: &Prim2d| matches!(p, Prim2d::LineF2 { color, .. } if *color == [0x40, 0x40, 0xDC]);
+        for (k, y) in [(0, [0x76, 0x78]), (1, [0, 2])] {
+            let v = hud(k, None);
+            let Some(&Prim2d::F4 { xy, color, .. }) = v.last() else {
+                panic!("sin línea de separación");
+            };
+            assert_eq!((color, [xy[0][1], xy[3][1]]), (gris, y));
+            assert!(propia(&v[v.len() - 2]), "el radar, justo debajo");
+            // La mira: sus trazos rodean (0x100, 0x47).
+            let trazo = Prim2d::LineF2 {
+                a: [0x100, 0x47 - 0xC],
+                b: [0x100, 0x47 - 5],
+                color: [0x80, 0x20, 0x20],
+                blend: None,
+            };
+            assert!(v.contains(&trazo), "vista {k}");
+            for p in &v {
+                if let Prim2d::Sprt { xy, .. } = p {
+                    assert!(xy[1] < 0x78, "{p:?}");
+                }
+            }
+            let p = pausa::Pausa::de_dos(1, false);
+            let v = hud(k, Some(&p));
+            assert!(!v.iter().any(|p| separa(p) || propia(p)));
+            let panel = |p: &&Prim2d| matches!(p, Prim2d::F4 { xy, color: [0x6D, 0x77, 0x52], .. } if xy[3] == [512, 0x78]);
+            assert_eq!(v.iter().filter(panel).count(), 2);
         }
     }
 

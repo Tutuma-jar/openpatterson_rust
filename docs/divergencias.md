@@ -634,17 +634,38 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   redondeados a 4.12. Como en el original, la derecha y la vertical no se normalizan: en la cámara de la
   muerte encogen según dónde quede el punto de al lado (`Camera::escala`, de
   `sim::camara::matriz_vista`; en las grabaciones del oráculo, hasta el 39 %), y en primera persona
-  quedan unitarias. Con dos jugadores suena lo que oye el propio (un oyente, el de su
-  equipo en red); el original da cada canal según la distancia a un jugador, a mitad de volumen
-  (`Sound_CalcVolume` de LEVEL2P).
+  quedan unitarias. Con dos jugadores en red cada equipo oye al suyo, como con uno solo; en la pantalla
+  partida, como en el original, cada canal es de un jugador (`Sound_CalcVolume` de LEVEL2P).
 - **El volumen de cada lado** se recorta a 0x3FFF. En el original `Sound_CalcVolume` lo deja pasar
   (hasta 0x5380 con una fuente cercana a un lado y el volumen al máximo) y lo que hace la SPU con eso
   depende de `SpuSetVoiceVolume`, de libspu, sin decompilar.
 
+## Pantalla partida
+
+Dos jugadores en el mismo equipo (`--jugadores 2` en un mapa `12_n`), como LEVEL2P. Lo que cambia:
+
+- **El teclado y el ratón son del jugador 1.** En la consola cada uno lleva un mando. Aquí el 1 tiene
+  además el teclado y el ratón, y el mando que le toca (`app::reparto`): si los dos están al empezar, el
+  primero es del 1 y el segundo del 2; si solo hay uno, es del 2, y el que llegue después, del 1. Cada uno
+  conserva el suyo hasta el final.
+- **Se puede jugar sin los dos mandos.** El original se para en la pausa mientras falte alguno. Aquí solo
+  cuenta como desconexión (`g_PadModeReset`) la de un mando que ya se tuvo. El del 2 para la partida
+  mientras falte, como en el original; el del 1, una vez, y puede seguir con el teclado. La pausa la
+  maneja quien la abrió, y el teclado vale si es el 1 o si a ese jugador le falta su mando.
+- **Las dos mitades llenan la ventana.** Cada vista es de 512 × 120 en el original y la tele las enseña a
+  4:3; aquí cada mitad ocupa todo el ancho de la ventana y, a más de 4:3, se ve más a los lados, como con
+  uno. El HUD, el panel de la pausa, los fundidos y la línea de separación se quedan en el 4:3 central (ver
+  «El HUD, en el 4:3 central»).
+- **La distancia en que se parten los triángulos es de cada jugador.** `g_TspNearZ` es una sola variable
+  que escriben los dos (agacharse, el zum) y que las dos vistas usan con lo que dejó el último.
+- **La vista de los dos en el mismo instante.** El original manda la mitad de abajo a la GPU cuando acaba la
+  de arriba (`Frame_DrawView2`); aquí van en el mismo fotograma, y la distancia de visión de las dos es la
+  de la escena.
+
 ## Red
 
-El original no tiene juego en red: dos jugadores en pantalla partida en la misma consola. Todo esto es
-nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
+El original no tiene juego en red: dos jugadores en pantalla partida en la misma consola (ver **Pantalla
+partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
 
 - **Lockstep con un servidor que ordena los comandos.** Cada equipo simula la partida entera con los
   comandos que reparte el servidor, que no simula. La propia entrada se ve con el retraso de un viaje
@@ -683,7 +704,7 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   porque la simulación no lleva la pose del cuerpo vivo (la que se ve es de la aplicación). Cambia si la bala da, en qué pieza y cuánto quita:
   en las corridas `mata2_12_3` (paso 329, el nativo da y el port no) y `mata2_12_5` (paso 584, 6 de
   salud frente a 1,5) de T9.
-- **Cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
+- **En red, cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
   de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
   la línea 0x3C) y la aplicación la pinta a la misma altura respecto al centro de la pantalla entera.
   Como en LEVEL2P, con varios jugadores no se cuentan las estadísticas del nivel (`g_LevelShots`,
@@ -741,8 +762,8 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   demás del mundo no se entera (en el original tampoco: solo lo lee `Player_Update`).
 - **Sin límite, la partida no acaba.** La opción de límites de la shell (`g_MultLimit`) se elige con
   `--limite` (0 a 7); sin ella no hay límite de bajas ni de tiempo. SELECT es la T en el teclado. El
-  marcador se escribe al enseñarlo (al morir o con SELECT) y no cambia hasta que se vuelve a enseñar,
-  como en el original; cada equipo ve el suyo y sus resultados.
+  marcador se escribe al enseñarlo (al morir o con SELECT) y, enseñado, al morir otro o, con límite de
+  tiempo, cada 256 pasos (cada 32 muerto), como en el original; cada jugador ve el suyo y sus resultados.
 - **Nada se borra fuera de la vista.** El original borra los objetos con `OBJ_DELETE_OFFSCREEN` tras
   unos fotogramas sin que los vea ninguna de las dos cámaras (`Obj_TickOffscreen`); aquí no se borra
   nada por no verse (ver **Combate**). Si se hace, con varios jugadores tiene que mirar las vistas de

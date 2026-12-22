@@ -207,13 +207,14 @@ apagan las voces del jugador, y en la pausa suenan los de mover y aceptar. Se ve
 explosiones de los guiones dañan como las de las granadas, sus fuentes de humo echan humo y el V2 de
 9_4 cae en espiral, como en el original.
 
-El jugador es el 0 de la simulación
+El jugador (el 0; en la pantalla partida, el 0 y el 1) es de la simulación
 determinista (`crates/sim`), que avanza con los comandos que salen del teclado y el ratón, así que cada
 sesión se puede grabar y reproducir con el mismo resultado. Un modo vuelo de desarrollo, sin gravedad ni
 choques, deja recorrer el mapa como una cámara libre. Necesita la imagen propia del disco.
 
-También se juega en red, de 2 a 4 jugadores, en escritorio y en el navegador a la vez (ver **En red**
-más abajo).
+Dos jugadores pueden jugar los mapas de partida en la misma pantalla, partida en dos mitades (ver
+**Controles del nivel**). También se juega en red, de 2 a 4 jugadores, en escritorio y en el navegador
+a la vez (ver **En red** más abajo).
 
 **Escritorio**
 
@@ -252,6 +253,8 @@ local (con CORS) en vez de pedirlo.
 | `disco` | escritorio: la imagen (`.cue`, `.bin` o `.iso`); navegador: una dirección de donde descargarla |
 | `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados); el jugador arranca ahí en modo vuelo |
 | `animacion` | en un nivel sin guiones, número de la animación de pose con la que arrancan los objetos con esqueleto, que la repiten (con guiones, los crean ellos y corren su programa) |
+| `jugadores` | `2`, en un mapa de partida (`nivel` 12_1 a 12_7): dos jugadores en este equipo, con la pantalla partida en dos mitades, como en el original |
+| `limite`, `armas`, `personajes` | en los mapas de partida: la opción de límites (0 a 7) y la de armas (0 a 4) de la shell, y los personajes de los dos (`1,0`) |
 | `semilla` | semilla del generador de la simulación (1 por defecto) |
 | `municion` | sin valor: el truco de munición del original (`CHEAT_AMMO`): empieza con todas las armas del nivel cargadas al máximo y recargar o lanzar granadas no gasta (sin él, una partida nueva empieza sin balas y hay que recogerlas) |
 | `trucos` | los trucos del original encendidos, la suma de sus bits en decimal o con `0x` (`--trucos 0xF4`): 0x1 soltar potenciadores (partida), 0x2 texturas del truco (`{nivel}1.TAF`), 0x4 alarma de sirenas al azar, 0x8 escenario en alambre, 0x10 fuego rápido, 0x20 balas que rebotan, 0x40 munición, 0x80 invencible. En un mapa de partida solo valen 0x1, 0x2, 0x8 y 0x40. Se suman a los que se enciendan en la pantalla de trucos de la shell |
@@ -263,7 +266,7 @@ local (con CORS) en vez de pedirlo.
 | `video` | antes del nivel, ese vídeo del disco (`MOVIE\INTRO\MEDAL.STR`); se salta con Intro, espacio o Esc |
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
-| `bot` | el jugador propio juega solo con comandos al azar desde esa semilla, para probar la red sin manos |
+| `bot` | los jugadores de este equipo juegan solos con comandos al azar desde esa semilla, para probar la red o la pantalla partida sin manos |
 | `mando` | `analogico`: en la shell, el mando es un analógico sin modo DualShock (el que se calibra; sin el parámetro es un DualShock). `digital`: el mando cuenta como uno digital, sin sticks: el nivel carga el esquema 5 (el del mando digital del original: X disparar, triángulo saltar, círculo cambiar de arma, cuadrado usar, L2 agacharse, R2 apuntar —mantenido, la cruceta mira arriba y abajo—, L1 y R1 de lado; cada vez que se pulsa L2 o R2 la vista se queda a la altura que tiene o se suelta) |
 | `desarrollo` | sin valor: las herramientas de desarrollo (V, Retroceso, F y M; N y B nunca) también en la partida que lanza la shell |
 
@@ -328,7 +331,7 @@ nunca, porque la campaña la lleva la shell:
 | F | quitar o poner la niebla |
 | M | en un nivel sin guiones, pasar los objetos con esqueleto a su siguiente animación |
 
-**Con un mando** (el primero conectado; en escritorio con `gilrs`, en el navegador con la Gamepad
+**Con un mando** (jugando uno solo, el primero conectado; en escritorio con `gilrs`, en el navegador con la Gamepad
 API), el esquema de control de la partida (el que se guarda con ella; con `mando=digital`, el 5), con la vista
 del revés si se pidió; el teclado y el ratón no cambian con el esquema. El de serie del original, con los
 nombres del de PlayStation:
@@ -350,7 +353,15 @@ nombres del de PlayStation:
 | L1 + L2 + R1 + R2 con triángulo y arriba | truco: salta más y cae despacio |
 | L1 + L2 + R1 + R2 con X y abajo | truco: el daño por cuatro |
 
-El mando vibra al disparar, al recibir un golpe, con las explosiones cercanas y con la ametralladora
+**Dos jugadores en la misma pantalla** (`--nivel 12_1 --jugadores 2`, un mapa `12_n`): la mitad de arriba es
+del jugador 1, que lleva el teclado, el ratón y un mando, y la de abajo del 2, que lleva el otro. Con dos
+mandos conectados al empezar, el primero es del 1; con uno solo, es del 2. Cada uno abre la pausa con su
+START (el 1, también con Esc o P) y solo quien la abre la maneja; también se abre si se desconecta un mando.
+SELECT (el 1, también con T) enseña o quita el marcador de cada uno y, acabada la partida, sale. Con
+sonido estéreo, el altavoz izquierdo es lo que oye el 1 y el derecho lo que oye el 2, como en el original.
+`--limite`, `--armas` y `--personajes` valen aquí también.
+
+Cada mando vibra al disparar, al recibir un golpe, con las explosiones cercanas y con la ametralladora
 fija, como en el original, si la vibración de la partida está puesta (lo está de serie).
 
 Lo que el visor hace distinto del original está en [`docs/divergencias.md`](docs/divergencias.md).
