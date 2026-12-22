@@ -135,7 +135,7 @@ fn tick() {
             let dos = c.is_some_and(|c| c.entrada.dos_mandos);
             escribe_pad(
                 PAD2.load(Ordering::SeqCst),
-                dos.then(|| paso.mando2.unwrap_or_default()),
+                (dos && !paso.sin_mando2).then(|| paso.mando2.unwrap_or_default()),
             );
         }
         (

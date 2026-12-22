@@ -3,8 +3,8 @@
 //! búfer de libpad, a lógica positiva: 0x1000 arriba, 0x4000 abajo, 0x8000 izquierda, 0x2000 derecha, 0x0800
 //! START...), y opcionalmente los cuatro bytes de los ejes tal como van en el búfer (bytes 4 a 7, 0x80 en el centro):
 //! con ejes el mando es analógico (0x73) en ese paso; sin ellos, digital (0x41). Detrás de una `|`, lo mismo para el
-//! mando 2 (sin `|` en ningún paso, el mando 2 está desconectado). `#` empieza un comentario; `N*LÍNEA` repite la línea
-//! N pasos. Sin archivo, o pasado su final, no se pulsa nada.
+//! mando 2 (sin `|` en ningún paso, el mando 2 está desconectado; con `| -`, lo está en ese paso). `#` empieza un
+//! comentario; `N*LÍNEA` repite la línea N pasos. Sin archivo, o pasado su final, no se pulsa nada.
 //!
 //! Por defecto la línea N es la del paso de lógica N (`g_TickCount`). Con una línea `@fotogramas` (o la opción
 //! `--fotogramas`) la línea N es la del fotograma N, contado como VSync/2 desde que arranca el programa: así se maneja
@@ -23,6 +23,8 @@ pub struct Paso {
     pub botones: u16,
     pub ejes: Option<[u8; 4]>,
     pub mando2: Option<Mando>,
+    /// El mando 2, desenchufado en este paso (`| -`).
+    pub sin_mando2: bool,
 }
 
 /// El archivo leído.
@@ -86,12 +88,17 @@ pub fn leer(texto: &str) -> Result<Entrada, String> {
             None => (m, None),
         };
         let m1 = mando(m1, &error)?;
-        let m2 = m2.map(|t| mando(t, &error)).transpose()?;
+        let sin_mando2 = m2.is_some_and(|t| t.trim() == "-");
+        let m2 = m2
+            .filter(|_| !sin_mando2)
+            .map(|t| mando(t, &error))
+            .transpose()?;
         e.dos_mandos |= m2.is_some();
         let paso = Paso {
             botones: m1.botones,
             ejes: m1.ejes,
             mando2: m2,
+            sin_mando2,
         };
         e.pasos.extend(std::iter::repeat_n(paso, veces));
     }
@@ -113,6 +120,7 @@ mod pruebas {
             botones,
             ejes,
             mando2: None,
+            sin_mando2: false,
         };
         assert_eq!(
             e.pasos,
@@ -126,6 +134,15 @@ mod pruebas {
         assert!(super::leer("zz").is_err());
         assert!(super::leer("1 2").is_err());
         assert!(super::leer("1 | 2 3").is_err());
+    }
+
+    /// `| -`: el mando 2, sin enchufar en ese paso.
+    #[test]
+    fn el_mando_2_desenchufado() {
+        let e = super::leer("2*0040 | -\n0000 | 2000\n").unwrap();
+        assert!(e.dos_mandos);
+        let v: Vec<_> = e.pasos.iter().map(|p| p.sin_mando2).collect();
+        assert_eq!(v, [true, true, false]);
     }
 
     #[test]

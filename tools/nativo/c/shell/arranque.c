@@ -26,6 +26,13 @@ extern s32 g_PNameLen;
 extern u8 g_PNameText[];
 /* La variante del título (title_menu.c, F8); g_TitleCount está en globals.h. */
 extern s32 g_TitleVariant;
+/* La partida entre jugadores (play_menu.c, uniform_menu.c, mult_opt_menu.c, F10b); g_MultStage y los personajes están
+ * en globals.h. */
+extern s32 g_MultLimit;
+extern s32 g_MultWeapons;
+extern s32 g_MultExitReason;
+extern u8 g_UniformLocked1;
+extern u8 g_UniformLocked2;
 
 extern u32 nat_interpreta(u32 dir, u32 a0, u32 a1, u32 a2, u32 a3);
 
@@ -315,6 +322,43 @@ s32 nat_volcado(char *out) {
     p = hex(p, (u32) g_TitleCount);
     p = texto(p, " titulo=");
     p = hex(p, (u32) g_TitleVariant);
+    /* La partida entre jugadores (F10b): las opciones que lee LEVEL2P (g_MultLimit, g_MultWeapons, g_MultStage y los
+       personajes, g_MultChar1 y g_MultChar2, el 1 en los 16 bits de abajo), quién ha fijado el suyo en m_uniform (un
+       nibble por jugador, el 1 abajo), qué imágenes se ven del fondo de m_play (los bits 3 a 8, el ventilador; el 9 y
+       el 10, el aviso) y g_MultExitReason. */
+    p = texto(p, " limite=");
+    p = hex(p, (u32) g_MultLimit);
+    p = texto(p, " armas=");
+    p = hex(p, (u32) g_MultWeapons);
+    p = texto(p, " escenario=");
+    p = hex(p, (u32) g_MultStage);
+    p = texto(p, " personajes=");
+    p = hex(p, ((u32) g_MultChar1 & 0xFFFF) | ((u32) g_MultChar2 << 16));
+    p = texto(p, " fijados=");
+    p = hex(p, (u32) g_UniformLocked1 | ((u32) g_UniformLocked2 << 4));
+    {
+        Menu *g = FindMenuByName("m_uniform");
+        MenuItem *u = g != NULL ? g->first : NULL;
+
+        /* El uniforme que marca cada jugador en m_uniform (sus dos elementos, en orden). */
+        p = texto(p, " marcados=");
+        p = hex(p, u != NULL && u->next != NULL ? (u32) u->option->index | ((u32) u->next->option->index << 16) : 0);
+    }
+    {
+        Menu *g = FindMenuByName("m_play");
+        u32 v = 0;
+        s32 i;
+
+        for (i = 3; g != NULL && i < 11; i++) {
+            MenuImage *im = FindOption(g->backdrop, i);
+
+            v |= (u32) (im != NULL && im->hidden == 0) << i;
+        }
+        p = texto(p, " jugar=");
+        p = hex(p, v);
+    }
+    p = texto(p, " razon_dos=");
+    p = hex(p, (u32) g_MultExitReason);
     *p = 0;
     return p - out;
 }
@@ -400,6 +444,18 @@ void nat_shell_vuelta(const s32 *kv, s32 n) {
             g_PlayerNamed = v;
         } else if (k == 20) {
             g_TitleCount = v; /* lo que contó la shell antes del nivel; Shell_Init le suma la creación del título */
+        } else if (k == 21) {
+            g_MultLimit = v;
+        } else if (k == 22) {
+            g_MultWeapons = v;
+        } else if (k == 23) {
+            g_MultStage = v;
+        } else if (k == 24) {
+            g_MultChar1 = (void *) v;
+        } else if (k == 25) {
+            g_MultChar2 = v;
+        } else if (k == 26) {
+            g_MultExitReason = v; /* la razón de antes de la partida, que Shell_Init repone (LAUNCH_MULTI) */
         } else if (k >= 100 && k < 117) {
             parte[k - 100] = v;
         } else if (k >= 200 && k < 213) {

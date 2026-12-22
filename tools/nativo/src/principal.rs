@@ -116,8 +116,10 @@ struct Opciones {
 /// `aciertos`, `recibidos`, `rotos`, `bajas`, `parte.P` los golpes en la pieza P del enemigo) y el progreso de antes
 /// (`medallas`, `trucos`, `codigo_medalla`, `guardado` el `g_SaveDone`, `sin_guardar`, `con_nombre` el
 /// `g_PlayerNamed`, `cuenta_titulo` el `g_TitleCount` que dejó la shell antes del nivel, y por ranura S de `GameOpts.mis` y nivel L, `nota.S.L`,
-/// `abierto.S.L`, `jugada.S`, `hecha.S`, y `nivel_de.M`, el `g_Missions[M].level`). C: `nat_shell_vuelta`.
-const VUELTA: [(&str, i32, i32); 28] = [
+/// `abierto.S.L`, `jugada.S`, `hecha.S`, y `nivel_de.M`, el `g_Missions[M].level`). De la partida entre jugadores
+/// (`modo 2`): `limite`, `armas` y `escenario` (`g_MultLimit`, `g_MultWeapons` y `g_MultStage`), `personaje.J`
+/// (`g_MultChar1` y `g_MultChar2`) y `razon_dos` (`g_MultExitReason`). C: `nat_shell_vuelta`.
+const VUELTA: [(&str, i32, i32); 33] = [
     ("mision", 1, 1),
     ("nivel", 2, 1),
     ("razon", 3, 1),
@@ -138,6 +140,11 @@ const VUELTA: [(&str, i32, i32); 28] = [
     ("sin_guardar", 18, 1),
     ("con_nombre", 19, 1),
     ("cuenta_titulo", 20, 1),
+    ("limite", 21, 1),
+    ("armas", 22, 1),
+    ("escenario", 23, 1),
+    ("personaje", 24, 2),
+    ("razon_dos", 26, 1),
     ("parte", 100, 17),
     ("bajas_arma", 200, 13),
     ("municion", 300, 13),

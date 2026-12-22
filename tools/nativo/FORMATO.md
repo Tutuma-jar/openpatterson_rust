@@ -77,7 +77,12 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   bytes de 0x114 y los 0x14 de 0x129: las calibraciones de los dos sticks de cada jugador, sin `p2DualShock`) y
   `calib` (`g_CalibStep`, `g_CalibStick` en el nibble siguiente y `g_CalibLeaving` en el otro). Desde F8, el título:
   `cuenta_titulo` (`g_TitleCount`: lo suman cada `TitleMenu_Create` y cada flanco de un botón en `Pad_Update`) y
-  `titulo` (`g_TitleVariant`, 1 o 2: `mtitle1` o `mtitle2`). Los volcados de antes no los traen y entonces no se
+  `titulo` (`g_TitleVariant`, 1 o 2: `mtitle1` o `mtitle2`). Desde F10b, las pantallas de dos jugadores: `limite`,
+  `armas` y `escenario` (`g_MultLimit`, `g_MultWeapons`, `g_MultStage`), `personajes` (`g_MultChar1` en los 16 bits de
+  abajo y `g_MultChar2` en los de arriba), `fijados` (`g_UniformLocked1` y `g_UniformLocked2`, un nibble cada uno),
+  `marcados` (la opción de los dos elementos de `m_uniform`, como `personajes`; 0 sin la pantalla), `jugar` (el bit i,
+  si se ve la imagen i del fondo de `m_play`: 3 a 8, el ventilador; 9 y 10, el aviso; 0 sin la pantalla) y `razon_dos`
+  (`g_MultExitReason`). Los volcados de antes no los traen y entonces no se
   comparan.
 
   La línea del fotograma `n` se escribe en el primer VSync tras contar `g_ShellFrame` (`src/sistema.rs`, `tick`): de
@@ -92,12 +97,13 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   el resultado del nivel (`g_LevelResult`, las estadísticas `g_Level*`, `g_LevelExitReason`) y lo lanzado
   (`g_LaunchMode`, `g_LaunchMission`, `g_LaunchLevel`). El archivo tiene una línea «clave valor» por dato (`#`
   comenta; decimal o `0x` hexadecimal): `mision` y `nivel` (desde 0, índices de `g_Missions`), `razon` (0 ganado, 1
-  abandonado desde la pausa), `modo`, `completo`, `salud`, `objetivos`, `cumplidos`, `disparos`, `aciertos`,
+  abandonado desde la pausa), `modo` (1 campaña, 2 partida a dos), `completo`, `salud`, `objetivos`, `cumplidos`, `disparos`, `aciertos`,
   `recibidos`, `rotos`, `bajas`, `parte.P` (los golpes en la pieza P del enemigo, 0-16), `bajas_arma.I` y `municion.I`
   (arma I, 0-12), y el progreso de antes: `medallas`, `trucos`, `codigo_medalla`, `guardado` (`g_SaveDone`),
   `sin_guardar`, `con_nombre` (`g_PlayerNamed`), `cuenta_titulo` (el `g_TitleCount` que dejó la shell antes del nivel;
   sin él, el del SLUS, 1), `nota.S.L` y `abierto.S.L` (ranura S de `GameOpts.mis`, nivel L),
-  `jugada.S`, `hecha.S` y `nivel_de.M` (`g_Missions[M].level`). Las claves están en `src/principal.rs` (`VUELTA`).
+  `jugada.S`, `hecha.S` y `nivel_de.M` (`g_Missions[M].level`). De la partida a dos: `limite`, `armas`, `escenario`,
+  `personaje.J` (0 y 1) y `razon_dos` (`g_MultExitReason`, que `Shell_Init` repone con `modo 2`). Las claves están en `src/principal.rs` (`VUELTA`).
 
 ## Traza (`--traza`)
 
