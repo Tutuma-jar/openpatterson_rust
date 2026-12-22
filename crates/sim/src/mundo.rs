@@ -1668,6 +1668,31 @@ mod tests {
         assert_eq!(j.rango_mira, [0xD0, 0x56]);
     }
 
+    /// `Player_Reset` de LEVEL2P (player.c:1679) no toca la mira: al reaparecer siguen su margen, su centro y su
+    /// escala de la pantalla partida (`PlayerApplyOptions`, player.c:847-855; `Player_CenterCrosshair`: 0x47).
+    #[test]
+    fn la_mira_de_dos_sigue_al_reaparecer() {
+        let mut m = mundo(2);
+        let h = m.jugadores[1].entidad;
+        m.jugadores[1].aplicar_opciones(crate::OpcionesMando {
+            zoom: true,
+            ..Default::default()
+        });
+        assert_eq!(m.jugadores[1].cruz, [0x100, 0x47]);
+        m.jugadores[1].desvio = [40, 40];
+        let mut e = m.entidades.get(h).unwrap().clone();
+        m.jugadores[1].reaparecer(&mut e);
+        let j = &mut m.jugadores[1];
+        assert!(j.mira_2p);
+        assert_eq!(j.rango_mira, [0xD0, 0x2B]);
+        assert_eq!(j.cruz, [0x100, 0x47]);
+        assert_eq!(j.desvio, [40, 0]);
+        for _ in 0..40 {
+            j.centrar_mira();
+        }
+        assert_eq!(j.cruz, [0x100, 0x47]);
+    }
+
     /// Si cambia, algo ha cambiado el resultado de la simulación: si es a propósito, se actualiza.
     #[test]
     fn huella_dorada() {

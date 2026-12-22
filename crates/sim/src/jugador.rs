@@ -688,6 +688,14 @@ impl Jugador {
             trucos: self.trucos,
             // Las opciones de control no se vuelven a aplicar (`Player_Reset` no llama a `PlayerApplyOptions`).
             mando: self.mando,
+            // Ni la mira: `Player_Reset` (LEVEL2P 0x80078148, player.c:1679) deja su margen (`crossRangeX`,
+            // `crossRangeY`), su sitio (`crossX`, `crossY`), el desvío de lado (`aimYaw`) y el modo del paso anterior
+            // (`ctlModePrev`); solo pone a 0 el desvío vertical (`inl_ResetPlayer`: `aimPitch`).
+            rango_mira: self.rango_mira,
+            mira_2p: self.mira_2p,
+            cruz: self.cruz,
+            desvio: [self.desvio[0], 0],
+            modo_previo: self.modo_previo,
             dotacion,
             // `Player_Init` guarda los trucos.
             truco_salto: self.truco_salto,
