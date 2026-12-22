@@ -1,0 +1,10 @@
+# La vuelta de una partida a dos (LAUNCH_MULTI): lo elegido sigue en el SLUS y la razón de antes se repone.
+modo 2
+razon 1
+razon_dos 4
+limite 6
+armas 3
+escenario 2
+personaje.0 4
+personaje.1 2
+cuenta_titulo 40

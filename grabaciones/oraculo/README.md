@@ -149,12 +149,19 @@ todas, y cada `shell_X.gt3` (de las que pasan por el título) los triángulos de
 cuántos y su huella (`oraculo filtrar-modelos` de la presentación de `nativo_shell`, sin los datos del disco), que
 `replay oraculo` compara con los del port (sección `actores` del `.estado`). `shell_modelos` (desde el arranque,
 `mtitle2`) y `shell_vuelta_titulo1` (al volver de un nivel con `cuenta_titulo 0x10`: `mtitle1`) recorren el cursor
-del título (sin pasar por dos jugadores, que el port deshabilita), entran y salen de opciones y esperan al vídeo
+del título entran y salen de opciones y esperan al vídeo
 de demostración (las entradas las hace `gen.py` de `oraculo_moh\f8`); la prueba es `f8_modelos`.
 `shell_pmeval` (F9) vuelve de 1_1 ganado y se queda en la evaluación de fin de misión sin tocar nada; su
 `shell_pmeval.ot` (las líneas `@` y `ot` de la presentación) dice cuántos `POLY_FT4` dibuja el nativo en cada paso
 (33: las imágenes de la pantalla, las cifras de los números y el «0» suelto de `m_pmeval_dummy_numbers`), y la
-prueba `f9_pantallas` de `tools/oraculo` exige que el port dibuje las mismas imágenes. Regenerar una:
+prueba `f9_pantallas` de `tools/oraculo` exige que el port dibuje las mismas imágenes.
+`shell_dos_partida`, `shell_dos_titulo` y `shell_dos_guerra` (F10b, desde el arranque) son de los dos mandos: la
+primera va del título al nivel por las tres pantallas de dos jugadores (`m_play` sin el mando 2, con su aviso y su
+negativa; los personajes, fijados, soltados y negados; todas las opciones; y empezar con el START del 2); la segunda
+prueba lo que el título deja al 2 y lo mueve todo con los sticks de los dos; y la tercera, lo que le dejan la sala de
+guerra y las misiones. `shell_vuelta_dos` (`modo 2`) vuelve de una partida a dos a `m_play` con lo elegido, pasa por
+todas y la lanza otra vez. Las entradas las hace `gen.py` de `oraculo_moh\f10b`; los volcados traen `limite`, `armas`,
+`escenario`, `personajes`, `fijados`, `marcados`, `jugar` y `razon_dos`, y la prueba es `f10_dos`. Regenerar una:
 
 ```text
 nativo_shell --pasos N --entrada grabaciones/oraculo/shell_X.entrada [--vuelta grabaciones/oraculo/shell_X.vuelta] --volcado <carpeta>/shell.vol

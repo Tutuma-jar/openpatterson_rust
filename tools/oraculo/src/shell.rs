@@ -40,6 +40,79 @@ pub struct EstadoShell {
     pub control: Option<ControlShell>,
     /// El título (F8): `g_TitleCount` y la variante (`g_TitleVariant`); los volcados de antes no lo traen.
     pub titulo: Option<[u32; 2]>,
+    /// Las pantallas de dos jugadores (F10b); los volcados de antes no las traen.
+    pub dos: Option<DosShell>,
+}
+
+/// Los campos de las pantallas de dos jugadores que trae cada línea del volcado de `nativo_shell`, en el orden en
+/// que se escriben.
+pub const CAMPOS_DOS: [&str; 8] = [
+    "limite",
+    "armas",
+    "escenario",
+    "personajes",
+    "fijados",
+    "marcados",
+    "jugar",
+    "razon_dos",
+];
+
+/// Las pantallas de dos jugadores (F10b), campo a campo como [`CAMPOS_DOS`]: lo elegido (`g_MultLimit`,
+/// `g_MultWeapons`, `g_MultStage` y los personajes, el del jugador 1 en los 16 bits de abajo), quién ha fijado el suyo
+/// (un nibble por jugador), el uniforme que marca cada uno en `m_uniform` (como los personajes), las imágenes que se
+/// ven del fondo de `m_play` (los bits 3 a 8, el ventilador; el 9 y el 10, el aviso) y `g_MultExitReason`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DosShell(pub [u32; 8]);
+
+fn leer_dos(l: &str) -> Result<Option<DosShell>, String> {
+    if campo(l, CAMPOS_DOS[0]).is_none() {
+        return Ok(None);
+    }
+    let mut v = [0; 8];
+    for (k, d) in CAMPOS_DOS.iter().zip(&mut v) {
+        *d = hex(l, k)?;
+    }
+    Ok(Some(DosShell(v)))
+}
+
+/// Las pantallas de dos jugadores del port como las vuelca el nativo.
+fn dos_port(s: &Shell) -> DosShell {
+    let pantalla = |n: &str| s.menus.pantallas.iter().find(|p| p.nombre == n);
+    let par = |a: u32, b: u32| a | (b << 16);
+    let marcado = |j: usize| {
+        pantalla("m_uniform")
+            .and_then(|p| p.elementos.get(j))
+            .map_or(0, |e| e.opcion as u32)
+    };
+    let jugar = pantalla("m_play")
+        .and_then(|p| p.fondo.as_ref())
+        .map_or(0, |f| {
+            (3..11)
+                .filter(|&i| f.opciones.get(i).is_some_and(|o| !o.oculta))
+                .fold(0, |v, i| v | 1u32 << i)
+        });
+    let (d, p) = (&s.dos, &s.dos.partida);
+    let fijado = |j: usize| u32::from(d.fijados[j].is_some());
+    DosShell([
+        u32::from(p.limite),
+        u32::from(p.armas),
+        u32::from(p.escenario),
+        par(p.personajes[0].into(), p.personajes[1].into()),
+        fijado(0) | (fijado(1) << 4),
+        par(marcado(0), marcado(1)),
+        jugar,
+        numero_de_razon(s.razon_dos),
+    ])
+}
+
+/// Una razón de salida como la numera el original (`g_LevelExitReason`).
+fn numero_de_razon(r: Razon) -> u32 {
+    match r {
+        Razon::Ganado => 0,
+        Razon::Menu => 1,
+        Razon::Titulo => 4,
+        Razon::Hecho => 5,
+    }
 }
 
 /// Lo que leyó `Pad_Update` de los dos mandos en un fotograma (F7): `g_PadBits2`, la conexión (`conectados`: un
@@ -290,12 +363,6 @@ fn progreso_port(s: &Shell) -> ProgresoShell {
         .iter()
         .enumerate()
         .fold(0u32, |a, (i, &n)| a | ((n as u32 & 0xF) << (28 - 4 * i)));
-    let razon = match s.razon {
-        Razon::Ganado => 0,
-        Razon::Menu => 1,
-        Razon::Titulo => 4,
-        Razon::Hecho => 5,
-    };
     ProgresoShell([
         u32::from(p.volumen_musica),
         u32::from(p.volumen_efectos),
@@ -311,7 +378,7 @@ fn progreso_port(s: &Shell) -> ProgresoShell {
         t,
         m,
         u32::from(s.sin_guardar),
-        razon,
+        numero_de_razon(s.razon),
         s.nota() as i32 as u32,
     ])
 }
@@ -402,6 +469,11 @@ fn linea_filtrada(e: &EstadoShell) -> String {
     if let Some([c, v]) = e.titulo {
         t.push_str(&format!(" cuenta_titulo={c:08X} titulo={v:08X}"));
     }
+    if let Some(d) = &e.dos {
+        for (k, v) in CAMPOS_DOS.iter().zip(d.0) {
+            t.push_str(&format!(" {k}={v:08X}"));
+        }
+    }
     t.push('\n');
     t
 }
@@ -458,6 +530,7 @@ pub fn leer_nativo(texto: &str) -> Result<Vec<EstadoShell>, String> {
                 Some(_) => Some([hex(l, "cuenta_titulo")?, hex(l, "titulo")?]),
                 None => None,
             },
+            dos: leer_dos(l)?,
         });
     }
     if v.is_empty() {
@@ -523,6 +596,7 @@ fn estado(s: &Shell, paso: u32, hecho: bool) -> EstadoShell {
         mandos: None,
         control: Some(control_port(s)),
         titulo: Some([s.cuenta_titulo, u32::from(s.variante)]),
+        dos: Some(dos_port(s)),
     }
 }
 
@@ -589,7 +663,7 @@ pub fn port_con<R: std::io::Read + std::io::Seek>(
                         s.guardado(false);
                         mas = true;
                     }
-                    Salida::Jugar(_) => hecho = true,
+                    Salida::Jugar(_) | Salida::JugarDos(_) => hecho = true,
                     _ => {}
                 }
             }
@@ -637,7 +711,8 @@ pub fn leer_vuelta(texto: &str) -> Result<Vec<(String, Vec<usize>, i64)>, String
 
 /// Deja la shell del port como al volver de un nivel con lo que dice el archivo de `--vuelta` (lo que hace
 /// `nat_shell_vuelta` en el nativo): una partida nueva con el progreso pedido, lo lanzado y el resultado, y
-/// [`Shell::volver`] con él (ganado, `razon 0`) o sin él (abandonado desde la pausa, `razon 1`).
+/// [`Shell::volver`] con él (ganado, `razon 0`) o sin él (abandonado desde la pausa, `razon 1`). Con `modo 2`, de una
+/// partida a dos.
 ///
 /// `con_nombre` es [`Shell::con_nombre`] (`g_PlayerNamed`).
 pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
@@ -655,7 +730,9 @@ pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
     // `g_TitleCount` de antes del nivel: el del SLUS si no se da.
     let mut cuenta = game::shell::flujo::CUENTA_TITULO;
     s.progreso = Default::default();
+    let mut razon_dos = Razon::Ganado;
     let p = &mut s.progreso;
+    let dos = &mut s.dos.partida;
     for (k, ind, x) in leer_vuelta(texto)? {
         let u = x as u32;
         let i0 = ind.first().copied().unwrap_or(0);
@@ -704,6 +781,17 @@ pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
             "jugada" => p.misiones.get_mut(i0).ok_or_else(fuera)?.jugada = x != 0,
             "hecha" => p.misiones.get_mut(i0).ok_or_else(fuera)?.hecha = x != 0,
             "nivel_de" => *p.nivel_de.get_mut(i0).ok_or_else(fuera)? = x as usize,
+            "limite" => dos.limite = x as u8,
+            "armas" => dos.armas = x as u8,
+            "escenario" => dos.escenario = x as u8,
+            "personaje" => *dos.personajes.get_mut(i0).ok_or_else(fuera)? = x as u8,
+            "razon_dos" => {
+                let razones = [Razon::Ganado, Razon::Menu, Razon::Titulo, Razon::Hecho];
+                razon_dos = razones
+                    .into_iter()
+                    .find(|&r| numero_de_razon(r) == u)
+                    .ok_or_else(fuera)?;
+            }
             _ => return Err(format!("vuelta: el port no sabe poner {k}")),
         }
     }
@@ -715,6 +803,8 @@ pub fn vuelta(s: &mut Shell, texto: &str) -> Result<(), String> {
         .ok_or("vuelta: misión fuera de rango")? = nivel;
     s.lanzado = game::shell::progreso::Lanzado { mision, nivel };
     s.de_campana = modo == 1;
+    s.dos.lanzada = modo == 2;
+    s.razon_dos = razon_dos;
     // El nativo arranca la vuelta con un solo `Shell_Init`, que suma uno a `g_TitleCount`; el port ya contó el de
     // [`Shell::new`] y [`Shell::volver`] cuenta otro.
     s.cuenta_titulo = cuenta;
@@ -835,6 +925,14 @@ fn diferencia(n: &EstadoShell, p: &EstadoShell) -> Option<String> {
             .collect(),
         _ => Vec::new(),
     };
+    let dos: Vec<(&str, String, String)> = match (&n.dos, &p.dos) {
+        (Some(a), Some(b)) => CAMPOS_DOS
+            .into_iter()
+            .zip(a.0.into_iter().zip(b.0))
+            .map(|(k, (x, y))| (k, format!("{x:08X}"), format!("{y:08X}")))
+            .collect(),
+        _ => Vec::new(),
+    };
     campos
         .into_iter()
         .chain(progreso)
@@ -842,6 +940,7 @@ fn diferencia(n: &EstadoShell, p: &EstadoShell) -> Option<String> {
         .chain(nombre)
         .chain(control)
         .chain(titulo)
+        .chain(dos)
         .find(|(_, a, b)| a != b)
         .map(|(k, a, b)| format!("fotograma {} campo {k}: nativo {a}, port {b}", n.paso))
 }
@@ -1003,6 +1102,30 @@ fin shell_entry volvió vsync=9 paso=00000002 menu=m_b
         assert_eq!(viejo[0].nombre, None);
         let mut p = viejo.clone();
         p[0].nombre = Some(n);
+        assert!(comparar(&viejo, &p).primera.is_none());
+    }
+
+    #[test]
+    fn las_pantallas_de_dos_se_leen_se_filtran_y_se_comparan() {
+        let l = "paso=00000001 semilla=0 menu=m_uniform cursor=00000000:m_uniform_player1 opcion=00000004 lanzar=0 mision=00000000 nivel=00000000 dificultad=0 hecho=00000000 opciones=0 mando=00000000 limite=00000006 armas=00000003 escenario=00000002 personajes=00020004 fijados=00000010 marcados=00020005 jugar=00000608 razon_dos=00000004\n";
+        let v = leer_nativo(l).unwrap();
+        let d = v[0].dos.unwrap();
+        assert_eq!(d.0, [6, 3, 2, 0x2_0004, 0x10, 0x2_0005, 0x608, 4]);
+        let f = leer_nativo(&filtrar(l).unwrap()).unwrap();
+        assert_eq!(f[0].dos, v[0].dos);
+        for (i, campo) in CAMPOS_DOS.iter().enumerate() {
+            let mut p = v.clone();
+            let mut otro = d;
+            otro.0[i] += 1;
+            p[0].dos = Some(otro);
+            let dif = comparar(&v, &p).primera.unwrap();
+            assert!(dif.contains(&format!("campo {campo}:")), "{dif}");
+        }
+        // Sin los campos en el nativo (los volcados de antes), no se comparan.
+        let viejo = leer_nativo(VOLCADO).unwrap();
+        assert_eq!(viejo[0].dos, None);
+        let mut p = viejo.clone();
+        p[0].dos = Some(d);
         assert!(comparar(&viejo, &p).primera.is_none());
     }
 

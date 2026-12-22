@@ -104,7 +104,7 @@ fn todas_las_grabaciones_de_la_shell_con_los_actores_del_nativo() {
             con += 1;
         }
     }
-    assert_eq!(con, 16);
+    assert_eq!(con, 20);
 }
 
 /// El sonido de las claves (`ActorTrack_Step`, actor_track.c:275-280, con `Screen_PlaySfx` de title_menu.c:69): en
