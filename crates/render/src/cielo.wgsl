@@ -4,7 +4,7 @@
 struct Sky {
     // colors[2i]: abajo de la banda i (contando desde abajo); colors[2i + 1]: arriba.
     colors: array<vec4<f32>, 16>,
-    // x, y: tamaño del destino en píxeles.
+    // x, y: tamaño de la vista en píxeles; z, w: dónde empieza en el destino.
     size: vec4<f32>,
 }
 
@@ -20,7 +20,7 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fs_main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
-    let line = p.y / sky.size.y * 240.0;
+    let line = (p.y - sky.size.w) / sky.size.y * 240.0;
     let up = (240.0 - line) / 30.0;
     let i = u32(clamp(floor(up), 0.0, 7.0));
     let t = clamp(up - f32(i), 0.0, 1.0);

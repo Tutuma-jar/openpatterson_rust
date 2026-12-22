@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 
 use crate::camara::Camera;
 use crate::cielo::SkyBands;
+use crate::vista::{Franja, Rect};
 
 /// Formato de la profundidad (Z invertida: 1 cerca, 0 lejos).
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -364,6 +365,17 @@ pub(crate) struct World {
 
 /// Plazas iniciales del búfer de matrices de objeto (crece si hace falta).
 const OBJECTS_INITIAL: u64 = 256;
+
+/// La pasada dibuja solo en `r`, con la proyección ajustada a él. Uno vacío no recorta ni ajusta nada:
+/// no se puede pedir, y no hay nada que ver.
+fn rect_de(pass: &mut wgpu::RenderPass<'_>, r: Rect) {
+    if r.vacio() {
+        return;
+    }
+    let [x, y, w, h] = [r.x, r.y, r.ancho, r.alto].map(|v| v as f32);
+    pass.set_viewport(x, y, w, h, 0.0, 1.0);
+    pass.set_scissor_rect(r.x, r.y, r.ancho, r.alto);
+}
 
 impl World {
     pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
@@ -731,19 +743,27 @@ impl World {
         }
     }
 
-    /// Dibuja un fotograma sobre `target` (con su profundidad).
+    /// Dibuja `frame` en la `franja` de `target` (con su profundidad). La primera pinta el fondo de toda
+    /// la superficie. Cada una de las `n` abarca en vertical 1/`n` del campo de
+    /// visión de la cámara y en horizontal lo mismo que la pantalla entera: en LEVEL2P cambia el alto de
+    /// la ventana de recorte (`Camera_Init`, camera.c:284-299) y no la proyección ni la matriz.
     pub(crate) fn draw(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: &wgpu::TextureView,
         depth: &wgpu::TextureView,
-        size: (u32, u32),
+        franja: Franja,
         frame: &Frame,
     ) {
-        let aspect = size.0 as f32 / size.1.max(1) as f32;
+        let rect = franja.rect();
+        let aspect = rect.ancho as f32 / rect.alto.max(1) as f32;
+        let camara = Camera {
+            tan_half_fov_y: frame.camera.tan_half_fov_y / franja.n.max(1) as f32,
+            ..*frame.camera
+        };
         let mut u = FrameUniforms {
-            view_proj: frame.camera.view_proj(aspect).to_cols_array_2d(),
+            view_proj: camara.view_proj(aspect).to_cols_array_2d(),
             view_z: frame.camera.sz_row().to_array(),
             far_color: [0.0; 4],
             fog: [0.0; 4],
@@ -777,7 +797,7 @@ impl World {
         if let Some(bands) = &frame.sky {
             let mut sky = SkyUniforms {
                 colors: [[0.0; 4]; 16],
-                size: [size.0 as f32, size.1 as f32, 0.0, 0.0],
+                size: [rect.ancho as f32, rect.alto as f32, 0.0, rect.y as f32],
             };
             for (i, band) in bands.iter().enumerate() {
                 for (j, c) in band.iter().enumerate() {
@@ -820,7 +840,11 @@ impl World {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                        load: if franja.k == 0 {
+                            wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 })
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -834,6 +858,7 @@ impl World {
                 }),
                 ..Default::default()
             });
+            rect_de(&mut pass, rect);
             if frame.sky.is_some() {
                 pass.set_pipeline(&self.sky);
                 pass.set_bind_group(0, &self.sky_group, &[]);
@@ -866,6 +891,7 @@ impl World {
                 }),
                 ..Default::default()
             });
+            rect_de(&mut pass, rect);
             pass.set_bind_group(0, &self.frame_group, &[]);
             self.draw_list(&mut pass, frame.encima, frame.draws.len());
         }

@@ -6,7 +6,8 @@
 //! semitransparente queda en el mismo espacio de color que en la consola.
 //!
 //! Encima del mundo va el HUD ([`hud`]): una lista de [`Prim2d`] por fotograma, que se pasa a
-//! [`Renderer::render_with_hud`] o a [`Gpu::capture_with_hud`].
+//! [`Renderer::render_with_hud`] o a [`Gpu::capture_with_hud`]. En la pantalla partida, cada jugador
+//! tiene su [`Vista`], con su mundo y su HUD ([`Renderer::render_vistas`]).
 
 mod camara;
 pub mod cielo;
@@ -14,6 +15,7 @@ pub mod escena;
 pub mod hud;
 mod imagen;
 mod mundo;
+mod vista;
 
 use std::fmt;
 
@@ -24,9 +26,11 @@ pub use mundo::{
     Draw, FACE_HANDS, FACE_LIT, FACE_MODEL, FACE_NO_ANIM, FACE_NO_FOG, FACE_SEMI, FACE_SKY,
     FACE_UNTEXTURED, Fog, Frame, LuzDinamica, MeshData, MeshId, Tri, TriTex, Vertex,
 };
+pub use vista::{Rect, Vista};
 
 use hud::Hud;
 use mundo::{DEPTH_FORMAT, World};
+use vista::Franja;
 
 /// Error al iniciar el renderer.
 #[derive(Debug)]
@@ -178,19 +182,26 @@ impl Gpu {
         self.imagen.poner(&self.device, &self.queue, img);
     }
 
-    /// El mundo, la imagen y luego el HUD.
+    /// El mundo de cada vista, la imagen y luego el HUD de cada una. Las `vistas` se reparten la
+    /// superficie en franjas iguales, de arriba abajo.
     fn draw(
         &mut self,
         target: &wgpu::TextureView,
         depth: &wgpu::TextureView,
         size: (u32, u32),
-        frame: &Frame,
-        hud: &[Prim2d],
+        vistas: &[Vista],
     ) {
-        self.world
-            .draw(&self.device, &self.queue, target, depth, size, frame);
-        self.imagen.draw(&self.device, &self.queue, target, size);
-        self.hud.draw(&self.device, &self.queue, target, size, hud);
+        let n = vistas.len() as u32;
+        let (d, q) = (&self.device, &self.queue);
+        for (k, v) in (0..).zip(vistas) {
+            let franja = Franja { size, k, n };
+            self.world.draw(d, q, target, depth, franja, v.frame);
+        }
+        self.imagen.draw(d, q, target, size);
+        for (k, v) in (0..).zip(vistas) {
+            let franja = Franja { size, k, n };
+            self.hud.draw(d, q, target, franja, v.hud);
+        }
     }
 
     pub fn create_mesh(&mut self, data: &MeshData) -> MeshId {
@@ -220,6 +231,11 @@ impl Gpu {
         width: u32,
         height: u32,
     ) -> Image {
+        self.capture_vistas(&[Vista { frame, hud }], width, height)
+    }
+
+    /// Como [`Gpu::capture_with_hud`], con la pantalla partida en `vistas`.
+    pub fn capture_vistas(&mut self, vistas: &[Vista], width: u32, height: u32) -> Image {
         let (width, height) = (width.max(1), height.max(1));
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("captura"),
@@ -238,7 +254,7 @@ impl Gpu {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let depth = depth_view(&self.device, width, height);
-        self.draw(&view, &depth, (width, height), frame, hud);
+        self.draw(&view, &depth, (width, height), vistas);
 
         let row = width * 4;
         let padded =
@@ -396,6 +412,12 @@ impl Renderer {
 
     /// Como [`Renderer::render`], con las primitivas del HUD encima del mundo.
     pub fn render_with_hud(&mut self, frame: &Frame, hud: &[Prim2d]) -> bool {
+        self.render_vistas(&[Vista { frame, hud }])
+    }
+
+    /// Como [`Renderer::render_with_hud`], con la ventana partida en `vistas`: franjas iguales, de
+    /// arriba abajo.
+    pub fn render_vistas(&mut self, vistas: &[Vista]) -> bool {
         let surface_frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) => f,
             wgpu::CurrentSurfaceTexture::Suboptimal(f) => {
@@ -417,7 +439,7 @@ impl Renderer {
                 ..Default::default()
             });
         let size = (self.config.width, self.config.height);
-        self.gpu.draw(&view, &self.depth, size, frame, hud);
+        self.gpu.draw(&view, &self.depth, size, vistas);
         self.gpu.queue.present(surface_frame);
         true
     }
@@ -442,7 +464,12 @@ impl Renderer {
 
     /// Como [`Renderer::capture`], con las primitivas del HUD encima.
     pub fn capture_with_hud(&mut self, frame: &Frame, hud: &[Prim2d]) -> Image {
+        self.capture_vistas(&[Vista { frame, hud }])
+    }
+
+    /// Como [`Renderer::capture_with_hud`], con la pantalla partida en `vistas`.
+    pub fn capture_vistas(&mut self, vistas: &[Vista]) -> Image {
         let (w, h) = self.size();
-        self.gpu.capture_with_hud(frame, hud, w, h)
+        self.gpu.capture_vistas(vistas, w, h)
     }
 }

@@ -3,7 +3,7 @@
 use assets::tim::{Block, Vram, rgba5551};
 use render::{
     Camera, Draw, FACE_LIT, Fog, Frame, Gpu, HudViewport, Image, MeshData, Prim2d, Tex2d, Tri,
-    TriTex,
+    TriTex, Vista,
 };
 
 const W: u32 = 256;
@@ -628,4 +628,75 @@ fn imagen_a_pantalla_completa() {
     gpu.set_image(None);
     let out = gpu.capture_with_hud(&Frame::vacio(&camera, [10, 10, 10]), &[], 320, 192);
     assert_eq!(out.pixel(40, 100)[..3], [10, 10, 10]);
+}
+
+/// La pantalla partida de LEVEL2P: cada vista en su mitad, con su cámara y su HUD, sin salirse de ella y
+/// con la misma proyección en horizontal y las mismas líneas por ángulo en vertical que una sola.
+#[test]
+fn dos_vistas_en_sus_mitades() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    // El cuadro llena la pantalla entera a z = 400: en media se ve su mitad de en medio.
+    let rojo = gpu.create_mesh(&quad(None, [0xFF, 0, 0], None, 400));
+    // Otro de la mitad de ancho y de alto, a la misma distancia: llena la media pantalla en vertical.
+    let azul = gpu.create_mesh(&quad(None, [0, 0, 0xFF], None, 800));
+    let camera = Camera::default();
+    let draws = |mesh| {
+        [Draw {
+            mesh,
+            model: render::glam::Mat4::IDENTITY,
+        }]
+    };
+    let (d0, d1) = (draws(rojo), draws(azul));
+    let frame = |draws| Frame {
+        camera: &camera,
+        clear: [0, 0xFF, 0],
+        sky: None,
+        fog: None,
+        anim_colors: None,
+        luz: None,
+        draws,
+        encima: &[],
+    };
+    let (f0, f1) = (frame(&d0), frame(&d1));
+    // En cada mitad, un cuadro blanco de la línea 0x3C a la 240: no pasa a la otra.
+    let blanco = [Prim2d::F4 {
+        xy: [[0, 0x3C], [64, 0x3C], [0, 240], [64, 240]],
+        color: [0xFF; 3],
+        blend: None,
+    }];
+    let (w, h) = (512, 384);
+    let img = gpu.capture_vistas(
+        &[
+            Vista {
+                frame: &f0,
+                hud: &blanco,
+            },
+            Vista {
+                frame: &f1,
+                hud: &[],
+            },
+        ],
+        w,
+        h,
+    );
+    let (rojo, azul, verde, blanco) = (
+        [0xFF, 0, 0, 0xFF],
+        [0, 0, 0xFF, 0xFF],
+        [0, 0xFF, 0, 0xFF],
+        [0xFF; 4],
+    );
+    // Arriba: el rojo entero, con el blanco del centro de la mitad a su última línea.
+    assert_eq!(img.pixel(256, 1), rojo);
+    assert_eq!(img.pixel(500, 190), rojo);
+    assert_eq!(img.pixel(10, 94), rojo);
+    assert_eq!(img.pixel(10, 97), blanco);
+    assert_eq!(img.pixel(10, 191), blanco);
+    // Abajo: el azul, a 800, ocupa la mitad de ancho y todo el alto; a los lados, el fondo.
+    assert_eq!(img.pixel(256, 193), azul);
+    assert_eq!(img.pixel(256, 382), azul);
+    assert_eq!(img.pixel(130, 288), azul);
+    assert_eq!(img.pixel(126, 288), verde);
+    assert_eq!(img.pixel(10, 193), verde);
 }

@@ -6,10 +6,14 @@
 //! muestra a 4:3. Aquí ese 4:3 se ajusta a la ventana (todo el alto, o todo el ancho si la ventana es
 //! más estrecha) y se centra: en pantalla ancha las esquinas del HUD quedan en el área 4:3 central
 //! (`docs/divergencias.md`).
+//!
+//! En la pantalla partida de LEVEL2P cada vista tiene la suya, de 512 × 120 en su mitad de la ventana
+//! ([`HudViewport::en`]): lo que se sale de la mitad se recorta.
 
 use std::ops::Range;
 
 use crate::mundo::{psx_blend, psx_shader};
+use crate::vista::{Franja, Rect};
 
 /// Ancho de la pantalla del HUD, en píxeles del original.
 pub const HUD_WIDTH: f32 = 512.0;
@@ -99,6 +103,8 @@ pub struct HudViewport {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    /// Líneas del original que caben en `height`: 240, o 120 en media pantalla.
+    pub lineas: f32,
 }
 
 impl HudViewport {
@@ -112,6 +118,25 @@ impl HudViewport {
             y: (h - area_h) / 2.0,
             width: area_w,
             height: area_h,
+            lineas: HUD_HEIGHT,
+        }
+    }
+
+    /// La de una de las `vistas` franjas en que se parte la pantalla (`clip` de `drawEnv` en LEVEL2P:
+    /// 512 × 120 cada mitad), que ocupa `rect` de la ventana: el área más grande con esa forma que cabe
+    /// en ella, centrada. Con una sola, la de [`Self::new`].
+    pub fn en(rect: Rect, vistas: u32) -> Self {
+        let n = vistas.max(1) as f32;
+        let (w, h) = (rect.ancho.max(1) as f32, rect.alto.max(1) as f32);
+        let forma = 4.0 / 3.0 * n;
+        let area_w = w.min(h * forma);
+        let area_h = area_w / forma;
+        Self {
+            x: rect.x as f32 + (w - area_w) / 2.0,
+            y: rect.y as f32 + (h - area_h) / 2.0,
+            width: area_w,
+            height: area_h,
+            lineas: HUD_HEIGHT / n,
         }
     }
 
@@ -119,7 +144,7 @@ impl HudViewport {
     pub fn to_window(&self, x: f32, y: f32) -> (f32, f32) {
         (
             self.x + x * self.width / HUD_WIDTH,
-            self.y + y * self.height / HUD_HEIGHT,
+            self.y + y * self.height / self.lineas,
         )
     }
 }
@@ -501,26 +526,27 @@ impl Hud {
         }
     }
 
-    /// Dibuja `prims` encima de lo que ya hay en `target`.
+    /// Dibuja `prims` encima de lo que ya hay en la `franja` de `target`, sin salirse de ella.
     pub(crate) fn draw(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         target: &wgpu::TextureView,
-        size: (u32, u32),
+        franja: Franja,
         prims: &[Prim2d],
     ) {
         let (verts, runs) = build(prims);
-        if runs.is_empty() {
+        let (rect, size) = (franja.rect(), franja.size);
+        if runs.is_empty() || rect.vacio() {
             return;
         }
-        let vp = HudViewport::new(size.0, size.1);
+        let vp = HudViewport::en(rect, franja.n);
         let (w, h) = (size.0.max(1) as f32, size.1.max(1) as f32);
         // De píxeles del HUD a NDC: x · ancho/512 + origen, pasado a −1…1 (y hacia arriba).
         let m = [
             2.0 * vp.width / (HUD_WIDTH * w),
             2.0 * vp.x / w - 1.0,
-            -2.0 * vp.height / (HUD_HEIGHT * h),
+            -2.0 * vp.height / (vp.lineas * h),
             1.0 - 2.0 * vp.y / h,
         ];
         queue.write_buffer(&self.screen_buf, 0, bytemuck::bytes_of(&m));
@@ -555,6 +581,7 @@ impl Hud {
                 })],
                 ..Default::default()
             });
+            pass.set_scissor_rect(rect.x, rect.y, rect.ancho, rect.alto);
             pass.set_bind_group(0, &self.group, &[]);
             pass.set_vertex_buffer(0, buf.slice(..));
             for (blend, range) in runs {
@@ -590,6 +617,40 @@ mod tests {
             HudViewport::new(640, 480).to_window(512.0, 240.0),
             (640.0, 480.0)
         );
+    }
+
+    /// Cada mitad de LEVEL2P (`InitDisplay`: 512 × 120) va centrada en su media ventana, y su centro, la
+    /// línea 0x3C, cae en el de la vista del mundo.
+    #[test]
+    fn media_pantalla_en_su_mitad() {
+        let [arriba, abajo] = [0, 1].map(|k| Rect::franja((1920, 1080), k, 2));
+        assert_eq!(
+            (arriba.x, arriba.y, arriba.ancho, arriba.alto),
+            (0, 0, 1920, 540)
+        );
+        assert_eq!(
+            (abajo.x, abajo.y, abajo.ancho, abajo.alto),
+            (0, 540, 1920, 540)
+        );
+        let vp = HudViewport::en(arriba, 2);
+        assert_eq!(
+            (vp.x, vp.y, vp.width, vp.height),
+            (240.0, 0.0, 1440.0, 540.0)
+        );
+        assert_eq!(vp.to_window(256.0, 60.0), (960.0, 270.0));
+        let vp = HudViewport::en(abajo, 2);
+        assert_eq!(vp.to_window(0.0, 0.0), (240.0, 540.0));
+        assert_eq!(vp.to_window(256.0, 60.0), (960.0, 810.0));
+        // Con un alto impar, la línea que sobra es de la de abajo y no queda ninguna sin vista.
+        let [a, b] = [0, 1].map(|k| Rect::franja((640, 481), k, 2));
+        assert_eq!((a.alto, b.y, b.alto), (240, 240, 241));
+        // Con una sola vista, la de siempre.
+        for (w, h) in [(1920, 1080), (640, 960)] {
+            assert_eq!(
+                HudViewport::en(Rect::franja((w, h), 0, 1), 1),
+                HudViewport::new(w, h)
+            );
+        }
     }
 
     #[test]
