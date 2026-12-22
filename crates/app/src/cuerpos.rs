@@ -366,6 +366,28 @@ struct Cuerpo {
     previo: Option<Previo>,
 }
 
+impl Cuerpo {
+    /// La pose del paso, la de la animación en curso con lo que le hace la mirada `cabeceo` (y, con una
+    /// granada, el brazo). El muerto, con su animación tal cual (`PL_DEAD_BODY`).
+    fn posar(
+        &mut self,
+        bsd: &Bsd,
+        def: &ObjDef,
+        anims: &[AnimCuerpo],
+        cabeceo: i32,
+        granada: bool,
+    ) {
+        let pose = self.animacion.pose(anims);
+        let brazo = granada.then_some(self.brazo.cuadro);
+        let muerto = self.muerto;
+        self.posado.paso_con(bsd, def, &pose, (0, 0x80), |q| {
+            if !muerto {
+                posar_tronco(bsd, def, q, cabeceo, brazo);
+            }
+        });
+    }
+}
+
 /// Los cuerpos de todos los jugadores, por jugador.
 #[derive(Default)]
 pub struct Cuerpos {
@@ -506,15 +528,7 @@ impl Cuerpos {
             let Some(def) = bsd.obj_def(self.modelos[k % 2]) else {
                 continue;
             };
-            let pose = c.animacion.pose(anims);
-            let (muerto, cabeceo) = (c.muerto, j.cabeceo.0);
-            let brazo = granada.then_some(c.brazo.cuadro);
-            c.posado.paso_con(bsd, def, &pose, (0, 0x80), |q| {
-                // `PL_DEAD_BODY`: el muerto, con su animación tal cual.
-                if !muerto {
-                    posar_tronco(bsd, def, q, cabeceo, brazo);
-                }
-            });
+            c.posar(bsd, def, anims, j.cabeceo.0, granada);
             c.arma = ahora
                 .arma
                 .and_then(|t| tablas.body_weapons.get(usize::from(t)))
@@ -604,8 +618,10 @@ fn en_sus_ejes(ahora: [i32; 3], antes: [i32; 3], guinada: i32) -> [i32; 3] {
     ]
 }
 
-/// `Player_PoseBody` (player.c:3310): el tronco, a un cuarto del camino hacia el fotograma de la mirada,
-/// y con una granada (`brazo`, el fotograma de lanzar) los brazos de la animación de lanzar.
+/// `Player_PoseBody` (player.c:3310-3351): las piernas se quedan con la pose de lo que hace (0 a 8); el
+/// tronco (9 a 13), a un cuarto del camino hacia el fotograma de la mirada; y los brazos y las manos (14 a
+/// 21), los de ese fotograma o, con una granada (`brazo`, el fotograma de lanzar), los de la animación de
+/// lanzar.
 fn posar_tronco(bsd: &Bsd, def: &ObjDef, q: &mut Postura, cabeceo: i32, brazo: Option<usize>) {
     let n = def
         .anim
@@ -614,16 +630,18 @@ fn posar_tronco(bsd: &Bsd, def: &ObjDef, q: &mut Postura, cabeceo: i32, brazo: O
         .and_then(|i| bsd.anims.get(i))
         .map_or(0, |a| i32::from(a.num_frames));
     let k = cuadro_cabeceo(cabeceo, n) as usize;
-    if let Some(mirada) = postura(bsd, def, ANIM_CABECEO, k) {
+    let mirada = postura(bsd, def, ANIM_CABECEO, k);
+    if let Some(m) = &mirada {
         for j in TRONCO {
-            if let (Some(a), Some(&b)) = (q.q.get_mut(j), mirada.q.get(j)) {
+            if let (Some(a), Some(&b)) = (q.q.get_mut(j), m.q.get(j)) {
                 *a = slerp(*a, b, 1);
             }
         }
     }
-    if let Some(lanza) = brazo.and_then(|f| postura(bsd, def, ANIM_LANZAR, f)) {
+    let lanza = brazo.and_then(|f| postura(bsd, def, ANIM_LANZAR, f));
+    if let Some(p) = lanza.or(mirada) {
         for j in BRAZOS {
-            if let (Some(a), Some(&b)) = (q.q.get_mut(j), lanza.q.get(j)) {
+            if let (Some(a), Some(&b)) = (q.q.get_mut(j), p.q.get(j)) {
                 *a = b;
             }
         }
@@ -785,6 +803,67 @@ mod tests {
         };
         assert_eq!(corre(cuerpo_bit::QUEDA), [1, 3, 3, 3, 3]);
         assert_eq!(corre(0), [1, 2, 1, 2, 1]);
+    }
+
+    /// Las tres zonas del cuerpo como en `Player_PoseBody` (player.c:3310-3351), con los dos modelos del
+    /// disco: 0 a 8, las de lo que hace; 9 a 13, `Pose_Blend` a un cuarto hacia la animación 24; 14 a 21,
+    /// las de la 24 o, con una granada, las de la 0x17. El muerto, tal cual.
+    #[test]
+    fn el_cuerpo_sigue_la_mirada() {
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let nivel = game::nivel::cargar(&mut disc, "12_1").expect("cargar el nivel");
+        let esc = game::escenario::escenario(&nivel);
+        let bsd = &nivel.bsd;
+        for (k, m) in MODELOS_CUERPO.into_iter().enumerate() {
+            let def = bsd.obj_def(m).expect("modelo del cuerpo");
+            let anims = &esc.partida.cuerpos[k];
+            let de = |anim: usize, f: usize| postura(bsd, def, anim, f).expect("pose").q;
+            // La 24 tiene 21 fotogramas: (21 · ((rot.x + 0x2000000) >> 8)) >> 18, más uno.
+            for (cabeceo, f) in [(-0x200_0000, 1), (0, 11), (0x200_0000, 20)] {
+                for anim in [banim::QUIETO, banim::ANDA, banim::AGACHADO] {
+                    for (granada, muerto) in [(false, false), (true, false), (false, true)] {
+                        let mut c = Cuerpo {
+                            muerto,
+                            animacion: Animacion {
+                                anim,
+                                ..Animacion::default()
+                            },
+                            brazo: Brazo {
+                                cuadro: 0x1E,
+                                meta: 0x30,
+                            },
+                            ..Cuerpo::default()
+                        };
+                        c.posar(bsd, def, anims, cabeceo, granada);
+                        let q = &c.posado.pose_del_paso().expect("pose").q;
+                        let base = de(usize::from(anims[usize::from(anim)].pose), 0);
+                        assert_eq!((q.len(), base.len()), (22, 22));
+                        if muerto {
+                            assert_eq!(*q, base);
+                            continue;
+                        }
+                        let mirada = de(24, f);
+                        let brazos = if granada {
+                            de(0x17, 0x1E)
+                        } else {
+                            mirada.clone()
+                        };
+                        let caso = format!("cuerpo {k}, {cabeceo:#X}, {anim:#X}, {granada}");
+                        assert_eq!(q[..9], base[..9], "{caso}");
+                        for j in 9..14 {
+                            assert_eq!(q[j], slerp(base[j], mirada[j], 1), "{caso}: {j}");
+                        }
+                        assert_ne!(q[9..14], base[9..14], "{caso}");
+                        assert_eq!(q[14..], brazos[14..], "{caso}");
+                        assert_ne!(brazos[14..], base[14..], "{caso}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

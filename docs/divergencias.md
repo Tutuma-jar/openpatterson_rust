@@ -684,8 +684,8 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   jugador de un paso a otro (herido, si ha perdido salud) y no por las marcas de `PlayerCtl`, así que
   puede ir un paso antes o después que la de `PlayerBody_Update`; el cuerpo va donde los pies, a medio
   camino entre dos pasos, y no donde estaban en su último cambio de fotograma (`bodyMarkPos`); sin las
-  burlas (`PL_TAUNT_MASK`), que el port no tiene. El tronco sigue la mirada como en `Player_PoseBody`;
-  su mezcla por cuartos es la de `assets::bsd::pose::slerp`, la de `Pose_SlerpQuarter` salvo en la rama
+  burlas (`PL_TAUNT_MASK`), que el port no tiene. El tronco, los brazos y el arma siguen la mirada como en
+  `Player_PoseBody`; su mezcla por cuartos es la de `assets::bsd::pose::slerp`, la de `Pose_SlerpQuarter` salvo en la rama
   lineal con el coseno negativo, en la que `Pose_SlerpQuarter` hace `((b+a+2)>>2) − a` (pose.c:526-530) y no `a + ((−b−a+2)>>2)`
   (`inl_SlerpQuarter`, pose.c:176-180): da el cuaternión opuesto (la misma rotación) con ±1 de redondeo
   (prueba `t9_jugador::pose_slerp_quarter`).

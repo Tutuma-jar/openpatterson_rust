@@ -218,6 +218,12 @@ impl Posado {
         self.semi = semi;
     }
 
+    /// La pose que se ve en este paso.
+    #[cfg(test)]
+    pub(crate) fn pose_del_paso(&self) -> Option<&Postura> {
+        self.ahora.as_ref()
+    }
+
     /// La malla a `alpha` del paso anterior al actual, si hay que rehacerla.
     pub(crate) fn posar(&mut self, bsd: &Bsd, def: &ObjDef, alpha: f32) -> Option<MeshData> {
         let ahora = self.ahora.as_ref()?;
