@@ -3,11 +3,10 @@
 //! se ve, con la mezcla al cambiar de animación (`Obj_PoseSkeleton`), y su malla se rehace en CPU
 //! entre un paso y el siguiente.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{PI, TAU};
 
 use assets::bsd::pose::{frame_pose, quat_matrix, skin, slerp};
-use assets::bsd::{Bsd, ClassExt, ObjDef, PoseAnim, Quat};
-use game::Nivel;
+use assets::bsd::{Bsd, ObjDef, PoseAnim, Quat};
 use std::collections::HashMap;
 
 use render::glam::{Mat3, Mat4, Vec3};
@@ -140,7 +139,7 @@ fn vestir(
 }
 
 /// La malla del modelo `def` en el fotograma `frame` de su animación número `anim`.
-fn malla(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<MeshData> {
+pub(crate) fn malla(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<MeshData> {
     let p = postura(bsd, def, anim, frame)?;
     vestir(bsd, def, anim, &p, (0, 0x80)).map(|(m, _)| m)
 }
@@ -149,7 +148,7 @@ fn malla(bsd: &Bsd, def: &ObjDef, anim: usize, frame: usize) -> Option<MeshData>
 /// `Obj_PoseSkeleton` (con la mezcla de 4 fotogramas desde la que se veía al arrancar una), y entre
 /// dos pasos, el camino de la del anterior a la del actual.
 #[derive(Default)]
-struct Posado {
+pub(crate) struct Posado {
     /// La pose que se ve en este paso y la del anterior; `None`, sin animación.
     ahora: Option<Postura>,
     antes: Option<Postura>,
@@ -172,13 +171,26 @@ struct Posado {
 impl Posado {
     /// Tras un paso de lógica, la pose que se ve con la pose `p` de la simulación y su
     /// semitransparencia y opacidad.
-    fn paso(&mut self, bsd: &Bsd, def: &ObjDef, p: &Pose, semi: (i32, i32)) {
+    pub(crate) fn paso(&mut self, bsd: &Bsd, def: &ObjDef, p: &Pose, semi: (i32, i32)) {
+        self.paso_con(bsd, def, p, semi, |_| {});
+    }
+
+    /// Como [`Self::paso`], con `retocar` sobre la pose ya mezclada, la que se ve y de la que parte la
+    /// mezcla siguiente (`Player_PoseBody`).
+    pub(crate) fn paso_con(
+        &mut self,
+        bsd: &Bsd,
+        def: &ObjDef,
+        p: &Pose,
+        semi: (i32, i32),
+        retocar: impl FnOnce(&mut Postura),
+    ) {
         // Una mezcla nueva parte de la pose que se veía.
         if self.mezclas.is_some_and(|m| m != p.mezclas) && self.ahora.is_some() {
             self.previa = self.ahora.clone();
         }
         self.mezclas = Some(p.mezclas);
-        let nueva = (|| {
+        let mut nueva = (|| {
             let anim = usize::try_from(p.anim).ok()?;
             let frame = usize::try_from(p.fotograma).ok()?;
             let mezclada = match (&self.previa, &self.ahora) {
@@ -191,6 +203,9 @@ impl Posado {
             self.anim = anim;
             mezclada.or_else(|| postura(bsd, def, anim, frame))
         })();
+        if let Some(p) = &mut nueva {
+            retocar(p);
+        }
         // La malla se rehace si cambia la pose, si la que tiene estaba entre dos pasos o si cambia la
         // semitransparencia.
         let entre_pasos = self.antes.is_some() && self.antes != self.ahora;
@@ -204,7 +219,7 @@ impl Posado {
     }
 
     /// La malla a `alpha` del paso anterior al actual, si hay que rehacerla.
-    fn posar(&mut self, bsd: &Bsd, def: &ObjDef, alpha: f32) -> Option<MeshData> {
+    pub(crate) fn posar(&mut self, bsd: &Bsd, def: &ObjDef, alpha: f32) -> Option<MeshData> {
         let ahora = self.ahora.as_ref()?;
         let antes = self.antes.as_ref().filter(|a| *a != ahora);
         if self.hecho.is_some_and(|h| antes.is_none() || h == alpha) {
@@ -223,7 +238,7 @@ impl Posado {
 
     /// Los ejes de la articulación `j` en la pose dibujada, con el origen en el punto `v` de sus ejes
     /// (`Obj_JointPos` con `RenderObj.pose`: su giro por `v` más su posición, en enteros).
-    fn en_junta(&self, j: i32, v: [i16; 3]) -> Option<Mat4> {
+    pub(crate) fn en_junta(&self, j: i32, v: [i16; 3]) -> Option<Mat4> {
         let j = usize::try_from(j).ok()?;
         let pos = (*self.juntas.get(j)?)?;
         let m = quat_matrix(*self.pose.get(j)?).map(|r| r.map(|x| i32::from(x as i16)));
@@ -620,99 +635,6 @@ impl Personajes {
             });
             cuerpo.into_iter().chain(piezas)
         })
-    }
-}
-
-/// Los cuerpos de los demás jugadores: el modelo del primer enemigo del nivel en su primera pose, en
-/// los pies de cada jugador y con su guiñada, interpolado entre el paso anterior y el actual. El
-/// propio no se dibuja: la cámara va en su ojo.
-#[derive(Default)]
-pub struct Cuerpos {
-    mesh: Option<MeshId>,
-    escala: Vec3,
-    /// Por jugador, dónde estaba en el paso anterior y dónde está (pies y guiñada en radianes); `None`
-    /// el propio.
-    antes: Vec<Option<(Vec3, f32)>>,
-    ahora: Vec<Option<(Vec3, f32)>>,
-    /// Por jugador, si está muerto: se dibuja tumbado.
-    muertos: Vec<bool>,
-}
-
-impl Cuerpos {
-    /// El modelo del primer enemigo con esqueleto del nivel que se pueda dibujar.
-    pub fn new(gpu: &mut Gpu, nivel: &Nivel) -> Self {
-        let bsd = &nivel.bsd;
-        let enemigos = bsd.entities.iter().flat_map(|e| &e.list).filter_map(|e| {
-            match &e.def.script.as_ref()?.class {
-                ClassExt::Enemy { obj_defs, .. } => bsd.obj_def(*obj_defs.first()?),
-                _ => None,
-            }
-        });
-        for def in enemigos.filter(|d| game::nivel::tiene_esqueleto(d)) {
-            if let Some(data) = malla(bsd, def, 0, 0) {
-                log::info!("cuerpo de los jugadores: modelo {:08X}", def.id);
-                return Self {
-                    mesh: Some(gpu.create_mesh(&data)),
-                    escala: Vec3::from(def.scale.map(|v| v as f32 / 65536.0)),
-                    ..Default::default()
-                };
-            }
-        }
-        log::warn!("el nivel no tiene un modelo de enemigo para los demás jugadores");
-        Self::default()
-    }
-
-    /// Lo que se ha movido cada jugador en este paso de lógica; `yo` es el propio. Un muerto se
-    /// queda tumbado donde cayó: su entidad sigue a su cámara de la muerte, que no se ve.
-    pub fn sync(&mut self, mundo: &Mundo, yo: usize) {
-        let ahora: Vec<_> = (0..mundo.jugadores.len())
-            .map(|j| {
-                let e = mundo.entidad_jugador(j).filter(|_| j != yo)?;
-                let muerto = mundo.jugadores[j].muerte > 0;
-                if muerto && let Some(a) = self.ahora.get(j).copied().flatten() {
-                    return Some(a);
-                }
-                Some((Vec3::from(e.pos.to_f32()), e.rot[1].radianes()))
-            })
-            .collect();
-        self.muertos = mundo.jugadores.iter().map(|j| j.muerte > 0).collect();
-        self.antes = (0..ahora.len())
-            .map(|j| match (self.ahora.get(j).copied().flatten(), ahora[j]) {
-                (Some(a), Some(_)) => Some(a),
-                (_, b) => b,
-            })
-            .collect();
-        self.ahora = ahora;
-    }
-
-    pub fn meshes(&self) -> impl Iterator<Item = MeshId> + '_ {
-        self.mesh.iter().copied()
-    }
-
-    /// Un dibujo por jugador, a `alpha` del paso anterior al actual.
-    pub fn draws(&self, alpha: f32) -> impl Iterator<Item = Draw> + '_ {
-        let mesh = self.mesh;
-        self.ahora
-            .iter()
-            .zip(&self.antes)
-            .enumerate()
-            .filter_map(move |(j, (b, a))| {
-                let ((pb, gb), (pa, ga)) = ((*b)?, (*a)?);
-                // La guiñada por el camino corto.
-                let d = (gb - ga + PI).rem_euclid(TAU) - PI;
-                let pos = pa.lerp(pb, alpha);
-                // Muerto, tumbado de espaldas sobre los pies.
-                let tumbado = if self.muertos.get(j).copied().unwrap_or(false) {
-                    Mat4::from_rotation_x(FRAC_PI_2)
-                } else {
-                    Mat4::IDENTITY
-                };
-                let model = Mat4::from_translation(pos)
-                    * Mat4::from_rotation_y(ga + d * alpha)
-                    * tumbado
-                    * Mat4::from_scale(self.escala);
-                Some(Draw { mesh: mesh?, model })
-            })
     }
 }
 

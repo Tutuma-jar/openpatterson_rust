@@ -23,10 +23,11 @@
 //!
 //! En red (`servidor`: `ws://equipo:7777`), el nivel y la semilla los pone el servidor y los comandos
 //! de cada paso, de todos los jugadores, llegan de él (`net`); la cámara va en el jugador propio y los
-//! demás se dibujan con el modelo de un enemigo del nivel.
+//! demás se dibujan con su cuerpo (`cuerpos`).
 
 pub mod chispas;
 mod cielo;
+mod cuerpos;
 mod efectos;
 pub mod estallidos;
 mod fija;
@@ -91,7 +92,7 @@ struct Escena {
     objetos: Vec<ObjetoEscena>,
     personajes: personajes::Personajes,
     /// Los demás jugadores.
-    cuerpos: personajes::Cuerpos,
+    cuerpos: cuerpos::Cuerpos,
     /// El arma en primera persona.
     arma: personajes::ArmaFp,
     /// La malla del modelo de cada clase de recogible (índice de `Escenario::recogibles`) y su escala.
@@ -128,6 +129,13 @@ struct Escena {
 }
 
 impl Escena {
+    /// Lo que han hecho los cuerpos de los jugadores en el último paso.
+    fn sync_cuerpos(&mut self, gpu: &mut render::Gpu) {
+        let n = &self.nivel;
+        self.cuerpos
+            .sync(gpu, &n.bsd, &n.tablas2p, &self.escenario, &self.mundo);
+    }
+
     /// Rehace la malla de los compartimentos cuyas texturas animadas han cambiado de fotograma en
     /// la simulación (`TexAnim_ApplyFrame`).
     fn sync_texturas(&mut self, gpu: &mut render::Gpu) {
@@ -759,8 +767,8 @@ impl Visor {
         let personajes = personajes_de(gpu, &nivel, &mundo, &mut sin_malla);
         let mut arma = personajes::ArmaFp::default();
         arma.sync(gpu, &nivel.bsd, &escenario, &mundo, self.yo);
-        let mut cuerpos = personajes::Cuerpos::new(gpu, &nivel);
-        cuerpos.sync(&mundo, self.yo);
+        let mut cuerpos = cuerpos::Cuerpos::new(gpu, &nivel);
+        cuerpos.sync(gpu, &nivel.bsd, &nivel.tablas2p, &escenario, &mundo);
         log::info!(
             "objetos: {} rígidos, {} con esqueleto, {sin_malla} sin malla, {sin_def} sin ObjDef",
             objetos.len(),
@@ -1175,7 +1183,7 @@ impl Visor {
             let gpu = self.renderer.gpu();
             e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
             e.sync_texturas(gpu);
-            e.cuerpos.sync(&e.mundo, self.yo);
+            e.sync_cuerpos(gpu);
             if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
                 self.camera = c;
                 self.prev = c;
@@ -1206,7 +1214,7 @@ impl Visor {
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.sync_texturas(gpu);
-        e.cuerpos.sync(&e.mundo, self.yo);
+        e.sync_cuerpos(gpu);
         if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
             self.camera = c;
             self.prev = c;
@@ -1304,8 +1312,8 @@ impl Visor {
         e.arma
             .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, self.yo);
         // Dos veces: el paso anterior queda igual al actual y la interpolación no salta.
-        e.cuerpos.sync(&e.mundo, self.yo);
-        e.cuerpos.sync(&e.mundo, self.yo);
+        e.sync_cuerpos(gpu);
+        e.sync_cuerpos(gpu);
         if let Some(c) = camara(&e.mundo, self.yo, (0, 0)) {
             self.camera = c;
             self.prev = c;
@@ -1747,7 +1755,7 @@ impl Visor {
                 }),
         )
         .chain(e.personajes.draws(alpha, &vista))
-        .chain(e.cuerpos.draws(alpha))
+        .chain(e.cuerpos.draws(self.yo, alpha))
         .chain(recogibles)
         .chain(proyectiles)
         .chain(std::iter::once(e.efectos.draw()))
@@ -1808,6 +1816,7 @@ impl Visor {
             let gpu = self.renderer.gpu();
             e.personajes.posar(gpu, &e.nivel.bsd, 1.0);
             e.arma.posar(gpu, &e.nivel.bsd, 1.0);
+            e.cuerpos.posar(gpu, &e.nivel.bsd, 1.0);
             if let Some(s) = &e.sky {
                 s.mirar(gpu, &camera);
             }
@@ -1846,7 +1855,7 @@ impl Visor {
     fn fin_de_tick(&mut self) {
         self.sonidos.bombear();
         if let Some(e) = &mut self.escena {
-            e.cuerpos.sync(&e.mundo, self.yo);
+            e.sync_cuerpos(self.renderer.gpu());
         }
         if (self.camera.yaw - self.prev.yaw).abs() > PI {
             self.prev.yaw = self.camera.yaw;
@@ -2299,6 +2308,7 @@ impl App for Visor {
             let gpu = self.renderer.gpu();
             e.personajes.posar(gpu, &e.nivel.bsd, alpha);
             e.arma.posar(gpu, &e.nivel.bsd, alpha);
+            e.cuerpos.posar(gpu, &e.nivel.bsd, alpha);
             if let Some(s) = &e.sky {
                 s.mirar(gpu, &camera);
             }

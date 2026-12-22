@@ -655,11 +655,17 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   ratón; si manda de más, se juntan (más de 4 en cola). Una pulsación corta no se pierde, y una acción
   que se suelta y se vuelve a pulsar no se junta: va en su paso (y, si hace falta, con uno antes con la
   acción suelta), aunque la cola pase de 4.
-- **Los demás jugadores se ven con el modelo del primer enemigo del nivel**, en su primera pose y sin
-  animar. El juego no tiene modelo del protagonista, que nunca se ve. Tampoco está `Player_PoseBody`
-  (la pose del cuerpo del otro jugador en LEVEL2P, con `Pose_Blend` y `Pose_SlerpQuarter`): su mezcla
-  por cuartos es la de `assets::bsd::pose::slerp` salvo en la rama lineal con el coseno negativo, en la
-  que `Pose_SlerpQuarter` hace `((b+a+2)>>2) − a` (pose.c:526-530) y no `a + ((−b−a+2)>>2)`
+- **Fuera de los mapas de partida, los demás jugadores se ven con el modelo del primer enemigo del
+  nivel**, en su primera pose y sin animar: los niveles de LEVEL no traen el modelo del protagonista,
+  que nunca se ve. En los mapas de partida (`12_n`), con red o sin ella, llevan los dos modelos de
+  LEVEL2P (el jugador par y el impar) con su animación y su arma en la mano (`app::cuerpos`). No los
+  lleva la simulación, sino la aplicación, y solo para verse: elige la animación por lo que cambia cada
+  jugador de un paso a otro (herido, si ha perdido salud) y no por las marcas de `PlayerCtl`, así que
+  puede ir un paso antes o después que la de `PlayerBody_Update`; el cuerpo va donde los pies, a medio
+  camino entre dos pasos, y no donde estaban en su último cambio de fotograma (`bodyMarkPos`); sin las
+  burlas (`PL_TAUNT_MASK`), que el port no tiene. El tronco sigue la mirada como en `Player_PoseBody`;
+  su mezcla por cuartos es la de `assets::bsd::pose::slerp`, la de `Pose_SlerpQuarter` salvo en la rama
+  lineal con el coseno negativo, en la que `Pose_SlerpQuarter` hace `((b+a+2)>>2) − a` (pose.c:526-530) y no `a + ((−b−a+2)>>2)`
   (`inl_SlerpQuarter`, pose.c:176-180): da el cuaternión opuesto (la misma rotación) con ±1 de redondeo
   (prueba `t9_jugador::pose_slerp_quarter`).
 - **Fuego y golpes entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida)
@@ -674,7 +680,7 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   cuerpo del jugador (`body.def->parts`, colocadas con `bodyMtx` y la pose del cuerpo en
   `Obj_UpdateBounds`: obj_collide.c:826-835 y 1306-1315), y el daño se escala con esa pieza
   (obj_collide.c:649-651). Aquí, como en LEVEL, chocan con las piezas del modelo del arma que lleva,
-  porque el port no simula la pose del cuerpo vivo. Cambia si la bala da, en qué pieza y cuánto quita:
+  porque la simulación no lleva la pose del cuerpo vivo (la que se ve es de la aplicación). Cambia si la bala da, en qué pieza y cuánto quita:
   en las corridas `mata2_12_3` (paso 329, el nativo da y el port no) y `mata2_12_5` (paso 584, 6 de
   salud frente a 1,5) de T9.
 - **Cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
@@ -690,8 +696,8 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   cruceta y los sticks, que aquí son ejes, no cuentan (en los mapas de partida, como en LEVEL2P: ver el
   punto siguiente). Al volver, su vista se funde a negro y vuelve como en LEVEL2P (5 pasos
   y 0x19); el fundido de la muerte de LEVEL no se ve con varios.
-- **Los demás muertos se ven tumbados** donde cayeron, girados un cuarto de vuelta sobre los pies,
-  hasta que reaparecen, sin la animación de muerte. En los mapas de partida el cuerpo del muerto sigue
+- **Fuera de los mapas de partida, los demás muertos se ven tumbados** donde cayeron, girados un cuarto
+  de vuelta sobre los pies, hasta que reaparecen, sin la animación de muerte. En los mapas de partida el cuerpo del muerto sigue
   `PlayerBody_StartDeath` y `PlayerBody_UpdateDead` de LEVEL2P en la simulación: de pie, una de tres
   caídas al azar; tras un golpe fuerte, derribado o lanzado según de dónde vino, contra la pared y al
   suelo, con el golpe de la caída (su muestra al azar de la simulación; el tono, de la aplicación) y
@@ -701,8 +707,7 @@ nuevo y es un prototipo (fase 5); el multijugador completo es de la fase 9.
   ve el botón que habilita un control digital si no es de una acción (el círculo del esquema 2). El
   cuerpo lanzado sale girado con la vista y no con el cuerpo
   («El cuerpo del jugador no gira hacia la mira»), y puede ir hacia otro sitio cuando las dos no
-  coinciden. La aplicación aún lo pinta tumbado sin esa animación. Fuera de los mapas de partida, como
-  antes.
+  coinciden. La aplicación lo dibuja con esa animación.
 - **Dos jugadores pueden subirse a la misma ametralladora fija.** `montar` no mira si ya hay alguien,
   como el original, donde no puede pasar: en LEVEL hay un solo jugador y en LEVEL2P no hay armas
   fijas. Se quedan los dos en el mismo sitio detrás del arma.

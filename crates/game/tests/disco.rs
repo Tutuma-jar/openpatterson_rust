@@ -2975,3 +2975,49 @@ fn las_cajas_de_2_3_vuelan_la_puerta() {
         );
     }
 }
+
+/// Lo que hace falta para ver al otro jugador en los mapas de partida (`Player_Init`, `Player_InitBodyWeapon` de
+/// LEVEL2P): los dos modelos del cuerpo, con las 46 animaciones de `g_BodyAnims`, la de los cabeceos del tronco (24) y
+/// la de lanzar (0x17); y el arma de la mano (`g_BodyWeapons`) de cada arma del nivel, en una articulación del cuerpo.
+/// Y lo que dice la pausa del mando que falta, uno por jugador.
+#[test]
+fn los_cuerpos_de_la_partida() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let mapas: Vec<String> = game::nivel::ids(&disc)
+        .into_iter()
+        .filter(|id| id.starts_with("12_"))
+        .collect();
+    assert!(!mapas.is_empty());
+    for id in &mapas {
+        let nivel = game::nivel::cargar(&mut disc, id).expect("cargar el nivel");
+        let t = &nivel.tablas2p;
+        assert!(t.insert_controller.iter().all(|s| !s.is_empty()), "{id}");
+        assert_ne!(t.insert_controller[0], t.insert_controller[1]);
+        assert_eq!(t.body_anims.len(), 46);
+        let esc = game::escenario::escenario(&nivel);
+        for (k, m) in game::escenario::MODELOS_CUERPO.into_iter().enumerate() {
+            let def = nivel.bsd.obj_def(m).expect("modelo del cuerpo");
+            let anims = def.anim.as_ref().expect("animaciones");
+            let hay = |n: usize| anims.get(n).copied().flatten().is_some();
+            assert!(hay(24) && hay(0x17), "{id} cuerpo {k}");
+            for b in &t.body_anims {
+                assert!(hay(usize::from(b.anim)), "{id} cuerpo {k}: {b:?}");
+            }
+        }
+        for a in &esc.armas {
+            let w = t.body_weapons[usize::from(a.tipo)];
+            let def = nivel.bsd.obj_def(w.model);
+            assert!(
+                def.is_some_and(|d| d.tris.is_some() || d.tris_first.is_some()),
+                "{id}: arma {} con el modelo {:08X}",
+                a.tipo,
+                w.model
+            );
+            assert!((0..22).contains(&w.joint), "{id}: {w:?}");
+        }
+    }
+}

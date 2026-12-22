@@ -753,9 +753,8 @@ fn pose_cuarto(funcion: &str) -> (usize, usize, usize) {
 }
 
 /// `Pose_SlerpQuarter` (pose.c:492): un cuarto del camino entre dos poses (la del tronco que pone `Player_PoseBody`,
-/// player.c:3344). El port no dibuja la postura del cuerpo del otro jugador (`app::personajes::Cuerpos` lo pone en la
-/// primera pose del modelo); se compara la interpolación que tiene, [`assets::bsd::pose::slerp`], como dice
-/// [`pose_cuarto`].
+/// player.c:3344). El port pone la del cuerpo del otro jugador al dibujarlo (`app::cuerpos`) con
+/// [`assets::bsd::pose::slerp`], que es la que se compara, como dice [`pose_cuarto`].
 #[test]
 fn pose_slerp_quarter() {
     let (n, q, o) = pose_cuarto("Pose_SlerpQuarter");

@@ -11,6 +11,8 @@
 //! - Los textos del marcador, del final de la partida y de los potenciadores.
 //! - `g_BodyAnims` (0x8009A738): 46 `BodyAnimDef` de 0x18 bytes (`level.h:2205`), las animaciones del
 //!   cuerpo visible de cada jugador (`PlayerCtl.bodyAnim`).
+//! - `g_BodyWeapons` (0x8009A668): 13 `BodyWeapon` de 0x10 bytes (`level.h:2900`), el arma que lleva
+//!   en la mano el cuerpo visible.
 
 use crate::Error;
 use crate::armas::{NUM_WEAPONS, WEAPON_SIZE, WeaponDef, cadena, h16, text, weapon};
@@ -47,6 +49,11 @@ const S_PRESS_SELECT: u32 = 0x8003_C4A8;
 const G_BODY_ANIMS: u32 = 0x8009_A738;
 pub const NUM_BODY_ANIMS: usize = 46;
 const BODY_ANIM_SIZE: u32 = 0x18;
+/// `g_BodyWeapons`, por arma (`WPN_*`).
+const G_BODY_WEAPONS: u32 = 0x8009_A668;
+const BODY_WEAPON_SIZE: u32 = 0x10;
+/// `s_InsertController1` y `s_InsertController2`: lo que dice la pausa del mando que falta.
+const S_INSERT_CONTROLLER: [u32; 2] = [0x8003_C3AC, 0x8003_C3D4];
 /// `s_PlayersDir` y `s_WeaponsDir`.
 const S_PLAYERS_DIR: u32 = 0x8003_D6CC;
 const S_WEAPONS_DIR: u32 = 0x8003_D6FC;
@@ -82,8 +89,26 @@ pub struct BodyAnim2p {
     pub flags: u32,
     /// +0x4: la animación de pose del modelo del cuerpo.
     pub anim: u16,
+    /// +0x8: de qué sale su velocidad (`PlayerBody_AnimSpeed`): de lo que se ha movido en el paso de lado
+    /// (1), en vertical (2) o adelante (3), o del giro extra en X, Y o Z (4 a 6); otro, quieta.
+    pub speed_kind: i32,
+    /// +0xC: el factor de la velocidad (`PlayerCtl.bodySpeedFactors`).
+    pub factor: i32,
+    /// +0x10: lo que multiplica la velocidad (`>> 10`).
+    pub speed_scale: i32,
     /// +0x14: su velocidad (16.16 fotogramas por paso), si es 0 o más; si no, sale del movimiento.
     pub fixed_speed: i32,
+}
+
+/// El arma que lleva en la mano el cuerpo visible de LEVEL2P (`BodyWeapon`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BodyWeapon2p {
+    /// +0x0: su modelo (hash del `ObjDef`).
+    pub model: u32,
+    /// +0x4: la articulación en la que va.
+    pub joint: i32,
+    /// +0x8: su posición en los ejes de la articulación.
+    pub offset: [i16; 3],
 }
 
 /// Una clase de recogible de LEVEL2P (`PickupKind`, rama `#else`).
@@ -135,6 +160,10 @@ pub struct Tables2p {
     pub press_select: String,
     /// `g_BodyAnims`, por `BANIM_*`.
     pub body_anims: Vec<BodyAnim2p>,
+    /// `g_BodyWeapons`, por arma (`WPN_*`).
+    pub body_weapons: Vec<BodyWeapon2p>,
+    /// Lo que dice la pausa del mando de cada jugador que falta.
+    pub insert_controller: [String; 2],
 }
 
 impl Tables2p {
@@ -188,10 +217,27 @@ impl Tables2p {
                     Ok(BodyAnim2p {
                         flags: img.u32_at(at)?,
                         anim: h16(img, at + 4)? as u16,
+                        speed_kind: img.u32_at(at + 8)? as i32,
+                        factor: img.u32_at(at + 0xC)? as i32,
+                        speed_scale: img.u32_at(at + 0x10)? as i32,
                         fixed_speed: img.u32_at(at + 0x14)? as i32,
                     })
                 })
                 .collect::<Result<_, Error>>()?,
+            body_weapons: (0..NUM_WEAPONS as u32)
+                .map(|i| {
+                    let at = G_BODY_WEAPONS + i * BODY_WEAPON_SIZE;
+                    Ok(BodyWeapon2p {
+                        model: img.u32_at(at)?,
+                        joint: img.u32_at(at + 4)? as i32,
+                        offset: [h16(img, at + 8)?, h16(img, at + 0xA)?, h16(img, at + 0xC)?],
+                    })
+                })
+                .collect::<Result<_, Error>>()?,
+            insert_controller: [
+                cadena(img, S_INSERT_CONTROLLER[0])?,
+                cadena(img, S_INSERT_CONTROLLER[1])?,
+            ],
         })
     }
 

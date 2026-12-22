@@ -412,7 +412,7 @@ fn partida(nivel: &Nivel) -> sim::partida::DefPartida {
 
 /// Los modelos del cuerpo visible del primer y del segundo jugador (`Player_Init` de LEVEL2P, según
 /// `g_BodyInitCount`: el primero que se crea, el par).
-const MODELOS_CUERPO: [u32; 2] = [0xB945_37A4, 0x96FE_167F];
+pub const MODELOS_CUERPO: [u32; 2] = [0xB945_37A4, 0x96FE_167F];
 
 /// Las animaciones del cuerpo (`g_BodyAnims`) con el modelo `modelo`: su animación de pose, su último
 /// fotograma (`poseAnims[anim]->numFrames − 1`) y la raíz de cada fotograma. Sin el modelo, ninguna.
