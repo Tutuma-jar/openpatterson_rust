@@ -407,6 +407,11 @@ fn partida(nivel: &Nivel) -> sim::partida::DefPartida {
         } else {
             Default::default()
         },
+        modelos: if nivel.partida {
+            MODELOS_CUERPO.map(|m| modelo_cuerpo(&nivel.bsd, m).unwrap_or_default())
+        } else {
+            Default::default()
+        },
     }
 }
 
@@ -441,17 +446,86 @@ fn cuerpo(nivel: &Nivel, modelo: u32) -> Vec<sim::partida::AnimCuerpo> {
             sim::partida::AnimCuerpo {
                 pose: b.anim,
                 ultimo: frames - 1,
-                // Las del cuerpo muerto tienen la velocidad fija; las demás no se usan.
-                rapidez: if b.fixed_speed >= 0 {
-                    b.fixed_speed
-                } else {
-                    0x1_0000
-                },
+                // Las del cuerpo muerto tienen la velocidad fija.
+                rapidez: b.fixed_speed.max(0),
+                mueve: (b.fixed_speed < 0).then_some(sim::partida::Mueve {
+                    clase: b.speed_kind,
+                    factor: b.factor,
+                    escala: b.speed_scale,
+                }),
                 banderas: b.flags,
                 raices,
             }
         })
         .collect()
+}
+
+/// El modelo `id` del cuerpo visible: todos los fotogramas de sus animaciones de pose, sus huesos en el orden de
+/// `Skin_TransformBones` y sus piezas de golpe. `None` sin el modelo, sin esqueleto o sin malla.
+fn modelo_cuerpo(bsd: &Bsd, id: u32) -> Option<sim::cuerpo::ModeloCuerpo> {
+    use sim::cuerpo::{Hueso, ParteCuerpo, Postura};
+    let def = bsd.obj_def(id)?;
+    let poses: Vec<Vec<Postura>> = def
+        .anim
+        .as_ref()?
+        .iter()
+        .map(|a| {
+            let Some(a) = a.and_then(|i| bsd.anims.get(i)) else {
+                return Vec::new();
+            };
+            let frames = a.frames(&bsd.anim_keys);
+            (0..frames.len())
+                .map_while(|f| {
+                    let r = frames[f].root;
+                    Some(Postura {
+                        q: assets::bsd::pose::frame_pose(frames, f)?
+                            .into_iter()
+                            .map(assets::bsd::Quat::xyzw)
+                            .collect(),
+                        raiz: [r.x, r.y, r.z],
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    // `RenderObj_SkinVerts` recorre tantas articulaciones como tiene el fotograma 0 de la animación 0, y un hueso sin
+    // articulación o sin vértices corta la rama.
+    let juntas = poses.first()?.first()?.q.len();
+    let grupos = bsd.skin_vert_sets.get(def.skin_verts?)?.groups.len();
+    let mut huesos: Vec<Hueso> = Vec::new();
+    // Por recorrer: el hueso y el sitio de su padre. El hijo va antes que el hermano.
+    let mut pila = vec![(def.bones?, None)];
+    while let Some((i, padre)) = pila.pop() {
+        let Some(b) = bsd.bones.get(i) else { continue };
+        let j = usize::from(b.joint);
+        if j >= juntas || j >= grupos || huesos.len() >= bsd.bones.len().min(255) {
+            continue;
+        }
+        let yo = huesos.len() as u8;
+        huesos.push(Hueso {
+            junta: b.joint as u8,
+            padre,
+            pos: b.pos,
+        });
+        pila.extend(b.sibling.map(|s| (s, padre)));
+        pila.extend(b.child.map(|h| (h, Some(yo))));
+    }
+    let partes = def
+        .parts
+        .iter()
+        .map(|p| ParteCuerpo {
+            clase: p.kind,
+            radio: p.radius,
+            zonas: p.zone_mask,
+            juntas: [p.joint0, p.joint1],
+            offset: [p.offset[0], p.offset[1], p.offset[2]],
+        })
+        .collect();
+    Some(sim::cuerpo::ModeloCuerpo {
+        poses,
+        huesos,
+        partes,
+    })
 }
 
 /// `Powerup_InitWeaponAmmo`: en un mapa de partida, la munición con la que empieza cada arma es la de

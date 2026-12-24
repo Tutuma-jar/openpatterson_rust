@@ -696,13 +696,13 @@ fn quat(v: &Valor) -> assets::bsd::Quat {
 
 /// Compara las llamadas de `Pose_SlerpQuarter` o `Pose_Blend`: cada cuaternión que deja en `pd[i]` (de los `count &
 /// 0xFF`) es un cuarto del camino de `pa[i]` a `pb[i]` (pose.c:514, «como inl_SlerpQuarter con los argumentos al
-/// revés»): [`assets::bsd::pose::slerp`] con un cuarto, con la tabla de `ratan2` del disco (como `inl_SlerpQuarter` en
-/// `t4_m04.rs`). Salvo en el caso lineal con el coseno negativo: ahí `Pose_SlerpQuarter` da `((b + a + 2) >> 2) − a`
-/// (pose.c:526-530) y `inl_SlerpQuarter`, que es lo que hace el port, `a + ((−b − a + 2) >> 2)` (pose.c:176-180): el
-/// cuaternión opuesto (el mismo giro), con el redondeo hacia el otro lado (±1 en alguna componente). Devuelve las
-/// llamadas, los cuaterniones comparados y cuántos de ellos son de ese caso.
+/// revés»): [`sim::cuerpo::cuaternion::mezclar_cuarto`], la del tronco de [`sim::cuerpo`], con la tabla de `ratan2` del
+/// disco. Vuelve las llamadas, los cuaterniones y cuántos caen en el caso lineal con el coseno negativo, el que redondea
+/// al revés que `inl_SlerpQuarter`.
 fn pose_cuarto(funcion: &str) -> (usize, usize, usize) {
-    use assets::bsd::pose::{SLERP_EPS, SLERP_LINEAR, slerp};
+    use assets::bsd::Quat;
+    use assets::bsd::pose::{SLERP_EPS, SLERP_LINEAR};
+    use sim::cuerpo::cuaternion::mezclar_cuarto;
     let (mut n, mut q, mut opuestos) = (0, 0, 0);
     if let Some(p) = std::env::var_os("OPENPATTERSON_DISC") {
         let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
@@ -729,21 +729,13 @@ fn pose_cuarto(funcion: &str) -> (usize, usize, usize) {
                     "{g} {funcion} llamada {} (paso {}): articulación {i}, pa {a:?} pb {b:?}",
                     l.n, l.paso
                 );
-                let port = slerp(a, b, 1);
+                let port = Quat::de_xyzw(mezclar_cuarto(a.xyzw(), b.xyzw()));
+                assert_eq!(port, d, "{donde}");
                 let coseno = (v(a).iter().zip(v(b)).map(|(x, y)| x * y).sum::<i32>() + 0x800) >> 12;
                 let lineal_negativo = !(0x1000 - SLERP_EPS..=0x1000 + SLERP_EPS).contains(&coseno)
                     && coseno < 0
                     && 0x1000 + coseno < SLERP_LINEAR;
-                if lineal_negativo {
-                    let (p, d) = (v(port), v(d));
-                    assert!(
-                        (0..4).all(|k| (p[k] + d[k]).abs() <= 1),
-                        "{donde}: port {port:?}, nativo {d:?} (el opuesto)"
-                    );
-                    opuestos += 1;
-                } else {
-                    assert_eq!(port, d, "{donde}");
-                }
+                opuestos += usize::from(lineal_negativo);
                 q += 1;
             }
             n += 1;
@@ -753,8 +745,7 @@ fn pose_cuarto(funcion: &str) -> (usize, usize, usize) {
 }
 
 /// `Pose_SlerpQuarter` (pose.c:492): un cuarto del camino entre dos poses (la del tronco que pone `Player_PoseBody`,
-/// player.c:3344). El port pone la del cuerpo del otro jugador al dibujarlo (`app::cuerpos`) con
-/// [`assets::bsd::pose::slerp`], que es la que se compara, como dice [`pose_cuarto`].
+/// player.c:3344), como dice [`pose_cuarto`].
 #[test]
 fn pose_slerp_quarter() {
     let (n, q, o) = pose_cuarto("Pose_SlerpQuarter");

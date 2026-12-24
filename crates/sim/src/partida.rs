@@ -375,8 +375,12 @@ pub struct DelJugador {
     pub herida: i32,
     pub herida_fuerte: bool,
     pub golpe_desde: Vec3Fx,
+    /// Le ha dado un golpe que le quita salud desde su último paso (`PL_HURT` o `PL_HURT_HARD`).
+    pub herido: bool,
     /// Su cuerpo, muerto.
     pub cuerpo: Option<Cuerpo>,
+    /// El cuerpo que ven los demás, vivo o muerto; solo en los mapas de partida.
+    pub visible: Option<Box<crate::cuerpo::CuerpoVisible>>,
     /// Lo que ha sonado el cuerpo en este paso (muestra del banco 0, volumen y azar del tono; solo
     /// salida).
     #[serde(skip)]
@@ -393,13 +397,15 @@ impl DelJugador {
         if self.herida > crate::proyectil::HERIDA_FUERTE {
             self.herida_fuerte = true;
         }
+        self.herido |= perdida != 0;
         self.golpe_desde = desde;
     }
 
-    /// El final de `Player_Update` de LEVEL2P en un paso vivo (player.c:1342-1345): se olvida el golpe
-    /// fuerte y la salud perdida acumulada se queda en la mitad. Pública para las pruebas del oráculo.
+    /// El final de `Player_Update` de LEVEL2P en un paso vivo (player.c:1342-1345): se olvida el golpe y si fue
+    /// fuerte, y la salud perdida acumulada se queda en la mitad. Pública para las pruebas del oráculo.
     pub fn acabar_paso_vivo(&mut self) {
         self.herida_fuerte = false;
+        self.herido = false;
         if self.herida > 0 {
             self.herida >>= 1;
         }
@@ -454,6 +460,8 @@ pub struct DefPartida {
     /// Las animaciones del cuerpo de cada jugador (`g_BodyAnims` con el modelo de su cuerpo), por
     /// `BANIM_*`; vacías, sin cuerpo.
     pub cuerpos: [Vec<AnimCuerpo>; 2],
+    /// Los modelos de esos cuerpos; vacíos, sin cuerpo visible.
+    pub modelos: [crate::cuerpo::ModeloCuerpo; 2],
 }
 
 /// Una animación del cuerpo visible de un jugador de la partida (`BodyAnimDef` y su animación de pose
@@ -466,11 +474,25 @@ pub struct AnimCuerpo {
     pub ultimo: i32,
     /// Fotogramas por paso, 16.16 (`fixedSpeed`; las del cuerpo muerto la tienen fija).
     pub rapidez: i32,
+    /// Lo que mueve a las que no la tienen fija.
+    pub mueve: Option<Mueve>,
     /// `BODY_*`.
     pub banderas: u32,
     /// La raíz de cada fotograma de su animación de pose (`frames[i].root`), que el cuerpo del muerto
     /// suma a su movimiento al pasar por él (`PlayerBody_UpdateDead`).
     pub raices: Vec<[i16; 3]>,
+}
+
+/// De dónde sale la velocidad de una animación del cuerpo que no la tiene fija (`PlayerBody_AnimSpeed`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mueve {
+    /// Lo que la mueve (`speedKind`): lo que se ha movido de lado (1), en vertical (2) o adelante (3), o lo que gira
+    /// en cabeceo (4) o en guiñada (5).
+    pub clase: i32,
+    /// Su factor (`factorIdx`, índice de `bodySpeedFactors`).
+    pub factor: i32,
+    /// Lo que la multiplica (`speedScale`, `>> 10`).
+    pub escala: i32,
 }
 
 /// Animaciones del cuerpo visible (`BANIM_*`) del jugador muerto.
@@ -885,6 +907,7 @@ impl Mundo {
         // `Player_Reset` también borra la salud perdida acumulada (`hurtAccum`, player.c:1732).
         self.jugadores[i].partida.herida = 0;
         self.jugadores[i].partida.herida_fuerte = false;
+        self.jugadores[i].partida.herido = false;
         self.contar_potenciadores(i, true);
         self.jugadores[i].partida.reanudar();
         if let Some(r) = self.rival(i) {
@@ -1018,6 +1041,18 @@ impl Mundo {
         let Some(e) = self.entidades.get_mut(j.entidad) else {
             return;
         };
+        // El cuerpo se anima después del transporte (`Player_Update`): el salto cuenta como movimiento
+        // (`Player_PickSpawnPoint` no toca `prevPos`) y el paso siguiente mide desde aquí lo que se movió en este.
+        if let Some(v) = &mut j.partida.visible
+            && let Some(g) = &mut v.gesto
+        {
+            v.pos_previa = Vec3Fx::new(
+                v.pos_previa.x + pos.x - e.pos.x,
+                v.pos_previa.y + pos.y - e.pos.y,
+                v.pos_previa.z + pos.z - e.pos.z,
+            );
+            g.pos = pos;
+        }
         e.pos = pos;
         e.rot[1] = rot[1];
         j.cabeceo = rot[0];
@@ -1226,6 +1261,7 @@ mod tests {
                 limites_bajas: [3; 8],
                 limites_tiempo: [-1; 8],
                 cuerpos: Default::default(),
+                modelos: Default::default(),
                 salidas: vec![
                     Salida {
                         pos: [0, 0, 0],

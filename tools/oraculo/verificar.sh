@@ -50,7 +50,7 @@ for t in "t1_m13 vectores_t1" "t2_m02 vectores_t2" "t3_m01 vectores_t3" "t4_m04 
     "t5_m03 vectores_t5" "t6_m05 vectores_t6" "t6_carga vectores_t6c" "t7_m06 vectores_t7" \
     "t8_m07 vectores_t8" "t8_m07 vectores_t8e" "t9_level2p vectores_t9" \
     "t9_jugador vectores_t9" "t9_recogibles vectores_t9" "t9_partida vectores_t9" \
-    "t10_shell vectores_t10" "f11a_giro vectores_f11a"; do
+    "t10_shell vectores_t10" "f11a_giro vectores_f11a" "f11b_cuerpo vectores_t9"; do
     set -- $t
     if [ ! -d "$(vec "$2")" ]; then
         anotar "${1}_$2" falta

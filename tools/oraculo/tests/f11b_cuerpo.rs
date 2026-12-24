@@ -1,0 +1,277 @@
+//! Tanda F11b: el cuerpo visible de los jugadores de LEVEL2P (`sim::cuerpo`) frente al nativo del decomp: la animación
+//! (`PlayerBody_Update`), la pose que se ve (`Obj_PoseSkeleton` y `Player_PoseBody`), las articulaciones y las piezas de
+//! golpe (`Obj_CalcHitPoints`, desde `Obj_UpdateBounds`).
+//!
+//! Los datos son los de `ORACULO_VECTORES` (la carpeta `vectores_t9`; ver `t9_level2p.rs`). Sin ella o sin el disco
+//! (`OPENPATTERSON_DISC`), las pruebas se saltan con un aviso.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use oraculo::vectores::{Llamada, Valor, Vectores};
+use sim::armas::tipo;
+use sim::cuerpo::{CuerpoVisible, Gesto, Movido, en_sus_ejes};
+use sim::escenario::Escenario;
+use sim::fijo::{Fx, Vec3Fx};
+
+const PL_CROUCHED: i64 = 0x2;
+const PL_HURT: i64 = 0x200;
+const PL_HURT_HARD: i64 = 0x400;
+const PL_HOLSTERING: i64 = 0x800;
+const PL_DEAD_BODY: i64 = 0x1000;
+const PL_TAUNT_SHIFT: i64 = 25;
+
+/// Las carpetas de `ORACULO_VECTORES` con llamadas de `funcion`. Vacío (y un aviso) sin los datos o sin el disco.
+fn carpetas(funcion: &str) -> Vec<PathBuf> {
+    let (Some(raiz), Some(_)) = (
+        std::env::var_os("ORACULO_VECTORES"),
+        std::env::var_os("OPENPATTERSON_DISC"),
+    ) else {
+        eprintln!("prueba saltada: falta ORACULO_VECTORES u OPENPATTERSON_DISC");
+        return Vec::new();
+    };
+    let mut v: Vec<PathBuf> = std::fs::read_dir(raiz)
+        .unwrap()
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.join(format!("vectores/{funcion}.txt")).exists())
+        .collect();
+    v.sort();
+    v
+}
+
+fn llamadas(c: &Path, funcion: &str) -> Vec<Llamada> {
+    let c = c.join("vectores");
+    if !c.join(format!("{funcion}.txt")).exists() {
+        return Vec::new();
+    }
+    Vectores::de_carpeta(&c, funcion).unwrap().llamadas
+}
+
+/// El escenario de la grabación de una carpeta.
+fn escenario(c: &Path) -> Escenario {
+    let n = c.file_name().unwrap().to_string_lossy();
+    let g =
+        sim::Grabacion::from_bytes(&std::fs::read(c.join(format!("{n}.opgrab"))).unwrap()).unwrap();
+    let p = std::env::var_os("OPENPATTERSON_DISC").unwrap();
+    let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
+    let o = &g.arranque.partida;
+    let nivel = game::nivel::cargar_con(&mut d, &g.arranque.nivel, o).expect("cargar el nivel");
+    game::escenario::escenario(&nivel)
+}
+
+/// Los campos de `obj` de una llamada, antes o después.
+struct Campos<'a>(&'a Llamada, bool);
+
+impl Campos<'_> {
+    fn n(&self, campo: &str) -> i64 {
+        let c = if self.1 {
+            self.0.campos_despues("obj")
+        } else {
+            self.0.campos_antes("obj")
+        };
+        c.get(campo)
+            .unwrap_or_else(|e| panic!("paso {}: {e}", self.0.paso))
+    }
+
+    fn i(&self, campo: &str) -> i32 {
+        self.n(campo) as i32
+    }
+
+    fn v(&self, campo: &str) -> Vec3Fx {
+        let [x, y, z] = ["x", "y", "z"].map(|k| Fx(self.i(&format!("{campo}.{k}"))));
+        Vec3Fx::new(x, y, z)
+    }
+
+    fn raiz(&self, campo: &str) -> [i16; 3] {
+        ["vx", "vy", "vz"].map(|k| self.i(&format!("ctl.body.{campo}.{k}")) as i16)
+    }
+
+    fn pose(&self) -> Vec<[i16; 4]> {
+        (0..22)
+            .map(|j| ["x", "y", "z", "w"].map(|k| self.i(&format!("ctl.pose[{j}].{k}")) as i16))
+            .collect()
+    }
+}
+
+/// El objeto de una llamada (`obj[H]`).
+fn objeto(l: &Llamada) -> String {
+    let Valor::Puntero(t) = &l.arg("obj").unwrap().valor else {
+        panic!("paso {}: sin objeto", l.paso);
+    };
+    t.clone()
+}
+
+/// El objeto del jugador 0: el del primer `Player_Init`.
+fn primero(c: &Path) -> String {
+    objeto(&llamadas(c, "Player_Init")[0])
+}
+
+/// El estado del cuerpo que deja `c` sin la pose.
+fn animacion(c: &Campos) -> CuerpoVisible {
+    CuerpoVisible {
+        anim: c.i("ctl.bodyAnim") as u8,
+        cuadro: c.i("ctl.bodyFrame"),
+        visto: c.i("ctl.body.sel[0].frame"),
+        rapidez: c.i("ctl.bodyAnimSpeed"),
+        ultimo: c.i("ctl.bodyLastFrame"),
+        banderas: c.i("ctl.bodyAnimFlags") as u32,
+        mezcla: c.i("ctl.body.blend") as u8,
+        marca: c.v("ctl.bodyMarkPos"),
+        cuadro_marca: c.i("ctl.bodyMarkFrame"),
+        estaba_en_suelo: c.i("ctl.wasOnGround") != 0,
+        burla: ((c.n("ctl.flags") >> PL_TAUNT_SHIFT) & 3) as u8,
+        ..CuerpoVisible::default()
+    }
+}
+
+/// `PlayerBody_Update` y lo que llama (`PlayerBody_LocalMotion`, `PlayerBody_PickHurtAnim`, `PlayerBody_SetAnim`,
+/// `PlayerBody_AnimSpeed`, `PlayerBody_Advance`): de lo que tenía el jugador antes de la llamada, la animación, su
+/// fotograma, su velocidad, la mezcla que queda y la marca que deja.
+#[test]
+fn la_animacion_del_cuerpo() {
+    let (mut n, mut vistas, mut cambios) = (0, BTreeSet::new(), 0);
+    for c in carpetas("PlayerBody_Update") {
+        let esc = escenario(&c);
+        let p0 = primero(&c);
+        for l in llamadas(&c, "PlayerBody_Update") {
+            let donde = format!("{} paso {} {}", c.display(), l.paso, objeto(&l));
+            let k = usize::from(objeto(&l) != p0);
+            let (a, d) = (Campos(&l, false), Campos(&l, true));
+            let mut v = animacion(&a);
+            let flags = a.n("ctl.flags");
+            let g = Gesto {
+                pos: a.v("pos"),
+                previa: a.v("prevPos"),
+                escalera: a.i("ctl.ladderTop") != 0,
+                en_suelo: a.i("onGround") != 0,
+                vel_y: a.i("vel.y"),
+                herido: flags & (PL_HURT | PL_HURT_HARD) != 0,
+                enfunda: flags & PL_HOLSTERING != 0,
+                agachado: flags & PL_CROUCHED != 0,
+                factores: [1, 3, 8].map(|k| a.i(&format!("ctl.bodySpeedFactors[{k}]"))),
+            };
+            let m = Movido {
+                mov: en_sus_ejes(g.pos, g.previa, a.i("rot.y")),
+                giro: [a.i("spin.x"), a.i("spin.y")],
+            };
+            v.animar(&g, &m, &esc.partida.cuerpos[k]);
+            // `wasOnGround` lo pone `Player_Update` después.
+            let mut w = animacion(&d);
+            w.estaba_en_suelo = g.en_suelo;
+            assert_eq!(v, w, "{donde}: {g:?} {m:?}");
+            cambios += usize::from(v.anim != a.i("ctl.bodyAnim") as u8);
+            vistas.insert(v.anim);
+            n += 1;
+        }
+    }
+    eprintln!("PlayerBody_Update: {n} llamadas, {cambios} cambios, animaciones {vistas:X?}");
+    if !carpetas("PlayerBody_Update").is_empty() {
+        assert!(n >= 60 && cambios >= 5, "{n} llamadas, {cambios} cambios");
+    }
+}
+
+/// El dibujo del cuerpo y sus piezas en cada paso de una ventana: la pose que deja `Player_PoseBody` (con la de
+/// `Obj_PoseSkeleton`) y, con las articulaciones de ese dibujo, los centros de las piezas que calcula
+/// `Obj_UpdateBounds` en el paso siguiente.
+#[test]
+fn la_pose_y_las_piezas_del_cuerpo() {
+    let (mut poses, mut mezclas, mut muertos, mut piezas, mut palabras) = (0, 0, 0, 0, 0);
+    for c in carpetas("Player_PoseBody") {
+        let esc = escenario(&c);
+        let p0 = primero(&c);
+        // Lo que queda dibujado de cada jugador, por paso.
+        let mut dibujos: BTreeMap<(usize, u32), CuerpoVisible> = BTreeMap::new();
+        let mut cuerpos: [Option<CuerpoVisible>; 2] = [None, None];
+        for l in llamadas(&c, "Player_PoseBody") {
+            let k = usize::from(objeto(&l) != p0);
+            let donde = format!("{} paso {} jugador {k}", c.display(), l.paso);
+            let (a, d) = (Campos(&l, false), Campos(&l, true));
+            let muerto = a.n("ctl.flags") & PL_DEAD_BODY != 0;
+            let mut v = animacion(&a);
+            // La pose y la raíz de las que parte la mezcla y lo último que se vio.
+            let antes = cuerpos[k].take();
+            let sigue = antes.is_some();
+            if let Some(b) = antes {
+                (v.previa, v.base, v.pose, v.mostrado) = (b.previa, b.base, b.pose, b.mostrado);
+            } else if v.mezcla > 0 {
+                // Una ventana que empieza a media mezcla: no se sabe desde qué pose.
+                continue;
+            }
+            if v.mezcla == 4 {
+                v.previa = v.pose.clone();
+                v.previa.raiz = a.raiz("prevRootPos");
+                mezclas += 1;
+            }
+            v.brazo = ["armFrame", "armFrameGoal"].map(|x| a.i(&format!("ctl.{x}")) as i16);
+            let granada = matches!(
+                a.i("ctl.weapon") as u8,
+                tipo::GRANADA | tipo::GRANADA_ALEMANA
+            );
+            v.posar(
+                &esc.partida.modelos[k],
+                &esc.partida.cuerpos[k],
+                a.i("rot.x"),
+                granada,
+                muerto,
+            );
+            assert_eq!(v.pose.raiz, a.raiz("rootPos"), "{donde}: la raíz");
+            if muerto {
+                muertos += 1;
+            } else {
+                assert_eq!(v.pose.q, d.pose(), "{donde}: la pose (sigue: {sigue})");
+            }
+            poses += 1;
+            dibujos.insert((k, l.paso), v.clone());
+            cuerpos[k] = Some(v);
+        }
+        // Las piezas del cuerpo están en el `ObjDef` de su modelo: de 0x48 en 0x48, con el centro en +0x20.
+        let limites = llamadas(&c, "Obj_UpdateBounds");
+        for (k, modelo) in esc.partida.modelos.iter().enumerate() {
+            let del = |l: &Llamada| usize::from(objeto(l) != p0) == k;
+            let mias: Vec<&Llamada> = limites
+                .iter()
+                .filter(|l| del(l) && l.campos_antes("obj").get("ctl.bodyAnim").is_ok())
+                .collect();
+            let cambia = |l: &Llamada| -> Vec<(u32, i32)> {
+                l.mem
+                    .iter()
+                    .filter_map(|m| {
+                        let d = m.nombre.split(" (").next()?.strip_prefix("ram:")?;
+                        let d = u32::from_str_radix(d, 16).ok()?;
+                        Some((d, m.despues.numero()? as i32))
+                    })
+                    // Las del arma van en el objeto del jugador, por debajo.
+                    .filter(|(d, _)| *d >= 0x8018_0000)
+                    .collect()
+            };
+            let Some(base) = mias.iter().flat_map(|l| cambia(l)).map(|(d, _)| d).min() else {
+                continue;
+            };
+            for l in &mias {
+                let Some(v) = dibujos.get(&(k, l.paso - 1)) else {
+                    continue;
+                };
+                let a = Campos(l, false);
+                let mut v = v.clone();
+                v.marca = a.v("ctl.bodyMarkPos");
+                let centros = v.centros(modelo, a.i("rot.y") >> 16);
+                for (d, x) in cambia(l) {
+                    let (i, resto) = (((d - base) / 0x48) as usize, (d - base) % 0x48);
+                    let donde = format!("{} paso {} jugador {k}, pieza {i}", c.display(), l.paso);
+                    assert!(i < centros.len() && resto < 12, "{donde}: {d:08X}");
+                    let c = centros[i].expect("sin articulaciones");
+                    assert_eq!(c[(resto / 4) as usize], x, "{donde}, eje {}", resto / 4);
+                    palabras += 1;
+                }
+                piezas += 1;
+            }
+        }
+    }
+    eprintln!(
+        "el dibujo del cuerpo: {poses} poses ({mezclas} mezclas, {muertos} de muerto); {piezas} pasos con piezas, \
+         {palabras} palabras"
+    );
+    if !carpetas("Player_PoseBody").is_empty() {
+        assert!(poses >= 40 && muertos >= 5 && palabras >= 500);
+    }
+}

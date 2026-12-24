@@ -656,16 +656,12 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
 - **Fuera de los mapas de partida, los demás jugadores se ven con el modelo del primer enemigo del
   nivel**, en su primera pose y sin animar: los niveles de LEVEL no traen el modelo del protagonista,
   que nunca se ve. En los mapas de partida (`12_n`), con red o sin ella, llevan los dos modelos de
-  LEVEL2P (el jugador par y el impar) con su animación y su arma en la mano (`app::cuerpos`). No los
-  lleva la simulación, sino la aplicación, y solo para verse: elige la animación por lo que cambia cada
-  jugador de un paso a otro (herido, si ha perdido salud) y no por las marcas de `PlayerCtl`, así que
-  puede ir un paso antes o después que la de `PlayerBody_Update`; el cuerpo va donde los pies, a medio
-  camino entre dos pasos, y no donde estaban en su último cambio de fotograma (`bodyMarkPos`); sin las
-  burlas (`PL_TAUNT_MASK`), que el port no tiene. El tronco, los brazos y el arma siguen la mirada como en
-  `Player_PoseBody`; su mezcla por cuartos es la de `assets::bsd::pose::slerp`, la de `Pose_SlerpQuarter` salvo en la rama
-  lineal con el coseno negativo, en la que `Pose_SlerpQuarter` hace `((b+a+2)>>2) − a` (pose.c:526-530) y no `a + ((−b−a+2)>>2)`
-  (`inl_SlerpQuarter`, pose.c:176-180): da el cuaternión opuesto (la misma rotación) con ±1 de redondeo
-  (prueba `t9_jugador::pose_slerp_quarter`).
+  LEVEL2P (el jugador par y el impar), con su arma en la mano y la animación, la pose y el sitio de LEVEL2P, que
+  lleva la simulación (`sim::cuerpo`).
+- **El cuerpo de cada jugador se posa en todos los pasos.** El original calcula la pose y las articulaciones del
+  cuerpo al dibujarlo, y solo si entra en la vista del rival (`Obj_DefaultDraw`): fuera de ella se quedan las de la
+  última vez, y con ellas las piezas en las que dan las balas. Aquí se calculan siempre. Entre dos pasos se dibuja a
+  medio camino de los dos, en vez de saltar de fotograma en fotograma, salvo si aparece en otro sitio.
 - **Fuego y golpes entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida)
   deja que los jugadores se disparen y se golpeen; fuera de los mapas de partida aquí se usa la vida,
   las armas y el daño de LEVEL (salud 128, el culatazo quita 0x50000; en los mapas de partida, como en

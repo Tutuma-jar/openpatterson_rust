@@ -3035,3 +3035,59 @@ fn los_cuerpos_de_la_partida() {
         }
     }
 }
+
+/// Los modelos de los cuerpos de la partida que lleva la simulación: todas sus poses de 22 articulaciones; cada
+/// articulación, donde la pone la piel con que se dibuja; y escala 1, con la que la simulación coloca sus piezas. El
+/// tronco sigue la mirada como en `Player_PoseBody` (player.c:3310-3351).
+#[test]
+fn los_modelos_de_los_cuerpos() {
+    use assets::bsd::Quat;
+    use assets::bsd::pose::{skin, slerp};
+    use sim::cuerpo::CuerpoVisible;
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar(&mut disc, "12_1").expect("cargar el nivel");
+    let esc = game::escenario::escenario(&nivel);
+    let bsd = &nivel.bsd;
+    for (k, id) in game::escenario::MODELOS_CUERPO.into_iter().enumerate() {
+        let def = bsd.obj_def(id).expect("modelo del cuerpo");
+        assert_eq!(def.scale, [0x1_0000; 3]);
+        let m = &esc.partida.modelos[k];
+        assert_eq!((m.huesos.len(), m.partes.len()), (22, def.parts.len()));
+        let set = bsd.skin_vert_sets.get(def.skin_verts.unwrap()).unwrap();
+        let mut n = 0;
+        for p in m.poses.iter().flatten() {
+            let q: Vec<Quat> = p.q.iter().map(|&q| Quat::de_xyzw(q)).collect();
+            assert_eq!(q.len(), 22);
+            let s = skin(&bsd.bones, def.bones.unwrap(), &q, p.raiz, set);
+            let juntas: Vec<_> = m.articulaciones(p).into_iter().map(Some).collect();
+            assert_eq!(s.joints, juntas);
+            n += 1;
+        }
+        assert!(n > 300, "{n} poses");
+        // La 24 tiene 21 fotogramas: (21 · ((rot.x + 0x2000000) >> 8)) >> 18, más uno.
+        for (cabeceo, f) in [(-0x200_0000, 1), (0, 11), (0x200_0000, 20)] {
+            for base in [&m.poses[0][0], &m.poses[12][5]] {
+                for brazo in [None, Some(0x1E)] {
+                    let p = CuerpoVisible::posar_tronco(base, m, cabeceo, brazo);
+                    let mirada = &m.poses[24][f];
+                    let brazos = brazo.map_or(mirada, |b| &m.poses[0x17][b as usize]);
+                    assert_eq!((&p.q[..9], p.raiz), (&base.q[..9], base.raiz));
+                    for j in 9..14 {
+                        let [a, b] = [base.q[j], mirada.q[j]].map(Quat::de_xyzw);
+                        // De la mirada, un cuarto hacia lo que hace; en el caso lineal, ±1.
+                        let q = slerp(b, a, 1).xyzw();
+                        let d = |s: i16| (0..4).all(|i| (p.q[j][i] - s * q[i]).abs() <= 1);
+                        assert!(d(1) || d(-1), "{j}: {:?} {q:?}", p.q[j]);
+                    }
+                    assert_ne!(p.q[9..14], base.q[9..14]);
+                    assert_eq!(p.q[14..], brazos.q[14..]);
+                    assert_ne!(p.q[14..], base.q[14..]);
+                }
+            }
+        }
+    }
+}

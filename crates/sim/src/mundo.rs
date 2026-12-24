@@ -291,6 +291,7 @@ impl Mundo {
         // El locutor (`SoundQueue_Update`) va lo primero del paso: sus voces son de este paso y no se las lleva la
         // limpieza de `paso_sonidos`.
         let previos = self.sonidos.len();
+        self.crear_cuerpos(esc);
         self.partida_antes(esc);
         let locutor: Vec<_> = self.sonidos.drain(previos..).collect();
         self.paso = self.paso.wrapping_add(1);
@@ -495,6 +496,7 @@ impl Mundo {
         // El jugador es el último de la lista de `Obj_UpdateAll`: su mira ve a los soldados, los perros y los objetos
         // ya movidos.
         self.apuntar_jugadores(esc, &esferas_antes, &vistas_antes);
+        self.animar_cuerpos(esc);
         self.choques(esc, &antes);
         self.montar(esc, &usar);
         self.cuerpo_a_cuerpo(esc, &antes);
@@ -543,6 +545,7 @@ impl Mundo {
                 j.giro.pose = (p.anim, p.fotograma);
             }
         }
+        self.posar_cuerpos(esc);
         // LEVEL2P no cuenta las estadísticas del nivel: `ResetLevelStats` las pone a cero y nada las
         // suma (su `Player_CountMelee` no toca `g_LevelMelee`, su `Player_AddKills` lleva solo las bajas
         // de cada jugador y `Obj_Hurt` no llama a `Player_CountHitTaken`).
@@ -1739,7 +1742,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x8A49_D612_29D3_7345);
+        assert_eq!(m.huella(), 0x59EE_9A7B_C148_1CFD);
     }
 
     #[test]

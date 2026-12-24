@@ -717,6 +717,9 @@ impl Jugador {
         };
         self.armas.culatazo = culatazo;
         self.partida.cuerpo = None;
+        if let Some(v) = &mut self.partida.visible {
+            v.reiniciar();
+        }
         self.reaparecido = true;
         self.aparece = true;
         e.pos = self.inicio.pos;
@@ -768,6 +771,7 @@ impl Jugador {
             self.reaparecer(e);
             return None;
         }
+        let lanzaba = self.lanzamiento_cuerpo(esc);
         self.descontar_avisos();
         // La cámara se crea con el nivel (`CreateCameraAndPlayer`), antes que el jugador: en su primer
         // paso, y en el primero de cada vida nueva.
@@ -890,8 +894,11 @@ impl Jugador {
         // El modo de control se elige antes del cambio de arma (`Player_Update`): con el arma de antes y
         // apuntando o no según este paso; `Player_Control` usa ese (`ctlMode`).
         let modo = self.modo_con(esc, self.en_suelo && mandos.apuntar);
+        let enfundaba = self.armas.cambiando;
         self.armas
             .antes(&esc.armas, &mandos, self.en_suelo, &s, rand);
+        // `PL_HOLSTERING`: solo en el paso en que empieza (`Player_HolsterWeapon`).
+        let enfunda = self.armas.cambiando && !enfundaba;
         self.alto_del_arma(esc);
         // La escalera actualiza antes que el jugador: le deja su tope si está a su alcance.
         let escalera = self
@@ -913,6 +920,7 @@ impl Jugador {
             .sistema(&esc.armas, mandos.disparar, self.agachado);
         self.armas.despues(&esc.armas, en_marcha, &s, rand);
         self.alto_del_arma(esc);
+        self.gesto_del_cuerpo(e, escalera, enfunda);
         if escalera {
             self.en_escalera = true;
         } else if self.en_escalera {
@@ -931,7 +939,51 @@ impl Jugador {
             self.escalera = dentro;
         }
         self.dentro = dentro;
-        self.armas.usar(&esc.armas, &s)
+        let disparo = self.armas.usar(&esc.armas, &s);
+        let lanza = self.lanzamiento_cuerpo(esc);
+        let carga = self.armas.carga;
+        if let Some(v) = &mut self.partida.visible {
+            v.lanzar(lanzaba, lanza, carga);
+        }
+        disparo
+    }
+
+    /// Lo que hace con la granada, para los brazos del cuerpo.
+    fn lanzamiento_cuerpo(&self, esc: &Escenario) -> crate::cuerpo::Lanzamiento {
+        let armado = self.armas.armado(&esc.armas);
+        crate::cuerpo::Lanzamiento {
+            arma: self
+                .armas
+                .arma(&esc.armas)
+                .filter(|_| armado)
+                .map(|d| d.tipo),
+            mantiene: self.armas.mantenido,
+            lanza: self.armas.lanzamiento > 0,
+        }
+    }
+
+    /// Lo que mira `PlayerBody_Update` (player.c:1324, tras los mandos y antes de `Obj_Move`), que se anima cuando ya
+    /// se sabe lo que gira ([`crate::Mundo::paso`]).
+    fn gesto_del_cuerpo(&mut self, e: &Entidad, escalera: bool, enfunda: bool) {
+        // `Player_SetStanding` y `Player_SetCrouching` (player.c:115-129): con los máximos de los ejes de lado, de
+        // andar y de guiñada.
+        let factores = [LATERAL, ANDAR, GUINADA]
+            .map(|k| 0x1000_0000 / self.ejes[k].max.saturating_add(1).max(1));
+        let Some(v) = &mut self.partida.visible else {
+            return;
+        };
+        v.gesto = Some(crate::cuerpo::Gesto {
+            pos: e.pos,
+            previa: v.pos_previa,
+            escalera,
+            en_suelo: self.en_suelo,
+            vel_y: self.vel.y.0,
+            herido: self.partida.herido,
+            enfunda,
+            agachado: self.agachado,
+            factores,
+        });
+        v.pos_previa = e.pos;
     }
 
     /// Salto, agacharse y la altura del ojo (`Player_Update`, 0x8007A6B0).
@@ -1441,6 +1493,11 @@ impl Jugador {
             c.ultimo = a.ultimo;
         }
         self.partida.cuerpo = Some(c);
+        if let Some(v) = &mut self.partida.visible {
+            v.gesto = None;
+            v.seguir(&c);
+            v.pos_previa = e.pos;
+        }
     }
 
     /// Si choca con los demás en la pasada de choques (`Obj_CollideAll`): el que vuela no, y muerto
@@ -1613,6 +1670,12 @@ impl Jugador {
             }
         }
         self.partida.cuerpo = Some(c);
+        if let Some(v) = &mut self.partida.visible {
+            v.seguir(&c);
+            v.cuadro_marca = c.visto;
+            v.marca = e.pos;
+            v.pos_previa = e.pos;
+        }
         self.mover_cuerpo(esc, e);
     }
 

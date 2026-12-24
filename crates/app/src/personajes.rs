@@ -173,25 +173,12 @@ impl Posado {
     /// Tras un paso de lógica, la pose que se ve con la pose `p` de la simulación y su
     /// semitransparencia y opacidad.
     pub(crate) fn paso(&mut self, bsd: &Bsd, def: &ObjDef, p: &Pose, semi: (i32, i32)) {
-        self.paso_con(bsd, def, p, semi, |_| {});
-    }
-
-    /// Como [`Self::paso`], con `retocar` sobre la pose ya mezclada, la que se ve y de la que parte la
-    /// mezcla siguiente (`Player_PoseBody`).
-    pub(crate) fn paso_con(
-        &mut self,
-        bsd: &Bsd,
-        def: &ObjDef,
-        p: &Pose,
-        semi: (i32, i32),
-        retocar: impl FnOnce(&mut Postura),
-    ) {
         // Una mezcla nueva parte de la pose que se veía.
         if self.mezclas.is_some_and(|m| m != p.mezclas) && self.ahora.is_some() {
             self.previa = self.ahora.clone();
         }
         self.mezclas = Some(p.mezclas);
-        let mut nueva = (|| {
+        let nueva = (|| {
             let anim = usize::try_from(p.anim).ok()?;
             let frame = usize::try_from(p.fotograma).ok()?;
             let mezclada = match (&self.previa, &self.ahora) {
@@ -204,9 +191,21 @@ impl Posado {
             self.anim = anim;
             mezclada.or_else(|| postura(bsd, def, anim, frame))
         })();
-        if let Some(p) = &mut nueva {
-            retocar(p);
-        }
+        self.poner(nueva, semi);
+    }
+
+    /// Tras un paso de lógica, la pose que se ve, ya hecha (la de los cuerpos de los jugadores, que lleva la
+    /// simulación), con la malla de la animación `anim`.
+    pub(crate) fn paso_hecho(&mut self, anim: usize, p: &sim::cuerpo::Postura) {
+        self.anim = anim;
+        let p = Postura {
+            q: p.q.iter().map(|&q| Quat::de_xyzw(q)).collect(),
+            raiz: p.raiz,
+        };
+        self.poner(Some(p), (0, 0x80));
+    }
+
+    fn poner(&mut self, nueva: Option<Postura>, semi: (i32, i32)) {
         // La malla se rehace si cambia la pose, si la que tiene estaba entre dos pasos o si cambia la
         // semitransparencia.
         let entre_pasos = self.antes.is_some() && self.antes != self.ahora;
@@ -217,12 +216,6 @@ impl Posado {
         self.antes = if self.oculto { None } else { antes };
         self.oculto = false;
         self.semi = semi;
-    }
-
-    /// La pose que se ve en este paso.
-    #[cfg(test)]
-    pub(crate) fn pose_del_paso(&self) -> Option<&Postura> {
-        self.ahora.as_ref()
     }
 
     /// La malla a `alpha` del paso anterior al actual, si hay que rehacerla.
@@ -894,6 +887,20 @@ pub(crate) mod saltos {
             pos: [4000, 0, 4000],
             rot: [0, 512, 0],
         }];
+        // Un cuerpo que cambia de fotograma en cada paso: la marca donde se dibuja le sigue.
+        let anim = sim::partida::AnimCuerpo {
+            ultimo: 7,
+            rapidez: 0x1_0000,
+            ..Default::default()
+        };
+        let postura = sim::cuerpo::Postura {
+            q: vec![[0, 0, 0, 0x1000]; 22],
+            raiz: [0; 3],
+        };
+        for k in 0..2 {
+            esc.partida.cuerpos[k] = vec![anim.clone(); 0x2E];
+            esc.partida.modelos[k].poses = vec![vec![postura.clone(); 8]; 25];
+        }
         let mut m = Mundo::new(1);
         for x in [0, 3000] {
             m.add_jugador(sim::jugador::Inicio {

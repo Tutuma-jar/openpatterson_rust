@@ -7,6 +7,8 @@
 //! exactamente `round(sen(i·π/2048)·4096)`; aquí se calcula al compilar solo con enteros, así que sale
 //! igual en cualquier plataforma (una prueba con el disco la compara con la del SLUS).
 
+pub mod cuaternion;
+
 /// π con 60 bits de fracción (0x3.243F6A8885A308D3…).
 const PI_Q60: i128 = 0x3243_F6A8_885A_308D;
 const Q: u32 = 60;

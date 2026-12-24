@@ -12,6 +12,7 @@ pub mod camara;
 pub mod cielo;
 pub mod colores;
 pub mod comando;
+pub mod cuerpo;
 pub mod enemigo;
 pub mod entidad;
 pub mod escenario;

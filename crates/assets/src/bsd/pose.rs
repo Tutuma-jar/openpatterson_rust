@@ -2,76 +2,30 @@
 //! matriz de cada cuaternión (`Quat_ToMatrix`) y vértices de cada hueso (`Skin_TransformBones`,
 //! `src/main/skin_asm.h`), en el mismo punto fijo que el original.
 
-// `rsin`, `ratan2` y `SquareRoot12` de libgte, solo con enteros: los mismos que la simulación.
-use libgte::{raiz12 as sqrt12, ratan2, rsin};
+// Las cuentas de los cuaterniones son de libgte: las mismas que usa la simulación.
+use libgte::cuaternion::{self, hijo, por_vector};
+pub use libgte::cuaternion::{
+    IDENTIDAD as IDENTITY, MEZCLA_IGUALES as SLERP_EPS, MEZCLA_LINEAL as SLERP_LINEAR,
+    Matriz as Matrix,
+};
 
 use super::{Bone, PoseFrame, Quat, SkinVertSet};
 
-/// Por debajo de este `1 − coseno` (4.12) entre dos cuaterniones la interpolación es lineal
-/// (`k_SlerpLinear`, 0x8009EAAC en LEVEL.BIN).
-pub const SLERP_LINEAR: i32 = 140;
+impl Quat {
+    /// x, y, z, w.
+    pub fn xyzw(self) -> [i16; 4] {
+        [self.x, self.y, self.z, self.w]
+    }
 
-/// Margen alrededor de 0x1000 del coseno (4.12) en el que dos cuaterniones se toman por iguales
-/// (`k_SlerpEps`, 0x8009EAB0 en LEVEL.BIN).
-pub const SLERP_EPS: i32 = 8;
+    /// De x, y, z, w.
+    pub fn de_xyzw([x, y, z, w]: [i16; 4]) -> Self {
+        Self { x, y, z, w }
+    }
+}
 
-/// Matriz de giro en 4.12: `m[fila][columna]`, que se aplica como `m · v`.
-pub type Matrix = [[i32; 3]; 3];
-
-/// La identidad en 4.12.
-pub const IDENTITY: Matrix = [[0x1000, 0, 0], [0, 0x1000, 0], [0, 0, 0x1000]];
-
-/// Interpola `quarters` cuartos (1, 2 o 3) del camino de `a` a `b`, como `inl_SlerpQuarter`,
-/// `inl_SlerpHalf` e `inl_Slerp3Quarters` (`pose.c`): por el camino corto, lineal si están muy cerca y,
-/// si no, con los pesos sen((1−t)·θ)/sen θ y sen(t·θ)/sen θ. Si casi coinciden, el de 1/4 copia `a` y
-/// los otros dos copian `b`. Con otro número de cuartos devuelve `a`.
+/// Interpola `quarters` cuartos (1, 2 o 3) del camino de `a` a `b` ([`cuaternion::mezclar`]).
 pub fn slerp(a: Quat, b: Quat, quarters: u8) -> Quat {
-    if !(1..=3).contains(&quarters) {
-        return a;
-    }
-    let a = [a.x, a.y, a.z, a.w].map(i32::from);
-    let b = [b.x, b.y, b.z, b.w].map(i32::from);
-    let quat = |v: [i32; 4]| Quat {
-        x: v[0] as i16,
-        y: v[1] as i16,
-        z: v[2] as i16,
-        w: v[3] as i16,
-    };
-    let mut d = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] + 0x800) >> 12;
-    if (0x1000 - SLERP_EPS..=0x1000 + SLERP_EPS).contains(&d) {
-        return quat(if quarters == 1 { a } else { b });
-    }
-    let neg = d < 0;
-    if neg {
-        d = -d;
-    }
-    // Lineal: el de 1/2 con el signo de `b` cambiado da (a − b + 1) >> 1, y así los demás.
-    let s = sqrt12((0x0100_0800 - d * d) >> 12);
-    if 0x1000 - d < SLERP_LINEAR || s <= 0 {
-        let nb = b.map(|c| if neg { -c } else { c });
-        return quat(std::array::from_fn(|i| match quarters {
-            1 => a[i] + ((nb[i] - a[i] + 2) >> 2),
-            2 => (a[i] + nb[i] + 1) >> 1,
-            _ => nb[i] + ((a[i] - nb[i] + 2) >> 2),
-        }));
-    }
-    let ang = ratan2(s, d);
-    let h = if quarters == 2 {
-        (ang + 1) >> 1
-    } else {
-        (ang + 2) >> 2
-    };
-    let ka = (rsin(ang - h) << 17) / s;
-    let mut kb = (rsin(h) << 17) / s;
-    if neg {
-        kb = -kb;
-    }
-    // El de 3/4 cambia los pesos de sitio (y con el signo de `b` cambiado da el cuaternión opuesto, que
-    // es el mismo giro).
-    let (ka, kb) = if quarters == 3 { (kb, ka) } else { (ka, kb) };
-    quat(std::array::from_fn(|i| {
-        ((i64::from(ka) * i64::from(a[i]) + i64::from(kb) * i64::from(b[i]) + 0x10000) >> 17) as i32
-    }))
+    Quat::de_xyzw(cuaternion::mezclar(a.xyzw(), b.xyzw(), quarters))
 }
 
 /// La pose del fotograma `frame` de una animación (sus fotogramas, de `PoseAnim::frames`), como
@@ -95,27 +49,9 @@ pub fn frame_pose(frames: &[PoseFrame], frame: usize) -> Option<Vec<Quat>> {
     Some((0..n).map(|i| slerp(a[i], b[i], k.min(3) as u8)).collect())
 }
 
-/// Matriz de giro de un cuaternión (`Quat_ToMatrix`, SLUS; `inl_QuatToMatrix`, `inlines.h`): los
-/// productos van en 4.12 con el redondeo del GTE, y sale la traspuesta de la matriz habitual (gira con
-/// el conjugado).
+/// Matriz de giro de un cuaternión ([`cuaternion::matriz`]).
 pub fn quat_matrix(q: Quat) -> Matrix {
-    let [x, y, z, w] = [q.x, q.y, q.z, q.w].map(i32::from);
-    // Cada término es la suma de dos productos desplazada 12 bits de una vez, como el GTE (rtv0 con sf).
-    let p = |a: i32, b: i32, c: i32, d: i32| (2 * (a * b + c * d)) >> 12;
-    [
-        [p(x, x, w, w) - 0x1000, p(x, y, z, w), p(x, z, -w, y)],
-        [p(x, y, -z, w), p(y, y, w, w) - 0x1000, p(y, z, w, x)],
-        [
-            p(x, z, y, w),
-            p(y, z, -x, w),
-            ((((z * z) >> 12) + ((w * w) >> 12)) << 1) - 0x1000,
-        ],
-    ]
-}
-
-/// `m · v` en 4.12, sin desplazar.
-fn mul(m: &Matrix, v: [i32; 3]) -> [i64; 3] {
-    m.map(|r| (0..3).map(|i| i64::from(r[i]) * i64::from(v[i])).sum())
+    cuaternion::matriz(q.xyzw())
 }
 
 /// Vértices de una malla con piel ya colocados por la pose.
@@ -154,7 +90,7 @@ pub fn skin(
         joints: vec![None; set.groups.len()],
         last: None,
     };
-    let t = root_pos.map(|c| i64::from(c) << 19);
+    let t = cuaternion::raiz_fraccion(root_pos);
     let mut budget = bones.len();
     walk(
         bones,
@@ -193,14 +129,11 @@ fn walk(
             return;
         };
         let own = quat_matrix(q);
-        let d = mul(m, bone.pos.map(i32::from));
-        let pos: [i64; 3] = std::array::from_fn(|k| t[k] + (d[k] << 7));
-        // (t·2 + 0x80000) >> 20: la posición redondeada.
-        let tr = pos.map(|c| ((c * 2 + 0x80000) >> 20) as i32);
+        let (pos, tr) = hijo(m, t, bone.pos);
         out.groups[joint] = group
             .iter()
             .map(|v| {
-                let r = mul(&own, [v[0], v[1], v[2]].map(i32::from));
+                let r = por_vector(&own, [v[0], v[1], v[2]]);
                 std::array::from_fn(|k| ((r[k] >> 12) as i32 + tr[k]) as i16)
             })
             .collect();
