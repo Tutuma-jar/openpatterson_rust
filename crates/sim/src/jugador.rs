@@ -808,6 +808,14 @@ impl Jugador {
                 // `Player_UpdateDead`: acabada la animación del arma, deja de dibujarse.
                 self.arma_caida = true;
             }
+            // La cámara de la partida mira desde la cabeza del cuerpo; en el paso de `Player_StartDeath` ya había
+            // actualizado, en primera persona.
+            if self.muerte > 1 && self.partida.cuerpo.is_some() {
+                let (guinada, amplitud) = (self.giro.rot[1] >> 16, self.amplitud());
+                if let Some(v) = &mut self.partida.visible {
+                    v.mirar_muerto(guinada, amplitud);
+                }
+            }
             // La partida: el cuerpo se anima (`PlayerBody_UpdateDead`) y se mueve (`Obj_Move`).
             if self.muerte > 1 && self.partida.cuerpo.is_some() {
                 self.paso_cuerpo(esc, e, rand);
@@ -1493,6 +1501,8 @@ impl Jugador {
             c.ultimo = a.ultimo;
         }
         self.partida.cuerpo = Some(c);
+        // `PL_DEATH_FADE_OUT` (player.c:529): su arma ya no se dibuja (`Player_Draw`, :1561).
+        self.arma_caida = true;
         if let Some(v) = &mut self.partida.visible {
             v.gesto = None;
             v.seguir(&c);

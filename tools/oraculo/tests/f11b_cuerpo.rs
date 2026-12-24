@@ -184,6 +184,7 @@ fn la_animacion_del_cuerpo() {
 #[test]
 fn la_pose_y_las_piezas_del_cuerpo() {
     let (mut poses, mut mezclas, mut muertos, mut piezas, mut palabras) = (0, 0, 0, 0, 0);
+    let mut camaras = 0;
     for c in carpetas("Player_PoseBody") {
         let esc = escenario(&c);
         let p0 = primero(&c);
@@ -232,6 +233,58 @@ fn la_pose_y_las_piezas_del_cuerpo() {
             dibujos.insert((k, l.paso), v.clone());
             cuerpos[k] = Some(v);
         }
+        // La cámara del muerto va antes que él en el paso: con el cuerpo como se dibujó en el anterior.
+        let vistas = llamadas(&c, "Camera_FromTargetAnim");
+        for (i, l) in vistas.iter().enumerate() {
+            let Valor::Puntero(quien) = &l.arg("other").unwrap().valor else {
+                panic!("sin jugador");
+            };
+            let k = usize::from(*quien != p0);
+            let Some(v) = dibujos.get(&(k, l.paso - 1)) else {
+                continue;
+            };
+            let donde = format!("{} paso {} jugador {k}", c.display(), l.paso);
+            let d = Campos(l, true);
+            let metas = ["eyeGoal", "lookGoal", "sideGoal"].map(|m| d.v(&format!("ctl.{m}")));
+            assert_eq!(
+                v.metas_camara().unwrap().map(Vec3Fx::de_unidades),
+                metas,
+                "{donde}: las metas de la cámara"
+            );
+            // Donde queda la vista se ve al entrar en la llamada siguiente.
+            let Some(s) = vistas[i + 1..]
+                .iter()
+                .find(|s| s.paso == l.paso + 1 && objeto(s) == objeto(l))
+            else {
+                continue;
+            };
+            let jugador = l.campos_antes("other");
+            let otro = |x: &str| jugador.get(x).unwrap() as i32;
+            let a = Campos(l, false);
+            let mut v = v.clone();
+            v.marca = Vec3Fx::new(
+                Fx(otro("ctl.bodyMarkPos.x")),
+                Fx(otro("ctl.bodyMarkPos.y")),
+                Fx(otro("ctl.bodyMarkPos.z")),
+            );
+            let amplitud = if a.i("ctl.shakeFrames") > 0 {
+                a.i("ctl.shakeAmp") as i16
+            } else {
+                0
+            };
+            v.mirar_muerto(otro("rot.y") >> 16, amplitud);
+            let s = Campos(s, false);
+            let nativo = ["animEye", "look", "side"].map(|m| {
+                let p = s.v(&format!("ctl.{m}"));
+                [p.x.0 >> 16, p.y.0 >> 16, p.z.0 >> 16]
+            });
+            assert_eq!(
+                v.vista,
+                Some(nativo),
+                "{donde}: la vista (temblor {amplitud})"
+            );
+            camaras += 1;
+        }
         // Las piezas del cuerpo están en el `ObjDef` de su modelo: de 0x48 en 0x48, con el centro en +0x20.
         let limites = llamadas(&c, "Obj_UpdateBounds");
         for (k, modelo) in esc.partida.modelos.iter().enumerate() {
@@ -277,10 +330,10 @@ fn la_pose_y_las_piezas_del_cuerpo() {
     }
     eprintln!(
         "el dibujo del cuerpo: {poses} poses ({mezclas} mezclas, {muertos} de muerto); {piezas} pasos con piezas, \
-         {palabras} palabras"
+         {palabras} palabras; {camaras} vistas del muerto"
     );
     if !carpetas("Player_PoseBody").is_empty() {
-        assert!(poses >= 40 && muertos >= 5 && palabras >= 500);
+        assert!(poses >= 40 && muertos >= 5 && palabras >= 500 && camaras >= 5);
     }
 }
 

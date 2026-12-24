@@ -1359,6 +1359,8 @@ dependencies = [
 name = "net"
 version = "0.1.0"
 dependencies = [
+ "disc",
+ "game",
  "postcard",
  "serde",
  "sim",

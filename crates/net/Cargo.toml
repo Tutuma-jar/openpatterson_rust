@@ -11,5 +11,9 @@ sim.workspace = true
 serde.workspace = true
 postcard.workspace = true
 
+[dev-dependencies]
+disc.workspace = true
+game.workspace = true
+
 [lints]
 workspace = true

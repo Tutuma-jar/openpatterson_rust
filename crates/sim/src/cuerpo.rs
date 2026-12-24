@@ -67,8 +67,11 @@ const CARGA_LARGA: u8 = 0xC;
 /// (`blendFrame`; `PlayerBody_Advance`, player.c:483-494).
 const MEZCLA: u8 = 4;
 const FOTOGRAMA_MEZCLA: usize = 3;
-/// La articulación de la cámara de la muerte (`PlayerBody_InitCam`, player.c:1789): la cabeza.
-pub const JUNTA_CAMARA: usize = 0xD;
+/// La cámara de la muerte (`PlayerBody_InitCam`, player.c:1785-1797): la articulación de la cabeza y, en sus ejes, el
+/// punto que mira y el de al lado.
+const JUNTA_CAMARA: usize = 0xD;
+const CAMARA_MIRA: [i16; 3] = [-0xC8, 0, 0x37];
+const CAMARA_LADO: [i16; 3] = [0x1E, 0xC8, 0x19];
 
 /// Una pose del esqueleto: un cuaternión por articulación y la raíz (`RenderObj.pose`, `rootPos`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -319,6 +322,9 @@ pub struct CuerpoVisible {
     pub burla: u8,
     /// El fotograma de los brazos que lanzan una granada y al que van (`armFrame`, `armFrameGoal`).
     pub brazo: [i16; 2],
+    /// El ojo, el punto que mira y el de al lado de su cámara de la muerte (`CAM_BODY`), en el mundo y en unidades;
+    /// `None`, en primera persona.
+    pub vista: Option<[[i32; 3]; 3]>,
     /// Lo que hace en este paso, entre [`crate::Jugador::paso`] y [`Mundo::animar_cuerpos`].
     #[serde(skip)]
     pub gesto: Option<Gesto>,
@@ -343,6 +349,7 @@ impl CuerpoVisible {
     pub fn reiniciar(&mut self) {
         self.burla = 0;
         self.estaba_en_suelo = true;
+        self.vista = None;
         self.gesto = None;
     }
 
@@ -586,6 +593,43 @@ impl CuerpoVisible {
         self.juntas = modelo.articulaciones(&self.pose);
     }
 
+    /// La cámara de la muerte en los ejes del cuerpo (`Camera_FromTargetAnim`, level/camera.c:83): el ojo en la
+    /// articulación de la cabeza, y lo que mira y el punto de al lado, girados con ella. Pública para las pruebas del
+    /// oráculo.
+    pub fn metas_camara(&self) -> Option<[[i16; 3]; 3]> {
+        let (&p, &q) = (
+            self.juntas.get(JUNTA_CAMARA)?,
+            self.pose.q.get(JUNTA_CAMARA)?,
+        );
+        // `inl_QuatToMatrix` guarda la matriz en 16 bits.
+        let m = cuaternion::matriz(q).map(|f| f.map(|c| i32::from(c as i16)));
+        let en = |v| {
+            let w = girar(&m, v);
+            std::array::from_fn(|k| (i32::from(p[k]) + w[k]) as i16)
+        };
+        Some([p, en(CAMARA_MIRA), en(CAMARA_LADO)])
+    }
+
+    /// La cámara de la muerte en este paso (`Camera_Update` en `CAM_BODY`, sin suavizar: `offShift` es 0), que va antes
+    /// que el jugador: con el cuerpo tal como se dibujó en el anterior y su matriz (`Camera_UpdateLookAt`,
+    /// camera.c:395-411; `Camera_Follow`, :526-540). El temblor (`amplitud`) mueve lo que mira y el punto de al lado, no
+    /// el ojo (:195-203). Pública para las pruebas del oráculo.
+    pub fn mirar_muerto(&mut self, guinada: i32, amplitud: i16) {
+        let Some(metas) = self.metas_camara() else {
+            return;
+        };
+        let m = rot_yxz([0, guinada, 0]);
+        let t = [self.marca.x.0, self.marca.y.0, self.marca.z.0].map(|c| c >> 16);
+        let mut v = metas.map(|p| {
+            let w = girar(&m, p);
+            // `gte_stsv_mac`: en 16 bits.
+            std::array::from_fn(|k| i32::from((t[k] + w[k]) as i16))
+        });
+        v[1][1] += i32::from(amplitud);
+        v[2][1] += i32::from(amplitud);
+        self.vista = Some(v);
+    }
+
     /// Dónde están las piezas de golpe del cuerpo que mira hacia `guinada` (`rot.y >> 16`), en el mundo
     /// (`Obj_CalcHitPoints` con `bodyMtx`, obj_collide.c:1306-1315), en el orden de [`ModeloCuerpo::partes`].
     pub fn centros(&self, modelo: &ModeloCuerpo, guinada: i32) -> Vec<Option<[i32; 3]>> {
@@ -787,11 +831,46 @@ mod tests {
     fn la_vida_nueva_no_se_burla() {
         let mut c = CuerpoVisible {
             burla: 2,
+            vista: Some([[1; 3]; 3]),
             ..CuerpoVisible::default()
         };
         c.reiniciar();
-        assert_eq!((c.burla, c.estaba_en_suelo), (0, true));
+        assert_eq!((c.burla, c.estaba_en_suelo, c.vista), (0, true, None));
         assert_eq!(c.elegir(&quieto(), &mueve(0, 0)), 0);
+    }
+
+    /// `Camera_FromTargetAnim` y `Camera_Follow` con los números de `PlayerBody_InitCam`: el ojo en la articulación
+    /// 0xD y lo que mira y el punto de al lado con su giro; con el cuerpo girado un cuarto de vuelta, +Z va a +X y +X a
+    /// −Z. El temblor no mueve el ojo.
+    #[test]
+    fn la_camara_del_muerto_sale_de_su_cabeza() {
+        let mut v = CuerpoVisible {
+            juntas: vec![[0; 3]; 22],
+            pose: Postura {
+                q: vec![[0, 0, 0, 0x1000]; 22],
+                raiz: [0; 3],
+            },
+            marca: Vec3Fx::de_unidades([1000, 50, 2000]),
+            ..CuerpoVisible::default()
+        };
+        v.juntas[0xD] = [10, -200, 30];
+        assert_eq!(
+            v.metas_camara(),
+            Some([[10, -200, 30], [-190, -200, 85], [40, 0, 55]])
+        );
+        v.mirar_muerto(1024, 0);
+        assert_eq!(
+            v.vista,
+            Some([[1030, -150, 1990], [1085, -150, 2190], [1055, 50, 1960]])
+        );
+        v.mirar_muerto(1024, 5);
+        assert_eq!(v.vista.unwrap().map(|p| p[1]), [-150, -145, 55]);
+        // Media vuelta de la cabeza sobre X.
+        v.pose.q[0xD] = [0x1000, 0, 0, 0];
+        assert_eq!(
+            v.metas_camara(),
+            Some([[10, -200, 30], [-190, -200, -25], [40, -400, 5]])
+        );
     }
 
     /// Lo que cae depende de si venía del suelo (`wasOnGround`): sale saltando, cae y, al tocar, aterriza.

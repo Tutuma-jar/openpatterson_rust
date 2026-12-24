@@ -1456,6 +1456,61 @@ mod tests {
         assert_eq!((g.spin, g.desfase), ([0; 2], [0; 2]));
     }
 
+    /// `Player_StartDeath`: la cámara pasa a su cuerpo (`CAM_BODY`) cuando la de ese paso ya había actualizado, con el
+    /// cuerpo dibujado en el paso anterior, y su arma deja de dibujarse (`PL_DEATH_FADE_OUT`). Al volver, la primera
+    /// persona y el arma.
+    #[test]
+    fn el_muerto_mira_desde_su_cuerpo() {
+        use crate::cuerpo::{Hueso, Postura};
+        let mut esc = escenario();
+        for k in 0..2 {
+            esc.partida.cuerpos[k] = vec![
+                AnimCuerpo {
+                    ultimo: 7,
+                    rapidez: 0x1_0000,
+                    ..Default::default()
+                };
+                0x2E
+            ];
+            let q = vec![[0, 0, 0, 0x1000]; 22];
+            // La raíz baja 10 en cada fotograma.
+            let clip = (0..8).map(|f| Postura {
+                q: q.clone(),
+                raiz: [0, f * 10, 0],
+            });
+            esc.partida.modelos[k].poses = vec![clip.collect(); 0x30];
+            esc.partida.modelos[k].huesos = (0..22)
+                .map(|j| Hueso {
+                    junta: j,
+                    padre: j.checked_sub(1),
+                    pos: [0, if j == 13 { -200 } else { 0 }, 0],
+                })
+                .collect();
+        }
+        let mut m = mundo(&esc);
+        let quietos = [Comando::default(); 2];
+        m.paso(&esc, &quietos);
+        m.jugadores[0].herir(i32::MAX);
+        m.paso(&esc, &quietos);
+        let visible = |m: &Mundo| m.jugadores[0].partida.visible.clone().unwrap();
+        assert!(m.jugadores[0].muerte > 0 && visible(&m).vista.is_none());
+        assert!(m.jugadores[0].arma_caida);
+        for _ in 0..3 {
+            let mut antes = visible(&m);
+            m.paso(&esc, &quietos);
+            antes.mirar_muerto(m.jugadores[0].giro.rot[1] >> 16, 0);
+            let mira = visible(&m).vista;
+            assert!(mira.is_some() && mira == antes.vista);
+        }
+        let mut pasos = 0;
+        while m.jugadores[0].muerte > 0 {
+            m.paso(&esc, &quietos);
+            pasos += 1;
+            assert!(pasos < 1000, "no vuelve");
+        }
+        assert!(visible(&m).vista.is_none() && !m.jugadores[0].arma_caida);
+    }
+
     /// El potenciador de transporte (level2p/player.c:1134-1137) coloca al jugador en una salida sin parar el giro del
     /// cuerpo, que pasa a ser su desfase (`Player_PickSpawnPoint`, level/spawn.c:500-501).
     #[test]

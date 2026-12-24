@@ -1,5 +1,6 @@
 //! Un servidor y varios clientes en memoria, con retrasos distintos, jugadores que entran tarde y uno
-//! que se va: todos los mundos acaban igual que la grabación del servidor reproducida.
+//! que se va: todos los mundos acaban igual que la grabación del servidor reproducida. También en un mapa de partida, con
+//! los cuerpos de los jugadores.
 
 use std::collections::VecDeque;
 
@@ -55,6 +56,8 @@ struct Equipo {
     rand: Rand,
     conectado: bool,
     volando: bool,
+    /// Se pone en vuelo: su escenario no tiene suelo.
+    vuela: bool,
     /// Manda comandos (al final se calla para que todos alcancen al servidor).
     jugando: bool,
 }
@@ -72,6 +75,7 @@ impl Equipo {
             rand: Rand::new(id + 100),
             conectado: true,
             volando: false,
+            vuela: true,
             jugando: true,
         };
         e.enviar(t);
@@ -84,9 +88,9 @@ impl Equipo {
         }
     }
 
-    /// Un comando al azar; el primero pone al jugador en vuelo, porque el escenario no tiene suelo.
+    /// Un comando al azar; con `vuela`, el primero pone al jugador en vuelo.
     fn comando(&mut self) -> Comando {
-        let volar = if self.cliente.jugador().is_some() && !self.volando {
+        let volar = if self.vuela && self.cliente.jugador().is_some() && !self.volando {
             self.volando = true;
             accion::VOLAR
         } else {
@@ -240,6 +244,126 @@ fn todos_acaban_igual() {
         .collect();
     assert_eq!(reinicios.len(), 1);
     assert!((350..360).contains(&reinicios[0]), "{reinicios:?}");
+}
+
+/// Dos equipos en la partida de `esc`, el segundo con ella empezada: los cuerpos, las muertes y las vueltas salen iguales
+/// en los dos y en la grabación reproducida. Devuelve las muertes, los pasos con la cámara en el cuerpo de un muerto y las
+/// animaciones que ha hecho el cuerpo del primero.
+fn dos_en_partida(esc: &Escenario) -> (usize, usize, std::collections::BTreeSet<u8>) {
+    let mut srv = Servidor::new(config(2));
+    let mut equipos = vec![Equipo::new(1, 1, &mut srv, 0)];
+    for t in 0..1300 {
+        match t {
+            150 => equipos.push(Equipo::new(2, 4, &mut srv, t)),
+            1200 => equipos.iter_mut().for_each(|e| e.jugando = false),
+            _ => {}
+        }
+        equipos.iter_mut().for_each(|e| e.vuela = false);
+        repartir(&mut srv, &mut equipos, t);
+        if t < 1250 {
+            srv.paso();
+        }
+        repartir(&mut srv, &mut equipos, t);
+        for e in &mut equipos {
+            e.tick(t, esc);
+        }
+    }
+    let sucesos = srv.sucesos();
+    assert!(
+        !sucesos
+            .iter()
+            .any(|s| matches!(s, Suceso::Desincronia { .. } | Suceso::Rechazo { .. })),
+        "{sucesos:?}"
+    );
+    let g = srv.grabacion();
+    let mut m = crear(&g.arranque, esc);
+    let (mut muertes, mut desde_el_cuerpo) = (0, 0);
+    let mut anims = std::collections::BTreeSet::new();
+    let mut antes = [0; 2];
+    for c in &g.comandos {
+        m.paso(esc, c);
+        for (j, antes) in m.jugadores.iter().zip(&mut antes) {
+            muertes += usize::from(*antes == 0 && j.muerte > 0);
+            *antes = j.muerte;
+            let v = j.partida.visible.as_ref().expect("su cuerpo");
+            desde_el_cuerpo += usize::from(v.vista.is_some());
+        }
+        let v = m.jugadores[0].partida.visible.as_ref().unwrap();
+        anims.insert(v.anim);
+    }
+    for e in &mut equipos {
+        let suyo = e.mundo.as_ref().expect("mundo");
+        assert_eq!(suyo.paso, m.paso, "equipo {}", e.id);
+        assert_eq!(suyo.huella(), m.huella(), "equipo {}", e.id);
+        for (a, b) in suyo.jugadores.iter().zip(&m.jugadores) {
+            assert!(a.partida.visible == b.partida.visible, "equipo {}", e.id);
+        }
+        assert!(e.cliente.avisos().is_empty());
+    }
+    assert_eq!(m.jugadores.len(), 2);
+    (muertes, desde_el_cuerpo, anims)
+}
+
+/// Siempre fuera del mundo: mueren al empezar y cada vez que vuelven.
+#[test]
+fn los_cuerpos_acaban_igual() {
+    use sim::cuerpo::{Hueso, Postura};
+    let mut esc = escenario();
+    esc.partida.activa = true;
+    esc.inicios
+        .iter_mut()
+        .for_each(|i| i.pos = Vec3Fx::de_unidades([0, 6000, 0]));
+    esc.partida.salidas = (0..4)
+        .map(|j| sim::partida::Salida {
+            pos: [600 * j, 6000, 0],
+            rot: [0; 3],
+        })
+        .collect();
+    esc.partida.limites_bajas = [-1; 8];
+    esc.partida.limites_tiempo = [-1; 8];
+    for k in 0..2 {
+        esc.partida.cuerpos[k] = vec![
+            sim::partida::AnimCuerpo {
+                ultimo: 7,
+                rapidez: 0x1_0000,
+                ..Default::default()
+            };
+            0x2E
+        ];
+        let clip: Vec<Postura> = (0..8)
+            .map(|f| Postura {
+                q: vec![[0, 0, 0, 0x1000]; 22],
+                raiz: [0, f * 10, 0],
+            })
+            .collect();
+        esc.partida.modelos[k].poses = vec![clip; 0x30];
+        esc.partida.modelos[k].huesos = (0..22)
+            .map(|j| Hueso {
+                junta: j,
+                padre: j.checked_sub(1),
+                pos: [0, -10, 0],
+            })
+            .collect();
+    }
+    let (muertes, desde_el_cuerpo, anims) = dos_en_partida(&esc);
+    assert!(
+        muertes >= 4 && desde_el_cuerpo > muertes,
+        "{muertes} {desde_el_cuerpo}"
+    );
+    assert!(anims.len() >= 2, "{anims:?}");
+}
+
+/// En un mapa de partida del disco, el 12_2.
+#[test]
+fn los_cuerpos_acaban_igual_en_el_12_2() {
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disco = disc::open_path(std::path::Path::new(&path)).unwrap();
+    let nivel = game::nivel::cargar_con(&mut disco, "12_2", &Default::default()).unwrap();
+    let (_, _, anims) = dos_en_partida(&game::escenario::escenario(&nivel));
+    assert!(anims.len() >= 5, "{anims:?}");
 }
 
 #[test]

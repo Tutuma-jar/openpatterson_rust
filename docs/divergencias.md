@@ -39,7 +39,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   vista y la simulación aún no ha visto lleva consigo el arma, que se retrasa cuando le llega el paso.
   Durante la cámara de la muerte se dibuja delante de ella con su animación de muerte hasta que acaba
   (`PL_DEATH_FADE_OUT`); en el original su matriz (`Gte_SetPlayerMatrix` en `CAM_ANIM`) usa una
-  traslación sin iniciar y no se sabe dónde cae en pantalla.
+  traslación sin iniciar y no se sabe dónde cae en pantalla. En los mapas de partida no se dibuja desde que muere, como
+  en LEVEL2P.
 - **La niebla** es la del original en el vértice: la de los compartimentos lineal desde `fogDist`
   (`Compartment_DrawPolys`, sin niebla en los triángulos que se parten o que no pasan de `fogDist`) y
   la de los modelos con DPCT desde el punto de cada cara que toma el original (el tercer vértice, o el
@@ -687,8 +688,9 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   otros, el marcador, que se reescribe mientras se ve, y SELECT, que muerto no hace nada.
   Como en LEVEL2P, con varios jugadores no se cuentan las estadísticas del nivel (`g_LevelShots`,
   `g_LevelMelee`, `g_LevelKills`…): solo las bajas de cada uno.
-- **La muerte en red es la de LEVEL.** Con más de un jugador, quien muere pasa por la cámara de la
-  muerte del nivel (`MODEL_CAMERA`), no por la que mira a su propio cuerpo (`CAM_BODY`), y reaparece a
+- **La muerte en red es la de LEVEL.** Fuera de los mapas de partida, con más de un jugador, quien muere pasa por
+  la cámara de la muerte del nivel (`MODEL_CAMERA`); en los de partida, por la de LEVEL2P (`CAM_BODY`: la cabeza de su
+  cuerpo; de la primera persona a ella va en un paso, y aquí se dibuja el camino entre las dos vistas). Reaparece a
   los 300 pasos en su punto de inicio, con la salud y las armas con las que empezó el nivel; con uno
   solo, el nivel vuelve a empezar (`InitNewLife`), como sin red. Fuera de los mapas de partida puede
   volver antes manteniendo un botón que no sea de los hombros, cuando acaban los pasos del fundido; la

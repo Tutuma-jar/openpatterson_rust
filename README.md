@@ -375,7 +375,8 @@ mandos conectados al empezar, el primero es del 1; con uno solo, es del 2. Cada 
 START (el 1, también con Esc o P) y solo quien la abre la maneja; también se abre si se desconecta un mando.
 SELECT (el 1, también con T) enseña o quita el marcador de cada uno y, acabada la partida, sale. Con
 sonido estéreo, el altavoz izquierdo es lo que oye el 1 y el derecho lo que oye el 2, como en el original.
-`--limite`, `--armas` y `--personajes` valen aquí también.
+`--limite`, `--armas` y `--personajes` valen aquí también. Las balas dan en el cuerpo del otro, no en su arma, y
+quien muere lo ve todo desde la cabeza de su cuerpo mientras cae.
 
 Cada mando vibra al disparar, al recibir un golpe, con las explosiones cercanas y con la ametralladora
 fija, como en el original, si la vibración de la partida está puesta (lo está de serie).
@@ -448,7 +449,7 @@ cargo test --workspace
 
 Las pruebas no abren ventanas: el renderer se prueba dibujando sobre una textura sin ventana. La red se
 prueba en memoria (`crates/net/tests/lockstep.rs`: un servidor y varios clientes con retrasos, entradas
-tardías y plazas heredadas acaban con el mismo mundo) y con un servidor WebSocket local
+tardías y plazas heredadas acaban con el mismo mundo, también con los cuerpos de un mapa de partida) y con un servidor WebSocket local
 (`platform::red`).
 
 Con `OPENPATTERSON_DISC=<imagen>.cue`, `cargo test --release` también pasa todos los archivos del

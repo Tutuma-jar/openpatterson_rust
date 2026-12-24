@@ -290,6 +290,22 @@ impl Local {
     /// La cámara a `alpha` del último paso.
     fn vista(&self, alpha: f32) -> Camera {
         let (a, b) = (&self.prev, &self.camera);
+        // Con la cabeza del cuerpo, que mira también hacia arriba y de lado, los tres ángulos no llevan de una vista a
+        // otra: la mirada y la vertical, por separado.
+        if a.roll != 0.0 || b.roll != 0.0 {
+            let entre = |x: Vec3, y: Vec3| x.lerp(y, alpha).try_normalize().unwrap_or(y);
+            let d = entre(a.forward(), b.forward());
+            let mut c = Camera {
+                pos: a.pos.lerp(b.pos, alpha),
+                yaw: d.x.atan2(d.z),
+                pitch: (-d.y).atan2(d.x.hypot(d.z)),
+                escala: a.escala + (b.escala - a.escala) * alpha,
+                roll: 0.0,
+                ..*b
+            };
+            c.roll = c.roll_to(entre(a.down(), b.down()));
+            return c;
+        }
         Camera {
             pos: a.pos.lerp(b.pos, alpha),
             yaw: (a.yaw + (b.yaw - a.yaw) * alpha).rem_euclid(TAU),
@@ -685,6 +701,10 @@ fn camara(m: &Mundo, yo: usize, giro: (i32, i32)) -> Option<Camera> {
             c.vista_lado,
             fov,
         ));
+    }
+    // La de LEVEL2P (`CAM_BODY`): desde la cabeza de su cuerpo.
+    if let Some([ojo, mira, lado]) = j.partida.visible.as_ref().and_then(|v| v.vista) {
+        return Some(camara_de_puntos(ojo, mira, lado, fov));
     }
     let [x, y, z] = e.pos.to_f32();
     // En una ametralladora fija, el ojo a su altura y mirando a la altura que mueve el cabeceo, a 200
@@ -3039,6 +3059,45 @@ mod tests {
             assert_eq!(l.prev.pos, antes);
             assert_ne!(l.camera.pos, antes);
         }
+    }
+
+    /// La cámara del muerto (`CAM_BODY`) es la de los tres puntos de su cuerpo, y entre dos pasos la mirada va por el
+    /// camino corto y la pantalla gira con ella.
+    #[test]
+    fn la_camara_del_muerto_es_la_de_su_cuerpo() {
+        let (esc, mut m) = personajes::saltos::mundo();
+        let mut l = Local::new(0);
+        l.saltar(&m);
+        let v = m.jugadores[0].partida.visible.as_mut().unwrap();
+        v.vista = Some([[0, -200, 0], [-200, -200, 0], [0, 0, 200]]);
+        l.seguir(&m, (0, 0));
+        l.prev = l.camera;
+        assert!(l.camera.forward().angle_between(Vec3::NEG_X) < 1e-3);
+        let v = m.jugadores[0].partida.visible.as_mut().unwrap();
+        v.vista = Some([[0, -100, 0], [-200, 100, 0], [0, 0, 200]]);
+        l.seguir(&m, (0, 0));
+        let c = l.vista(0.5);
+        assert_eq!(c.pos, Vec3::new(0.0, -150.0, 0.0));
+        let medio = (l.prev.forward() + l.camera.forward()).normalize();
+        assert!(c.forward().angle_between(medio) < 1e-3, "{c:?}");
+        for (alpha, a) in [(0.0, l.prev), (1.0, l.camera)] {
+            let c = l.vista(alpha);
+            assert!(c.forward().angle_between(a.forward()) < 1e-3);
+            assert!(c.down().angle_between(a.down()) < 1e-2, "{alpha}");
+        }
+        // Al pasar mirando casi al techo, por el techo y no dando la vuelta.
+        for z in [40, -40] {
+            l.prev = l.camera;
+            let v = m.jugadores[0].partida.visible.as_mut().unwrap();
+            v.vista = Some([[0; 3], [0, -200, z], [50, 0, 0]]);
+            l.seguir(&m, (0, 0));
+        }
+        assert!(l.vista(0.5).forward().angle_between(Vec3::NEG_Y) < 1e-3);
+        // De vuelta en primera persona, la pantalla está derecha.
+        m.jugadores[0].partida.visible.as_mut().unwrap().vista = None;
+        personajes::saltos::parar(&esc, &mut m);
+        l.seguir(&m, (0, 0));
+        assert_eq!(l.camera.roll, 0.0);
     }
 
     /// El que entra en una partida en marcha con una plaza nueva nace en el primer paso que se le reproduce, cuando ya

@@ -2,7 +2,7 @@
 //! pose que dice la simulación ([`sim::cuerpo`]) y su arma en la mano (`g_BodyWeapons`). En los demás niveles, que no
 //! traen esos modelos, el del primer enemigo en su primera pose.
 //!
-//! El propio no se dibuja en su vista: la cámara va en su ojo.
+//! El propio no se dibuja en su vista (`Player_Draw`): la cámara va en su ojo o, muerto, en la cabeza de su cuerpo.
 
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};

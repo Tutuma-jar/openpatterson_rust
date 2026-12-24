@@ -701,6 +701,10 @@ impl ArmaFp {
             .entidades
             .get(j.entidad)
             .filter(|_| j.camara.is_none())
+            .filter(|_| {
+                let v = j.partida.visible.as_ref();
+                v.is_none_or(|v| v.vista.is_none())
+            })
             .map(|e| [j.cabeceo, e.rot[1]]);
         let previa = std::mem::replace(&mut self.vista, vista);
         let ahora = vista
@@ -1000,6 +1004,20 @@ mod tests {
             a.girar(&m, &m.jugadores[0]);
             assert!(a.giros[0] == antes && a.giros[1] != antes, "{salto:?}");
         }
+    }
+
+    /// Con la cámara en su cuerpo (`CAM_BODY`) no hay vista en primera persona con la que torcer el arma.
+    #[test]
+    fn el_arma_no_gira_con_la_camara_del_muerto() {
+        let (esc, mut m) = saltos::mundo();
+        let mut a = ArmaFp::default();
+        a.girar(&m, &m.jugadores[0]);
+        saltos::andar(&esc, &mut m);
+        a.girar(&m, &m.jugadores[0]);
+        assert!(a.vista.is_some());
+        m.jugadores[0].partida.visible.as_mut().unwrap().vista = Some([[0; 3]; 3]);
+        a.girar(&m, &m.jugadores[0]);
+        assert!(a.vista.is_none());
     }
 
     /// Olvidada la vista (vida nueva en LEVEL, cambio de nivel, al ponerse al día en red), tampoco.
