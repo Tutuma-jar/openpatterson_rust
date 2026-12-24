@@ -29,6 +29,22 @@ fn sen_cos(a: i32) -> (i32, i32) {
     (rsin(a), rcos(a))
 }
 
+/// La división de la perspectiva de la GTE (`RTPS`): `h / sz` en 1.16, con la tabla de recíprocos y los dos pasos de
+/// Newton-Raphson del chip (no es la división exacta: a veces sale uno de más o de menos). 0x1FFFF si `sz` no pasa de
+/// la mitad de `h`.
+pub fn dividir(h: i32, sz: i32) -> i32 {
+    if h >= sz * 2 {
+        return 0x1_FFFF;
+    }
+    let ceros = (sz as u16).leading_zeros();
+    let d = i64::from(sz) << ceros;
+    let i = (d - 0x7FC0) >> 7;
+    let u = ((0x4_0000 / (i + 0x100) + 1) / 2 - 0x101).max(0) + 0x101;
+    let d = (0x200_0080 - d * u) >> 8;
+    let d = (0x80 + d * u) >> 8;
+    ((((i64::from(h) << ceros) * d + 0x8000) >> 16) as i32).min(0x1_FFFF)
+}
+
 /// `RotMatrixYXZ` de libgte (SLUS 0x8001AF98): Y · X · Z con ángulos de 4096 por vuelta, en 4.12, con los
 /// productos y los redondeos (`>> 12` de cada producto) en el orden del asm.
 pub fn rot_yxz(r: [i32; 3]) -> Matriz {
@@ -180,4 +196,27 @@ pub fn lanzamiento(cabeceo: i32, rapidez: i32) -> (i32, i32) {
     let m = rot_x(cabeceo, &i);
     let v = girar(&m, [0, 0, rapidez as i16]);
     (v[1], v[2])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// La división de la GTE: saturada desde `h` el doble de `sz` y, por los recíprocos del chip, con uno o dos de más o
+    /// de menos que la exacta.
+    #[test]
+    fn divide_como_la_gte() {
+        assert_eq!(dividir(400, 800), 0x8000);
+        assert_eq!(dividir(400, 400), 0x1_0000);
+        assert_eq!(dividir(400, 200), 0x1_FFFF);
+        assert_eq!(dividir(400, 0), 0x1_FFFF);
+        for sz in 201..3000 {
+            let exacta = 400 * 0x1_0000 / sz;
+            assert!(
+                (-2..=2).contains(&(dividir(400, sz) - exacta)),
+                "{sz} {}",
+                dividir(400, sz) - exacta
+            );
+        }
+    }
 }

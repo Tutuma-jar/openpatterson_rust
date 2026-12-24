@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::armas::{Disparo, tipo};
+use crate::camara::Vista;
 use crate::entidad::Handle;
 use crate::escenario::Escenario;
 use crate::fijo::{Angulo, Fx, Vec3Fx};
@@ -856,23 +857,48 @@ pub fn velocidad(d: [i32; 3], rapidez: i32) -> Vec3Fx {
     Vec3Fx::new(Fx(v[0]), Fx(v[1]), Fx(v[2]))
 }
 
-/// La guiñada y el cabeceo (en unidades) de la recta del ojo por la mira (`Player_UpdateAim`): la mira
+/// El punto lejano de la recta del ojo por la mira (`Player_UpdateAim`, player.c:2013-2050): la mira en la pantalla
+/// (`cruz`), a la profundidad del zum, pasada al mundo con la vista `v` invertida (las líneas, a 64/25) y de ahí, al
+/// doble o a la mitad de lo que dista del ojo según quede lejos o no. `centro_y` es la línea del centro con el
+/// retroceso. Pública para las pruebas del oráculo.
+pub fn punto_lejano(v: &Vista, ojo: Vec3Fx, cruz: [i32; 2], centro_y: i32, zoom: i32) -> Vec3Fx {
+    let mut inv = crate::gte::traspuesta(&v.m);
+    for f in &mut inv {
+        f[1] = i32::from(((f[1] << 6) / 25) as i16);
+    }
+    let p = [(cruz[0] - 0x100) << 6, (cruz[1] - centro_y) << 6, zoom << 6];
+    let p: [i64; 3] = std::array::from_fn(|k| i64::from((p[k].wrapping_sub(v.t[k]) >> 2) as i16));
+    let lejos: [i32; 3] = std::array::from_fn(|f| {
+        ((0..3).map(|k| i64::from(inv[f][k]) * p[k]).sum::<i64>() >> 12) as i32
+    });
+    let lejano = lejos.iter().any(|c| c.abs() > 0x4000);
+    let en = |o: Fx, c: i32| {
+        Fx(o.0.wrapping_add(if lejano {
+            ((c >> 2) << 16).wrapping_sub(o.0 >> 2) << 1
+        } else {
+            (c << 16).wrapping_sub(o.0) >> 1
+        }))
+    };
+    Vec3Fx::new(
+        en(ojo.x, lejos[0]),
+        en(ojo.y, lejos[1]),
+        en(ojo.z, lejos[2]),
+    )
+}
+
+/// La guiñada y el cabeceo (en unidades) de la recta del ojo por la mira en los modos que no llaman a
+/// `Player_UpdateAim` y con la mira telescópica: la mira
 /// en (`crossX`, `crossY`) de la pantalla, a la profundidad del zum, con el centro bajado por el retroceso
 /// (recoil >> 16 líneas), desde el eje de la cámara ([`cabeceo_camara`]). La vista invertida tiene la fila de
 /// arriba a 5/8 de las otras (`Camera_BuildMatrix`) y la columna a 64/25: las líneas van a 8/5 del zum. Cada
 /// eje por su lado: una aproximación de la vista invertida del original.
 pub(crate) fn angulos_mira(j: &Jugador, e: &crate::entidad::Entidad) -> (i32, i32) {
-    angulos_mira_con(j, e.rot[1], j.cabeceo)
-}
-
-/// [`angulos_mira`] con la vista `guinada`, `cabeceo`.
-fn angulos_mira_con(j: &Jugador, guinada: Angulo, cabeceo: Angulo) -> (i32, i32) {
     let zoom = j.armas.zoom.max(1);
     // El centro de la pantalla: la línea 0x78, o la 0x3C en la pantalla de la partida a dos.
     let alto = ((j.armas.retroceso >> 16) + 0x78 - j.subida_mira() - j.cruz[1]) * 8 / 5;
     (
-        guinada.unidades() + ratan2(j.cruz[0] - 0x100, zoom),
-        cabeceo_camara(cabeceo) + ratan2(alto, zoom),
+        e.rot[1].unidades() + ratan2(j.cruz[0] - 0x100, zoom),
+        cabeceo_camara(j.cabeceo) + ratan2(alto, zoom),
     )
 }
 
@@ -892,13 +918,73 @@ pub fn altura_mira_camara(cabeceo: Angulo) -> i32 {
     -(200 * rsin(a)) / rcos(a) + 2
 }
 
-/// La vista de un jugador al empezar el paso: lo que ve la cámara ([`Mundo::mirar_enemigos`]).
+/// La vista de un jugador al empezar el paso, lo que ve la cámara, y el giro que tenía su cuerpo
+/// ([`Mundo::apuntar_jugadores`]).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct VistaJugador {
     pub pos: Vec3Fx,
     pub guinada: Angulo,
     pub cabeceo: Angulo,
+    /// La altura del ojo, con el temblor.
     pub ojo: i32,
+    /// El zum, que `Player_Update` mueve después de apuntar (player.c:760).
+    pub zoom: i32,
+    pub giro: crate::giro::Giro,
+}
+
+impl VistaJugador {
+    pub fn new(j: &Jugador, e: &crate::entidad::Entidad) -> Self {
+        Self {
+            pos: e.pos,
+            guinada: e.rot[1],
+            cabeceo: j.cabeceo,
+            ojo: j.ojo + i32::from(j.temblor),
+            zoom: j.armas.zoom,
+            giro: j.giro,
+        }
+    }
+
+    /// La matriz de la vista en primera persona (`Camera_UpdateLookAt`, `Camera_Follow` y `Camera_BuildMatrix`): la
+    /// mirada, 200 por delante y a la altura que da el cabeceo, y el punto de al lado, a 200, a la del ojo.
+    pub fn camara(&self) -> Vista {
+        let m = rot_yxz([0, self.guinada.unidades(), 0]);
+        let ojo = unidades(mas(self.pos, [0, self.ojo << 16, 0]));
+        let en = |v: [i16; 3], alto: i32| {
+            let r = girar(&m, v);
+            [ojo[0] + r[0], ojo[1] + alto, ojo[2] + r[2]]
+        };
+        crate::camara::matriz_vista(
+            ojo,
+            en([0, 0, 200], altura_mira_camara(self.cabeceo)),
+            en([200, 0, 0], 0),
+        )
+    }
+}
+
+/// La pose con que está el arma del jugador en los puntos de `RenderObj_JointToWorld`: la última que se dibujó o, si
+/// aún no se ha dibujado, la de ahora.
+fn pose_dibujada(j: &Jugador) -> (i16, i16) {
+    let p = &j.armas.anim.pose;
+    if j.giro.pose.0 < 0 {
+        (p.anim, p.fotograma)
+    } else {
+        j.giro.pose
+    }
+}
+
+/// `Obj_JointPos` del jugador con el punto de su arma en la pose `pose` (`puntos`: por animación y fotograma, en el
+/// espacio del modelo): en el mundo con la matriz de su cuerpo (`m` y `pos`) y a la altura del ojo.
+fn punto_arma(
+    puntos: &[Vec<[i16; 3]>],
+    pose: (i16, i16),
+    m: &crate::gte::Matriz,
+    pos: Vec3Fx,
+    ojo: i32,
+) -> Option<[i32; 3]> {
+    let f = puntos.get(usize::try_from(pose.0).ok()?)?;
+    let g = girar(m, f.get(usize::try_from(pose.1).ok()?).copied()?);
+    let u = unidades(pos);
+    Some([u[0] + g[0], u[1] + g[1] + ojo, u[2] + g[2]].map(|c| i32::from(c as i16)))
 }
 
 /// Lo que el punto lejano de la mira se aparta del ojo en un eje (16.16), con `c` el de la dirección (4.12)
@@ -1148,10 +1234,10 @@ impl Mundo {
             else {
                 continue;
             };
-            // `Obj_CalcHitPoints` con la matriz del jugador (`Obj_UpdateMatrix`: su giro y su
-            // cabeceo): las piezas a la altura del ojo y las colgadas del arma, con su pose de ahora y
+            // `Obj_CalcHitPoints` con la matriz del jugador (`Obj_UpdateMatrix`: el giro de su
+            // cuerpo): las piezas a la altura del ojo y las colgadas del arma, con su pose de ahora y
             // también a la altura del ojo.
-            let m = rot_yxz([j.cabeceo.unidades(), e.rot[1].unidades(), 0]);
+            let m = j.giro.matriz();
             let pose = j.armas.anim.pose;
             let centros = usize::try_from(pose.anim)
                 .ok()
@@ -1265,48 +1351,114 @@ impl Mundo {
         out
     }
 
-    /// Lo que hay bajo la mira de cada jugador (`Player_UpdateAim`), en los modos de control que la
-    /// miran (tiro a tiro y automática, apuntando o no), sin la mira telescópica y sin una animación
-    /// del arma que la suelte: el soldado o perro
-    /// vivo más cercano cuya esfera de límites corta la recta del ojo por la mira (también detrás) y
-    /// queda antes que el escenario, a 0x4B0 o más, frena el giro, y a 0xABE o más, lo frena más.
+    /// `Player_UpdateAim` de cada jugador y el giro de su cuerpo en `Obj_Move`. En los modos de control que miran (tiro
+    /// a tiro y automática, apuntando o no):
+    ///
+    /// - con la mira telescópica, el cuerpo no gira;
+    /// - con una animación del arma que suelta la mira (`PL_ANIM_NO_AIM`), sigue a la vista y no se mira nada;
+    /// - si no, el blanco es lo primero que corta la recta del ojo por la mira ([`Mundo::mira_objetos`]), el arma gira
+    ///   hacia él ([`Giro::mirar`](crate::giro::Giro::mirar)) y el soldado o perro vivo que lo acerca, a 0x4B0 o más,
+    ///   frena el giro de la vista, y a 0xABE o más, lo frena más.
+    ///
+    /// En los demás, el cuerpo copia la vista.
     ///
     /// La recta sale de la vista de la cámara (`cam->ctl->xform`, `player.c:2013-2038`), que la cámara monta
     /// (`Camera_UpdateView`) al pasar por ella, la primera de la lista de objetos: es la vista y el ojo del
-    /// jugador al empezar el paso (`vistas`: posición, guiñada, cabeceo y altura del ojo), no los de después
-    /// de girar. La mira (`crossX/Y`) y el zum sí son los de este paso.
-    pub(crate) fn mirar_enemigos(
+    /// jugador al empezar el paso (`vistas`), no los de después de girar. También el arma está donde quedó: con la
+    /// matriz del paso anterior y la última pose dibujada. La mira (`crossX/Y`) y la altura del ojo a la que
+    /// va el arma sí son las de este paso. Sin vista (muerto, subido a la ametralladora fija), no se mira.
+    pub(crate) fn apuntar_jugadores(
         &mut self,
         esc: &Escenario,
         antes: &[Option<EsferaJugador>],
         vistas: &[Option<VistaJugador>],
     ) {
         for i in 0..self.jugadores.len() {
-            let j = &self.jugadores[i];
-            let mira = matches!(
-                j.modo_previo,
-                modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA | modo::TIRO | modo::AUTOMATICA
-            );
-            // Con la animación que suelta la mira se queda lo que había (`PL_ANIM_NO_AIM`).
-            if j.muerte > 0
-                || j.vuelo
-                || j.sin_mira
-                || !mira
-                || (j.armas.zoom > 0x190 && !j.armas.zoom_suave)
-            {
+            let j = &mut self.jugadores[i];
+            let Some(e) = self.entidades.get(j.entidad) else {
                 continue;
-            }
+            };
+            // `Obj_UpdateMatrix`, tras moverse el jugador y antes de los choques.
+            j.giro.pos = e.pos;
             let Some(v) = vistas.get(i).copied().flatten() else {
                 continue;
             };
-            let ojo = mas(v.pos, [0, v.ojo << 16, 0]);
-            let (g, c) = angulos_mira_con(j, v.guinada, v.cabeceo);
-            let dir = direccion(g, c);
-            let lejos = mas(ojo, dir.map(|c| lejos_mira(c, j.armas.zoom)));
-            let blanco =
-                rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
-            let (_, marca) = self.mira_objetos(esc, i, ojo, blanco, antes);
-            self.jugadores[i].sobre_enemigo = marca;
+            if j.muerte > 0 || j.vuelo {
+                continue;
+            }
+            let vista = [j.cabeceo.0, e.rot[1].0];
+            if !crate::jugador::gira_con_la_mira(j.modo_previo) {
+                self.jugadores[i].giro.seguir(vista);
+                continue;
+            }
+            let hacia = crate::giro::hacia(j.modo_previo, vista, j.desvio);
+            if v.zoom > crate::armas::ZOOM_NORMAL && !j.armas.zoom_suave {
+                self.jugadores[i].giro.spin = [0; 2];
+            } else if j.sin_mira {
+                self.jugadores[i].giro.sin_mira(hacia);
+            } else {
+                self.apuntar_hacia(esc, i, &v, hacia, antes);
+            }
+            self.jugadores[i].giro.mover();
+        }
+    }
+
+    /// La parte de `Player_UpdateAim` que mira, del jugador `i` con la vista `v` al empezar el paso.
+    fn apuntar_hacia(
+        &mut self,
+        esc: &Escenario,
+        i: usize,
+        v: &VistaJugador,
+        hacia: [i32; 2],
+        antes: &[Option<EsferaJugador>],
+    ) {
+        let j = &self.jugadores[i];
+        let ojo = mas(v.pos, [0, v.ojo << 16, 0]);
+        let vista = v.camara();
+        let centro_y = 0x78 - j.subida_mira();
+        let retroceso = j.armas.retroceso >> 16;
+        let lejos = punto_lejano(&vista, ojo, j.cruz, centro_y + retroceso, v.zoom);
+        // En tres tramos, hasta un octavo, la mitad y el final (player.c:2052-2063).
+        let hasta = |k: u32| {
+            let en = |o: Fx, l: Fx| Fx(o.0.wrapping_add(l.0.wrapping_sub(o.0) >> k));
+            Vec3Fx::new(en(ojo.x, lejos.x), en(ojo.y, lejos.y), en(ojo.z, lejos.z))
+        };
+        let (medio1, medio2) = (hasta(3), hasta(1));
+        let blanco = rayo::mundo(esc, ojo, medio1)
+            .or_else(|| rayo::mundo(esc, medio1, medio2))
+            .or_else(|| rayo::mundo(esc, medio2, lejos))
+            .map_or(unidades(lejos).map(|c| i32::from(c as i16)), |c| {
+                c.punto.map(i32::from)
+            });
+        let (blanco, marca) = self.mira_objetos(esc, i, ojo, blanco, antes);
+        // `Weapon_GetBarrelPoints`.
+        let def = j.armas.arma(&esc.armas);
+        let m = v.giro.matriz();
+        let punto = |t: &[Vec<[i16; 3]>]| punto_arma(t, pose_dibujada(j), &m, v.giro.pos, j.ojo);
+        let arma = def.and_then(|a| Some((punto(&a.cola)?, punto(&a.boca)?)));
+        let mira = arma.map(|(cola, boca)| crate::giro::Mira {
+            ojo,
+            vista: &vista,
+            proyeccion: crate::giro::proyeccion(v.zoom, j.mira_2p),
+            centro_y,
+            cruz: j.cruz,
+            blanco,
+            cola,
+            boca,
+            zoom_suave: j.armas.zoom_suave,
+        });
+        let j = &mut self.jugadores[i];
+        j.sobre_enemigo = marca;
+        match mira {
+            Some(m) => {
+                j.giro.mirar(&m, hacia);
+            }
+            // Sin los puntos del arma no hay eje que girar: el cuerpo sigue a la vista.
+            None => {
+                j.giro.blanco = Vec3Fx::de_unidades(blanco.map(|c| c as i16));
+                j.giro.desde = ojo;
+                j.giro.sin_mira(hacia);
+            }
         }
     }
 
@@ -1455,6 +1607,16 @@ impl Mundo {
     /// con `WEAPON_PULL_BACK` los retroceden tres cuartos de lo que la boca dista del cuerpo.
     #[cfg(test)]
     pub(crate) fn disparar(&mut self, esc: &Escenario, i: usize, d: Disparo) {
+        // Con la mira ya puesta donde mira ahora, sin girar.
+        let j = &self.jugadores[i];
+        let e = self.entidades.get(j.entidad).unwrap();
+        let hacia = [j.cabeceo.0, e.rot[1].0];
+        let pos = e.pos;
+        self.jugadores[i].giro.seguir(hacia);
+        self.jugadores[i].giro.pos = pos;
+        let j = &self.jugadores[i];
+        let v = VistaJugador::new(j, self.entidades.get(j.entidad).unwrap());
+        self.apuntar_hacia(esc, i, &v, hacia, &[]);
         self.disparar_con(esc, i, d, &[]);
     }
 
@@ -1474,8 +1636,9 @@ impl Mundo {
         };
         self.estadisticas.disparos += 1;
         let ojo = mas(e.pos, [0, j.ojo << 16, 0]);
-        let guinada = e.rot[1].unidades();
-        let cabeceo = j.cabeceo.unidades();
+        // El giro del cuerpo, el de la granada y el cohete.
+        let [cabeceo, guinada] = j.giro.unidades();
+        let libre = a_la_mira(j.modo_previo);
         // La recta del ojo por la mira y lo que hay en ella (el escenario, a `zoom · 16`).
         let (guinada_mira, cabeceo_mira) = angulos_mira(j, e);
         let lejos = mas(
@@ -1485,54 +1648,28 @@ impl Mundo {
         let mira = rayo::mundo(esc, ojo, lejos).map_or(unidades(lejos), |c| c.punto.map(i32::from));
         // Y el objeto que la mira encuentra antes, que la acerca (`ctl->aim`).
         let (mira, _) = self.mira_objetos(esc, i, ojo, mira, antes);
-        // La boca (la mano en las granadas) y la trasera del arma con la pose de ahora
-        // (`Weapon_GetBarrelPoints`: `RenderObj_JointToWorld` con la matriz del jugador y a la altura
-        // del ojo).
+        // En los modos de mira libre, lo que dejó `Player_UpdateAim`.
+        let mira = if libre { unidades(j.giro.blanco) } else { mira };
+        // La boca (la mano en las granadas) y la trasera del arma con la última pose dibujada
+        // (`Weapon_GetBarrelPoints`: `RenderObj_JointToWorld` con la matriz del cuerpo, ya girado y de antes de los
+        // choques, y a la altura del ojo).
         let def = j.armas.arma(&esc.armas);
-        let pose = j.armas.anim.pose;
-        let al_mundo = |puntos: &Vec<Vec<[i16; 3]>>| {
-            let f = puntos.get(usize::try_from(pose.anim).ok()?)?;
-            let m = f.get(usize::try_from(pose.fotograma).ok()?).copied()?;
-            let g = girar(&rot_yxz([cabeceo, guinada, 0]), m);
-            let u = unidades(e.pos);
-            Some(Vec3Fx::de_unidades(
-                [u[0] + g[0], u[1] + g[1] + j.ojo, u[2] + g[2]].map(|c| c as i16),
-            ))
+        let m = j.giro.matriz();
+        let al_mundo = |puntos: &[Vec<[i16; 3]>]| {
+            punto_arma(puntos, pose_dibujada(j), &m, j.giro.pos, j.ojo)
+                .map(|p| Vec3Fx::de_unidades(p.map(|c| c as i16)))
         };
         let boca = def.and_then(|a| al_mundo(&a.boca));
         let trasera = def.and_then(|a| al_mundo(&a.cola));
         let retraso = def
             .filter(|a| a.banderas & crate::armas::banderas::RETRASAR != 0)
             .map(|a| a.escala_disparo);
-        let libre = a_la_mira(j.modo_previo);
         let visor = j.armas.zoom > crate::armas::ZOOM_NORMAL && !j.armas.zoom_suave;
-        // `Player_UpdateAim`: la boca si la mira queda lejos (`camDist >= gunDist + 0x140000`, en
-        // 16.16 / 4), salvo con el zum suave.
-        let desde_mira = match boca {
-            Some(b) if !j.armas.zoom_suave => {
-                let xz = |p: [i32; 2]| {
-                    let (dx, dz) = (p[0].wrapping_abs(), p[1].wrapping_abs());
-                    dx + dz - (dx.min(dz) >> 1)
-                };
-                let cuarto = |a: Fx, b: Fx| (a.0.wrapping_sub(b.0)) >> 2;
-                let al_blanco = xz([
-                    cuarto(ojo.x, Fx(mira[0] << 16)),
-                    cuarto(ojo.z, Fx(mira[2] << 16)),
-                ]);
-                let al_arma = xz([cuarto(ojo.x, b.x), cuarto(ojo.z, b.z)]);
-                if al_blanco < al_arma + 0x14_0000 {
-                    ojo
-                } else {
-                    b
-                }
-            }
-            _ => ojo,
-        };
-        let mira_fx = Vec3Fx::de_unidades(mira.map(|c| c as i16));
         // De dónde sale y hacia dónde va lo que no es granada ni cohete, antes de la dispersión.
         let (desde, guinada_bala, cabeceo_bala) = if libre {
-            let (g, c) = angulos_hacia(desde_mira, mira_fx);
-            (desde_mira, g, c)
+            // `Projectile_AimFromCamera`.
+            let (g, c) = angulos_hacia(j.giro.desde, j.giro.blanco);
+            (j.giro.desde, g, c)
         } else if visor || boca.is_none() {
             (ojo, guinada_mira, cabeceo_mira)
         } else {
@@ -1541,7 +1678,7 @@ impl Mundo {
             (b, g, c)
         };
         let lanzado = boca.unwrap_or(ojo);
-        let (pos_jugador, suelo) = (e.pos, j.suelo_y);
+        let (pos_jugador, suelo) = (j.giro.pos, j.suelo_y);
         let truco_dano = j.truco_dano;
         // Rebotan con el potenciador de rebote (LEVEL2P) o con `CHEAT_RICOCHET` (LEVEL: projectile.c:1230,
         // 1280 y 1318; en la partida los trucos del jugador no lo llevan).
@@ -2970,8 +3107,8 @@ impl Mundo {
         let j = &mut self.jugadores[i];
         // `HitIndicator_Show` (`Obj_Hurt`): de dónde venía el causante, en el espacio de la vista;
         // también sin perder salud.
-        // `rot.x` del jugador sigue el cabeceo de la vista (`Player_Control`, `Player_UpdateAim`).
-        if let Some(k) = flecha_golpe([j.cabeceo.unidades(), rot[1], rot[2]], g.previo, g.pos) {
+        // Con el cabeceo del cuerpo (`rot.x`) y la guiñada de la vista (`ctl->yaw`; hit_indicator.c:239).
+        if let Some(k) = flecha_golpe([j.giro.unidades()[0], rot[1], rot[2]], g.previo, g.pos) {
             j.golpes[k] = PASOS_FLECHA;
         }
         if !j.perdio_vida(antes, g.tipo) {
@@ -3168,7 +3305,7 @@ impl Mundo {
         let Some(e) = self.entidades.get(atacante.entidad) else {
             return;
         };
-        let m = rot_yxz([atacante.cabeceo.unidades(), e.rot[1].unidades(), 0]);
+        let m = atacante.giro.matriz();
         let frente = [m[0][2], m[1][2], m[2][2]].map(i32::from);
         let pos_a = e.pos;
         let pos_v = self.pos_jugador(v);
@@ -3228,7 +3365,7 @@ impl Mundo {
                 continue;
             };
             let (limites, radio_limites) = (objetos::limites(j, e), j.armas.radio_limites);
-            let m = rot_yxz([j.cabeceo.unidades(), e.rot[1].unidades(), 0]);
+            let m = j.giro.matriz();
             let dir = [m[0][2], m[2][2]];
             let pj = unidades(e.pos);
             let dano = j.armas.piezas.first().map_or(0, |s| {
@@ -4430,6 +4567,8 @@ mod tests {
         m.jugadores[0].armas.municion[0] = 30;
         let mut bala = None;
         for _ in 0..30 {
+            // Una animación que no suelta la mira (la de sacar el arma, 2, sí).
+            m.jugadores[0].armas.poner_anim(&esc.armas, 1, true);
             let mut c = quietos.clone();
             c[0].acciones = accion::DISPARAR;
             m.paso(&esc, &c);
@@ -4439,7 +4578,8 @@ mod tests {
             }
         }
         let p = bala.expect("no ha salido la bala");
-        assert_eq!(p.pos.x.0 >> 16, 60, "no sale de la boca");
+        // El cuerpo se vuelve unos grados para que el arma mire al blanco, y la boca con él.
+        assert!((45..=60).contains(&(p.pos.x.0 >> 16)), "no sale de la boca");
         let (x0, z0) = (i64::from(p.pos.x.0), i64::from(p.pos.z.0));
         let (vx, vz) = (i64::from(p.vel.x.0), i64::from(p.vel.z.0));
         (x0 + vx * ((1500 << 16) - z0) / vz) >> 16

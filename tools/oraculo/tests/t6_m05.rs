@@ -426,7 +426,8 @@ const CORTES: &[Corte] = &[
         corrida: "4_1",
         hasta: 1718,
         vida: None,
-        motivo: "el jugador muere en el nativo y no en el port: su salud difiere desde el paso 404 (combate)",
+        motivo: "el jugador vuelve a la vida en el paso 1718 en el nativo y en el 1736 en el port: su salud difiere \
+                 desde el 404 (combate)",
     },
     Corte {
         corrida: "4_2",
@@ -438,10 +439,9 @@ const CORTES: &[Corte] = &[
     Corte {
         corrida: "4_3",
         hasta: 790,
-        vida: Some((789, 780)),
-        motivo: "el jugador vuelve a la vida (el evento de su objeto nuevo) en el paso 789 en el nativo y en el 780 en \
-                 el port: su salud difiere desde el 284 y llega a 0 en el 678 y en el 669, y la cámara de la muerte dura \
-                 lo mismo en los dos (111 pasos); tras la vida nueva, el mundo ya es otro",
+        vida: Some((789, 855)),
+        motivo: "el jugador vuelve a la vida (el evento de su objeto nuevo) en el paso 789 en el nativo y en el 855 en \
+                 el port: su salud difiere desde el 284 (combate); tras la vida nueva, el mundo ya es otro",
     },
     Corte {
         corrida: "5_1",
@@ -453,8 +453,8 @@ const CORTES: &[Corte] = &[
     Corte {
         corrida: "5_3",
         hasta: 1181,
-        vida: Some((1180, 386)),
-        motivo: "el jugador vuelve a la vida en el paso 1180 en el nativo y en el 386 en el port (su salud difiere \
+        vida: Some((1180, 621)),
+        motivo: "el jugador vuelve a la vida en el paso 1180 en el nativo y en el 621 en el port (su salud difiere \
                  desde el 80)",
     },
     Corte {
@@ -468,9 +468,9 @@ const CORTES: &[Corte] = &[
         corrida: "7_1",
         hasta: 517,
         vida: None,
-        motivo: "el jugador va por otro sitio desde el paso 134 (la mira encuentra al soldado un paso antes que en el \
-                 nativo: su recta sale de la vista de la cámara, que el port no tiene exacta) y entra en el volumen de \
-                 las entidades 21 y 22 en el paso 519, no en el 517; después muere en el 858 en el nativo",
+        motivo: "el jugador va por otro sitio desde el paso 155 (los soldados difieren por el azar y la mira encuentra a \
+                 otro desde el 134) y entra en el volumen de las entidades 21 y 22 en el paso 522, no en el 517; \
+                 después muere en el 858 en el nativo y en el 884 en el port",
     },
     Corte {
         corrida: "7_2",
@@ -481,9 +481,9 @@ const CORTES: &[Corte] = &[
     Corte {
         corrida: "9_2",
         hasta: 427,
-        vida: Some((426, 719)),
-        motivo: "el jugador vuelve a la vida en el paso 426 en el nativo y en el 719 en el port: su salud difiere desde \
-                 el 51 y llega a 0 en el 315 y en el 608, y la cámara de la muerte dura lo mismo en los dos (111 pasos)",
+        vida: Some((426, 787)),
+        motivo: "el jugador vuelve a la vida en el paso 426 en el nativo y en el 787 en el port: su salud difiere desde \
+                 el 51 (combate)",
     },
     Corte {
         corrida: "arma_fija_9_4",

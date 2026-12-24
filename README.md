@@ -188,7 +188,8 @@ La aplicación dibuja el nivel con sus objetos y sus personajes animados, y se r
 anda, gira, mira, salta, se agacha y sube escaleras de mano, y choca con el suelo, las paredes y los
 objetos fijos como en el original. La cámara va en su ojo, con el arma en primera persona y el HUD del
 original (anillo de salud con las flechas de golpe y la brújula, icono del arma, cargador y reserva,
-avisos de lo recogido y la mira al apuntar). Se dispara, se recarga, se cambia de arma y se lanzan
+avisos de lo recogido y la mira al apuntar). El cuerpo y el arma giran hacia lo que hay bajo la mira y
+se retrasan al girar la vista. Se dispara, se recarga, se cambia de arma y se lanzan
 granadas con la cadencia de los programas de animación de cada arma; las balas son proyectiles que
 chocan con el escenario y con los soldados, que mueren (un tiro en la cabeza mata, salvo si salta el
 casco) y sueltan su munición. Se recoge munición y salud, y se muere (también al caer del mapa) y se

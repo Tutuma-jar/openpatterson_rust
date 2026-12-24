@@ -788,9 +788,9 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Golpe
         let ha_ = m.jugadores[a].entidad;
         let ea = m.entidades.get_mut(ha_)?;
         ea.pos = pos_de(l, "src", false);
-        // Hacia dónde mira el que golpea: el empujón va por el eje de su vista.
-        ea.rot[1] = Angulo(antes(l, "src.rot.y") as i32);
-        m.jugadores[a].cabeceo = Angulo(antes(l, "src.rot.x") as i32);
+        // Hacia dónde mira el que golpea: el empujón va por el eje de su cuerpo.
+        let giro = ["src.rot.x", "src.rot.y"].map(|c| antes(l, c) as i32);
+        m.jugadores[a].giro.poner(giro);
         // En el mundo del arranque el arma aún no tiene piezas: una que golpea.
         m.jugadores[a].armas.piezas = vec![sim::armas::PiezaArma {
             clase: parte::GOLPEA,
@@ -1578,6 +1578,7 @@ fn preparar_cuerpo(m: &mut sim::Mundo, l: &Llamada, k: usize) {
     e.pos = pos_de(l, "obj", false);
     e.rot[1] = Angulo(antes(l, "obj.rot.y") as i32);
     let j = &mut m.jugadores[k];
+    j.giro.poner([j.giro.rot[0], antes(l, "obj.rot.y") as i32]);
     j.altura = (antes(l, "obj.height") >> 16) as i32;
     j.partida.herida_fuerte = antes(l, "obj.ctl.flags") & PL_HURT_HARD != 0;
     j.partida.golpe_desde = Vec3Fx::new(
@@ -2316,8 +2317,8 @@ fn player_update_dead() {
                 // En el paso en que muere, tras los jugadores, `Player_StartDeath`: cómo cae el cuerpo
                 // (`PlayerBody_StartDeath`) y su primer `Obj_Move`. El original los gira distinto: la caída,
                 // con el cuerpo (`obj->rot.y`), y el movimiento del jugador, con la vista (`ctl->yaw`,
-                // objects.c:1607-1611). El port solo tiene la vista («El cuerpo del jugador no gira hacia la
-                // mira», en docs/divergencias.md), así que cada parte recibe aquí el giro del nativo. El
+                // objects.c:1607-1611). El port también (`Jugador::giro` y la vista): la vista del nativo, que
+                // no está en los vectores de la muerte, sale aquí de su traza. El
                 // movimiento suma lo que el objeto ya llevaba en ese paso (`obj->move`: el empujón de la
                 // explosión que lo mata, de antes de `Player_Update`).
                 if paso == d.paso {

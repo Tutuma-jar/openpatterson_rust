@@ -1021,6 +1021,8 @@ impl Mundo {
         e.pos = pos;
         e.rot[1] = rot[1];
         j.cabeceo = rot[0];
+        j.giro.poner([rot[0].0, rot[1].0]);
+        j.giro.pos = e.pos;
         j.pos_segura = pos;
         j.suelo_y = pos.y;
         j.vel = Vec3Fx::CERO;

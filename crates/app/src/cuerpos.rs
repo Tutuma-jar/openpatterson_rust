@@ -20,6 +20,7 @@ use sim::Mundo;
 use sim::anim::Pose;
 use sim::armas::tipo;
 use sim::escenario::Escenario;
+use sim::fijo::Angulo;
 use sim::partida::{AnimCuerpo, cuerpo_bit};
 use sim::trig::{rcos, rsin};
 
@@ -338,9 +339,8 @@ type Sitio = (Vec3, f32);
 /// Lo de un paso con lo que se compara el siguiente.
 #[derive(Clone, Copy)]
 struct Previo {
-    /// La posición y la guiñada en 16.16.
+    /// La posición en 16.16.
     pos: [i32; 3],
-    guinada: i32,
     vida: i32,
     en_suelo: bool,
     /// Guardando el arma.
@@ -463,7 +463,7 @@ impl Cuerpos {
             c.muerto = j.muerte > 0;
             let sitio = match c.ahora {
                 Some(a) if c.muerto && !partida => a,
-                _ => (Vec3::from(e.pos.to_f32()), e.rot[1].radianes()),
+                _ => (Vec3::from(e.pos.to_f32()), Angulo(j.giro.rot[1]).radianes()),
             };
             // Al volver a la vida aparece en otro sitio: no hay camino que dibujar.
             c.antes = c.ahora.filter(|_| !vuelve).or(Some(sitio));
@@ -474,7 +474,6 @@ impl Cuerpos {
             let anims = &esc.partida.cuerpos[k % 2];
             let ahora = Previo {
                 pos: [e.pos.x.0, e.pos.y.0, e.pos.z.0],
-                guinada: e.rot[1].0,
                 vida: j.vida,
                 en_suelo: j.en_suelo,
                 enfunda: j.armas.cambiando,
@@ -500,12 +499,8 @@ impl Cuerpos {
                     herido: j.vida < p.vida,
                     enfunda: ahora.enfunda && !p.enfunda,
                     agachado: j.agachado,
-                    mov: en_sus_ejes(ahora.pos, p.pos, e.rot[1].unidades()),
-                    giro: if j.girando {
-                        ahora.guinada.wrapping_sub(p.guinada)
-                    } else {
-                        0
-                    },
+                    mov: en_sus_ejes(ahora.pos, p.pos, j.giro.unidades()[1]),
+                    giro: j.giro.spin[1],
                 };
                 // `Player_SetStanding` y `Player_SetCrouching`: con los máximos de los ejes de lado (1),
                 // de andar (0) y de guiñada (2).
@@ -528,7 +523,7 @@ impl Cuerpos {
             let Some(def) = bsd.obj_def(self.modelos[k % 2]) else {
                 continue;
             };
-            c.posar(bsd, def, anims, j.cabeceo.0, granada);
+            c.posar(bsd, def, anims, j.giro.rot[0], granada);
             c.arma = ahora
                 .arma
                 .and_then(|t| tablas.body_weapons.get(usize::from(t)))

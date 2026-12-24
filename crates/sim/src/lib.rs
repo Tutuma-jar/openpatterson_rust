@@ -17,6 +17,7 @@ pub mod entidad;
 pub mod escenario;
 pub mod estadisticas;
 pub mod fijo;
+pub mod giro;
 pub mod grabacion;
 pub mod gte;
 pub mod guion;

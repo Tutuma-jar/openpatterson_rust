@@ -9,11 +9,12 @@ use assets::bsd::pose::{frame_pose, quat_matrix, skin, slerp};
 use assets::bsd::{Bsd, ObjDef, PoseAnim, Quat};
 use std::collections::HashMap;
 
-use render::glam::{Mat3, Mat4, Vec3};
+use render::glam::{Mat3, Mat4, Quat as Quat32, Vec3};
 use render::{Draw, Gpu, MeshData, MeshId};
 use sim::Mundo;
 use sim::anim::Pose;
 use sim::entidad::Handle;
+use sim::fijo::Angulo;
 
 /// Una pose de esqueleto: un cuaternión por articulación y la raíz (`RenderObj.pose`, `rootPos`).
 #[derive(Debug, Clone, PartialEq)]
@@ -670,10 +671,23 @@ pub struct ArmaFp {
     /// `OBJ2_SEMITRANS` y sube después hasta 0x80, y la última que puso su programa (orden 65).
     alfa: Option<i32>,
     alfa_programa: i32,
-    /// Cuánto sube el arma hacia la mira levantada por el retroceso (radianes) y a cuánto va
-    /// (`Player_UpdateAim`).
-    inclinacion: f32,
-    meta: f32,
+    /// El giro del arma en los ejes de la vista (derecha, abajo y adelante) en el paso anterior y en este
+    /// ([`giro_en_la_vista`]), y el que se dibuja entre los dos.
+    giros: [Quat32; 2],
+    giro: Quat32,
+    /// El cabeceo y la guiñada de la vista en el paso anterior.
+    vista: Option<[Angulo; 2]>,
+}
+
+/// El giro del cuerpo `cuerpo` (cabeceo y guiñada, `Obj.rot`) en los ejes de la vista `vista` (derecha, abajo y
+/// adelante): lo que `Gte_SetPlayerMatrix` (matrix.c:9) multiplica por el modelo del arma. La cámara monta su vista
+/// antes de que el jugador se mueva (`Obj_UpdateAll`), así que el dibujo de un paso junta la vista del anterior con el
+/// cuerpo ya girado. La vista mira 2 por debajo de su cabeceo a 200 ([`sim::proyectil::altura_mira_camara`]).
+fn giro_en_la_vista(vista: [Angulo; 2], cuerpo: [i32; 2]) -> Quat32 {
+    let q = |x: f32, y: f32| Quat32::from_rotation_y(y) * Quat32::from_rotation_x(x);
+    let x = (vista[0].radianes().tan() - 2.0 / 200.0).atan();
+    let [cx, cy] = cuerpo.map(|c| Angulo(c).radianes());
+    q(x, vista[1].radianes()).inverse() * q(cx, cy)
 }
 
 impl ArmaFp {
@@ -695,6 +709,19 @@ impl ArmaFp {
         let Some(j) = mundo.jugadores.get(yo) else {
             return;
         };
+        // Con la cámara de la muerte el arma no lleva el giro del cuerpo (`Gte_SetPlayerMatrix`).
+        let vista = mundo
+            .entidades
+            .get(j.entidad)
+            .filter(|_| j.camara.is_none())
+            .map(|e| [j.cabeceo, e.rot[1]]);
+        let previa = std::mem::replace(&mut self.vista, vista).or(vista);
+        let ahora = vista
+            .and(previa)
+            .map(|v| giro_en_la_vista(v, j.giro.rot))
+            .unwrap_or_default();
+        self.giros = [vista.map_or(ahora, |_| self.giros[1]), ahora];
+        self.giro = ahora;
         let Some(d) = j.armas.arma(&esc.armas) else {
             return;
         };
@@ -743,12 +770,6 @@ impl ArmaFp {
         self.boca_pos = d.fogonazo_pos;
         self.visible = true;
         self.fogonazo = j.armas.fogonazo;
-        // `Player_UpdateAim`: el arma gira hacia el blanco de la mira, que el retroceso sube
-        // (crossY − (0x78 + recoil)); el giro llega en el paso siguiente y el cabeceo, a 7/8 cada paso.
-        self.inclinacion += (self.meta - self.inclinacion) * 7.0 / 8.0;
-        let zoom = j.armas.zoom.max(1) as f32;
-        let alto = |r: i32| ((r + 0x78 - i32::from(sim::armas::MIRA.1)) * 64) as f32 / 25.0 / zoom;
-        self.meta = alto(j.armas.retroceso >> 16).atan() - alto(0).atan();
     }
 
     /// Antes de dibujar: la malla a `alpha` del paso anterior al actual y dónde queda la boca.
@@ -756,6 +777,7 @@ impl ArmaFp {
         if !self.visible {
             return;
         }
+        self.giro = self.giros[0].slerp(self.giros[1], alpha);
         let Some(def) = self.modelo.and_then(|m| bsd.obj_def(m)) else {
             return;
         };
@@ -782,7 +804,8 @@ impl ArmaFp {
 
     /// El arma vista desde `camera`: el modelo (+Y abajo) con su origen en el ojo, en el espacio de la
     /// vista y con x e y escaladas como en `Gte_SetPlayerMatrix`: las dos primeras filas de la matriz de
-    /// la cámara × 3 y proyectado a 0x85 en vez de 0x190.
+    /// la cámara × 3 y proyectado a 0x85 en vez de 0x190. Gira con el cuerpo del jugador, que va por detrás de la
+    /// vista ([`giro_en_la_vista`]).
     pub fn draw(&self, camera: &render::Camera) -> Option<Draw> {
         let mesh = self.mesh.filter(|_| self.visible)?;
         Some(Draw {
@@ -803,7 +826,7 @@ impl ArmaFp {
         let k = 3.0 * PROYECCION_MANOS / PROYECCION;
         camera.view().inverse()
             * Mat4::from_scale(Vec3::new(k, -k, 1.0))
-            * Mat4::from_rotation_x(self.inclinacion)
+            * Mat4::from_quat(self.giro)
     }
 }
 
@@ -854,5 +877,25 @@ mod tests {
             raiz: [0; 3],
         };
         assert_eq!(entre(&a, &c, 0.5).q[0].w, 0x1000);
+    }
+
+    /// El arma gira en la pantalla lo que el cuerpo se aparta de la vista (`Gte_SetPlayerMatrix`): va detrás al girar,
+    /// sube con el cabeceo y solo le queda lo que la cámara mira por debajo (2 a 200) si van a la par.
+    #[test]
+    fn el_arma_gira_con_el_cuerpo() {
+        let u = |a: i32| Angulo(a << 16);
+        // Hacia dónde mira el cañón (+Z del modelo) en los ejes de la vista: derecha, abajo y adelante.
+        let canon =
+            |vista, cuerpo: [i32; 2]| giro_en_la_vista(vista, cuerpo.map(|c| c << 16)) * Vec3::Z;
+        for y in [0, 700, 4000] {
+            let c = canon([u(0), u(y)], [0, y]);
+            assert!(c.x.abs() < 1e-5 && (c.y + 0.01).abs() < 1e-4, "{c}");
+        }
+        // La vista gira a la derecha 64 y el cuerpo aún no: el arma queda a la izquierda.
+        let c = canon([u(0), u(64)], [0, 0]);
+        assert!((c.x + (64.0 * TAU / 4096.0).sin()).abs() < 1e-4, "{c}");
+        // El cuerpo 64 más arriba que la vista: el arma sube.
+        let c = canon([u(0), u(0)], [64, 0]);
+        assert!(c.y < -0.1 && c.x.abs() < 1e-5, "{c}");
     }
 }

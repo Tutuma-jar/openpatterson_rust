@@ -288,8 +288,8 @@ pub struct Vibracion {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Jugador {
     pub entidad: Handle,
-    /// Hacia arriba (+) o abajo (−), limitado a ±[`CABECEO_MAX`]. La guiñada es la `rot[1]` de la
-    /// entidad.
+    /// El cabeceo de la vista (`PlayerCtl.pitch`), hacia arriba (+) o abajo (−), limitado a ±[`CABECEO_MAX`]. La
+    /// guiñada de la vista (`PlayerCtl.yaw`) es la `rot[1]` de la entidad; el giro del cuerpo es [`Jugador::giro`].
     pub cabeceo: Angulo,
     pub inicio: Inicio,
     /// El comando del paso anterior, para saber qué se ha pulsado en este.
@@ -315,10 +315,9 @@ pub struct Jugador {
     pub ojo: i32,
     pub ojo_meta: i32,
     pub ejes: [EjeDigital; 4],
-    /// Si giró en el paso anterior (el `spin.y` que mira la altura del ojo): la vista o, con la mira móvil (0 y 1), a
-    /// donde apunta con ella. Solo en los modos en que corre `Player_UpdateAim`, los de tiro a tiro y automática
-    /// apuntando o no (0, 1, 7 y 8).
-    pub girando: bool,
+    /// El giro del cuerpo, que lleva el arma (`Obj.rot`, `Obj.spin`), y a dónde apunta
+    /// ([`crate::Mundo::apuntar_jugadores`]).
+    pub giro: crate::giro::Giro,
     /// La escalera cuyo objeto existe: la última en cuyo cilindro ha entrado (índice en
     /// `Escenario::escaleras`).
     pub escalera: Option<u16>,
@@ -449,11 +448,10 @@ pub fn cabeceo_al_centro(p: i32) -> i32 {
     }
 }
 
-/// Si en el modo de control `m` el cuerpo gira con la mira (`spin.y`, que hace el vaivén del ojo
-/// agachado): solo lo mueve `Player_UpdateAim`, que corre en los modos de apuntar de tiro a tiro y
-/// automática (0 y 1, player.c:3150-3226) y en los de tiro a tiro y automática sin apuntar (7 y 8,
-/// :3289-3291); en los demás `Player_Control` lo deja a 0 al cambiar de modo (:3156 y :3235) y el
-/// cuerpo sigue a la vista sin él. Pública para las pruebas del oráculo.
+/// Si en el modo de control `m` el cuerpo gira hacia la mira: solo lo mueve `Player_UpdateAim`, que corre en
+/// los modos de apuntar de tiro a tiro y automática (0 y 1, player.c:2407-2486) y en los de tiro a tiro y
+/// automática sin apuntar (7 y 8, :2550-2551); en los demás el cuerpo copia la vista (:2553-2554). Pública para
+/// las pruebas del oráculo.
 pub fn gira_con_la_mira(m: u8) -> bool {
     matches!(
         m,
@@ -521,7 +519,7 @@ impl Jugador {
             ojo: OJO,
             ojo_meta: OJO,
             ejes: BASE.map(EjeDigital::new),
-            girando: false,
+            giro: crate::giro::Giro::new(inicio.pos, inicio.cabeceo, inicio.guinada),
             escalera: None,
             dentro: None,
             en_escalera: false,
@@ -695,6 +693,12 @@ impl Jugador {
             mira_2p: self.mira_2p,
             cruz: self.cruz,
             desvio: [self.desvio[0], 0],
+            // Ni el desfase de guiñada del cuerpo; el de cabeceo, a 0 (`inl_ResetPlayer`: `pitchOff`).
+            giro: crate::giro::Giro {
+                spin: self.giro.spin,
+                desfase: [0, self.giro.desfase[1]],
+                ..crate::giro::Giro::new(self.inicio.pos, self.inicio.cabeceo, self.inicio.guinada)
+            },
             modo_previo: self.modo_previo,
             dotacion,
             // `Player_Init` guarda los trucos.
@@ -776,6 +780,10 @@ impl Jugador {
                 self.armas.apuntando = false;
                 self.armas.mira = false;
                 self.armas.zoom_suave = false;
+                // `Player_StartDeath` de LEVEL2P para el giro (level2p/player.c:298).
+                if esc.partida.activa {
+                    self.giro.spin = [0; 2];
+                }
                 if let Some(m) = &esc.camara {
                     let anim = match self.camara_lista.take() {
                         Some(a) => *a,
@@ -804,6 +812,7 @@ impl Jugador {
                 // `Player_UpdateDead`: el cuerpo sigue a la cámara.
                 e.pos = c.pos;
                 e.rot[1] = crate::fijo::Angulo(c.rot[1]);
+                self.giro.poner([c.rot[0], c.rot[1]]);
                 c.acabada() || self.muerte >= MUERTE_MAX
             } else {
                 true
@@ -843,6 +852,7 @@ impl Jugador {
             let g = self.ejes[GUINADA].leer(c.girar, ACEL_GIRO);
             let p = self.ejes[CABECEO].leer(c.mirar, ACEL_GIRO);
             self.girar(e, c, g, p);
+            self.giro.seguir([self.cabeceo.0, e.rot[1].0]);
             volar(e, self.cabeceo, c);
             self.pos_segura = e.pos;
             return None;
@@ -956,7 +966,7 @@ impl Jugador {
             } else if self.ojo < self.ojo_meta - CERCA_OJO {
                 PASO_OJO
             } else if self.agachado
-                && (self.avance != Fx::CERO || self.vel.x != Fx::CERO || self.girando)
+                && (self.avance != Fx::CERO || self.vel.x != Fx::CERO || self.giro.spin[1] != 0)
             {
                 self.ojo - self.ojo_meta
             } else {
@@ -1024,7 +1034,6 @@ impl Jugador {
         }
         p = p.saturating_add(c.cabeceo);
         self.cabeceo = Angulo(p.clamp(-CABECEO_MAX, CABECEO_MAX));
-        self.girando = guinada != 0 || c.guinada != 0;
     }
 
     /// Los ejes del mando (`Player_Control`, 0x8007F300, con el cabeceo de los modos de apuntar 1 y 2).
@@ -1120,31 +1129,21 @@ impl Jugador {
         {
             p = self.cabeceo_del_andar(c.andar);
         }
-        // Lo que el cuerpo apunta en guiñada antes de mover la mira: la vista más, en los modos de la mira móvil
-        // con tiro a tiro y automática, su desvío (`yaw + aimYaw * 8`). Es la fórmula del C mientras la animación
-        // del arma suelta la mira (`PL_ANIM_NO_AIM`, player.c:2720-2726); con la mira puesta, el C gira el arma
-        // hacia donde apunta en pantalla (la geometría del arma, que el port no lleva: la divergencia declarada «El
-        // cuerpo del jugador no gira hacia la mira»), y esta fórmula es su aproximación.
-        let objetivo = |j: &Self, m: u8| {
-            if matches!(m, modo::APUNTAR_TIRO | modo::APUNTAR_AUTOMATICA) {
-                j.desvio[0].wrapping_mul(8)
-            } else {
-                0
-            }
-        };
-        let antes = objetivo(self, self.modo_previo);
         let (g, p) = if m < modo::APUNTAR_PRECISION {
             self.mira_movil(m, c, g, p)
         } else {
             self.mira_fija(m, g, p, centrar)
         };
+        let antes = [self.cabeceo.0, e.rot[1].0];
         self.girar(e, c, g, p);
-        // `spin.y` es lo que el cuerpo gira para seguir a donde apunta (`Player_UpdateAim`): con la mira móvil
-        // también cuando solo se mueve la mira, por lo que cambia su desvío.
-        let mira = objetivo(self, m).wrapping_sub(antes);
-        self.girando = g.wrapping_add(c.guinada).wrapping_add(mira) != 0;
-        if !gira_con_la_mira(m) {
-            self.girando = false;
+        // Con la mira móvil en su borde, el cuerpo gira a la vez que la vista (`obj->rot.y += v`, player.c:2440, y
+        // `obj->rot.x`, :2467-2477, con su tope). En los demás modos lo alcanza después
+        // ([`crate::Mundo::apuntar_jugadores`]).
+        if m < modo::APUNTAR_PRECISION {
+            self.giro.sumar([
+                self.cabeceo.0.wrapping_sub(antes[0]),
+                e.rot[1].0.wrapping_sub(antes[1]),
+            ]);
         }
         self.modo_previo = m;
     }
@@ -1358,7 +1357,7 @@ impl Jugador {
         ]
         .map(|c| i32::from(c as i16));
         // `RotMatrixY(-rot.y >> 16)`.
-        let m = crate::gte::rot_yxz([0, e.rot[1].0.wrapping_neg() >> 16, 0]);
+        let m = crate::gte::rot_yxz([0, self.giro.rot[1].wrapping_neg() >> 16, 0]);
         std::array::from_fn(|f| {
             ((0..3)
                 .map(|k| i64::from(m[f][k]) * i64::from(v[k]))

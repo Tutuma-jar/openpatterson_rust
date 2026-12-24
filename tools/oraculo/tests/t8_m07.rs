@@ -1341,6 +1341,8 @@ fn camera_update_muerte() {
                 anim: None,
                 blanco: None,
             };
+            // La cámara parte del giro del cuerpo (`cameraObj->rot = obj->rot`).
+            j.giro.poner([0, r.n("rot.y")]);
             let anim = anterior
                 .take()
                 .map_or_else(|| CamaraMuerte::preparar(modelo, &mut rand), |c| c.anim);

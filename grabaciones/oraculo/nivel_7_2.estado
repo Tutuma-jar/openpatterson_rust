@@ -4,13 +4,17 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   g.g_LevelMelee: desde el paso 1366 (434 pasos): paso 1366 g.g_LevelMelee: nativo 41 port 42
   jugador.ctl.knockFrames: desde el paso 114 (503 pasos): paso 114 jugador.ctl.knockFrames: nativo 0 port 8
   jugador.ctl.lastHitBy: desde el paso 114 (297 pasos): paso 114 jugador.ctl.lastHitBy: nativo -1 port 5108
-  jugador.ctl.yaw: desde el paso 1509 (290 pasos): paso 1509 jugador.ctl.yaw: nativo 0 port 2228224
+  jugador.ctl.yaw: desde el paso 1509 (291 pasos): paso 1509 jugador.ctl.yaw: nativo 0 port 2228224
   jugador.obj.floorY: desde el paso 115 (1292 pasos): paso 115 jugador.obj.floorY: nativo 6029312 port 5963776
   jugador.obj.health: desde el paso 114 (1549 pasos): paso 114 jugador.obj.health: nativo 8388608 port 7733248
   jugador.obj.onGround: desde el paso 1509 (8 pasos): paso 1509 jugador.obj.onGround: nativo 0 port 1
   jugador.obj.pos.x: desde el paso 115 (1685 pasos): paso 115 jugador.obj.pos.x: nativo 454598656 port 454559488
   jugador.obj.pos.y: desde el paso 115 (1407 pasos): paso 115 jugador.obj.pos.y: nativo 6029312 port 5963776
   jugador.obj.pos.z: desde el paso 115 (1685 pasos): paso 115 jugador.obj.pos.z: nativo -874057728 port -874447872
+  jugador.obj.rot.x: desde el paso 302 (783 pasos): paso 302 jugador.obj.rot.x: nativo -1318912 port -1261568
+  jugador.obj.rot.y: desde el paso 169 (519 pasos): paso 169 jugador.obj.rot.y: nativo 917504 port 983040
+  jugador.obj.spin.x: desde el paso 302 (32 pasos): paso 302 jugador.obj.spin.x: nativo -57344 port 0
+  jugador.obj.spin.y: desde el paso 169 (52 pasos): paso 169 jugador.obj.spin.y: nativo -786432 port -720896
   jugador.obj.vel.y: desde el paso 1509 (8 pasos): paso 1509 jugador.obj.vel.y: nativo 131072 port 0
   obj(0031).pos.x: desde el paso 841 (15 pasos): paso 841 obj[00280007].pos.x: nativo 456130560 port 455035156
   obj(0031).pos.y: desde el paso 841 (15 pasos): paso 841 obj[00280007].pos.y: nativo 15335424 port 13434880

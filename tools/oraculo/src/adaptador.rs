@@ -96,10 +96,29 @@ impl Adaptador for ObjJugador {
     }
 }
 
-/// Sin `rot.y`: la del `Obj` del jugador es la de su cuerpo y su arma, que `Player_UpdateAim` hace girar hacia
-/// lo que apunta (`obj->spin`); el port no la lleva (divergencia «El cuerpo del jugador no gira hacia la mira»).
-/// La guiñada de la vista es `PlayerCtl.yaw` ([`CtlJugador`]).
-static JUGADOR: [Campo<Mundo>; 14] = [
+/// `rot` y `spin` son los de su cuerpo y su arma, que `Player_UpdateAim` hace girar hacia lo que apunta
+/// ([`sim::giro::Giro`]); la guiñada y el cabeceo de la vista son `PlayerCtl.yaw` y `pitch` ([`CtlJugador`]).
+static JUGADOR: [Campo<Mundo>; 18] = [
+    Campo {
+        nombre: "rot.x",
+        leer: |m| m.jugadores[0].giro.rot[0].into(),
+        poner: |m, v| m.jugadores[0].giro.rot[0] = i(v),
+    },
+    Campo {
+        nombre: "rot.y",
+        leer: |m| m.jugadores[0].giro.rot[1].into(),
+        poner: |m, v| m.jugadores[0].giro.rot[1] = i(v),
+    },
+    Campo {
+        nombre: "spin.x",
+        leer: |m| m.jugadores[0].giro.spin[0].into(),
+        poner: |m, v| m.jugadores[0].giro.spin[0] = i(v),
+    },
+    Campo {
+        nombre: "spin.y",
+        leer: |m| m.jugadores[0].giro.spin[1].into(),
+        poner: |m, v| m.jugadores[0].giro.spin[1] = i(v),
+    },
     Campo {
         nombre: "pos.x",
         leer: |m| ent(m).pos.x.0.into(),

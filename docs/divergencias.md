@@ -30,9 +30,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 
 - **El arma en primera persona** se dibuja en una pasada propia después del mundo, con la profundidad
   limpia (en el original, su OT empalmada en la casilla 1), y con x e y escaladas en el espacio de la
-  vista a la proyección de las manos (0x85 en vez de 0x190, lo mismo que proyectarla aparte). De
-  `Player_UpdateAim` solo se toma lo que el retroceso la sube: el arma no gira hacia el blanco trazado
-  contra el escenario y los objetos, no se retrasa al girar y no se suelta con `PL_ANIM_NO_AIM`.
+  vista a la proyección de las manos (0x85 en vez de 0x190, lo mismo que proyectarla aparte). Gira
+  con el cuerpo del jugador (`Player_UpdateAim`) respecto a la vista del paso anterior, como en el
+  original, y entre un paso y el siguiente ese giro se interpola. Lo que el ratón ya ha movido la
+  vista y la simulación aún no ha visto lleva consigo el arma, que se retrasa cuando le llega el paso.
   Durante la cámara de la muerte se dibuja delante de ella con su animación de muerte hasta que acaba
   (`PL_DEATH_FADE_OUT`); en el original su matriz (`Gte_SetPlayerMatrix` en `CAM_ANIM`) usa una
   traslación sin iniciar y no se sabe dónde cae en pantalla.
@@ -239,31 +240,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La vibración del mando** se pide en la simulación (`PadSetVibration`) y la cuenta la aplicación
   (`PadRead`) una vez por paso de lógica; las explosiones hacen vibrar el mando de cada jugador
   cercano, no solo el del primero.
-- **El cuerpo del jugador no gira hacia la mira.** En el original, en los modos en que corre
-  `Player_UpdateAim` (los de tiro a tiro y automática, apuntando o no: 0, 1, 7 y 8), el cuerpo y el
-  arma (`obj->rot`) giran hacia el punto de la mira con `obj->spin` y los desvíos `yawOff` y `pitchOff`,
-  y el jugador anda según ese giro del cuerpo (en LEVEL2P se ve en la corrida `dig_12_5` de T9, paso
-  893); la vista (`PlayerCtl.yaw` y `pitch`) es la que mueve el mando, y en los demás modos el cuerpo la
-  copia. Aquí el jugador solo tiene la vista: su `rot.y` es la guiñada de la vista, anda según ella y la
-  boca del arma de la que salen las balas se saca con ella. El
-  oráculo compara la vista (`PlayerCtl.yaw` módulo una vuelta: el original la acumula sin dar la
-  vuelta) y no el `rot.y` del cuerpo. Lo que los soldados leen de la matriz del jugador (hacia dónde
-  saltan los cascos, `Ai_InSightsOf`, el lado del golpe) sale también de la vista. Muerto, el original
-  copia en el cuerpo el giro entero de la cámara de la muerte (`Player_UpdateDead`, `obj->rot =
-  cameraObj->rot`); aquí el cuerpo sigue su posición y su guiñada, y los soldados ven el cabeceo de la
-  última vista: solo cambia hacia dónde salta un casco al que le da una bala del jugador ya muerto.
-- **La mira ve a los soldados de antes de su paso.** En el original el jugador va el último en la lista
-  de objetos y `Player_UpdateAim` corre al final de su `Player_Control`, cuando los soldados y los perros
-  ya se han movido en ese paso. Aquí la mira (lo que frena el giro en el paso siguiente) se mira antes
-  de mover a los soldados. Ponerla detrás no cambia ninguna de las primeras diferencias de las 23
-  grabaciones del oráculo (T3).
-- **El vaivén del ojo agachado** mira si la vista giró en el paso anterior, en los modos en que corre
-  `Player_UpdateAim` (0, 1, 7 y 8; en los demás `Player_Control` deja `spin.y` a 0), en vez de
-  `spin.y`, que aquí no existe (ver el anterior). En el original `spin.y` es lo que el arma gira ese paso
-  hacia la mira: una unidad de vez en cuando, gire o no la vista. El port acierta cuando los dos
-  coinciden: en las corridas de T9 `ojo_12_1` sí en los pasos 125 (modo 0) y 385 (modo 7), pero no en
-  el 645 (modo 1: el original no gira el arma ese paso aunque la vista gira), ni en el 605 de
-  `ojo_12_2` (modo 0). Es un paso del ojo de 10 unidades.
 - **Escaleras de mano sin el sistema de volúmenes.** El original crea el objeto de la escalera cuando
   el jugador entra en la celda de su entidad (`Entity_OnPlayerEnter`) y lo borra al entrar en otra
   (`PendingEntity_Set`). Aquí la escalera se elige al entrar en su cilindro, con las mismas medidas.
@@ -280,8 +256,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Las plataformas solo llevan al jugador.** `Obj_Collide` solo da si el objeto queda sobre algo o en
   el suelo, sin `ST_HIT_WALL`. El jugador que en la pasada de choques queda encima de la caja de un
   objeto va con él (`RIDE_ON`, `hParent`): cuando el objeto se mueve o gira, el jugador se mueve lo
-  mismo y lo que lo lleva el giro alrededor de donde estaba el objeto (`RotMatrix`); su guiñada no
-  gira, porque su mando la rehace. Como el jugador se mueve antes que los objetos, el arrastre se suma
+  mismo y lo que lo lleva el giro alrededor de donde estaba el objeto (`RotMatrix`); su vista no
+  gira y su cuerpo sí, hasta que la mira lo devuelve. Como el jugador se mueve antes que los objetos, el arrastre se suma
   a su posición después de moverse, sin los choques con el escenario de `Obj_Move`: los arregla la
   pasada de choques. Los soldados y los perros no van encima de nada.
 - **Modo vuelo.** Un modo de desarrollo que no está en el original (V): sin gravedad ni choques, a 24
@@ -304,14 +280,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 ## Combate
 
 - **El punto de mira de las balas.** Como en `Player_UpdateAim`, la bala sale de la boca del arma
-  (con la pose del arma de la simulación en ese paso) cuando la mira queda lejos y del ojo cuando queda
-  cerca. El punto de mira se traza contra el escenario y lo acerca el objeto más cercano cuya esfera
+  cuando la mira queda lejos y del ojo cuando queda cerca. El punto de mira se traza contra el escenario y lo acerca el objeto más cercano cuya esfera
   corta la recta (los objetos del escenario que se apuntan, los soldados, los perros y, en la partida, el
   otro jugador, que también marca la mira y frena el giro). El recorrido hasta la mira no choca con el
-  escenario (`noCollide`), pero sí con los objetos, como en el original. La recta por la mira se saca
-  con un ángulo por eje (la guiñada de la vista y el desvío de la mira), no con la vista invertida de la
-  cámara (`Camera_BuildMatrix`, con los puntos de mira y de lado en unidades enteras), que el port no
-  tiene exacta: en un giro difieren unas 4 unidades de guiñada (T9: `dig_12_2` 1162, `nivel_7_1` 134).
+  escenario (`noCollide`), pero sí con los objetos, como en el original.
 - **Los disparos van después de los choques.** En el original los proyectiles se mueven en
   `Obj_UpdateAll`, antes de `Obj_CollideAll`; aquí el paso del mundo hace los choques antes que los
   disparos y los proyectiles (`Mundo::paso`). Ninguna corrida del nativo lo distingue: en las de T9
@@ -322,8 +294,7 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   suelo, pero en línea recta con su velocidad, sin el rumbo y el reparto de `Obj_Move` entre paredes y
   suelo. Estalla a los 90 pasos (`Player_ThrowGrenade`) o si toca a alguien. La del jugador sale de
   la mano como en el original (`throwPoint` del modelo, unas 336 por delante del ojo, traída hacia el
-  cuerpo si hay pared en medio), pero con la pose del arma de la simulación en ese paso, no con la
-  del último dibujo.
+  cuerpo si hay pared en medio).
 - **Los soldados y las granadas.** Cada granada tiene una entidad que ven los programas de los
   personajes (tipo 0x13F3) y a la que mandan sus peticiones (orden 63); avisa una vez a los soldados
   y perros a menos de 1200 y pide al más cercano cogerla o tirarse al suelo, y entonces ya no estalla
@@ -728,10 +699,8 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   el movimiento de la raíz de cada fotograma. Puede volver antes, cuando acaba la animación del cuerpo,
   con los botones de `g_PadButtons & 0xF0FF`: todos menos SELECT, START, L3 y R3. El port los mira en
   el comando (antes de los mandos cambiados): los de las acciones de su esquema y los ejes a ±127; no
-  ve el botón que habilita un control digital si no es de una acción (el círculo del esquema 2). El
-  cuerpo lanzado sale girado con la vista y no con el cuerpo
-  («El cuerpo del jugador no gira hacia la mira»), y puede ir hacia otro sitio cuando las dos no
-  coinciden. La aplicación lo dibuja con esa animación.
+  ve el botón que habilita un control digital si no es de una acción (el círculo del esquema 2). La
+  aplicación lo dibuja con esa animación.
 - **Dos jugadores pueden subirse a la misma ametralladora fija.** `montar` no mira si ya hay alguien,
   como el original, donde no puede pasar: en LEVEL hay un solo jugador y en LEVEL2P no hay armas
   fijas. Se quedan los dos en el mismo sitio detrás del arma.

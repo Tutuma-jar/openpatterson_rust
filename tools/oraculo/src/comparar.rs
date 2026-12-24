@@ -171,9 +171,9 @@ impl Informe {
     }
 }
 
-/// Los campos de ángulo que el C acumula en un `s32` sin dar la vuelta (`PlayerCtl.yaw`) y el port lleva en
+/// Los campos de ángulo que el C acumula en un `s32` sin dar la vuelta (`PlayerCtl.yaw` y el `Obj.rot.y` del jugador) y el port lleva en
 /// una vuelta (4096 en 16.16, [`sim::fijo::Angulo`]).
-pub const ANGULOS: [&str; 1] = ["jugador.ctl.yaw"];
+pub const ANGULOS: [&str; 2] = ["jugador.ctl.yaw", "jugador.obj.rot.y"];
 
 /// Si `vn` y `vp` son el mismo ángulo de un campo de [`ANGULOS`] (iguales módulo una vuelta).
 pub fn angulo(k: &str, vn: &str, vp: &str) -> bool {

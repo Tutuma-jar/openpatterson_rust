@@ -317,17 +317,14 @@ impl Mundo {
         // Y la mira de cada jugador ve a los de número menor como estaban (`Mundo::candidatos_mira`).
         let esferas_antes = self.esferas_jugadores();
         // Y la vista de cada jugador al empezar el paso, con la que la cámara traza la mira.
-        let vistas_antes: Vec<_> = self
+        let mut vistas_antes: Vec<_> = self
             .jugadores
             .iter()
             .map(|j| {
                 let e = self.entidades.get(j.entidad)?;
-                Some(crate::proyectil::VistaJugador {
-                    pos: e.pos,
-                    guinada: e.rot[1],
-                    cabeceo: j.cabeceo,
-                    ojo: j.ojo,
-                })
+                // `Player_Control` no corre muerto ni subido a la ametralladora fija.
+                (j.muerte == 0 && j.montado.is_none())
+                    .then(|| crate::proyectil::VistaJugador::new(j, e))
             })
             .collect();
         for i in 0..self.jugadores.len() {
@@ -406,6 +403,9 @@ impl Mundo {
                 j.descontar_avisos();
                 let s = j.armas.sistema(&esc.armas, false, j.agachado);
                 j.armas.animar(&esc.armas, &s, &mut self.rand);
+            } else if pulsadas & accion::REINICIAR != 0 {
+                vistas_antes[i] = None;
+                j.paso(esc, e, &c, pulsadas, &mut self.rand);
             } else if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
                 disparos.push((i, d));
             }
@@ -477,7 +477,6 @@ impl Mundo {
                 }
             }
         }
-        self.mirar_enemigos(esc, &esferas_antes, &vistas_antes);
         // La acción en los volúmenes donde estaba cada jugador (`Obj_NotifyTriggers`, en
         // `Player_Update` antes de `Obj_Move`: con la máscara del paso anterior) y luego los
         // volúmenes en los que entra o sale (`Obj_UpdateTriggers`).
@@ -490,6 +489,9 @@ impl Mundo {
         self.paso_alarma(esc);
         self.paso_enemigos(esc, &jugadores_antes);
         self.paso_objetos(esc);
+        // El jugador es el último de la lista de `Obj_UpdateAll`: su mira ve a los soldados, los perros y los objetos
+        // ya movidos.
+        self.apuntar_jugadores(esc, &esferas_antes, &vistas_antes);
         self.choques(esc, &antes);
         self.montar(esc, &usar);
         self.cuerpo_a_cuerpo(esc, &antes);
@@ -531,6 +533,12 @@ impl Mundo {
         // La cámara de la muerte ya se sacudió en su paso (`CamaraMuerte::paso`).
         for j in &mut self.jugadores {
             j.temblar();
+            // El dibujo posa el arma si se ve (`Player_Draw`: con el zum normal y sin `PL_MOUNTED` ni
+            // `PL_DEATH_FADE_OUT`).
+            if j.armas.zoom == crate::armas::ZOOM_NORMAL && j.montado.is_none() && !j.arma_caida {
+                let p = &j.armas.anim.pose;
+                j.giro.pose = (p.anim, p.fotograma);
+            }
         }
         // LEVEL2P no cuenta las estadísticas del nivel: `ResetLevelStats` las pone a cero y nada las
         // suma (su `Player_CountMelee` no toca `g_LevelMelee`, su `Player_AddKills` lleva solo las bajas
@@ -804,8 +812,9 @@ impl Mundo {
 
     /// El arrastre por el padre de `Obj_UpdateAll`: los jugadores que iban encima del objeto `h` se
     /// mueven lo que se movió él (de `antes` a `pos`) y, si giró, lo que los lleva su giro alrededor
-    /// de donde estaba (`RotMatrix` de la diferencia de ángulos). La guiñada del jugador no gira: la
-    /// rehace su mando (`obj->rot.y = ctl->yaw`).
+    /// de donde estaba (`RotMatrix` de la diferencia de ángulos). La vista del jugador no gira
+    /// (`PlayerCtl.yaw`); su cuerpo sí (`obj->rot += parent->rot - prevRot`), hasta que lo rehace su mando
+    /// ([`Mundo::apuntar_jugadores`]).
     fn arrastrar(
         &mut self,
         h: Handle,
@@ -824,10 +833,11 @@ impl Mundo {
             return;
         }
         let m = (giro != [0; 3]).then(|| crate::gte::rot_xyz(giro.map(|g| g >> 16)));
-        for j in &self.jugadores {
+        for j in &mut self.jugadores {
             if j.padre != Some(h) {
                 continue;
             }
+            j.giro.sumar([giro[0], giro[1]]);
             let Some(e) = self.entidades.get_mut(j.entidad) else {
                 continue;
             };
@@ -1239,7 +1249,7 @@ impl Mundo {
                 instancia: 0,
                 pos: e.pos,
                 centro: objetos::limites(j, e),
-                rot_y: e.rot[1].0,
+                rot_y: j.giro.rot[1],
                 alto: j.altura << 16,
                 vida: j.vida,
                 vivo: !j.vuelo && j.muerte == 0,
@@ -1251,7 +1261,7 @@ impl Mundo {
                 flags2: j.armas.anim.flags2,
                 banco: j.armas.arma(&esc.armas).map_or(0, |d| d.banco),
                 jugador: Some(i),
-                cabeceo: j.cabeceo.0,
+                cabeceo: j.giro.rot[0],
                 // `PlayerCtl.weapon`: su número en `g_Weapons`, no la ranura.
                 arma: j.armas.arma(&esc.armas).map_or(0, |d| i32::from(d.tipo)),
                 anim_arma: j.armas.anim.programa(0).map_or(-1, i32::from),
@@ -1694,11 +1704,39 @@ mod tests {
     }
 
     /// Si cambia, algo ha cambiado el resultado de la simulación: si es a propósito, se actualiza.
+    /// Lo que lleva al jugador gira su cuerpo (`obj->rot += parent->rot - prevRot`) y no su vista; los soldados ven
+    /// el giro del cuerpo (`Obj.rot`), y la cámara de la muerte parte de él.
+    #[test]
+    fn el_cuerpo_gira_y_la_vista_no() {
+        let mut m = mundo(1);
+        let h = m.jugadores[0].entidad;
+        let plataforma = m.entidades.crear(m.entidades.get(h).unwrap().clone());
+        m.jugadores[0].padre = Some(plataforma);
+        let vista = (m.entidades.get(h).unwrap().rot[1], m.jugadores[0].cabeceo);
+        let antes = m.jugadores[0].giro.rot;
+        let giro = [Angulo::de_unidades(8), Angulo::de_unidades(100), Angulo(0)];
+        m.arrastrar(plataforma, Vec3Fx::CERO, [Angulo(0); 3], Vec3Fx::CERO, giro);
+        let cuerpo = m.jugadores[0].giro.rot;
+        assert_eq!(cuerpo, [antes[0] + (8 << 16), antes[1] + (100 << 16)]);
+        let ahora = (m.entidades.get(h).unwrap().rot[1], m.jugadores[0].cabeceo);
+        assert_eq!(ahora, vista);
+        let o = &m.otros_jugadores(&Escenario::default())[0];
+        assert_eq!([o.cabeceo, o.rot_y], cuerpo);
+        let e = m.entidades.get(h).unwrap();
+        let c = crate::camara::CamaraMuerte::new(
+            crate::anim::Animador::new(&Default::default(), 0),
+            &m.jugadores[0],
+            e,
+            &mut crate::rand::Rand::new(1),
+        );
+        assert_eq!(c.rot[1], cuerpo[1]);
+    }
+
     #[test]
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x14B9_7898_140B_791A);
+        assert_eq!(m.huella(), 0x8A49_D612_29D3_7345);
     }
 
     #[test]

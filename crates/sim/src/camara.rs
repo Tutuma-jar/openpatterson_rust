@@ -306,7 +306,8 @@ impl CamaraMuerte {
     /// recibe la animación de muerte: agachado, la 30; por una explosión (`cause` 0x31), la 20; si no,
     /// una de la 10 a la 12 o de la 0 a la 2, a partes iguales.
     pub fn new(mut anim: Animador, j: &Jugador, e: &Entidad, rand: &mut Rand) -> Self {
-        let (pos, guinada, en_suelo) = (e.pos, e.rot[1].0, j.en_suelo);
+        // La guiñada del cuerpo (`cameraObj->rot = obj->rot`, con `rot.x` y `rot.z` a 0), no la de la vista.
+        let (pos, guinada, en_suelo) = (e.pos, j.giro.rot[1], j.en_suelo);
         anim.flags = BANDERAS;
         let n = if j.agachado {
             30

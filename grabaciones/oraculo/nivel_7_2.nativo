@@ -22,6 +22,10 @@ jugador.obj.pos.z=-935002112
 jugador.obj.vel.x=0
 jugador.obj.vel.y=131072
 jugador.obj.vel.z=2097152
+jugador.obj.rot.x=0
+jugador.obj.rot.y=131072
+jugador.obj.spin.x=0
+jugador.obj.spin.y=131072
 jugador.obj.onGround=0
 jugador.ctl.slot=0
 jugador.ctl.ammo[0]=0
@@ -51,6 +55,8 @@ jugador.obj.pos.y=-2490368
 jugador.obj.pos.z=-930418688
 jugador.obj.vel.y=393216
 jugador.obj.vel.z=2293760
+jugador.obj.rot.y=1310720
+jugador.obj.spin.y=786432
 jugador.ctl.yaw=1310720
 @ 4
 rand.semilla=3583612070
@@ -60,6 +66,8 @@ jugador.obj.pos.x=445882368
 jugador.obj.pos.y=-1966080
 jugador.obj.pos.z=-928133120
 jugador.obj.vel.y=524288
+jugador.obj.rot.y=2621440
+jugador.obj.spin.y=1310720
 jugador.ctl.yaw=2621440
 @ 5
 rand.semilla=3583612070
@@ -69,6 +77,8 @@ jugador.obj.pos.x=446128128
 jugador.obj.pos.y=-1310720
 jugador.obj.pos.z=-925855744
 jugador.obj.vel.y=655360
+jugador.obj.rot.y=4587520
+jugador.obj.spin.y=1966080
 jugador.ctl.yaw=4587520
 @ 6
 rand.semilla=3583612070
@@ -78,6 +88,8 @@ jugador.obj.pos.x=446517248
 jugador.obj.pos.y=-524288
 jugador.obj.pos.z=-923598848
 jugador.obj.vel.y=786432
+jugador.obj.rot.y=7340032
+jugador.obj.spin.y=2752512
 jugador.ctl.yaw=7340032
 @ 7
 rand.semilla=3583612070
@@ -87,6 +99,8 @@ jugador.obj.pos.x=447098880
 jugador.obj.pos.y=393216
 jugador.obj.pos.z=-921382912
 jugador.obj.vel.y=917504
+jugador.obj.rot.y=11010048
+jugador.obj.spin.y=3670016
 jugador.ctl.yaw=11010048
 @ 8
 rand.semilla=3583612070
@@ -96,6 +110,7 @@ jugador.obj.pos.x=447680512
 jugador.obj.pos.y=1441792
 jugador.obj.pos.z=-919166976
 jugador.obj.vel.y=1048576
+jugador.obj.spin.y=0
 @ 9
 rand.semilla=3583612070
 g.g_TickCount=9
@@ -193,6 +208,8 @@ jugador.obj.floorY=4784128
 jugador.obj.pos.x=450584576
 jugador.obj.pos.y=4784128
 jugador.obj.pos.z=-908087296
+jugador.obj.rot.y=10878976
+jugador.obj.spin.y=-131072
 jugador.ctl.yaw=10878976
 obj[00060005].floorY=34930688
 obj[00060005].pos.y=34930688
@@ -205,6 +222,8 @@ rand.semilla=3583612070
 g.g_TickCount=14
 jugador.obj.pos.x=451141632
 jugador.obj.pos.z=-905863168
+jugador.obj.rot.y=10485760
+jugador.obj.spin.y=-393216
 jugador.ctl.yaw=10485760
 obj[00060005].pos.x=475529216
 obj[00060005].pos.z=-675479552
@@ -219,6 +238,8 @@ rand.semilla=3583612070
 g.g_TickCount=15
 jugador.obj.pos.x=451657728
 jugador.obj.pos.z=-903630848
+jugador.obj.rot.y=9699328
+jugador.obj.spin.y=-786432
 jugador.ctl.yaw=9699328
 obj[00060005].floorY=34865152
 obj[00060005].pos.y=34865152
@@ -236,6 +257,8 @@ rand.semilla=3583612070
 g.g_TickCount=16
 jugador.obj.pos.x=452104192
 jugador.obj.pos.z=-901382144
+jugador.obj.rot.y=8388608
+jugador.obj.spin.y=-1310720
 jugador.ctl.yaw=8388608
 obj[00060005].pos.z=-676134912
 obj[00060005].prevPos.y=34865152
@@ -248,6 +271,8 @@ rand.semilla=3583612070
 g.g_TickCount=17
 jugador.obj.pos.x=452444160
 jugador.obj.pos.z=-899117056
+jugador.obj.rot.y=6422528
+jugador.obj.spin.y=-1966080
 jugador.ctl.yaw=6422528
 obj[00060005].pos.z=-676462592
 obj[00060005].prevPos.z=-676134912
@@ -262,6 +287,8 @@ jugador.obj.floorY=4718592
 jugador.obj.pos.x=452636672
 jugador.obj.pos.y=4718592
 jugador.obj.pos.z=-896835584
+jugador.obj.rot.y=3670016
+jugador.obj.spin.y=-2752512
 jugador.ctl.yaw=3670016
 obj[00060005].floorY=34799616
 obj[00060005].pos.y=34799616
@@ -277,6 +304,8 @@ jugador.obj.floorY=4784128
 jugador.obj.pos.x=452734976
 jugador.obj.pos.y=4784128
 jugador.obj.pos.z=-894545920
+jugador.obj.rot.y=1835008
+jugador.obj.spin.y=-1835008
 jugador.ctl.yaw=1835008
 obj[00060005].pos.z=-677117952
 obj[00060005].prevPos.y=34799616
@@ -292,6 +321,8 @@ jugador.obj.floorY=4915200
 jugador.obj.pos.x=452788224
 jugador.obj.pos.y=4915200
 jugador.obj.pos.z=-892256256
+jugador.obj.rot.y=1048576
+jugador.obj.spin.y=-786432
 jugador.ctl.yaw=1048576
 obj[00060005].pos.z=-677445632
 obj[00060005].prevPos.z=-677117952
@@ -305,6 +336,8 @@ jugador.obj.floorY=4980736
 jugador.obj.pos.x=452861952
 jugador.obj.pos.y=4980736
 jugador.obj.pos.z=-889966592
+jugador.obj.rot.y=1441792
+jugador.obj.spin.y=393216
 jugador.ctl.yaw=1441792
 obj[00060005].floorY=34734080
 obj[00060005].pos.y=34734080
@@ -321,6 +354,8 @@ jugador.obj.floorY=5046272
 jugador.obj.pos.x=453029888
 jugador.obj.pos.y=5046272
 jugador.obj.pos.z=-887681024
+jugador.obj.rot.y=3145728
+jugador.obj.spin.y=1703936
 jugador.ctl.yaw=3145728
 obj[00060005].pos.z=-678100992
 obj[00060005].prevPos.y=34734080
@@ -335,6 +370,8 @@ jugador.obj.floorY=5177344
 jugador.obj.pos.x=453365760
 jugador.obj.pos.y=5177344
 jugador.obj.pos.z=-885415936
+jugador.obj.rot.y=6291456
+jugador.obj.spin.y=3145728
 jugador.ctl.yaw=6291456
 obj[00060005].floorY=34668544
 obj[00060005].pos.y=34668544
@@ -351,6 +388,10 @@ jugador.obj.floorY=5242880
 jugador.obj.pos.x=453783552
 jugador.obj.pos.y=5242880
 jugador.obj.pos.z=-883163136
+jugador.obj.rot.x=-860160
+jugador.obj.rot.y=5439488
+jugador.obj.spin.x=-860160
+jugador.obj.spin.y=-851968
 jugador.ctl.yaw=7864320
 obj[00060005].prevPos.y=34668544
 obj[00060005].prevPos.z=-678428672
@@ -363,6 +404,9 @@ jugador.obj.floorY=5308416
 jugador.obj.pos.x=454193152
 jugador.obj.pos.y=5308416
 jugador.obj.pos.z=-880910336
+jugador.obj.rot.y=6815744
+jugador.obj.spin.x=0
+jugador.obj.spin.y=1376256
 jugador.ctl.yaw=7733248
 obj[00060005].pos.z=-678756352
 obj[00050004].pos.z=-613810176
@@ -373,6 +417,9 @@ jugador.obj.floorY=5439488
 jugador.obj.pos.x=454500352
 jugador.obj.pos.y=5439488
 jugador.obj.pos.z=-878641152
+jugador.obj.rot.x=-802816
+jugador.obj.spin.x=57344
+jugador.obj.spin.y=0
 jugador.ctl.yaw=5767168
 obj[00060005].pos.z=-679084032
 obj[00060005].prevPos.z=-678756352
@@ -387,6 +434,9 @@ jugador.obj.floorY=5767168
 jugador.obj.pos.x=454598656
 jugador.obj.pos.y=5767168
 jugador.obj.pos.z=-876351488
+jugador.obj.rot.y=5177344
+jugador.obj.spin.x=0
+jugador.obj.spin.y=-1638400
 jugador.ctl.yaw=1835008
 obj[00060005].floorY=34603008
 obj[00060005].pos.y=34603008
@@ -401,6 +451,10 @@ g.g_TickCount=28
 jugador.obj.floorY=6029312
 jugador.obj.pos.y=6029312
 jugador.obj.pos.z=-874057728
+jugador.obj.rot.x=-745472
+jugador.obj.rot.y=1376256
+jugador.obj.spin.x=57344
+jugador.obj.spin.y=-3801088
 jugador.ctl.yaw=0
 obj[00060005].pos.z=-679739392
 obj[00060005].prevPos.y=34603008
@@ -414,6 +468,10 @@ rand.semilla=3692236519
 g.g_TickCount=29
 jugador.obj.speed=0
 jugador.obj.vel.z=0
+jugador.obj.rot.x=-802816
+jugador.obj.rot.y=-262144
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=-1638400
 jugador.ctl.yaw=393216
 obj[00060005].pos.z=-680067072
 obj[00060005].prevPos.z=-679739392
@@ -423,6 +481,10 @@ obj[00050004].prevPos.z=-614793216
 @ 30
 rand.semilla=3692236519
 g.g_TickCount=30
+jugador.obj.rot.x=-917504
+jugador.obj.rot.y=-327680
+jugador.obj.spin.x=-114688
+jugador.obj.spin.y=-65536
 jugador.ctl.yaw=3145728
 obj[00060005].floorY=34471936
 obj[00060005].pos.y=34471936
@@ -435,6 +497,10 @@ obj[00050004].prevPos.z=-615120896
 @ 31
 rand.semilla=3692236519
 g.g_TickCount=31
+jugador.obj.rot.x=-974848
+jugador.obj.rot.y=2228224
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=2555904
 jugador.ctl.yaw=7077888
 obj[00060005].floorY=34406400
 obj[00060005].pos.y=34406400
@@ -447,6 +513,9 @@ obj[00050004].prevPos.z=-615448576
 @ 32
 rand.semilla=3692236519
 g.g_TickCount=32
+jugador.obj.rot.y=6291456
+jugador.obj.spin.x=0
+jugador.obj.spin.y=4063232
 jugador.ctl.yaw=8388608
 obj[00060005].floorY=34340864
 obj[00060005].pos.y=34340864
@@ -460,6 +529,10 @@ obj[00050004].prevPos.z=-615776256
 @ 33
 rand.semilla=3692236519
 g.g_TickCount=33
+jugador.obj.rot.x=-917504
+jugador.obj.rot.y=7274496
+jugador.obj.spin.x=57344
+jugador.obj.spin.y=983040
 jugador.ctl.yaw=6946816
 obj[00060005].floorY=34275328
 obj[00060005].pos.y=34275328
@@ -472,6 +545,9 @@ obj[00050004].prevPos.z=-616103936
 @ 34
 rand.semilla=3692236519
 g.g_TickCount=34
+jugador.obj.rot.y=6029312
+jugador.obj.spin.x=0
+jugador.obj.spin.y=-1245184
 jugador.ctl.yaw=3014656
 obj[00060005].floorY=34209792
 obj[00060005].pos.y=34209792
@@ -485,6 +561,10 @@ obj[00050004].prevPos.z=-616431616
 @ 35
 rand.semilla=104486194
 g.g_TickCount=35
+jugador.obj.rot.x=-974848
+jugador.obj.rot.y=1966080
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=-4063232
 jugador.ctl.yaw=2097152
 obj[00060005].prevPos.y=34209792
 obj[00060005].prevPos.z=-681705472
@@ -493,6 +573,9 @@ obj[00050004].prevPos.z=-616759296
 @ 36
 rand.semilla=104486194
 g.g_TickCount=36
+jugador.obj.rot.x=-1032192
+jugador.obj.rot.y=917504
+jugador.obj.spin.y=-1048576
 jugador.ctl.yaw=4325376
 obj[00060005].floorY=34078720
 obj[00060005].pos.y=34078720
@@ -500,6 +583,9 @@ obj[00060005].pos.z=-682164224
 @ 37
 rand.semilla=104486194
 g.g_TickCount=37
+jugador.obj.rot.y=3735552
+jugador.obj.spin.x=0
+jugador.obj.spin.y=2818048
 obj[00060005].floorY=34013184
 obj[00060005].pos.y=34013184
 obj[00060005].pos.z=-682622976
@@ -508,6 +594,8 @@ obj[00060005].prevPos.z=-682164224
 @ 38
 rand.semilla=104486194
 g.g_TickCount=38
+jugador.obj.rot.y=3670016
+jugador.obj.spin.y=-65536
 obj[00060005].floorY=33882112
 obj[00060005].pos.y=33882112
 obj[00060005].pos.z=-683081728
@@ -516,6 +604,7 @@ obj[00060005].prevPos.z=-682622976
 @ 39
 rand.semilla=104486194
 g.g_TickCount=39
+jugador.obj.spin.y=0
 obj[00060005].floorY=33816576
 obj[00060005].pos.y=33816576
 obj[00060005].pos.z=-683540480
@@ -564,6 +653,8 @@ obj[00060005].prevPos.z=-685375488
 @ 45
 rand.semilla=104486194
 g.g_TickCount=45
+jugador.obj.rot.y=3801088
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=4456448
 obj[00060005].floorY=33226752
 obj[00060005].pos.y=33226752
@@ -574,6 +665,7 @@ obj[00060005].prevPos.z=-685834240
 rand.semilla=104486194
 g.g_LevelMelee=1
 g.g_TickCount=46
+jugador.obj.spin.y=0
 obj[00060005].floorY=33161216
 obj[00060005].pos.y=33161216
 obj[00060005].pos.z=-686751744
@@ -758,6 +850,8 @@ obj[00060005].prevPos.z=-696451072
 @ 69
 rand.semilla=281540652
 g.g_TickCount=69
+jugador.obj.rot.y=3735552
+jugador.obj.spin.y=-65536
 obj[00060005].floorY=31129600
 obj[00060005].pos.y=31129600
 obj[00060005].pos.z=-697368576
@@ -766,6 +860,7 @@ obj[00060005].prevPos.z=-696909824
 @ 70
 rand.semilla=281540652
 g.g_TickCount=70
+jugador.obj.rot.y=3670016
 obj[00060005].floorY=31064064
 obj[00060005].pos.y=31064064
 obj[00060005].pos.z=-697827328
@@ -774,6 +869,7 @@ obj[00060005].prevPos.z=-697368576
 @ 71
 rand.semilla=281540652
 g.g_TickCount=71
+jugador.obj.spin.y=0
 obj[00060005].floorY=30932992
 obj[00060005].pos.y=30932992
 obj[00060005].pos.z=-698286080
@@ -1102,6 +1198,8 @@ obj[00050004].prevPos.z=-660996096
 @ 101
 rand.semilla=3284322888
 g.g_TickCount=101
+jugador.obj.rot.y=3604480
+jugador.obj.spin.y=-65536
 obj[00050004].floorY=36241408
 obj[00050004].pos.x=461701120
 obj[00050004].pos.y=36241408
@@ -1112,6 +1210,7 @@ obj[00050004].prevPos.z=-662700032
 @ 102
 rand.semilla=3284322888
 g.g_TickCount=102
+jugador.obj.spin.y=0
 obj[00050004].floorY=36110336
 obj[00050004].pos.x=461570048
 obj[00050004].pos.y=36110336
@@ -1310,14 +1409,22 @@ jugador.ctl.yaw=3932160
 @ 135
 rand.semilla=1692489080
 g.g_TickCount=135
+jugador.obj.rot.y=3473408
+jugador.obj.spin.y=-131072
 jugador.ctl.yaw=3145728
 @ 136
 rand.semilla=3349304502
 g.g_TickCount=136
+jugador.obj.rot.y=2228224
+jugador.obj.spin.y=-1245184
 jugador.ctl.yaw=1835008
 @ 137
 rand.semilla=3349304502
 g.g_TickCount=137
+jugador.obj.rot.x=-1089536
+jugador.obj.rot.y=1048576
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=-1179648
 jugador.ctl.yaw=-131072
 obj[00060005].floorY=30343168
 obj[00060005].pos.x=476053504
@@ -1326,6 +1433,10 @@ obj[00060005].pos.z=-701431808
 @ 138
 rand.semilla=3349304502
 g.g_TickCount=138
+jugador.obj.rot.x=-344064
+jugador.obj.rot.y=-1310720
+jugador.obj.spin.x=745472
+jugador.obj.spin.y=-2359296
 jugador.ctl.yaw=-1310720
 obj[00060005].pos.x=476250112
 obj[00060005].pos.z=-701497344
@@ -1335,6 +1446,9 @@ obj[00060005].prevPos.z=-701431808
 @ 139
 rand.semilla=3349304502
 g.g_TickCount=139
+jugador.obj.rot.y=-1572864
+jugador.obj.spin.x=0
+jugador.obj.spin.y=-262144
 jugador.ctl.yaw=-1572864
 obj[00060005].pos.x=476446720
 obj[00060005].pos.z=-701562880
@@ -1343,6 +1457,8 @@ obj[00060005].prevPos.z=-701497344
 @ 140
 rand.semilla=3349304502
 g.g_TickCount=140
+jugador.obj.rot.y=-786432
+jugador.obj.spin.y=786432
 jugador.ctl.yaw=-786432
 obj[00060005].pos.x=476577792
 obj[00060005].pos.z=-701628416
@@ -1351,6 +1467,8 @@ obj[00060005].prevPos.z=-701562880
 @ 141
 rand.semilla=1608365197
 g.g_TickCount=141
+jugador.obj.rot.y=1179648
+jugador.obj.spin.y=1966080
 jugador.ctl.yaw=1179648
 obj[00060005].floorY=30277632
 obj[00060005].pos.x=476774400
@@ -1361,6 +1479,7 @@ obj[00060005].prevPos.z=-701628416
 @ 142
 rand.semilla=3895810960
 g.g_TickCount=142
+jugador.obj.spin.y=0
 obj[00060005].pos.x=476971008
 obj[00060005].pos.z=-701759488
 obj[00060005].prevPos.x=476774400
@@ -1603,18 +1722,29 @@ obj[00060005].prevPos.z=-702283776
 @ 167
 rand.semilla=409043954
 g.g_TickCount=167
+jugador.obj.rot.y=1310720
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=1310720
 @ 168
 rand.semilla=2531596867
 g.g_TickCount=168
+jugador.obj.rot.y=1703936
+jugador.obj.spin.y=393216
 jugador.ctl.yaw=1703936
 @ 169
 rand.semilla=2531596867
 g.g_TickCount=169
+jugador.obj.rot.x=-1032192
+jugador.obj.rot.y=917504
+jugador.obj.spin.x=-688128
+jugador.obj.spin.y=-786432
 jugador.ctl.yaw=2490368
 @ 170
 rand.semilla=2531596867
 g.g_TickCount=170
+jugador.obj.rot.y=1507328
+jugador.obj.spin.x=0
+jugador.obj.spin.y=589824
 jugador.ctl.yaw=3801088
 obj[00060005].floorY=30146560
 obj[00060005].pos.x=477691904
@@ -1623,6 +1753,8 @@ obj[00060005].pos.z=-702349312
 @ 171
 rand.semilla=2531596867
 g.g_TickCount=171
+jugador.obj.rot.y=3080192
+jugador.obj.spin.y=1572864
 jugador.ctl.yaw=5767168
 obj[00060005].prevPos.x=477691904
 obj[00060005].prevPos.y=30146560
@@ -1630,26 +1762,35 @@ obj[00060005].prevPos.z=-702349312
 @ 172
 rand.semilla=2531596867
 g.g_TickCount=172
+jugador.obj.rot.y=5046272
+jugador.obj.spin.y=1966080
 jugador.ctl.yaw=6946816
 @ 173
 rand.semilla=2531596867
 g.g_TickCount=173
+jugador.obj.rot.y=5308416
+jugador.obj.spin.y=262144
 jugador.ctl.yaw=7208960
 @ 174
 rand.semilla=2531596867
 g.g_TickCount=174
+jugador.obj.rot.y=4521984
+jugador.obj.spin.y=-786432
 jugador.ctl.yaw=6422528
 obj[00060005].pos.x=477626368
 obj[00060005].pos.z=-702414848
 @ 175
 rand.semilla=2531596867
 g.g_TickCount=175
+jugador.obj.rot.y=2555904
+jugador.obj.spin.y=-1966080
 jugador.ctl.yaw=4456448
 obj[00060005].prevPos.x=477626368
 obj[00060005].prevPos.z=-702414848
 @ 176
 rand.semilla=2531596867
 g.g_TickCount=176
+jugador.obj.spin.y=0
 @ 177
 rand.semilla=2531596867
 g.g_TickCount=177
@@ -1816,48 +1957,78 @@ g.g_TickCount=195
 @ 196
 rand.semilla=2551169508
 g.g_TickCount=196
+jugador.obj.rot.y=2424832
+jugador.obj.spin.y=-131072
 jugador.ctl.yaw=4325376
 @ 197
 rand.semilla=2551169508
 g.g_TickCount=197
+jugador.obj.rot.y=2031616
+jugador.obj.spin.y=-393216
 jugador.ctl.yaw=3932160
 @ 198
 rand.semilla=2551169508
 g.g_TickCount=198
+jugador.obj.rot.y=1245184
+jugador.obj.spin.y=-786432
 jugador.ctl.yaw=3145728
 @ 199
 rand.semilla=2551169508
 g.g_TickCount=199
+jugador.obj.rot.y=-65536
+jugador.obj.spin.y=-1310720
 jugador.ctl.yaw=1835008
 @ 200
 rand.semilla=2551169508
 g.g_TickCount=200
+jugador.obj.rot.y=-2031616
+jugador.obj.spin.y=-1966080
 jugador.ctl.yaw=-131072
 @ 201
 rand.semilla=2551169508
 g.g_TickCount=201
+jugador.obj.rot.y=-3211264
+jugador.obj.spin.y=-1179648
 jugador.ctl.yaw=-1310720
 @ 202
 rand.semilla=1713452621
 g.g_TickCount=202
+jugador.obj.rot.y=-3473408
+jugador.obj.spin.y=-262144
 jugador.ctl.yaw=-1572864
 @ 203
 rand.semilla=1713452621
 g.g_TickCount=203
+jugador.obj.rot.x=-286720
+jugador.obj.spin.x=745472
+jugador.obj.spin.y=0
 jugador.ctl.yaw=-786432
 @ 204
 rand.semilla=1713452621
 g.g_TickCount=204
+jugador.obj.rot.y=-2490368
+jugador.obj.spin.x=0
+jugador.obj.spin.y=983040
 jugador.ctl.yaw=1179648
 @ 205
 rand.semilla=1713452621
 g.g_TickCount=205
+jugador.obj.rot.x=-1204224
+jugador.obj.rot.y=655360
+jugador.obj.spin.x=-917504
+jugador.obj.spin.y=3145728
 @ 206
 rand.semilla=1713452621
 g.g_TickCount=206
+jugador.obj.rot.x=-1261568
+jugador.obj.rot.y=589824
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=-65536
 @ 207
 rand.semilla=1713452621
 g.g_TickCount=207
+jugador.obj.spin.x=0
+jugador.obj.spin.y=0
 @ 208
 rand.semilla=1713452621
 g.g_TickCount=208
@@ -2189,50 +2360,74 @@ g.g_TickCount=264
 @ 265
 rand.semilla=3740753246
 g.g_TickCount=265
+jugador.obj.rot.y=720896
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=1310720
 @ 266
 rand.semilla=3740753246
 g.g_TickCount=266
+jugador.obj.rot.y=1114112
+jugador.obj.spin.y=393216
 jugador.ctl.yaw=1703936
 @ 267
 rand.semilla=3740753246
 g.g_TickCount=267
+jugador.obj.rot.y=1900544
+jugador.obj.spin.y=786432
 jugador.ctl.yaw=2490368
 @ 268
 rand.semilla=1652135231
 g.g_TickCount=268
+jugador.obj.rot.y=3211264
+jugador.obj.spin.y=1310720
 jugador.ctl.yaw=3801088
 @ 269
 rand.semilla=1652135231
 g.g_TickCount=269
+jugador.obj.rot.x=-1204224
+jugador.obj.rot.y=3145728
+jugador.obj.spin.x=57344
+jugador.obj.spin.y=-65536
 @ 270
 rand.semilla=1652135231
 g.g_TickCount=270
+jugador.obj.rot.y=3080192
+jugador.obj.spin.x=0
 @ 271
 rand.semilla=1652135231
 g.g_TickCount=271
+jugador.obj.spin.y=0
 @ 272
 rand.semilla=1652135231
 g.g_TickCount=272
 @ 273
 rand.semilla=1652135231
 g.g_TickCount=273
+jugador.obj.rot.y=2949120
+jugador.obj.spin.y=-131072
 jugador.ctl.yaw=3670016
 @ 274
 rand.semilla=1652135231
 g.g_TickCount=274
+jugador.obj.rot.y=2555904
+jugador.obj.spin.y=-393216
 jugador.ctl.yaw=3276800
 @ 275
 rand.semilla=2338337621
 g.g_TickCount=275
+jugador.obj.rot.y=1769472
+jugador.obj.spin.y=-786432
 jugador.ctl.yaw=2490368
 @ 276
 rand.semilla=3271312987
 g.g_TickCount=276
+jugador.obj.rot.y=458752
+jugador.obj.spin.y=-1310720
 jugador.ctl.yaw=1179648
 @ 277
 rand.semilla=188592081
 g.g_TickCount=277
+jugador.obj.spin.y=0
 @ 278
 rand.semilla=1070330532
 g.g_LevelMelee=8
@@ -2423,6 +2618,8 @@ rand.semilla=2371460218
 g.g_LevelHitsTaken=3
 g.g_TickCount=301
 jugador.obj.health=6422528
+jugador.obj.rot.x=-1261568
+jugador.obj.spin.x=-57344
 jugador.ctl.knockFrames=8
 - obj[000F0006]
 @ 302
@@ -2432,12 +2629,14 @@ jugador.obj.floorY=5308416
 jugador.obj.pos.x=454380832
 jugador.obj.pos.y=5308416
 jugador.obj.pos.z=-880691616
+jugador.obj.rot.x=-1318912
 jugador.ctl.knockFrames=7
 @ 303
 rand.semilla=2371460218
 g.g_TickCount=303
 jugador.obj.pos.x=454379584
 jugador.obj.pos.z=-881082432
+jugador.obj.spin.x=0
 jugador.ctl.knockFrames=6
 @ 304
 rand.semilla=2371460218
@@ -2791,23 +2990,32 @@ g.g_TickCount=371
 @ 372
 rand.semilla=1487994602
 g.g_TickCount=372
+jugador.obj.rot.y=589824
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=1310720
 @ 373
 rand.semilla=1487994602
 g.g_TickCount=373
+jugador.obj.rot.y=983040
+jugador.obj.spin.y=393216
 jugador.ctl.yaw=1703936
 @ 374
 rand.semilla=1487994602
 g.g_LevelMelee=11
 g.g_TickCount=374
+jugador.obj.rot.y=1769472
+jugador.obj.spin.y=786432
 jugador.ctl.yaw=2490368
 @ 375
 rand.semilla=1487994602
 g.g_TickCount=375
+jugador.obj.rot.y=3080192
+jugador.obj.spin.y=1310720
 jugador.ctl.yaw=3801088
 @ 376
 rand.semilla=1487994602
 g.g_TickCount=376
+jugador.obj.spin.y=0
 @ 377
 rand.semilla=1487994602
 g.g_TickCount=377
@@ -2907,6 +3115,8 @@ obj[00140006].prevPos.z=-749301760
 @ 397
 rand.semilla=2706250699
 g.g_TickCount=397
+jugador.obj.rot.x=-1261568
+jugador.obj.spin.x=57344
 obj[00140006].floorY=13565952
 obj[00140006].pos.x=462970880
 obj[00140006].pos.y=-430080
@@ -2917,6 +3127,7 @@ obj[00140006].prevPos.z=-788783104
 @ 398
 rand.semilla=2706250699
 g.g_TickCount=398
+jugador.obj.rot.x=-1204224
 obj[00140006].floorY=6946816
 obj[00140006].pos.x=459505664
 obj[00140006].pos.y=-5750784
@@ -2927,6 +3138,7 @@ obj[00140006].prevPos.z=-828264448
 @ 399
 rand.semilla=2706250699
 g.g_TickCount=399
+jugador.obj.spin.x=0
 obj[00140006].floorY=4849664
 obj[00140006].pos.x=456040448
 obj[00140006].pos.y=-11071488
@@ -3055,11 +3267,14 @@ obj[00160006].prevPos.z=-897826816
 @ 415
 rand.semilla=3941681413
 g.g_TickCount=415
+jugador.obj.rot.y=3211264
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=3932160
 - obj[00160006]
 @ 416
 rand.semilla=3941681413
 g.g_TickCount=416
+jugador.obj.spin.y=0
 @ 417
 rand.semilla=3941681413
 g.g_TickCount=417
@@ -3075,10 +3290,13 @@ g.g_TickCount=420
 @ 421
 rand.semilla=3941681413
 g.g_TickCount=421
+jugador.obj.rot.y=3342336
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=4063232
 @ 422
 rand.semilla=3941681413
 g.g_TickCount=422
+jugador.obj.spin.y=0
 @ 423
 rand.semilla=3941681413
 g.g_TickCount=423
@@ -3100,12 +3318,16 @@ g.g_TickCount=428
 @ 429
 rand.semilla=1272565082
 g.g_TickCount=429
+jugador.obj.rot.y=3276800
+jugador.obj.spin.y=-65536
 @ 430
 rand.semilla=1272565082
 g.g_TickCount=430
+jugador.obj.rot.y=3211264
 @ 431
 rand.semilla=1272565082
 g.g_TickCount=431
+jugador.obj.spin.y=0
 @ 432
 rand.semilla=1272565082
 g.g_TickCount=432
@@ -3255,9 +3477,12 @@ g.g_TickCount=460
 @ 461
 rand.semilla=1523903762
 g.g_TickCount=461
+jugador.obj.rot.y=3145728
+jugador.obj.spin.y=-65536
 @ 462
 rand.semilla=3576833760
 g.g_TickCount=462
+jugador.obj.spin.y=0
 @ 463
 rand.semilla=3398486110
 g.g_TickCount=463
@@ -3509,20 +3734,27 @@ g.g_TickCount=505
 @ 506
 rand.semilla=89540803
 g.g_TickCount=506
+jugador.obj.rot.y=3014656
+jugador.obj.spin.y=-131072
 jugador.ctl.yaw=3932160
 @ 507
 rand.semilla=3177921657
 g.g_TickCount=507
+jugador.obj.rot.y=2621440
+jugador.obj.spin.y=-393216
 jugador.ctl.yaw=3538944
 @ 508
 rand.semilla=4257918495
 g.g_TickCount=508
+jugador.obj.spin.y=0
 @ 509
 rand.semilla=1951598538
 g.g_TickCount=509
 @ 510
 rand.semilla=2903703985
 g.g_TickCount=510
+jugador.obj.rot.y=2490368
+jugador.obj.spin.y=-131072
 jugador.ctl.yaw=3407872
 + obj[001B0006]
 obj[001B0006].type=5108
@@ -3556,6 +3788,8 @@ obj[001B0006].height=0
 @ 511
 rand.semilla=2903703985
 g.g_TickCount=511
+jugador.obj.rot.y=2097152
+jugador.obj.spin.y=-393216
 jugador.ctl.yaw=3014656
 obj[001B0006].floorY=17235968
 obj[001B0006].pos.x=465526784
@@ -3567,6 +3801,7 @@ obj[001B0006].prevPos.z=-750870528
 @ 512
 rand.semilla=2903703985
 g.g_TickCount=512
+jugador.obj.spin.y=0
 obj[001B0006].floorY=12779520
 obj[001B0006].pos.x=461606912
 obj[001B0006].pos.y=-2826240
@@ -3736,9 +3971,12 @@ jugador.ctl.yaw=2883584
 @ 558
 rand.semilla=759584440
 g.g_TickCount=558
+jugador.obj.rot.y=2031616
+jugador.obj.spin.y=-65536
 @ 559
 rand.semilla=759584440
 g.g_TickCount=559
+jugador.obj.spin.y=0
 @ 560
 rand.semilla=759584440
 g.g_TickCount=560
@@ -4080,6 +4318,8 @@ obj[001E0006].prevPos.z=-806584320
 @ 589
 rand.semilla=2557381177
 g.g_TickCount=589
+jugador.obj.rot.y=1966080
+jugador.obj.spin.y=-65536
 obj[001E0006].speed=57344
 obj[001E0006].rot.y=134152192
 obj[001E0006].prevPos.x=456130560
@@ -4087,10 +4327,12 @@ obj[001E0006].prevPos.z=-806617088
 @ 590
 rand.semilla=2188055007
 g.g_TickCount=590
+jugador.obj.rot.y=1900544
 obj[001E0006].speed=0
 @ 591
 rand.semilla=2188055007
 g.g_TickCount=591
+jugador.obj.spin.y=0
 @ 592
 rand.semilla=2558705196
 g.g_TickCount=592
@@ -4965,6 +5207,8 @@ obj[00250006].height=2621440
 @ 753
 rand.semilla=1892333986
 g.g_TickCount=753
+jugador.obj.rot.y=1769472
+jugador.obj.spin.y=-131072
 jugador.ctl.yaw=2752512
 obj[00250006].floorY=27525120
 obj[00250006].pos.x=461684736
@@ -4977,6 +5221,8 @@ obj[00250006].prevPos.z=-712232960
 @ 754
 rand.semilla=1892333986
 g.g_TickCount=754
+jugador.obj.rot.y=1376256
+jugador.obj.spin.y=-393216
 jugador.ctl.yaw=2359296
 obj[00250006].floorY=26345472
 obj[00250006].pos.x=461250560
@@ -4989,6 +5235,8 @@ obj[00250006].prevPos.z=-719101952
 @ 755
 rand.semilla=1892333986
 g.g_TickCount=755
+jugador.obj.rot.y=589824
+jugador.obj.spin.y=-786432
 jugador.ctl.yaw=1572864
 obj[00250006].floorY=25231360
 obj[00250006].pos.x=460816384
@@ -5001,6 +5249,7 @@ obj[00250006].prevPos.z=-725970944
 @ 756
 rand.semilla=1892333986
 g.g_TickCount=756
+jugador.obj.spin.y=0
 obj[00250006].floorY=24182784
 obj[00250006].pos.x=460382208
 obj[00250006].pos.y=5570560
@@ -5197,12 +5446,16 @@ g.g_TickCount=780
 @ 781
 rand.semilla=2428989987
 g.g_TickCount=781
+jugador.obj.rot.y=655360
+jugador.obj.spin.y=65536
 @ 782
 rand.semilla=4034458841
 g.g_TickCount=782
+jugador.obj.rot.y=720896
 @ 783
 rand.semilla=4034458841
 g.g_TickCount=783
+jugador.obj.spin.y=0
 @ 784
 rand.semilla=4034458841
 g.g_TickCount=784
@@ -5339,6 +5592,8 @@ g.g_TickCount=812
 @ 813
 rand.semilla=3069218462
 g.g_TickCount=813
+jugador.obj.rot.y=786432
+jugador.obj.spin.y=65536
 obj[00060005].floorY=27000832
 obj[00060005].pos.x=462749696
 obj[00060005].pos.y=27000832
@@ -5346,12 +5601,14 @@ obj[00060005].pos.z=-721879040
 @ 814
 rand.semilla=3069218462
 g.g_TickCount=814
+jugador.obj.rot.y=851968
 obj[00060005].prevPos.x=462749696
 obj[00060005].prevPos.y=27000832
 obj[00060005].prevPos.z=-721879040
 @ 815
 rand.semilla=3069218462
 g.g_TickCount=815
+jugador.obj.spin.y=0
 @ 816
 rand.semilla=3069218462
 g.g_TickCount=816
@@ -5588,6 +5845,8 @@ obj[00060005].pos.z=-724172800
 @ 845
 rand.semilla=4104782572
 g.g_TickCount=845
+jugador.obj.rot.x=-1261568
+jugador.obj.spin.x=-57344
 obj[00060005].floorY=26411008
 obj[00060005].pos.x=462094336
 obj[00060005].pos.y=26411008
@@ -5598,6 +5857,8 @@ obj[00060005].prevPos.z=-724172800
 @ 846
 rand.semilla=3377447812
 g.g_TickCount=846
+jugador.obj.rot.x=-1204224
+jugador.obj.spin.x=57344
 obj[00060005].floorY=26083328
 obj[00060005].pos.x=461963264
 obj[00060005].pos.y=26083328
@@ -5608,6 +5869,7 @@ obj[00060005].prevPos.z=-725876736
 @ 847
 rand.semilla=3301216506
 g.g_TickCount=847
+jugador.obj.spin.x=0
 obj[00060005].prevPos.x=461963264
 obj[00060005].prevPos.y=26083328
 obj[00060005].prevPos.z=-727580672
@@ -7027,6 +7289,8 @@ rand.semilla=816574494
 g.g_TickCount=1069
 jugador.obj.pos.x=453414304
 jugador.obj.pos.z=-899428032
+jugador.obj.rot.x=-1261568
+jugador.obj.spin.x=-57344
 jugador.ctl.knockFrames=7
 obj[00050004].floorY=28573696
 obj[00050004].pos.x=460587008
@@ -7037,6 +7301,7 @@ rand.semilla=816574494
 g.g_TickCount=1070
 jugador.obj.pos.x=453403456
 jugador.obj.pos.z=-899820672
+jugador.obj.spin.x=0
 jugador.ctl.knockFrames=6
 obj[00050004].prevPos.x=460587008
 obj[00050004].prevPos.y=28573696
@@ -7125,16 +7390,21 @@ g.g_TickCount=1086
 @ 1087
 rand.semilla=816574494
 g.g_TickCount=1087
+jugador.obj.rot.y=983040
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=1703936
 @ 1088
 rand.semilla=816574494
 g.g_TickCount=1088
+jugador.obj.rot.y=1376256
+jugador.obj.spin.y=393216
 jugador.ctl.yaw=2097152
 obj[00050004].pos.x=460324864
 obj[00050004].pos.z=-713490432
 @ 1089
 rand.semilla=816574494
 g.g_TickCount=1089
+jugador.obj.spin.y=0
 obj[00050004].prevPos.x=460324864
 obj[00050004].prevPos.z=-713490432
 @ 1090
@@ -7194,6 +7464,8 @@ obj[00050004].pos.z=-715522048
 @ 1101
 rand.semilla=1905430783
 g.g_TickCount=1101
+jugador.obj.rot.y=1245184
+jugador.obj.spin.y=-131072
 obj[00050004].floorY=27918336
 obj[00050004].pos.x=460128256
 obj[00050004].pos.y=27918336
@@ -7204,6 +7476,8 @@ obj[00050004].prevPos.z=-715522048
 @ 1102
 rand.semilla=1905430783
 g.g_TickCount=1102
+jugador.obj.rot.y=1179648
+jugador.obj.spin.y=-65536
 obj[00050004].floorY=27590656
 obj[00050004].pos.x=460062720
 obj[00050004].pos.y=27590656
@@ -7214,6 +7488,7 @@ obj[00050004].prevPos.z=-717225984
 @ 1103
 rand.semilla=2399747611
 g.g_TickCount=1103
+jugador.obj.spin.y=0
 obj[00050004].prevPos.x=460062720
 obj[00050004].prevPos.y=27590656
 obj[00050004].prevPos.z=-718929920
@@ -7389,14 +7664,18 @@ g.g_TickCount=1132
 @ 1133
 rand.semilla=825991912
 g.g_TickCount=1133
+jugador.obj.rot.y=1114112
+jugador.obj.spin.y=-65536
 @ 1134
 rand.semilla=825991912
 g.g_TickCount=1134
+jugador.obj.rot.y=1048576
 obj[00050004].pos.x=460259328
 obj[00050004].pos.z=-718995456
 @ 1135
 rand.semilla=825991912
 g.g_TickCount=1135
+jugador.obj.spin.y=0
 obj[00050004].floorY=27525120
 obj[00050004].pos.x=460521472
 obj[00050004].pos.y=27525120
@@ -7554,9 +7833,12 @@ g.g_TickCount=1164
 @ 1165
 rand.semilla=158809345
 g.g_TickCount=1165
+jugador.obj.rot.y=983040
+jugador.obj.spin.y=-65536
 @ 1166
 rand.semilla=158809345
 g.g_TickCount=1166
+jugador.obj.spin.y=0
 @ 1167
 rand.semilla=158809345
 g.g_TickCount=1167
@@ -7570,10 +7852,13 @@ obj[00050004].prevPos.z=-719912960
 @ 1169
 rand.semilla=158809345
 g.g_TickCount=1169
+jugador.obj.rot.y=1114112
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=2228224
 @ 1170
 rand.semilla=158809345
 g.g_TickCount=1170
+jugador.obj.spin.y=0
 @ 1171
 rand.semilla=158809345
 g.g_TickCount=1171
@@ -8296,12 +8581,15 @@ jugador.obj.floorY=4718592
 jugador.obj.pos.x=453133696
 jugador.obj.pos.y=4718592
 jugador.obj.pos.z=-909229632
+jugador.obj.rot.x=-1204224
+jugador.obj.spin.x=57344
 jugador.ctl.knockFrames=6
 @ 1294
 rand.semilla=796452152
 g.g_TickCount=1294
 jugador.obj.pos.x=453118144
 jugador.obj.pos.z=-909620064
+jugador.obj.spin.x=0
 jugador.ctl.knockFrames=5
 @ 1295
 rand.semilla=2210777718
@@ -8505,6 +8793,7 @@ jugador.ctl.knockFrames=8
 @ 1337
 rand.semilla=3532897574
 g.g_TickCount=1337
+jugador.obj.rot.x=0
 @ 1338
 rand.semilla=3532897574
 g.g_TickCount=1338
@@ -9617,6 +9906,7 @@ jugador.obj.pos.x=445634528
 jugador.obj.pos.y=-3176448
 jugador.obj.pos.z=-937491232
 jugador.obj.vel.y=131072
+jugador.obj.rot.y=0
 jugador.obj.onGround=0
 jugador.ctl.knockFrames=7
 jugador.ctl.yaw=0
@@ -9732,24 +10022,41 @@ g.g_TickCount=1531
 @ 1532
 rand.semilla=485052184
 g.g_TickCount=1532
+jugador.obj.rot.x=-114688
+jugador.obj.rot.y=-1048576
+jugador.obj.spin.x=-114688
+jugador.obj.spin.y=-1048576
 @ 1533
 rand.semilla=485052184
 g.g_TickCount=1533
+jugador.obj.rot.x=-172032
+jugador.obj.rot.y=-1114112
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=-65536
 @ 1534
 rand.semilla=485052184
 g.g_TickCount=1534
+jugador.obj.rot.x=-229376
+jugador.obj.rot.y=-1179648
 @ 1535
 rand.semilla=485052184
 g.g_TickCount=1535
+jugador.obj.rot.x=-286720
+jugador.obj.rot.y=-1245184
 @ 1536
 rand.semilla=485052184
 g.g_TickCount=1536
+jugador.obj.rot.x=-344064
+jugador.obj.rot.y=-1310720
 @ 1537
 rand.semilla=485052184
 g.g_TickCount=1537
+jugador.obj.rot.y=-1376256
+jugador.obj.spin.x=0
 @ 1538
 rand.semilla=485052184
 g.g_TickCount=1538
+jugador.obj.spin.y=0
 @ 1539
 rand.semilla=485052184
 g.g_TickCount=1539
@@ -9984,6 +10291,8 @@ jugador.obj.floorY=3801088
 jugador.obj.pos.x=445660928
 jugador.obj.pos.y=3801088
 jugador.obj.pos.z=-933554432
+jugador.obj.rot.y=-655360
+jugador.obj.spin.y=720896
 jugador.ctl.yaw=1310720
 @ 1611
 rand.semilla=485052184
@@ -9992,6 +10301,8 @@ jugador.obj.floorY=3932160
 jugador.obj.pos.x=445800192
 jugador.obj.pos.y=3932160
 jugador.obj.pos.z=-931268864
+jugador.obj.rot.y=458752
+jugador.obj.spin.y=1114112
 jugador.ctl.yaw=2621440
 @ 1612
 rand.semilla=485052184
@@ -10000,6 +10311,10 @@ jugador.obj.floorY=3997696
 jugador.obj.pos.x=446045952
 jugador.obj.pos.y=3997696
 jugador.obj.pos.z=-928991488
+jugador.obj.rot.x=-458752
+jugador.obj.rot.y=2293760
+jugador.obj.spin.x=-114688
+jugador.obj.spin.y=1835008
 jugador.ctl.yaw=4587520
 @ 1613
 rand.semilla=485052184
@@ -10008,6 +10323,10 @@ jugador.obj.floorY=4063232
 jugador.obj.pos.x=446435072
 jugador.obj.pos.y=4063232
 jugador.obj.pos.z=-926734592
+jugador.obj.rot.x=-516096
+jugador.obj.rot.y=4456448
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=2162688
 jugador.ctl.yaw=7340032
 @ 1614
 rand.semilla=485052184
@@ -10016,6 +10335,9 @@ jugador.obj.floorY=4194304
 jugador.obj.pos.x=446922496
 jugador.obj.pos.y=4194304
 jugador.obj.pos.z=-924494080
+jugador.obj.rot.y=7208960
+jugador.obj.spin.x=0
+jugador.obj.spin.y=2752512
 jugador.ctl.yaw=9175040
 @ 1615
 rand.semilla=485052184
@@ -10024,6 +10346,10 @@ jugador.obj.floorY=4259840
 jugador.obj.pos.x=447450880
 jugador.obj.pos.y=4259840
 jugador.obj.pos.z=-922265856
+jugador.obj.rot.x=-458752
+jugador.obj.rot.y=9109504
+jugador.obj.spin.x=57344
+jugador.obj.spin.y=1900544
 jugador.ctl.yaw=9961472
 @ 1616
 rand.semilla=485052184
@@ -10032,6 +10358,9 @@ jugador.obj.floorY=4325376
 jugador.obj.pos.x=447958784
 jugador.obj.pos.y=4325376
 jugador.obj.pos.z=-920029440
+jugador.obj.rot.x=-401408
+jugador.obj.rot.y=9764864
+jugador.obj.spin.y=655360
 jugador.ctl.yaw=9568256
 @ 1617
 rand.semilla=485052184
@@ -10040,6 +10369,9 @@ jugador.obj.floorY=4390912
 jugador.obj.pos.x=448376576
 jugador.obj.pos.y=4390912
 jugador.obj.pos.z=-917776640
+jugador.obj.rot.y=9043968
+jugador.obj.spin.x=0
+jugador.obj.spin.y=-720896
 jugador.ctl.yaw=7864320
 @ 1618
 rand.semilla=485052184
@@ -10048,6 +10380,10 @@ jugador.obj.floorY=4521984
 jugador.obj.pos.x=448626432
 jugador.obj.pos.y=4521984
 jugador.obj.pos.z=-915499264
+jugador.obj.rot.x=-458752
+jugador.obj.rot.y=7471104
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=-1572864
 jugador.ctl.yaw=4718592
 @ 1619
 rand.semilla=485052184
@@ -10056,6 +10392,10 @@ jugador.obj.floorY=4587520
 jugador.obj.pos.x=448876288
 jugador.obj.pos.y=4587520
 jugador.obj.pos.z=-913221888
+jugador.obj.rot.x=-573440
+jugador.obj.rot.y=4587520
+jugador.obj.spin.x=-114688
+jugador.obj.spin.y=-2883584
 @ 1620
 rand.semilla=485052184
 g.g_TickCount=1620
@@ -10063,6 +10403,8 @@ jugador.obj.floorY=4653056
 jugador.obj.pos.x=449126144
 jugador.obj.pos.y=4653056
 jugador.obj.pos.z=-910944512
+jugador.obj.rot.x=-688128
+jugador.obj.spin.y=0
 @ 1621
 rand.semilla=485052184
 g.g_TickCount=1621
@@ -10070,6 +10412,10 @@ jugador.obj.floorY=4784128
 jugador.obj.pos.x=449376000
 jugador.obj.pos.y=4784128
 jugador.obj.pos.z=-908667136
+jugador.obj.rot.x=-745472
+jugador.obj.rot.y=4653056
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=65536
 + obj[00430004]
 obj[00430004].type=5122
 obj[00430004].instance=3
@@ -10135,6 +10481,9 @@ jugador.obj.floorY=4718592
 jugador.obj.pos.x=449625856
 jugador.obj.pos.y=4718592
 jugador.obj.pos.z=-906389760
+jugador.obj.rot.x=-1261568
+jugador.obj.rot.y=4718592
+jugador.obj.spin.x=-516096
 obj[00430004].floorY=34930688
 obj[00430004].pos.y=34930688
 obj[00430004].rot.y=121634816
@@ -10146,6 +10495,9 @@ rand.semilla=485052184
 g.g_TickCount=1623
 jugador.obj.pos.x=449875712
 jugador.obj.pos.z=-904112384
+jugador.obj.rot.x=-1318912
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=0
 obj[00430004].pos.x=475529216
 obj[00430004].pos.z=-675479552
 obj[00430004].rot.y=134217728
@@ -10159,6 +10511,7 @@ rand.semilla=485052184
 g.g_TickCount=1624
 jugador.obj.pos.x=450125568
 jugador.obj.pos.z=-901835008
+jugador.obj.spin.x=0
 obj[00430004].floorY=34865152
 obj[00430004].pos.y=34865152
 obj[00430004].pos.z=-675807232
@@ -10188,6 +10541,10 @@ rand.semilla=485052184
 g.g_TickCount=1626
 jugador.obj.pos.x=450625280
 jugador.obj.pos.z=-897280256
+jugador.obj.rot.x=-1261568
+jugador.obj.rot.y=4653056
+jugador.obj.spin.x=57344
+jugador.obj.spin.y=-65536
 obj[00430004].pos.z=-676462592
 obj[00430004].prevPos.z=-676134912
 obj[00420003].floorY=40435712
@@ -10201,6 +10558,8 @@ jugador.obj.floorY=4784128
 jugador.obj.pos.x=450875136
 jugador.obj.pos.y=4784128
 jugador.obj.pos.z=-895002880
+jugador.obj.rot.x=-1204224
+jugador.obj.spin.y=0
 obj[00430004].floorY=34799616
 obj[00430004].pos.y=34799616
 obj[00430004].pos.z=-676790272
@@ -10215,6 +10574,7 @@ jugador.obj.floorY=4849664
 jugador.obj.pos.x=451124992
 jugador.obj.pos.y=4849664
 jugador.obj.pos.z=-892725504
+jugador.obj.rot.x=-1146880
 obj[00430004].pos.z=-677117952
 obj[00430004].prevPos.y=34799616
 obj[00430004].prevPos.z=-676790272
@@ -10229,6 +10589,7 @@ jugador.obj.floorY=4915200
 jugador.obj.pos.x=451374848
 jugador.obj.pos.y=4915200
 jugador.obj.pos.z=-890448128
+jugador.obj.rot.x=-1089536
 obj[00430004].pos.z=-677445632
 obj[00430004].prevPos.z=-677117952
 obj[00420003].pos.z=-612499456
@@ -10241,6 +10602,9 @@ jugador.obj.floorY=5046272
 jugador.obj.pos.x=451624704
 jugador.obj.pos.y=5046272
 jugador.obj.pos.z=-888170752
+jugador.obj.rot.x=-1032192
+jugador.obj.rot.y=4587520
+jugador.obj.spin.y=-65536
 obj[00430004].floorY=34734080
 obj[00430004].pos.y=34734080
 obj[00430004].pos.z=-677773312
@@ -10256,6 +10620,8 @@ jugador.obj.floorY=5111808
 jugador.obj.pos.x=451874560
 jugador.obj.pos.y=5111808
 jugador.obj.pos.z=-885893376
+jugador.obj.rot.x=-974848
+jugador.obj.rot.y=4521984
 obj[00430004].pos.z=-678100992
 obj[00430004].prevPos.y=34734080
 obj[00430004].prevPos.z=-677773312
@@ -10269,6 +10635,8 @@ jugador.obj.floorY=5177344
 jugador.obj.pos.x=452124416
 jugador.obj.pos.y=5177344
 jugador.obj.pos.z=-883616000
+jugador.obj.rot.y=4456448
+jugador.obj.spin.x=0
 obj[00430004].floorY=34668544
 obj[00430004].pos.y=34668544
 obj[00430004].pos.z=-678428672
@@ -10284,6 +10652,7 @@ jugador.obj.floorY=5242880
 jugador.obj.pos.x=452374272
 jugador.obj.pos.y=5242880
 jugador.obj.pos.z=-881338624
+jugador.obj.rot.y=4390912
 obj[00430004].prevPos.y=34668544
 obj[00430004].prevPos.z=-678428672
 obj[00420003].prevPos.y=40239104
@@ -10295,6 +10664,8 @@ jugador.obj.floorY=5373952
 jugador.obj.pos.x=452624128
 jugador.obj.pos.y=5373952
 jugador.obj.pos.z=-879061248
+jugador.obj.rot.y=4259840
+jugador.obj.spin.y=-131072
 obj[00430004].pos.z=-678756352
 obj[00420003].pos.z=-613810176
 @ 1635
@@ -10304,6 +10675,7 @@ jugador.obj.floorY=5636096
 jugador.obj.pos.x=452873984
 jugador.obj.pos.y=5636096
 jugador.obj.pos.z=-876783872
+jugador.obj.rot.y=4128768
 obj[00430004].pos.z=-679084032
 obj[00430004].prevPos.z=-678756352
 obj[00420003].floorY=40173568
@@ -10315,6 +10687,8 @@ rand.semilla=485052184
 g.g_TickCount=1636
 jugador.obj.speed=0
 jugador.obj.vel.z=0
+jugador.obj.rot.y=4063232
+jugador.obj.spin.y=-65536
 obj[00430004].floorY=34603008
 obj[00430004].pos.y=34603008
 obj[00430004].pos.z=-679411712
@@ -10325,6 +10699,7 @@ obj[00420003].prevPos.z=-614137856
 @ 1637
 rand.semilla=485052184
 g.g_TickCount=1637
+jugador.obj.spin.y=0
 obj[00430004].pos.z=-679739392
 obj[00430004].prevPos.y=34603008
 obj[00430004].prevPos.z=-679411712
@@ -10462,6 +10837,8 @@ obj[00430004].prevPos.z=-684457984
 @ 1652
 rand.semilla=214348759
 g.g_TickCount=1652
+jugador.obj.rot.y=4194304
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=4849664
 obj[00430004].floorY=33423360
 obj[00430004].pos.y=33423360
@@ -10471,6 +10848,7 @@ obj[00430004].prevPos.z=-684916736
 @ 1653
 rand.semilla=214348759
 g.g_TickCount=1653
+jugador.obj.spin.y=0
 obj[00430004].floorY=33357824
 obj[00430004].pos.y=33357824
 obj[00430004].pos.z=-685834240
@@ -10583,6 +10961,8 @@ obj[00430004].prevPos.z=-691404800
 @ 1667
 rand.semilla=1540929139
 g.g_TickCount=1667
+jugador.obj.rot.y=4063232
+jugador.obj.spin.y=-131072
 obj[00430004].floorY=32047104
 obj[00430004].pos.y=32047104
 obj[00430004].pos.z=-692322304
@@ -10591,6 +10971,7 @@ obj[00430004].prevPos.z=-691863552
 @ 1668
 rand.semilla=1540929139
 g.g_TickCount=1668
+jugador.obj.rot.y=3932160
 obj[00430004].floorY=31916032
 obj[00430004].pos.y=31916032
 obj[00430004].pos.z=-692781056
@@ -10599,6 +10980,7 @@ obj[00430004].prevPos.z=-692322304
 @ 1669
 rand.semilla=1540929139
 g.g_TickCount=1669
+jugador.obj.spin.y=0
 obj[00430004].floorY=31850496
 obj[00430004].pos.y=31850496
 obj[00430004].pos.z=-693239808
@@ -10884,6 +11266,8 @@ obj[00420003].prevPos.z=-643956736
 @ 1699
 rand.semilla=2535274577
 g.g_TickCount=1699
+jugador.obj.rot.y=3866624
+jugador.obj.spin.y=-65536
 obj[00420003].floorY=37421056
 obj[00420003].pos.x=463011840
 obj[00420003].pos.y=37421056
@@ -10894,12 +11278,14 @@ obj[00420003].prevPos.z=-645660672
 @ 1700
 rand.semilla=2535274577
 g.g_TickCount=1700
+jugador.obj.rot.y=3801088
 obj[00420003].prevPos.x=463011840
 obj[00420003].prevPos.y=37421056
 obj[00420003].prevPos.z=-647364608
 @ 1701
 rand.semilla=2535274577
 g.g_TickCount=1701
+jugador.obj.spin.y=0
 obj[00420003].floorY=37289984
 obj[00420003].pos.x=462880768
 obj[00420003].pos.y=37289984
@@ -11175,12 +11561,15 @@ obj[00420003].prevPos.x=459538432
 @ 1731
 rand.semilla=1358347333
 g.g_TickCount=1731
+jugador.obj.rot.y=3735552
+jugador.obj.spin.y=-65536
 obj[00420003].pos.x=459407360
 obj[00420003].prevPos.x=459472896
 obj[00420003].prevPos.z=-689831936
 @ 1732
 rand.semilla=1358347333
 g.g_TickCount=1732
+jugador.obj.spin.y=0
 obj[00420003].pos.x=459276288
 obj[00420003].prevPos.x=459407360
 @ 1733
@@ -11542,6 +11931,8 @@ obj[00450005].prevPos.z=-720842752
 @ 1784
 rand.semilla=3956880177
 g.g_TickCount=1784
+jugador.obj.rot.y=3604480
+jugador.obj.spin.y=-131072
 jugador.ctl.yaw=4718592
 obj[00450005].floorY=24969216
 obj[00450005].pos.x=475029504
@@ -11554,6 +11945,8 @@ obj[00450005].prevPos.z=-727662592
 @ 1785
 rand.semilla=3956880177
 g.g_TickCount=1785
+jugador.obj.rot.y=3211264
+jugador.obj.spin.y=-393216
 jugador.ctl.yaw=4325376
 obj[00450005].floorY=23920640
 obj[00450005].pos.x=474103808
@@ -11566,6 +11959,8 @@ obj[00450005].prevPos.z=-734482432
 @ 1786
 rand.semilla=3956880177
 g.g_TickCount=1786
+jugador.obj.rot.y=2424832
+jugador.obj.spin.y=-786432
 jugador.ctl.yaw=3538944
 obj[00450005].floorY=23003136
 obj[00450005].pos.x=473178112
@@ -11577,6 +11972,8 @@ obj[00450005].prevPos.z=-741302272
 @ 1787
 rand.semilla=3956880177
 g.g_TickCount=1787
+jugador.obj.rot.y=1114112
+jugador.obj.spin.y=-1310720
 jugador.ctl.yaw=2228224
 obj[00450005].floorY=22085632
 obj[00450005].pos.x=472252416
@@ -11588,6 +11985,8 @@ obj[00450005].prevPos.z=-748122112
 @ 1788
 rand.semilla=3956880177
 g.g_TickCount=1788
+jugador.obj.rot.y=458752
+jugador.obj.spin.y=-655360
 jugador.ctl.yaw=1572864
 obj[00450005].floorY=21168128
 obj[00450005].pos.x=471326720
@@ -11600,6 +11999,8 @@ obj[00450005].prevPos.z=-754941952
 @ 1789
 rand.semilla=3956880177
 g.g_TickCount=1789
+jugador.obj.rot.y=589824
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=1703936
 obj[00450005].floorY=20250624
 obj[00450005].pos.x=470401024
@@ -11612,6 +12013,7 @@ obj[00450005].prevPos.z=-761761792
 @ 1790
 rand.semilla=3956880177
 g.g_TickCount=1790
+jugador.obj.spin.y=0
 obj[00450005].floorY=19267584
 obj[00450005].pos.x=469475328
 obj[00450005].pos.y=9043968
@@ -11623,6 +12025,8 @@ obj[00450005].prevPos.z=-768581632
 @ 1791
 rand.semilla=3956880177
 g.g_TickCount=1791
+jugador.obj.rot.y=720896
+jugador.obj.spin.y=131072
 jugador.ctl.yaw=1835008
 obj[00450005].floorY=18284544
 obj[00450005].pos.x=468549632
@@ -11635,6 +12039,8 @@ obj[00450005].prevPos.z=-775401472
 @ 1792
 rand.semilla=3956880177
 g.g_TickCount=1792
+jugador.obj.rot.y=1114112
+jugador.obj.spin.y=393216
 jugador.ctl.yaw=2228224
 obj[00450005].floorY=17629184
 obj[00450005].pos.x=467623936
@@ -11647,6 +12053,8 @@ obj[00450005].prevPos.z=-782221312
 @ 1793
 rand.semilla=3217002391
 g.g_TickCount=1793
+jugador.obj.rot.y=1900544
+jugador.obj.spin.y=786432
 jugador.ctl.yaw=3014656
 obj[00450005].speed=4587520
 obj[00450005].floorY=16908288
@@ -11661,6 +12069,8 @@ obj[00450005].prevPos.z=-789041152
 @ 1794
 rand.semilla=2208469410
 g.g_TickCount=1794
+jugador.obj.rot.y=3211264
+jugador.obj.spin.y=1310720
 jugador.ctl.yaw=4325376
 obj[00450005].speed=2293760
 obj[00450005].floorY=16449536
@@ -11677,6 +12087,10 @@ obj[00450005].onGround=1
 @ 1795
 rand.semilla=2309572080
 g.g_TickCount=1795
+jugador.obj.rot.x=-1032192
+jugador.obj.rot.y=3276800
+jugador.obj.spin.x=-57344
+jugador.obj.spin.y=65536
 jugador.ctl.yaw=6291456
 obj[00450005].speed=1048576
 obj[00450005].pos.x=466092032
@@ -11689,6 +12103,9 @@ obj[00450005].prevPos.z=-800415744
 @ 1796
 rand.semilla=1077683694
 g.g_TickCount=1796
+jugador.obj.rot.y=5636096
+jugador.obj.spin.x=0
+jugador.obj.spin.y=2359296
 jugador.ctl.yaw=7471104
 obj[00450005].speed=491520
 obj[00450005].rot.y=-130154496
@@ -11697,6 +12114,8 @@ obj[00450005].prevPos.z=-800456704
 @ 1797
 rand.semilla=3086274844
 g.g_TickCount=1797
+jugador.obj.rot.y=5898240
+jugador.obj.spin.y=262144
 jugador.ctl.yaw=7733248
 obj[00450005].speed=425984
 obj[00450005].pos.x=466051072
@@ -11705,6 +12124,8 @@ obj[00450005].vel.z=425984
 @ 1798
 rand.semilla=3086274844
 g.g_TickCount=1798
+jugador.obj.rot.y=5111808
+jugador.obj.spin.y=-786432
 jugador.ctl.yaw=6946816
 obj[00450005].speed=180224
 obj[00450005].pos.x=466026496
@@ -11716,6 +12137,8 @@ obj[00450005].prevPos.z=-800882688
 @ 1799
 rand.semilla=415806202
 g.g_TickCount=1799
+jugador.obj.rot.y=3145728
+jugador.obj.spin.y=-1966080
 jugador.ctl.yaw=4980736
 obj[00450005].speed=57344
 obj[00450005].rot.y=-131006464

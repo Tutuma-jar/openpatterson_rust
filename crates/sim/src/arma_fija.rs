@@ -177,6 +177,7 @@ pub(crate) fn paso_montado(
     let mr = rot_yxz(rot.map(Angulo::unidades));
     let dir = [mr[0][2], mr[1][2], mr[2][2]];
     e.rot[1] = rot[1].envuelto(0);
+    j.giro.rot[1] = e.rot[1].0;
     e.pos = Vec3Fx::new(
         Fx(pos.x.0.wrapping_add(((-dir[0] * 75) >> 11) << 16)),
         Fx(j.suelo_y.0.wrapping_add(((-dir[1] * 155) >> 12) << 16)),

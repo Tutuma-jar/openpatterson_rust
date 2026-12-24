@@ -13,7 +13,7 @@ use crate::mundo::Mundo;
 
 /// Versión del formato de [`Grabacion`]. Sube cuando cambia el formato o la simulación de forma que
 /// las grabaciones viejas ya no dan lo mismo.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// Firma del principio de un archivo de grabación (`.opgrab`).
 const FIRMA: &[u8; 8] = b"OPGRAB\r\n";
@@ -344,13 +344,17 @@ impl Grabacion {
             });
         }
         let g: Self = postcard::from_bytes(datos).map_err(|e| format!("grabación dañada: {e}"))?;
-        if g.version != VERSION {
+        // La 8 tiene la forma de la 9, que solo cambia la simulación: el cuerpo del jugador gira hacia la mira.
+        if !matches!(g.version, 8 | VERSION) {
             return Err(format!(
                 "grabación de la versión {}, se espera la {VERSION}",
                 g.version
             ));
         }
-        Ok(g)
+        Ok(Self {
+            version: VERSION,
+            ..g
+        })
     }
 }
 
@@ -548,6 +552,19 @@ mod tests {
         let mut nueva = g.clone();
         nueva.arranque.partida.salud = Some(0x30_0000);
         assert_eq!(Grabacion::from_bytes(&nueva.to_bytes()), Ok(nueva));
+    }
+
+    /// Las de la versión 8, de antes de que el cuerpo girara hacia la mira, tienen la misma forma; las de una que
+    /// aún no existe no se leen.
+    #[test]
+    fn lee_la_version_8() {
+        let g = grabacion();
+        let de = |version| Grabacion {
+            version,
+            ..g.clone()
+        };
+        assert_eq!(Grabacion::from_bytes(&de(8).to_bytes()), Ok(de(VERSION)));
+        assert!(Grabacion::from_bytes(&de(VERSION + 1).to_bytes()).is_err());
     }
 
     /// Las de la versión 7 (sin las opciones de control) se leen con las de serie; la 8 las guarda.

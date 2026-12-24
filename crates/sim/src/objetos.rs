@@ -500,7 +500,7 @@ pub fn chocar_movil(caja: &Caja, m: &mut Movil) -> Toque {
 /// del paso y `antes` su posición antes de moverse.
 pub fn chocar(caja: &Caja, j: &mut Jugador, e: &mut Entidad, centro: [i16; 3], antes: Vec3Fx) {
     // La velocidad del paso (el avance cuenta dos veces: `speed + vel.z`, con `vel.z = speed`), girada
-    // con la guiñada; parado, lo que se ha movido.
+    // con la guiñada del cuerpo; parado, lo que se ha movido.
     let mut vel = [
         j.vel.x.0 >> 16,
         j.vel.y.0 >> 16,
@@ -511,7 +511,7 @@ pub fn chocar(caja: &Caja, j: &mut Jugador, e: &mut Entidad, centro: [i16; 3], a
         let (p, q) = (unidades(e.pos), unidades(antes));
         vel = std::array::from_fn(|k| p[k].wrapping_sub(q[k]));
     } else {
-        let m = rot_yxz([0, e.rot[1].unidades(), e.rot[2].unidades()]);
+        let m = rot_yxz([0, j.giro.unidades()[1], e.rot[2].unidades()]);
         vel = girar(&m, vel).map(|v| v.clamp(-0x8000, 0x7FFF) as i16);
     }
     let mut m = Movil {
@@ -535,6 +535,11 @@ pub fn chocar(caja: &Caja, j: &mut Jugador, e: &mut Entidad, centro: [i16; 3], a
         j.avance = Fx::CERO;
         j.vel.x = Fx::CERO;
         j.vel.z = Fx::CERO;
+    }
+    // `Player_OnTouch`: si `Obj_Collide` avisa (la pared que lo para o el suelo en que cae), la matriz del cuerpo
+    // se rehace donde lo ha dejado; si solo lo saca de la pared, se queda en la de antes.
+    if t.bits != 0 {
+        j.giro.pos = e.pos;
     }
 }
 
@@ -688,6 +693,30 @@ mod tests {
         }
         assert!(paredes > 0);
         assert!((330..=345).contains(&z), "{z}");
+    }
+
+    /// `Player_OnTouch`: `Obj_UpdateMatrix` solo si `Obj_Collide` avisa. De la matriz salen los puntos del arma.
+    #[test]
+    fn la_matriz_del_cuerpo_tras_chocar() {
+        let esc = con_caja(120);
+        let choca = |antes: i32, avance: i32| {
+            let mut m = Mundo::new(1);
+            jugador(&mut m, 0, 0, 330, 0);
+            let h = m.jugadores[0].entidad;
+            let (j, e) = (&mut m.jugadores[0], m.entidades.get_mut(h).unwrap());
+            j.avance = Fx::ent(avance);
+            j.giro.pos = e.pos;
+            let en = e.pos;
+            let centro = limites(j, e);
+            let antes = Vec3Fx::new(Fx::CERO, Fx::CERO, Fx::ent(antes));
+            chocar(&esc.cajas[0], j, e, centro, antes);
+            assert!(e.pos.z < en.z, "no lo saca de la pared");
+            (j.giro.pos == e.pos, j.giro.pos == en)
+        };
+        // Va hacia la pared: lo para y la matriz se rehace donde lo deja.
+        assert_eq!(choca(310, 20), (true, false));
+        // Se aleja de ella: solo lo saca y la matriz se queda donde estaba.
+        assert_eq!(choca(350, 0), (false, true));
     }
 
     #[test]

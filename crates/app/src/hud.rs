@@ -379,7 +379,8 @@ fn radar(out: &mut Vec<Prim2d>, mundo: &Mundo, yo: usize, vida: i32, vida_max: i
         // En el orden en que se enlazan (la horizontal y la vertical): se dibujan al revés.
         [linea([x - 1, y], [x + 1, y]), linea([x, y - 1], [x, y + 1])]
     };
-    let guinada = o.rot[1].unidades();
+    // Los ejes del cuerpo del jugador (`obj->rot.y`, radar.c:121), no los de su vista.
+    let guinada = mundo.jugadores[yo].giro.unidades()[1];
     let (s, c) = (rsin(-guinada), rcos(-guinada));
     let mut rivales = Vec::new();
     for k in (0..mundo.jugadores.len()).filter(|&k| k != yo) {
