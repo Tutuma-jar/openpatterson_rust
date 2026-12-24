@@ -735,6 +735,10 @@ fn vida_nueva_al_morir() {
         usuario: 7,
     };
     m.jugadores[0].herir(i32::MAX);
+    // El cuerpo giraba al morir.
+    let spin = [1 << 16, -30 << 16];
+    m.jugadores[0].giro.spin = spin;
+    m.jugadores[0].giro.desfase = [5 << 16, 70 << 16];
     let mut pasos = 0;
     while !partida::toca_vida_nueva(&m) {
         m.paso(&esc, &[Comando::default()]);
@@ -750,6 +754,16 @@ fn vida_nueva_al_morir() {
     assert_eq!(otra.jugadores[0].vida, otra.jugadores[0].vida_max);
     assert_eq!(otra.estadisticas, Default::default());
     assert!(!partida::toca_vida_nueva(&otra));
+    // Ni `Player_Die` ni la vida nueva tocan `spin`, y `Player_PlaceAtStart` lo deja como desfase (level/spawn.c:426-427):
+    // mientras saca el arma (`PL_ANIM_NO_AIM`), el cuerpo mira así de torcido.
+    let g = &otra.jugadores[0].giro;
+    assert_eq!((g.spin, g.desfase), (spin, spin));
+    let mut sigue = otra.clone();
+    sigue.paso(&esc, &[Comando::default()]);
+    assert!(sigue.jugadores[0].sin_mira);
+    let vista = sigue.entidad_jugador(0).unwrap().rot[1].0;
+    let torcido = sigue.jugadores[0].giro.rot[1] - vista;
+    assert_eq!((torcido << 4) >> 4, spin[1]);
     // El objeto escena sobrevive a `InitNewLife`: la variable del punto sigue; quien lo ocupaba se
     // ha borrado.
     assert_eq!(

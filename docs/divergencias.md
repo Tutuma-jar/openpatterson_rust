@@ -283,7 +283,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   cuando la mira queda lejos y del ojo cuando queda cerca. El punto de mira se traza contra el escenario y lo acerca el objeto más cercano cuya esfera
   corta la recta (los objetos del escenario que se apuntan, los soldados, los perros y, en la partida, el
   otro jugador, que también marca la mira y frena el giro). El recorrido hasta la mira no choca con el
-  escenario (`noCollide`), pero sí con los objetos, como en el original.
+  escenario (`noCollide`), pero sí con los objetos, como en el original. Con la mira telescópica y en los
+  modos que no llaman a `Player_UpdateAim`, la recta de la mira se saca con un ángulo por eje, una
+  aproximación de la vista invertida del original (`angulos_mira`).
 - **Los disparos van después de los choques.** En el original los proyectiles se mueven en
   `Obj_UpdateAll`, antes de `Obj_CollideAll`; aquí el paso del mundo hace los choques antes que los
   disparos y los proyectiles (`Mundo::paso`). Ninguna corrida del nativo lo distingue: en las de T9
@@ -674,8 +676,16 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   `Obj_UpdateBounds`: obj_collide.c:826-835 y 1306-1315), y el daño se escala con esa pieza
   (obj_collide.c:649-651). Aquí, como en LEVEL, chocan con las piezas del modelo del arma que lleva,
   porque la simulación no lleva la pose del cuerpo vivo (la que se ve es de la aplicación). Cambia si la bala da, en qué pieza y cuánto quita:
-  en las corridas `mata2_12_3` (paso 329, el nativo da y el port no) y `mata2_12_5` (paso 584, 6 de
-  salud frente a 1,5) de T9.
+  en las corridas `mata2_12_3` (paso 329) y `mata2_12_2` (paso 554), donde el nativo da y el port no, y en
+  `mata2_12_5` (paso 584, 6 de salud frente a 1,5) de T9.
+- **Las piezas del arma van con la pose de ahora.** `Obj_CalcHitPoints` coloca las piezas del arma del
+  jugador con las articulaciones de la última pose dibujada, la del paso anterior, y aquí con la de este
+  paso (`Mundo::objetivos`): un culatazo puede llegar un paso antes o después (en la corrida
+  `recoger_12_2` de T9, en el 1302 y no en el 1303).
+- **La esfera de límites en LEVEL2P.** Mientras nada la toca, `Obj_TrackBounds` la arrastra hasta 30 pasos
+  con lo andado en cada uno sin decimales, y se queda alguna unidad fuera de su sitio; aquí está siempre
+  en el suyo. Cambia por muy poco si el otro jugador está bajo la mira (en `dig_12_5` de T9, en el 892 y
+  no en el 893).
 - **En red, cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
   de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
   la línea 0x3C) y la aplicación la pinta a la misma altura respecto al centro de la pantalla entera.

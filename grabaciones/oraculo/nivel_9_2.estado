@@ -13,10 +13,10 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 4252610049
   jugador.obj.pos.x: desde el paso 52 (1747 pasos): paso 52 jugador.obj.pos.x: nativo 806997632 port 806621312
   jugador.obj.pos.y: desde el paso 427 (65 pasos): paso 427 jugador.obj.pos.y: nativo -41950240 port -18743296
   jugador.obj.pos.z: desde el paso 52 (1747 pasos): paso 52 jugador.obj.pos.z: nativo -1215643328 port -1215553280
-  jugador.obj.rot.x: desde el paso 84 (1697 pasos): paso 84 jugador.obj.rot.x: nativo 2572288 port 2629632
+  jugador.obj.rot.x: desde el paso 84 (1715 pasos): paso 84 jugador.obj.rot.x: nativo 2572288 port 2629632
   jugador.obj.rot.y: desde el paso 118 (1680 pasos): paso 118 jugador.obj.rot.y: nativo 211681280 port 211714048
   jugador.obj.speed: desde el paso 320 (101 pasos): paso 320 jugador.obj.speed: nativo 0 port 2097152
-  jugador.obj.spin.x: desde el paso 84 (459 pasos): paso 84 jugador.obj.spin.x: nativo -114688 port -57344
+  jugador.obj.spin.x: desde el paso 84 (460 pasos): paso 84 jugador.obj.spin.x: nativo -114688 port -57344
   jugador.obj.spin.y: desde el paso 118 (619 pasos): paso 118 jugador.obj.spin.y: nativo 32768 port 65536
   jugador.obj.vel.x: desde el paso 1507 (90 pasos): paso 1507 jugador.obj.vel.x: nativo 2293760 port 0
   jugador.obj.vel.y: desde el paso 427 (65 pasos): paso 427 jugador.obj.vel.y: nativo 131072 port 0

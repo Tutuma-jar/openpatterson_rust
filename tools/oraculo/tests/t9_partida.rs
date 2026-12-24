@@ -2467,6 +2467,9 @@ fn mundo_para_volver(g: &str, p: &Partida, l: &Llamada, arg: &str, k: usize) -> 
     m.entidades.get_mut(h)?.pos = otro;
     let h = m.jugadores[k].entidad;
     m.entidades.get_mut(h)?.pos = pos_de(l, arg, false);
+    let c = |c: &str| antes(l, &format!("{arg}.{c}")) as i32;
+    m.jugadores[k].giro.spin = [c("spin.x"), c("spin.y")];
+    m.jugadores[k].giro.desfase = [c("ctl.pitchOff"), c("ctl.yawOff")];
     Some(m)
 }
 
@@ -2483,7 +2486,7 @@ fn semilla_de_la_salida(g: &str, l: &Llamada, arg: &str) -> Option<u32> {
 }
 
 /// Compara dónde deja el port al jugador `k` con lo que deja el nativo en el objeto `arg`: la posición, la guiñada
-/// (`rot.y`) y el cabeceo de la vista (`ctl.pitch`).
+/// (`rot.y`), el cabeceo de la vista (`ctl.pitch`) y el desfase del cuerpo (`ctl.pitchOff`, `ctl.yawOff`).
 fn comparar_salida(l: &Llamada, m: &sim::Mundo, arg: &str, k: usize, donde: &str) {
     let e = m.entidad_jugador(k).unwrap();
     let port = [e.pos.x.0, e.pos.y.0, e.pos.z.0].map(i64::from);
@@ -2498,6 +2501,11 @@ fn comparar_salida(l: &Llamada, m: &sim::Mundo, arg: &str, k: usize, donde: &str
         i64::from(m.jugadores[k].cabeceo.0),
         despues(l, &format!("{arg}.ctl.pitch")),
         "{donde}: ctl.pitch"
+    );
+    assert_eq!(
+        m.jugadores[k].giro.desfase.map(i64::from),
+        ["pitchOff", "yawOff"].map(|c| despues(l, &format!("{arg}.ctl.{c}"))),
+        "{donde}: pitchOff y yawOff"
     );
 }
 

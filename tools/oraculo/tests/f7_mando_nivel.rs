@@ -48,8 +48,8 @@ fn frente_al_nativo(nombre: &str, de_serie: bool) -> Option<Informe> {
 
 /// El paso de `mando_level2p_12_1` hasta el que se compara el giro del cuerpo. En él el nativo encuentra bajo la mira
 /// al otro jugador, que en el port está en otro sitio desde el paso 104: su stick de lado va en 0x9F, dentro de la zona
-/// muerta del original (hasta 0xA6, `CtlAxisRead`) y fuera de la del port (`sim::mando::ZONA_MUERTA`). La traza de
-/// LEVEL2P no lleva al jugador 2.
+/// muerta del original (hasta 0xA6, `CtlAxisRead`) y fuera de la del port (`sim::mando::ZONA_MUERTA`). Con la zona
+/// muerta igualada se vuelve a separar en el 177. La traza de LEVEL2P no lleva al jugador 2.
 const GIRO_LEVEL2P: u32 = 600;
 
 fn jugador(nombre: &str, inf: &Informe) -> Vec<String> {

@@ -1703,7 +1703,6 @@ mod tests {
         assert_eq!(j.cruz, [0x100, 0x47]);
     }
 
-    /// Si cambia, algo ha cambiado el resultado de la simulación: si es a propósito, se actualiza.
     /// Lo que lleva al jugador gira su cuerpo (`obj->rot += parent->rot - prevRot`) y no su vista; los soldados ven
     /// el giro del cuerpo (`Obj.rot`), y la cámara de la muerte parte de él.
     #[test]
@@ -1732,6 +1731,7 @@ mod tests {
         assert_eq!(c.rot[1], cuerpo[1]);
     }
 
+    /// Si cambia, algo ha cambiado el resultado de la simulación: si es a propósito, se actualiza.
     #[test]
     fn huella_dorada() {
         let mut m = mundo(2);

@@ -4667,6 +4667,35 @@ mod tests {
         assert_eq!(p.previo, p.pos);
     }
 
+    /// La granada y el cohete salen de la mano y de la boca con la matriz del cuerpo (`Obj.m`,
+    /// `Weapon_GetBarrelPoints`) y con su giro, y no con los de la vista: aquí el cuerpo mira 90° a la derecha de la
+    /// vista y su matriz quedó 500 más allá.
+    #[test]
+    fn la_granada_y_el_cohete_salen_con_la_matriz_del_cuerpo() {
+        let mut esc = escenario();
+        esc.armas[0].boca = vec![vec![[0, 0, 100]; 64]; 16];
+        esc.armas[0].cola = vec![vec![[0, 0, 0]; 64]; 16];
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.paso(&esc, &[Comando::default()]);
+        let j = &mut m.jugadores[0];
+        j.giro.poner([0, 1024 << 16]);
+        j.giro.pos = Vec3Fx::de_unidades([500, 0, 0]);
+        let ojo = j.ojo;
+        for tipo in [tipo::GRANADA, tipo::BAZOOKA] {
+            m.proyectiles.clear();
+            let d = Disparo {
+                tipo,
+                dano: 0,
+                carga: 0,
+            };
+            m.disparar_con(&esc, 0, d, &[]);
+            let p = &m.proyectiles[0];
+            assert_eq!(unidades(p.pos), [600, ojo, 0], "{tipo}");
+            assert!(p.vel.x.0 > 0 && p.vel.z.0 == 0, "{tipo}: {:?}", p.vel);
+        }
+    }
+
     #[test]
     fn la_granada_estalla_contra_un_objeto() {
         // Lanzada hacia la caja de un `TYPE_PROP`, estalla al darle (`Projectile_OnTouch`), antes de

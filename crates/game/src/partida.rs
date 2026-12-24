@@ -307,6 +307,10 @@ pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -
     let mut m = crear_seguido(nivel, esc, &a, antes.rand.clone(), Some(antes));
     for (j, k) in m.jugadores.iter_mut().zip(&antes.jugadores) {
         j.dotacion.clone_from(&k.dotacion);
+        // Ni `Player_Die` ni la vida nueva tocan lo que giraba el cuerpo (`spin`), y `Player_PlaceAtStart` lo deja como
+        // su desfase (level/spawn.c:426-427).
+        j.giro.spin = k.giro.spin;
+        j.giro.colocar(j.giro.rot);
         // El objeto cámara sobrevive a `InitNewLife` (`Camera_Create` va solo con el nivel; la vida nueva hace
         // `Camera_Init`): su animación sigue donde la dejó la cámara de la muerte, sin volver a crearse (ni gastar el
         // azar de su primer paso), y su giro y su pose, los últimos.

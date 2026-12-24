@@ -1021,7 +1021,7 @@ impl Mundo {
         e.pos = pos;
         e.rot[1] = rot[1];
         j.cabeceo = rot[0];
-        j.giro.poner([rot[0].0, rot[1].0]);
+        j.giro.colocar([rot[0].0, rot[1].0]);
         j.giro.pos = e.pos;
         j.pos_segura = pos;
         j.suelo_y = pos.y;
@@ -1393,6 +1393,54 @@ mod tests {
                 || distancia_xz(p, Vec3Fx::de_unidades([4000, 0, 4000])) == 0,
             "{p:?}"
         );
+    }
+
+    /// `Player_StartDeath` para el giro del cuerpo (level2p/player.c:298) y `Player_PickSpawnPoint` lo pone en la
+    /// salida con el desfase que da `spin` (level/spawn.c:500-501): tras morir, ninguno.
+    #[test]
+    fn al_volver_de_morir_el_cuerpo_mira_como_la_vista() {
+        let mut esc = escenario();
+        for s in &mut esc.partida.salidas {
+            s.rot = [0, 512, 0];
+        }
+        let mut m = mundo(&esc);
+        m.jugadores[0].herir(i32::MAX);
+        let j = &mut m.jugadores[0];
+        j.giro.spin = [3 << 16, -30 << 16];
+        j.giro.desfase = [5 << 16, 70 << 16];
+        let mut pasos = 0;
+        while m.jugadores[0].muerte > 0 {
+            m.paso(&esc, &[Comando::default(); 2]);
+            pasos += 1;
+            assert!(pasos < 1000, "no vuelve");
+        }
+        let g = &m.jugadores[0].giro;
+        assert_eq!(g.rot, [0, 512 << 16]);
+        assert_eq!((g.spin, g.desfase), ([0; 2], [0; 2]));
+    }
+
+    /// El potenciador de transporte (level2p/player.c:1134-1137) coloca al jugador en una salida sin parar el giro del
+    /// cuerpo, que pasa a ser su desfase (`Player_PickSpawnPoint`, level/spawn.c:500-501).
+    #[test]
+    fn el_transporte_deja_el_giro_como_desfase() {
+        let mut esc = escenario();
+        for s in &mut esc.partida.salidas {
+            s.rot = [0, 512, 0];
+        }
+        let mut m = mundo(&esc);
+        m.conceder(0, Poder::Transporte, 0);
+        let j = &mut m.jugadores[0];
+        j.giro.spin = [3 << 16, -30 << 16];
+        j.giro.desfase = [5 << 16, 70 << 16];
+        let accion = SucesoJugador::Accion {
+            jugador: 0,
+            burla: false,
+        };
+        m.partida_jugadores(&esc, &[accion]);
+        let g = &m.jugadores[0].giro;
+        assert_eq!(g.rot, [0, 512 << 16]);
+        assert_eq!(g.spin, [3 << 16, -30 << 16]);
+        assert_eq!(g.desfase, g.spin);
     }
 
     #[test]

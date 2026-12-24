@@ -693,10 +693,10 @@ impl Jugador {
             mira_2p: self.mira_2p,
             cruz: self.cruz,
             desvio: [self.desvio[0], 0],
-            // Ni el desfase de guiñada del cuerpo; el de cabeceo, a 0 (`inl_ResetPlayer`: `pitchOff`).
+            // Ni lo que giraba el cuerpo (`spin`), que al colocarlo pasa al desfase (`Giro::colocar`).
             giro: crate::giro::Giro {
                 spin: self.giro.spin,
-                desfase: [0, self.giro.desfase[1]],
+                desfase: self.giro.spin,
                 ..crate::giro::Giro::new(self.inicio.pos, self.inicio.cabeceo, self.inicio.guinada)
             },
             modo_previo: self.modo_previo,

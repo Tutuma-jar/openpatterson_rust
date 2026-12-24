@@ -165,6 +165,14 @@ impl Giro {
         self.rot = [rot[0], rot[1] & (Angulo::VUELTA - 1)];
     }
 
+    /// Coloca el cuerpo mirando a `rot`, con la vista ya ahí (`Player_PlaceAtStart` y `Player_PickSpawnPoint`,
+    /// level/spawn.c:426-427 y 500-501): `spin` sigue como estaba y pasa a ser el desfase
+    /// (`yawOff = rot.y + spin.y − yaw`).
+    pub fn colocar(&mut self, rot: [i32; 2]) {
+        self.poner(rot);
+        self.desfase = self.spin;
+    }
+
     /// Gira `d` más.
     pub fn sumar(&mut self, d: [i32; 2]) {
         self.poner([
