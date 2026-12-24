@@ -395,3 +395,106 @@ fn el_cuerpo_de_la_partida() {
         }
     }
 }
+
+/// Tocar a un muerto en LEVEL2P (`Obj_CollideAll`, level/objects.c:1323-1430): pone en su sitio las esferas de límites
+/// de los dos, y su cuerpo para las balas, que no llegan a marcar la pared de detrás. En `muerto_12_2` el jugador 1 pasa
+/// por encima del 0 recién muerto; en `cadaver_12_2` le dispara. La caída es una de tres al azar
+/// (`PlayerBody_StartDeath`), y el port saca otra: se prueba con otro estado del generador hasta que cae como en el
+/// nativo. Desde ahí, hasta el paso dado, los dos jugadores tienen su posición, su salud y su esfera, puesta en su sitio
+/// en el mismo paso.
+#[test]
+fn tocar_a_un_muerto_como_el_nativo() {
+    let (Some(raiz), Some(disco)) = (
+        std::env::var_os("ORACULO_VECTORES"),
+        std::env::var_os("OPENPATTERSON_DISC"),
+    ) else {
+        eprintln!("prueba saltada: falta ORACULO_VECTORES u OPENPATTERSON_DISC");
+        return;
+    };
+    // Hasta que se coge un potenciador al azar (`muerto_12_2`) o se acaba.
+    for (nombre, hasta) in [("muerto_12_2", 1640), ("cadaver_12_2", 1768)] {
+        let c = Path::new(&raiz).join(nombre);
+        if !c.exists() {
+            eprintln!("prueba saltada: falta {nombre}");
+            continue;
+        }
+        let g =
+            sim::Grabacion::from_bytes(&std::fs::read(c.join(format!("{nombre}.opgrab"))).unwrap())
+                .unwrap();
+        let mut d = disc::open_path(Path::new(&disco)).expect("abrir la imagen");
+        let nivel = game::nivel::cargar_con(&mut d, &g.arranque.nivel, &g.arranque.partida)
+            .expect("cargar el nivel");
+        let esc = game::escenario::escenario(&nivel);
+        let mut m = game::partida::crear(&nivel, &g.arranque);
+        let mut nativo: BTreeMap<u32, Vec<[i64; 8]>> = BTreeMap::new();
+        for l in std::fs::read_to_string(c.join("jugadores.txt"))
+            .unwrap()
+            .lines()
+        {
+            let v: BTreeMap<&str, i64> = l
+                .split_whitespace()
+                .filter_map(|kv| kv.split_once('='))
+                .map(|(k, v)| (k, v.parse().unwrap()))
+                .collect();
+            let campos = [
+                "pos.x", "pos.y", "pos.z", "health", "bound.vx", "bound.vy", "bound.vz", "hace",
+            ];
+            let fila = campos.map(|k| v[k]);
+            nativo.entry(v["paso"] as u32).or_default().push(fila);
+        }
+        let port = |m: &sim::Mundo| -> Vec<[i64; 8]> {
+            (0..2)
+                .map(|i| {
+                    let (j, e) = (&m.jugadores[i], m.entidad_jugador(i).unwrap());
+                    let l = j.partida.limites.unwrap();
+                    let [x, y, z] = l.centro.map(i64::from);
+                    let p = [e.pos.x, e.pos.y, e.pos.z].map(|c| i64::from(c.0));
+                    let hace = i64::from(m.paso - l.paso);
+                    [p[0], p[1], p[2], i64::from(j.vida), x, y, z, hace]
+                })
+                .collect()
+        };
+        let mut pasos = g.comandos.iter();
+        let mut previo = m.clone();
+        while m.jugadores[0].muerte == 0 {
+            previo = m.clone();
+            m.paso(&esc, pasos.next().expect("el jugador 0 muere"));
+        }
+        let muere = m.paso;
+        assert_eq!(nativo[&muere][0][3], 0, "{nombre}: muere en el {muere}");
+        // Con la caída del nativo: la que lo lleva a donde está a los tres pasos.
+        let siguientes: Vec<_> = g.comandos[previo.paso as usize..].to_vec();
+        let mut m = (0..500)
+            .map(|s| {
+                let mut m = previo.clone();
+                m.rand = sim::rand::Rand::new(s);
+                m
+            })
+            .find(|m| {
+                let mut n = m.clone();
+                siguientes[..4].iter().all(|c| {
+                    n.paso(&esc, c);
+                    let (a, b) = (port(&n), &nativo[&n.paso]);
+                    (0..2).all(|i| a[i][..4] == b[i][..4])
+                })
+            })
+            .unwrap_or_else(|| panic!("{nombre}: ninguna caída como la del nativo"));
+        let (mut tocan, mut marcas) = (0, None);
+        for c in &siguientes {
+            m.paso(&esc, c);
+            if m.paso > hasta {
+                break;
+            }
+            let (a, b) = (port(&m), &nativo[&m.paso]);
+            assert_eq!(&a, b, "{nombre} paso {}", m.paso);
+            if m.paso > muere {
+                tocan += u32::from(a[0][7] == 0);
+                let hay = *marcas.get_or_insert(m.marcas.lista.len());
+                // `g_DecalIdx` no cambia en el nativo tras la muerte.
+                assert_eq!(m.marcas.lista.len(), hay, "{nombre} paso {}", m.paso);
+            }
+        }
+        eprintln!("{nombre}: {tocan} pasos tocando al muerto");
+        assert!(tocan > 0, "{nombre}");
+    }
+}

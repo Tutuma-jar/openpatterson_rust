@@ -1179,6 +1179,9 @@ const MODELO_CAJA_MUNICION: u32 = 0x6996_0D1C;
 pub enum Quien {
     Jugador(usize),
     Enemigo(Handle),
+    /// El cuerpo de un jugador muerto de LEVEL2P: para las balas y los cohetes, que se borran o estallan en él
+    /// (`Projectile_OnDamage`), y no recibe daño (`Player_StartDeath` le quita el `onDamage`, level2p/player.c:285).
+    Muerto(usize),
 }
 
 /// Un blanco con sus piezas ya en el mundo.
@@ -1254,7 +1257,40 @@ struct Golpe {
     autor: Option<u8>,
 }
 
+/// Las piezas del cuerpo visible del jugador `i` en el mundo: con la matriz del cuerpo de este paso (`bodyMtx`) y las
+/// articulaciones del último dibujo.
+fn piezas_del_cuerpo(esc: &Escenario, i: usize, j: &crate::Jugador) -> Option<Vec<Pieza>> {
+    let v = j.partida.visible.as_ref()?;
+    let modelo = &esc.partida.modelos[i % 2];
+    let centros = v.centros(modelo, j.giro.rot[1] >> 16);
+    let pieza = |(p, c): (&crate::cuerpo::ParteCuerpo, Option<[i32; 3]>)| Pieza {
+        pos: c.unwrap_or_default(),
+        radio_sq: p.radio * p.radio,
+        clase: c.map_or(PIEZA_APAGADA, |_| p.clase),
+    };
+    Some(modelo.partes.iter().zip(centros).map(pieza).collect())
+}
+
 impl Mundo {
+    /// Los cuerpos de los jugadores muertos de LEVEL2P, que siguen parando las balas: `Player_StartDeath` apaga las
+    /// piezas de `obj->parts` (level2p/player.c:307) y no las de `body.def->parts`, que son las que mira `Obj_RayParts`.
+    fn cuerpos_muertos(&self, esc: &Escenario) -> Vec<Objetivo> {
+        let muertos = self.jugadores.iter().enumerate();
+        muertos
+            .filter(|(_, j)| j.muerte > 0 && !j.vuelo)
+            .filter_map(|(i, j)| {
+                let e = self.entidades.get(j.entidad)?;
+                Some(Objetivo {
+                    quien: Quien::Muerto(i),
+                    piezas: Vec::new(),
+                    radios: Vec::new(),
+                    cuerpo: Some(piezas_del_cuerpo(esc, i, j)?),
+                    limites: Some((crate::objetos::limites(j, e), j.armas.radio_limites)),
+                })
+            })
+            .collect()
+    }
+
     /// Los blancos con sus piezas en el mundo: los jugadores vivos (salvo en vuelo) con las del arma
     /// que llevan y los enemigos vivos con las de su fotograma.
     pub fn objetivos(&self, esc: &Escenario) -> Vec<Objetivo> {
@@ -1306,17 +1342,7 @@ impl Mundo {
                 quien: Quien::Jugador(i),
                 piezas,
                 radios,
-                cuerpo: j.partida.visible.as_ref().map(|v| {
-                    // Con la matriz del cuerpo de este paso (`bodyMtx`) y las articulaciones del último dibujo.
-                    let modelo = &esc.partida.modelos[i % 2];
-                    let centros = v.centros(modelo, j.giro.rot[1] >> 16);
-                    let pieza = |(p, c): (&crate::cuerpo::ParteCuerpo, Option<[i32; 3]>)| Pieza {
-                        pos: c.unwrap_or_default(),
-                        radio_sq: p.radio * p.radio,
-                        clase: c.map_or(PIEZA_APAGADA, |_| p.clase),
-                    };
-                    modelo.partes.iter().zip(centros).map(pieza).collect()
-                }),
+                cuerpo: piezas_del_cuerpo(esc, i, j),
                 limites: Some((crate::objetos::limites(j, e), j.armas.radio_limites)),
             });
         }
@@ -1936,8 +1962,203 @@ impl Mundo {
     /// actualizan las explosiones de antes de este paso, luego avanzan los proyectiles (que pueden crear
     /// otras) y al final las explosiones con pieza de daño tocan lo que alcanzan (`Obj_UpdateAll` y luego
     /// `Obj_CollideAll`).
+    ///
+    /// En los mapas de partida, las explosiones van antes que los proyectiles ([`Mundo::choques_partida`]).
     pub fn paso_proyectiles(&mut self, esc: &Escenario) {
+        if esc.partida.activa {
+            self.mover_proyectiles_partida(esc);
+            let objetivos = self.objetivos(esc);
+            for x in (0..self.explosiones.len()).rev() {
+                self.paso_explosion(esc, x, &objetivos);
+            }
+            self.chocar_proyectiles(esc, objetivos);
+            return;
+        }
         self.actualizar_explosiones(esc);
+        self.entidades_granadas();
+        let objetivos = self.objetivos(esc);
+        let mut i = 0;
+        while i < self.proyectiles.len() {
+            if self.paso_proyectil(esc, i, &objetivos) {
+                i += 1;
+            } else {
+                self.quitar_proyectil(i);
+            }
+        }
+        let objetivos = self.objetivos(esc);
+        for x in 0..self.explosiones.len() {
+            self.paso_explosion(esc, x, &objetivos);
+        }
+    }
+
+    /// La parte de `Obj_UpdateAll` de LEVEL2P de las explosiones y las granadas: estas avanzan, rebotan y estallan por
+    /// su espoleta antes de la pasada de choques. Las balas y los cohetes avanzan al chocar
+    /// ([`Mundo::chocar_proyectiles`]), que hasta entonces nadie los mira.
+    pub(crate) fn mover_proyectiles_partida(&mut self, esc: &Escenario) {
+        self.actualizar_explosiones(esc);
+        self.entidades_granadas();
+        let mut i = 0;
+        while i < self.proyectiles.len() {
+            // Sin blancos: los toca después.
+            if self.proyectiles[i].clase != Clase::Granada || self.paso_proyectil(esc, i, &[]) {
+                i += 1;
+            } else {
+                self.quitar_proyectil(i);
+            }
+        }
+    }
+
+    /// `Obj_CollideAll` de LEVEL2P (level/objects.c:1315-1432) en los mapas de partida, donde solo hay jugadores,
+    /// recogibles, explosiones, granadas y balas (sin objetos con caja, soldados ni perros). Va por la lista de
+    /// objetos, y cada pareja que toca pone en su sitio las esferas de límites de los dos (`Obj_UpdateBounds`,
+    /// :1361-1362), también la de un muerto, a quien `Player_StartDeath` no pone `OBJ2_NO_TOUCH`; las parejas
+    /// siguientes ya las ven así. El orden:
+    ///
+    /// 1. las explosiones y los recogibles, el último creado primero (`ObjList_InsertAfterCamera`), cada uno con el
+    ///    segundo jugador y luego con el primero;
+    /// 2. los dos jugadores entre sí;
+    /// 3. las granadas (`ObjList_Append`) con el segundo jugador y luego con el primero;
+    /// 4. las balas, los perdigones y los cohetes, en su orden, con el segundo y luego con el primero.
+    ///
+    /// Las explosiones que nacen aquí entran tras la cámara, ya pasada: tocan desde el paso siguiente.
+    pub(crate) fn choques_partida(&mut self, esc: &Escenario, antes: &[Vec3Fx]) {
+        let objetivos = self.objetivos(esc);
+        let mut k = self.recogibles.len();
+        for x in (0..self.explosiones.len()).rev() {
+            while k > 0 && self.recogibles[k - 1].mas_nuevo_que(&self.explosiones[x]) {
+                k -= 1;
+                self.tocar_recogible(esc, k);
+            }
+            self.paso_explosion(esc, x, &objetivos);
+        }
+        for k in (0..k).rev() {
+            self.tocar_recogible(esc, k);
+        }
+        for k in (0..self.jugadores.len()).rev() {
+            for i in (0..k).rev() {
+                self.tocarse(esc, k, i, &objetivos, antes);
+            }
+        }
+        self.choques(esc, antes);
+        self.culatazo_a_objetos(esc, &objetivos);
+        self.chocar_proyectiles(esc, objetivos);
+    }
+
+    /// La pareja de los jugadores `k` e `i` en `Obj_CollideAll` de LEVEL2P: el de número mayor va antes en la lista
+    /// (`CreateCamerasAndPlayers`, level/load_scene.c:450-461). Si se tocan sus esferas, `Player_OnTouch` los separa si
+    /// los dos viven, las esferas van a su sitio y, si se tocan sus piezas, cada uno recibe la del otro.
+    fn tocarse(
+        &mut self,
+        esc: &Escenario,
+        k: usize,
+        i: usize,
+        objetivos: &[Objetivo],
+        antes: &[Vec3Fx],
+    ) {
+        let limites = |m: &Self, j: usize| {
+            let j = m.jugadores.get(j).filter(|j| !j.vuelo)?;
+            let e = m.entidades.get(j.entidad)?;
+            Some((crate::objetos::limites(j, e), j.armas.radio_limites))
+        };
+        let (Some((ck, rk)), Some((ci, ri))) = (limites(self, k), limites(self, i)) else {
+            return;
+        };
+        if !crate::objetos::se_tocan(ck, rk, ci, ri) {
+            return;
+        }
+        if self.jugadores[i].muerte == 0 && self.jugadores[k].muerte == 0 {
+            let (pi, pk) = (self.pos_jugador(i), self.pos_jugador(k));
+            let (a, b) = self.jugadores.split_at_mut(k);
+            crate::objetos::separar(&mut a[i], &mut b[0], pi, pk);
+        }
+        self.poner_limites(k);
+        self.poner_limites(i);
+        let de = |q: usize| objetivos.iter().find(|o| o.quien == Quien::Jugador(q));
+        if let (Some(ok), Some(oi)) = (de(k), de(i))
+            && let Some((pk, pi)) = primera_pareja(ok, oi)
+        {
+            self.golpe_entre_jugadores(esc, k, pk, i, pi, antes);
+            self.golpe_entre_jugadores(esc, i, pi, k, pk, antes);
+        }
+    }
+
+    /// Las granadas y después las balas y los cohetes en [`Mundo::choques_partida`], con los vivos `objetivos` y los
+    /// cuerpos de los muertos.
+    fn chocar_proyectiles(&mut self, esc: &Escenario, mut objetivos: Vec<Objetivo>) {
+        objetivos.extend(self.cuerpos_muertos(esc));
+        for q in (0..self.jugadores.len()).rev() {
+            let mut i = 0;
+            while i < self.proyectiles.len() {
+                if self.proyectiles[i].clase == Clase::Granada
+                    && self.tocar_granada(esc, i, q, &objetivos)
+                {
+                    self.quitar_proyectil(i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        let mut i = 0;
+        while i < self.proyectiles.len() {
+            if self.proyectiles[i].clase == Clase::Granada
+                || self.paso_proyectil(esc, i, &objetivos)
+            {
+                i += 1;
+            } else {
+                self.quitar_proyectil(i);
+            }
+        }
+    }
+
+    /// La granada `i` con el jugador `q`: si se tocan sus esferas de límites (`Obj_BoundsTouch`), él pone la suya en su
+    /// sitio, y si además se tocan sus piezas, estalla (`Grenade_OnDamage`). Devuelve si ha estallado.
+    fn tocar_granada(
+        &mut self,
+        esc: &Escenario,
+        i: usize,
+        q: usize,
+        objetivos: &[Objetivo],
+    ) -> bool {
+        let p = &self.proyectiles[i];
+        let (previo, pos, vel, tirador) = (p.previo, p.pos, p.vel, p.tirador);
+        let apagada = p.granada.apagada;
+        let centro = unidades(pos).map(|c| c as i16);
+        if !self.tocar_limites(q, centro, RADIO_LIMITES_GRANADA) || apagada {
+            return false;
+        }
+        let Some(o) = objetivos.iter().find(|o| o.quien == Quien::Jugador(q)) else {
+            return false;
+        };
+        let Some((_, pieza)) = trazar(
+            std::slice::from_ref(o),
+            previo,
+            pos,
+            vel,
+            tirador,
+            0,
+            Clase::Granada,
+        ) else {
+            return false;
+        };
+        self.estallar_granada(esc, i, o, pieza);
+        true
+    }
+
+    /// La granada `i` que toca la pieza `pieza` del blanco `o`: estalla y además le da con su propio daño
+    /// (`Grenade_OnDamage`).
+    fn estallar_granada(&mut self, esc: &Escenario, i: usize, o: &Objetivo, pieza: usize) {
+        let p = self.proyectiles[i].clone();
+        self.estallar(esc, p.pos, DISPERSION_OBJETO, false);
+        self.heredar(&p);
+        if self.danar(esc, o.quien, golpe(&p, o, pieza))
+            && let Some(ex) = self.explosiones.last_mut()
+        {
+            ex.contado = true;
+        }
+    }
+
+    /// Las granadas nuevas tienen su entidad.
+    fn entidades_granadas(&mut self) {
         // Cada granada nueva, un objeto que ven los personajes.
         for k in 0..self.proyectiles.len() {
             let p = &self.proyectiles[k];
@@ -1952,50 +2173,44 @@ impl Mundo {
                 self.proyectiles[k].granada.entidad = Some(h);
             }
         }
-        let mut objetivos = self.objetivos(esc);
-        let mut i = 0;
-        while i < self.proyectiles.len() {
-            if self.paso_proyectil(esc, i, &mut objetivos) {
-                i += 1;
-            } else {
-                self.quitar_proyectil(i);
-            }
-        }
-        self.paso_explosiones(esc);
     }
 
-    /// Los jugadores que toca un proyectil en `Obj_CollideAll` de LEVEL2P ponen su esfera de límites en su sitio
-    /// (`Obj_UpdateBounds`, objects.c:1362 y 1419), también la de quien lo dispara: aquellos cuya esfera cruza la
-    /// recta de `desde` a `hasta` (`Obj_TraceFromPrev`; si no se ha movido, la de su velocidad `vel`) o, con la
-    /// granada, la toca la suya. Los siguientes proyectiles del paso la ven ya así.
-    fn cruzar_limites(
+    /// El blanco y la pieza en que da en LEVEL2P la bala que va de `desde` a `hasta` (`Obj_CollideAll`, objects.c:1374-
+    /// 1430): prueba los jugadores desde el último y a cada uno cuya esfera de límites cruza su recta
+    /// (`Obj_TraceFromPrev`; si no se ha movido, la de su velocidad `vel`) se la pone en su sitio, también a un muerto y
+    /// a quien la dispara, y mira sus piezas. En la primera que da se borra y no sigue: a los demás ya no los toca.
+    #[allow(clippy::too_many_arguments)]
+    fn trazar_partida(
         &mut self,
+        objetivos: &[Objetivo],
         desde: Vec3Fx,
         hasta: Vec3Fx,
-        clase: Clase,
         vel: Vec3Fx,
-        objetivos: &mut [Objetivo],
-    ) {
-        if clase == Clase::Granada {
-            self.tocar_limites(unidades(hasta).map(|c| c as i16), RADIO_LIMITES_GRANADA);
-        } else {
-            let (dir, _) = recta(desde, hasta, vel);
-            for i in 0..self.jugadores.len() {
-                let j = &self.jugadores[i];
-                if j.partida.limites.is_some_and(|l| {
-                    rayo::esfera(desde, l.centro, j.armas.radio_limites, dir).is_some()
-                }) {
-                    self.poner_limites(i);
-                }
-            }
-        }
-        for o in objetivos {
-            if let Quien::Jugador(i) = o.quien
-                && let (Some(l), Some(m)) = (self.jugadores[i].partida.limites, &mut o.limites)
+        tirador: Tirador,
+        arma: u8,
+        clase: Clase,
+    ) -> Option<(usize, usize)> {
+        let (dir, max) = recta(desde, hasta, vel);
+        for q in (0..self.jugadores.len()).rev() {
+            let j = &self.jugadores[q];
+            if j.partida
+                .limites
+                .is_none_or(|l| rayo::esfera(desde, l.centro, j.armas.radio_limites, dir).is_none())
             {
-                m.0 = l.centro;
+                continue;
+            }
+            self.poner_limites(q);
+            let blanco = objetivos.iter().enumerate().find(|(_, o)| {
+                matches!(o.quien, Quien::Jugador(i) | Quien::Muerto(i) if i == q)
+                    && !salta(o.quien, tirador, arma, clase)
+            });
+            if let Some((k, o)) = blanco
+                && let Some(p) = rayo::piezas(desde, dir, max, o.piezas_para(clase))
+            {
+                return Some((k, p));
             }
         }
+        None
     }
 
     /// Borra el proyectil `i` y, si es una granada, su entidad.
@@ -2156,12 +2371,19 @@ impl Mundo {
 
     /// Un paso del proyectil `i` (`Projectile_Update`, `Obj_Move` y su parte de `Obj_CollideAll`).
     /// Devuelve si sigue.
-    fn paso_proyectil(&mut self, esc: &Escenario, i: usize, objetivos: &mut [Objetivo]) -> bool {
+    fn paso_proyectil(&mut self, esc: &Escenario, i: usize, objetivos: &[Objetivo]) -> bool {
         let p = &mut self.proyectiles[i];
         if std::mem::take(&mut p.quieto) {
-            // Aún no se ha movido, pero `Obj_CollideAll` ya lo pasa.
-            let (pos, clase, vel) = (p.pos, p.clase, p.vel);
-            self.cruzar_limites(pos, pos, clase, vel, objetivos);
+            // Aún no se ha movido, pero `Obj_CollideAll` ya lo pasa, con el eje de su matriz y sin largo.
+            if esc.partida.activa && p.clase != Clase::Granada {
+                let (pos, vel, tirador, arma, clase) = (p.pos, p.vel, p.tirador, p.arma, p.clase);
+                p.previo = pos;
+                let da = self.trazar_partida(objetivos, pos, pos, vel, tirador, arma, clase);
+                if let Some((k, pieza)) = da {
+                    self.dar(esc, i, &objetivos[k], pieza, pos);
+                    return false;
+                }
+            }
             return true;
         }
         p.salida = match p.salida {
@@ -2235,8 +2457,12 @@ impl Mundo {
         }
         let p = &self.proyectiles[i];
         let vel = p.vel;
-        let blanco = trazar(objetivos, previo, hasta, vel, p.tirador, p.arma, clase);
-        self.cruzar_limites(previo, hasta, clase, vel, objetivos);
+        let (tirador, arma) = (p.tirador, p.arma);
+        let blanco = if esc.partida.activa {
+            self.trazar_partida(objetivos, previo, hasta, vel, tirador, arma, clase)
+        } else {
+            trazar(objetivos, previo, hasta, vel, tirador, arma, clase)
+        };
         let p = &self.proyectiles[i];
         // Las `TYPE_BOX` que cruza antes de pararse las toca (`Prop_OnTouch` las daña) y sigue.
         let parada = match blanco {
@@ -2254,22 +2480,7 @@ impl Mundo {
             }
         }
         if let Some((k, pieza)) = blanco {
-            let p = self.proyectiles[i].clone();
-            let punto = objetivos[k].piezas_para(clase)[pieza].pos;
-            if clase == Clase::Cohete {
-                // Se queda donde toca (`Projectile_OnTouch`: `Obj_TraceMove`, que el cohete es
-                // `OBJ2_BULLET`), estalla ahí y además le da con su propio daño (`Obj_CollideAll`).
-                let en = mas_cercano(previo, hasta, punto);
-                self.estallar(esc, en, DISPERSION_OBJETO, true);
-                self.heredar(&p);
-                if self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza))
-                    && let Some(ex) = self.explosiones.last_mut()
-                {
-                    ex.contado = true;
-                }
-                return false;
-            }
-            self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza));
+            self.dar(esc, i, &objetivos[k], pieza, hasta);
             return false;
         }
         if let Some((o, punto, normal)) = objeto {
@@ -2343,6 +2554,25 @@ impl Mundo {
         true
     }
 
+    /// El proyectil `i`, que ha avanzado hasta `hasta`, da en la pieza `pieza` del blanco `o`.
+    fn dar(&mut self, esc: &Escenario, i: usize, o: &Objetivo, pieza: usize, hasta: Vec3Fx) {
+        let p = self.proyectiles[i].clone();
+        if p.clase != Clase::Cohete {
+            self.danar(esc, o.quien, golpe(&p, o, pieza));
+            return;
+        }
+        // Se queda donde toca (`Projectile_OnTouch`: `Obj_TraceMove`, que el cohete es `OBJ2_BULLET`), estalla ahí y
+        // además le da con su propio daño (`Obj_CollideAll`).
+        let en = mas_cercano(p.previo, hasta, o.piezas_para(p.clase)[pieza].pos);
+        self.estallar(esc, en, DISPERSION_OBJETO, true);
+        self.heredar(&p);
+        if self.danar(esc, o.quien, golpe(&p, o, pieza))
+            && let Some(ex) = self.explosiones.last_mut()
+        {
+            ex.contado = true;
+        }
+    }
+
     /// `Projectile_OnCollide` con el potenciador de rebote (`PROJ_FUSE | PROJ_RICOCHETS |
     /// PROJ_KEEPS_SPEED`): la bala o el perdigón deja su marca (sin esquirlas ni chispazo), suena un
     /// rebote y el proyectil sigue desde el choque en horizontal, con su rumbo en planta reflejado en
@@ -2412,17 +2642,8 @@ impl Mundo {
         } else {
             trazar(objetivos, previo, pos, vel, tirador, 0, Clase::Granada)
         };
-        self.tocar_limites(unidades(pos).map(|c| c as i16), RADIO_LIMITES_GRANADA);
         if let Some((k, pieza)) = toca {
-            // Estalla al tocarlo y además le da con su propio daño (`Grenade_OnDamage`).
-            let p = self.proyectiles[i].clone();
-            self.estallar(esc, pos, DISPERSION_OBJETO, false);
-            self.heredar(&p);
-            if self.danar(esc, objetivos[k].quien, golpe(&p, &objetivos[k], pieza))
-                && let Some(ex) = self.explosiones.last_mut()
-            {
-                ex.contado = true;
-            }
+            self.estallar_granada(esc, i, &objetivos[k], pieza);
             return false;
         }
         let p = &mut self.proyectiles[i];
@@ -2731,21 +2952,33 @@ impl Mundo {
         self.explosiones.retain(|e| e.edad < DURACION_EXPLOSION);
     }
 
-    /// La pieza de daño de cada explosión con fuego contra las de los blancos (`Obj_PartsTouch`): un
-    /// golpe por blanco y paso, con la primera pieza que toca.
-    fn paso_explosiones(&mut self, esc: &Escenario) {
-        let objetivos = self.objetivos(esc);
-        for x in 0..self.explosiones.len() {
+    /// La pieza de daño de la explosión `x`, si le queda fuego, contra las de los blancos (`Obj_PartsTouch`): un
+    /// golpe por blanco y paso, con la primera pieza que toca. En los mapas de partida, los jugadores que toca ponen su
+    /// esfera de límites en su sitio, también los muertos.
+    fn paso_explosion(&mut self, esc: &Escenario, x: usize, objetivos: &[Objetivo]) {
+        {
             let ex = self.explosiones[x];
             if ex.con_pieza() {
                 let c = unidades(ex.pos);
-                for o in &objetivos {
+                let mut tocados = vec![false; self.jugadores.len()];
+                if ex.a_jugadores {
+                    for (q, t) in tocados.iter_mut().enumerate() {
+                        *t = self.tocar_limites(q, c.map(|k| k as i16), ex.radio);
+                    }
+                }
+                for o in objetivos {
                     if !ex.a_jugadores && matches!(o.quien, Quien::Jugador(_)) {
+                        continue;
+                    }
+                    if let Quien::Jugador(q) = o.quien
+                        && self.jugadores[q].partida.limites.is_some()
+                        && !tocados[q]
+                    {
                         continue;
                     }
                     // Las esferas de límites primero: la de la explosión es de `spread · 5`, menor que su
                     // pieza en los efectos 0 y 5 de los guiones (`radiusMul` 7).
-                    if let Some((centro, r)) = o.limites
+                    else if let Some((centro, r)) = o.limites
                         && !crate::objetos::se_tocan(c.map(|k| k as i16), ex.radio, centro, r)
                     {
                         continue;
@@ -2773,9 +3006,6 @@ impl Mundo {
                 }
             }
             if ex.con_pieza() {
-                if ex.a_jugadores {
-                    self.tocar_limites(unidades(ex.pos).map(|c| c as i16), ex.radio);
-                }
                 // Las granadas del jugador (`OBJ_GRENADE`) que toca su pieza (radio 50) estallan
                 // (`Grenade_OnDamage`). Antes, las esferas de límites (`Obj_BoundsTouch`,
                 // objects.c:1142): solo limitan con los efectos 0 y 5 de los guiones (376 frente a 470).
@@ -3031,6 +3261,7 @@ impl Mundo {
                 self.danar_jugador(esc, i, g);
                 false
             }
+            Quien::Muerto(_) => false,
         }
     }
 
@@ -3336,20 +3567,7 @@ impl Mundo {
                 if !objetos::se_tocan(ci, ri, ck, rk) {
                     continue;
                 }
-                // `Obj_PartsTouch`: la primera pareja, por las piezas del primero.
-                let primera = oa.piezas.iter().enumerate().find_map(|(ia, pa)| {
-                    if pa.clase == PIEZA_APAGADA {
-                        return None;
-                    }
-                    ob.piezas.iter().enumerate().find_map(|(ib, pb)| {
-                        let d: i64 = (0..3)
-                            .map(|n| i64::from(pb.pos[n] - pa.pos[n]).pow(2))
-                            .sum();
-                        let r = i64::from(oa.radios[ia] + ob.radios[ib]);
-                        (pb.clase != PIEZA_APAGADA && r * r - d > 0).then_some((ia, ib))
-                    })
-                });
-                let Some((ia, ib)) = primera else {
+                let Some((ia, ib)) = primera_pareja(oa, ob) else {
                     continue;
                 };
                 self.golpe_entre_jugadores(esc, i, ia, k, ib, antes);
@@ -4091,6 +4309,34 @@ fn recta(desde: Vec3Fx, hasta: Vec3Fx, vel: Vec3Fx) -> ([i16; 3], i32) {
     (dir.map(|c| c as i16), largo_sq)
 }
 
+/// `Obj_PartsTouch`: la primera pareja de piezas de dos jugadores que se tocan, por las del primero.
+fn primera_pareja(oa: &Objetivo, ob: &Objetivo) -> Option<(usize, usize)> {
+    oa.piezas.iter().enumerate().find_map(|(ia, pa)| {
+        if pa.clase == PIEZA_APAGADA {
+            return None;
+        }
+        ob.piezas.iter().enumerate().find_map(|(ib, pb)| {
+            let d: i64 = (0..3)
+                .map(|n| i64::from(pb.pos[n] - pa.pos[n]).pow(2))
+                .sum();
+            let r = i64::from(oa.radios[ia] + ob.radios[ib]);
+            (pb.clase != PIEZA_APAGADA && r * r - d > 0).then_some((ia, ib))
+        })
+    })
+}
+
+/// Si un proyectil de `tirador` no da a `quien`.
+fn salta(quien: Quien, tirador: Tirador, arma: u8, clase: Clase) -> bool {
+    match (tirador, quien) {
+        // Las de la ametralladora fija no dan a ningún jugador (su `collideMask`).
+        (Tirador::Jugador(i), Quien::Jugador(j) | Quien::Muerto(j)) => {
+            usize::from(i) == j || arma == ARMA_FIJA
+        }
+        (Tirador::Enemigo(h), Quien::Enemigo(k)) => clase != Clase::Cohete || h == k,
+        _ => false,
+    }
+}
+
 /// El blanco y la pieza en que da el proyectil que va de `desde` a `hasta` con la velocidad `vel`: el de la pieza
 /// más cercana a `desde` entre los que cruza.
 fn trazar(
@@ -4106,13 +4352,7 @@ fn trazar(
     let (dir, max) = recta(desde, hasta, vel);
     let mut mejor: Option<(usize, usize, i64)> = None;
     for (k, o) in objetivos.iter().enumerate() {
-        let salta = match (tirador, o.quien) {
-            // Las de la ametralladora fija no dan a ningún jugador (su `collideMask`).
-            (Tirador::Jugador(i), Quien::Jugador(j)) => usize::from(i) == j || arma == ARMA_FIJA,
-            (Tirador::Enemigo(h), Quien::Enemigo(k)) => clase != Clase::Cohete || h == k,
-            _ => false,
-        };
-        if salta {
+        if salta(o.quien, tirador, arma, clase) {
             continue;
         }
         // La recta tiene que cruzar antes su esfera de límites (`Obj_TraceFromPrev`, objects.c:1204 y 1412): las
@@ -5097,7 +5337,8 @@ mod tests {
             assert_eq!(m.proyectiles.len(), 1);
             m.proyectiles[0].pos = Vec3Fx::de_unidades([0, -20, 100 + dist]);
             m.efecto(&esc, None, Some(0), 0);
-            m.paso_explosiones(&esc);
+            let o = m.objetivos(&esc);
+            m.paso_explosion(&esc, 0, &o);
             assert_eq!(m.proyectiles.is_empty(), estalla, "a {dist}");
         }
     }
@@ -5121,7 +5362,8 @@ mod tests {
             let o = m.objetivos(&esc).into_iter().next().expect("el jugador");
             assert_eq!(o.limites, Some(([0, -100, 0], 200)));
             m.efecto(&esc, None, Some(0), 0);
-            m.paso_explosiones(&esc);
+            let o = m.objetivos(&esc);
+            m.paso_explosion(&esc, 0, &o);
             assert_eq!(
                 m.jugadores[0].vida < crate::armas::VIDA_MAX,
                 dana,
@@ -5299,8 +5541,8 @@ mod tests {
         }
     }
 
-    /// `Obj_UpdateBounds` tras `Obj_TraceFromPrev` (level2p/objects.c:1418): la bala que cruza una esfera arrastrada la
-    /// pone en su sitio, también la de quien dispara, y las siguientes del paso ya la ven así; la que no, la deja.
+    /// `Obj_UpdateBounds` tras `Obj_TraceFromPrev` (level/objects.c:1418): la bala que cruza una esfera arrastrada la
+    /// pone en su sitio, también la de quien dispara; la que no, la deja.
     #[test]
     fn la_bala_pone_en_su_sitio_las_esferas_que_cruza() {
         let mut esc = escenario();
@@ -5326,21 +5568,20 @@ mod tests {
         let desviados = centros(&m);
         let y = sitio[0][1];
         let p = |x, z| Vec3Fx::de_unidades([x, y, z]);
-        let mut o = m.objetivos(&esc);
+        // Sin blancos en los que dar.
+        let cruza = |m: &mut Mundo, a, b, vel| {
+            m.trazar_partida(&[], a, b, vel, Tirador::Jugador(0), 0, Clase::Bala);
+        };
         // Por fuera de las dos.
-        m.cruzar_limites(p(900, 0), p(900, 640), Clase::Bala, p(0, 640), &mut o);
+        cruza(&mut m, p(900, 0), p(900, 640), p(0, 640));
         assert_eq!(centros(&m), desviados);
         // Cruza la del primero (el que dispara) y no la del segundo.
         let mut n = m.clone();
-        n.cruzar_limites(p(-900, 0), p(900, 0), Clase::Bala, p(1800, 0), &mut o);
+        cruza(&mut n, p(-900, 0), p(900, 0), p(1800, 0));
         assert_eq!(centros(&n), [sitio[0], desviados[1]]);
-        // Las dos, y los blancos de ese paso las llevan.
-        m.cruzar_limites(p(0, 0), p(0, 640), Clase::Bala, p(0, 640), &mut o);
+        // Las dos.
+        cruza(&mut m, p(0, 0), p(0, 640), p(0, 640));
         assert_eq!(centros(&m), sitio);
-        for x in &o {
-            let Quien::Jugador(i) = x.quien else { continue };
-            assert_eq!(x.limites.unwrap().0, sitio[i]);
-        }
     }
 
     /// Lo que toca la esfera de límites en un paso la pone en su sitio con el sello de ese paso (`Obj_UpdateBounds`,
@@ -5400,6 +5641,167 @@ mod tests {
         p.vel = velocidad(direccion(1024, 0), 600);
         m.proyectiles.push(p);
         assert_eq!(tocado(&mut m), [false; 2]);
+    }
+
+    /// Dos jugadores de partida a `x` uno de otro, con un paso dado y las esferas de límites desviadas 7.
+    fn en_partida(esc: &Escenario, x: i16) -> Mundo {
+        let mut m = Mundo::new(1);
+        for x in [0, x] {
+            m.add_jugador(Inicio {
+                pos: Vec3Fx::de_unidades([x, 0, 0]),
+                ..inicio(0, 0)
+            });
+        }
+        m.paso(esc, &[Comando::default(); 2]);
+        m.paso += 1;
+        for j in &mut m.jugadores {
+            j.partida.limites.as_mut().unwrap().centro[0] += 7;
+        }
+        m
+    }
+
+    fn sellos(m: &Mundo) -> [bool; 2] {
+        [0, 1].map(|i| m.jugadores[i].partida.limites.unwrap().paso == m.paso)
+    }
+
+    /// `Obj_CollideAll` de LEVEL2P no se salta a un muerto (level/objects.c:1323-1375; `Player_StartDeath` no pone
+    /// `OBJ2_NO_TOUCH`): tocarlo pone en su sitio las dos esferas de límites, muera quien muera, pero no empuja a nadie.
+    #[test]
+    fn tocar_a_un_muerto_pone_las_dos_esferas_y_no_empuja() {
+        let mut esc = escenario();
+        esc.partida.activa = true;
+        for muertos in [[false; 2], [true, false], [false, true], [true; 2]] {
+            let mut m = en_partida(&esc, 100);
+            for (j, muerto) in m.jugadores.iter_mut().zip(muertos) {
+                j.muerte = u16::from(muerto) * 5;
+            }
+            let sitio = [0, 1].map(|i| {
+                let j = &m.jugadores[i];
+                crate::objetos::limites_en_su_sitio(j, m.entidad_jugador(i).unwrap())
+            });
+            let mov = [0, 1].map(|i| m.jugadores[i].mov);
+            let antes = [0, 1].map(|i| m.pos_jugador(i));
+            m.choques_partida(&esc, &antes);
+            assert_eq!(sellos(&m), [true; 2], "{muertos:?}");
+            let centros = [0, 1].map(|i| m.jugadores[i].partida.limites.unwrap().centro);
+            assert_eq!(centros, sitio, "{muertos:?}");
+            let empuja = [0, 1].map(|i| m.jugadores[i].mov != mov[i]);
+            assert_eq!(empuja, [muertos == [false; 2]; 2], "{muertos:?}");
+        }
+        // Lejos, nada.
+        let mut m = en_partida(&esc, 3000);
+        m.jugadores[1].muerte = 5;
+        m.choques_partida(&esc, &[Vec3Fx::CERO; 2]);
+        assert_eq!(sellos(&m), [false; 2]);
+    }
+
+    /// Lo demás que toca a un muerto también le pone la esfera en su sitio, sin hacerle nada: una explosión y una
+    /// granada, que no le encuentran piezas (`PART_OFF`, level2p/player.c:307).
+    #[test]
+    fn la_explosion_y_la_granada_ponen_la_esfera_del_muerto() {
+        let mut esc = escenario();
+        esc.partida.activa = true;
+        esc.guion.entidades = vec![crate::guion::DefEntidad {
+            clase: 1,
+            pos: [3000, -20, 100],
+            ..Default::default()
+        }];
+        let mut m = en_partida(&esc, 3000);
+        m.jugadores[1].muerte = 5;
+        let vida = m.jugadores[1].vida;
+        let mut n = m.clone();
+        m.efecto(&esc, None, Some(0), 0);
+        m.choques_partida(&esc, &[Vec3Fx::CERO; 2]);
+        assert_eq!(sellos(&m), [false, true]);
+        let r = &mut crate::rand::Rand::new(1);
+        let en = Vec3Fx::de_unidades([3000, -100, 0]);
+        n.proyectiles
+            .push(granada(Tirador::Jugador(0), en, 0, 0, 0, r));
+        n.choques_partida(&esc, &[Vec3Fx::CERO; 2]);
+        assert_eq!(sellos(&n), [false, true]);
+        assert_eq!((n.proyectiles.len(), n.explosiones.len()), (1, 0));
+        assert_eq!([&m, &n].map(|m| m.jugadores[1].vida), [vida; 2]);
+    }
+
+    /// La bala mira a los jugadores desde el segundo (level/objects.c:1374-1430) y se borra en el primero que le da,
+    /// aunque el otro esté más cerca, también en el cuerpo de un muerto: a los siguientes ya no les toca la esfera. Las
+    /// piezas de quien la dispara no la paran.
+    #[test]
+    fn la_bala_para_en_el_primero_de_la_lista() {
+        let mut esc = escenario();
+        esc.partida.activa = true;
+        let m = en_partida(&esc, 300);
+        let blanco = |quien, x| {
+            let q = Pieza {
+                pos: [x, -120, 0],
+                radio_sq: 50 * 50,
+                clase: 1,
+            };
+            Objetivo {
+                quien,
+                piezas: Vec::new(),
+                radios: Vec::new(),
+                cuerpo: Some(vec![q]),
+                limites: None,
+            }
+        };
+        let traza = |blancos: &[Objetivo], tirador| {
+            let mut m = m.clone();
+            let p = |x| Vec3Fx::de_unidades([x, -120, 0]);
+            let vel = Vec3Fx::de_unidades([640, 0, 0]);
+            let da = m.trazar_partida(blancos, p(-200), p(440), vel, tirador, 0, Clase::Bala);
+            (da, sellos(&m))
+        };
+        let nadie = Tirador::Jugador(9);
+        let vivos = [blanco(Quien::Jugador(0), 0), blanco(Quien::Jugador(1), 300)];
+        assert_eq!(traza(&vivos, nadie), (Some((1, 0)), [false, true]));
+        let muerto = [blanco(Quien::Jugador(0), 0), blanco(Quien::Muerto(1), 300)];
+        assert_eq!(traza(&muerto, nadie), (Some((1, 0)), [false, true]));
+        assert_eq!(traza(&muerto[..1], nadie), (Some((0, 0)), [true; 2]));
+        let suya = Tirador::Jugador(1);
+        assert_eq!(traza(&vivos, suya), (Some((0, 0)), [true; 2]));
+    }
+
+    /// La explosión que nace en la pasada (un choque) entra tras la cámara (`ObjList_InsertAfterCamera`), ya pasada: no
+    /// toca a nadie hasta el paso siguiente. La de la espoleta, que nace antes (`Obj_UpdateAll`), sí.
+    #[test]
+    fn la_explosion_de_un_choque_toca_desde_el_paso_siguiente() {
+        let mut esc = escenario();
+        esc.partida.activa = true;
+        let r = &mut crate::rand::Rand::new(1);
+        // Un cohete que da en el suelo al lado del segundo.
+        let mut m = en_partida(&esc, 3000);
+        let mut p = granada(
+            Tirador::Jugador(0),
+            Vec3Fx::de_unidades([3000, -60, 350]),
+            0,
+            0,
+            0,
+            r,
+        );
+        p.clase = Clase::Cohete;
+        p.vel = Vec3Fx::de_unidades([0, 200, 0]);
+        m.proyectiles.push(p);
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert_eq!((m.proyectiles.len(), m.explosiones.len()), (0, 1));
+        assert!(!sellos(&m)[1]);
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert_eq!(sellos(&m), [false, true]);
+        // La espoleta de una granada.
+        let mut m = en_partida(&esc, 3000);
+        let mut p = granada(
+            Tirador::Jugador(0),
+            Vec3Fx::de_unidades([3000, -20, 250]),
+            0,
+            0,
+            0,
+            r,
+        );
+        p.espoleta = 1;
+        m.proyectiles.push(p);
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert_eq!((m.proyectiles.len(), m.explosiones.len()), (0, 1));
+        assert_eq!(sellos(&m), [false, true]);
     }
 
     /// El eje sale de la velocidad tal como entró, con cualquier ángulo y rapidez de las balas.

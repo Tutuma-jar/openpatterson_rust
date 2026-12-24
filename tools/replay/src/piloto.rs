@@ -144,7 +144,7 @@ impl Piloto {
                     let p = o.piezas.get(7).or(o.piezas.first())?.pos;
                     Some(p.map(i32::from))
                 }
-                Quien::Jugador(_) => None,
+                Quien::Jugador(_) | Quien::Muerto(_) => None,
             })
             .filter(|p| {
                 let d = [p[0] - ojo[0], p[1] - ojo[1], p[2] - ojo[2]];

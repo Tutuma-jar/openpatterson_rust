@@ -441,18 +441,19 @@ impl crate::mundo::Mundo {
         }
     }
 
-    /// Los jugadores cuya esfera toca la de centro `centro` y radio `radio` (una granada, una explosión) la ponen en
-    /// su sitio.
-    pub(crate) fn tocar_limites(&mut self, centro: [i16; 3], radio: i32) {
-        for i in 0..self.jugadores.len() {
-            let j = &self.jugadores[i];
-            if j.partida
-                .limites
-                .is_some_and(|l| se_tocan(centro, radio, l.centro, j.armas.radio_limites))
-            {
-                self.poner_limites(i);
-            }
+    /// Si la esfera del jugador `i`, vivo o muerto, toca la de centro `centro` y radio `radio` (un recogible, una
+    /// granada, una explosión), y entonces la pone en su sitio (level/objects.c:1351-1362). Devuelve si la toca; sin
+    /// esfera (fuera de los mapas de partida), no.
+    pub(crate) fn tocar_limites(&mut self, i: usize, centro: [i16; 3], radio: i32) -> bool {
+        let j = &self.jugadores[i];
+        let toca = j
+            .partida
+            .limites
+            .is_some_and(|l| se_tocan(centro, radio, l.centro, j.armas.radio_limites));
+        if toca {
+            self.poner_limites(i);
         }
+        toca
     }
 }
 

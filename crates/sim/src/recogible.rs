@@ -107,6 +107,17 @@ pub struct Recogible {
     pub suelta: Vec<(u8, i16)>,
 }
 
+impl Recogible {
+    /// Si está antes que la explosión `ex` en la lista de objetos de LEVEL2P, donde lo último creado va delante: lo que
+    /// soltó un muerto después de que ella naciera. En el mismo paso nace antes que la de una espoleta, que va detrás
+    /// de los jugadores. Los de los guiones están desde el principio.
+    pub(crate) fn mas_nuevo_que(&self, ex: &crate::proyectil::Explosion) -> bool {
+        // La cuenta ya bajó en el paso en que se soltó.
+        let edad = |c: u16| self.vida.unwrap_or(c).saturating_sub(c) <= u16::from(ex.edad);
+        self.dueno.is_some() && self.cuenta.is_some_and(edad)
+    }
+}
+
 /// Lo último que cogió un jugador, para el aviso del HUD.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Aviso {
@@ -310,8 +321,57 @@ impl Mundo {
         }
     }
 
+    /// La esfera de límites del recogible `r`: la del modelo con el que se creó.
+    fn esfera_recogible(&self, esc: &Escenario, r: &Recogible) -> Option<([i32; 3], i32)> {
+        let c = esc.recogibles.get(usize::from(r.clase))?;
+        let (cr, radio) = r
+            .modelo
+            .and_then(|m| esc.armas_enemigo.iter().find(|w| w.modelo == m))
+            .and_then(|w| w.limites)
+            .unwrap_or((c.centro, c.radio));
+        let p = [
+            (r.pos.x.0 >> 16) + i32::from(cr[0]),
+            (r.pos.y.0 >> 16) + i32::from(cr[1]),
+            (r.pos.z.0 >> 16) + i32::from(cr[2]),
+        ];
+        Some((p, radio))
+    }
+
+    /// El recogible `k` en `Obj_CollideAll` de LEVEL2P ([`Mundo::choques_partida`]), con el segundo jugador y luego con
+    /// el primero. Escondido no toca (`collideMask` 0, `Powerup_Taken`). El que lo toca pone su esfera de límites en su
+    /// sitio, lo coja o no, y también muerto, a quien `Powerup_CanTake` no se lo da. El que se borra al cogerlo aún lo
+    /// coge el otro si también lo toca: la pasada solo mira `OBJ_DELETED` tras tocarse las piezas (objects.c:1363-1374),
+    /// y un recogible no tiene.
+    pub(crate) fn tocar_recogible(&mut self, esc: &Escenario, k: usize) {
+        if !self.recogibles[k].partida {
+            return;
+        }
+        let mut borrado = None;
+        for i in (0..self.jugadores.len()).rev() {
+            let r = borrado.as_ref().unwrap_or_else(|| &self.recogibles[k]);
+            if r.oculto > 0 {
+                return;
+            }
+            let Some((centro, radio)) = self.esfera_recogible(esc, r) else {
+                return;
+            };
+            if !self.tocar_limites(i, centro.map(|c| c as i16), radio)
+                || self.jugadores[i].muerte > 0
+            {
+                continue;
+            }
+            if let Some(r) = borrado.take() {
+                self.recogibles.insert(k, r);
+            }
+            let r = self.recogibles[k].clone();
+            if !self.tocar_partida(esc, i, k) {
+                borrado = Some(r);
+            }
+        }
+    }
+
     /// Los recogibles que tocan los jugadores, en el orden de los jugadores. Muerto, solo los de
-    /// mensaje, que no miran quién los toca (`MsgPickup_OnTouch`).
+    /// mensaje, que no miran quién los toca (`MsgPickup_OnTouch`). Los de partida, en [`Mundo::tocar_recogible`].
     pub(crate) fn recoger(&mut self, esc: &Escenario) {
         for i in 0..self.jugadores.len() {
             let j = &self.jugadores[i];
@@ -320,52 +380,25 @@ impl Mundo {
             }
             let muerto = j.muerte > 0;
             let radio_limites = j.armas.radio_limites;
-            let arrastrada = j.partida.limites;
             let Some(e) = self.entidades.get(j.entidad) else {
                 continue;
             };
             let alto = if j.agachado { 0 } else { CENTRO_DE_PIE };
-            // En los mapas de partida, la esfera arrastrada (`Obj_BoundsTouch`).
-            let centro = match arrastrada {
-                Some(l) => l.centro.map(i32::from),
-                None => [e.pos.x.0 >> 16, (e.pos.y.0 >> 16) + alto, e.pos.z.0 >> 16],
-            };
+            let centro = [e.pos.x.0 >> 16, (e.pos.y.0 >> 16) + alto, e.pos.z.0 >> 16];
             let mut k = 0;
             while k < self.recogibles.len() {
                 let r = &self.recogibles[k];
-                let Some(c) = esc
+                let Some((c, (p, radio))) = esc
                     .recogibles
                     .get(usize::from(r.clase))
-                    .filter(|c| puede_coger(muerto, c.efecto))
+                    .filter(|c| !r.partida && puede_coger(muerto, c.efecto))
+                    .zip(self.esfera_recogible(esc, r))
                 else {
                     k += 1;
                     continue;
                 };
-                // La esfera del modelo con el que se creó.
-                let (cr, radio) = r
-                    .modelo
-                    .and_then(|m| esc.armas_enemigo.iter().find(|w| w.modelo == m))
-                    .and_then(|w| w.limites)
-                    .unwrap_or((c.centro, c.radio));
-                let p = [
-                    (r.pos.x.0 >> 16) + i32::from(cr[0]),
-                    (r.pos.y.0 >> 16) + i32::from(cr[1]),
-                    (r.pos.z.0 >> 16) + i32::from(cr[2]),
-                ];
                 let d: i64 = (0..3).map(|q| i64::from(p[q] - centro[q]).pow(2)).sum();
                 let s = i64::from(radio_limites + radio);
-                // Los de partida, escondidos, no chocan (`collideMask` 0); los demás, con sus reglas.
-                if r.partida {
-                    if r.oculto == 0 && d < s * s {
-                        let sigue = self.tocar_partida(esc, i, k);
-                        self.poner_limites(i);
-                        if !sigue {
-                            continue;
-                        }
-                    }
-                    k += 1;
-                    continue;
-                }
                 if d < s * s && coger(&mut self.jugadores[i], esc, r.clase, c.efecto, r.cantidad) {
                     let r = self.recogibles.remove(k);
                     // Su entidad queda sin objeto (`Obj_Delete` quita `ENT_SPAWNED`): otro `Spawn`

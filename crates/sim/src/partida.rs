@@ -1398,6 +1398,41 @@ mod tests {
         assert!(!m.jugadores[1].partida.marcador);
     }
 
+    /// `Obj_CollideAll` de LEVEL2P con un recogible: prueba con el segundo jugador y luego con el primero
+    /// (level/objects.c:1323). Un muerto no lo coge (`Powerup_CanTake`), pero su esfera de límites va a su sitio. El que se
+    /// borra al cogerlo aún lo coge el otro: `OBJ_DELETED` se mira tras las piezas (:1363-1374), y no tiene.
+    #[test]
+    fn el_recogible_y_los_dos_jugadores() {
+        let esc = escenario();
+        // Los dos a su lado, con `muertos` y si reaparece: quién lo coge y a quién le pone la esfera.
+        let coge = |muertos: [bool; 2], reaparece| {
+            let mut m = mundo(&esc);
+            let h = m.jugadores[1].entidad;
+            m.entidades.get_mut(h).unwrap().pos.x = Fx::ent(150);
+            m.paso(&esc, &[Comando::default(); 2]);
+            m.poner_limites(1);
+            m.paso += 1;
+            for (j, muerto) in m.jugadores.iter_mut().zip(muertos) {
+                j.muerte = u16::from(muerto) * 5;
+            }
+            let k = m
+                .poner_recogible_partida(&esc, 0, [75, 0, 0], [Angulo(0); 3], reaparece)
+                .unwrap();
+            m.tocar_recogible(&esc, k);
+            (
+                [0, 1].map(|i| m.jugadores[i].partida.tiene(Poder::MasDano)),
+                [0, 1].map(|i| m.jugadores[i].partida.limites.unwrap().paso == m.paso),
+                m.recogibles.len(),
+            )
+        };
+        // Escondido (`collideMask` 0) ya no toca al primero.
+        assert_eq!(coge([false; 2], Some(5)), ([false, true], [false, true], 1));
+        assert_eq!(coge([false; 2], None), ([true; 2], [true; 2], 0));
+        assert_eq!(coge([false, true], Some(5)), ([true, false], [true; 2], 1));
+        assert_eq!(coge([true, false], None), ([false, true], [true; 2], 0));
+        assert_eq!(coge([true; 2], None), ([false; 2], [true; 2], 1));
+    }
+
     #[test]
     fn el_recogible_se_esconde_y_reaparece() {
         let esc = escenario();

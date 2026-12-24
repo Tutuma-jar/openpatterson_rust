@@ -1577,8 +1577,9 @@ impl Jugador {
     }
 
     /// Si choca con los demás en la pasada de choques (`Obj_CollideAll`): el que vuela no, y muerto
-    /// tampoco (`Player_Die` le pone `OBJ2_NO_TOUCH`; en LEVEL2P, `OBJ_DEAD` y `Player_OnTouch` no lo
-    /// separa) desde el paso en que lo procesa (`muerte` 2): con la cámara de la muerte, choca ella.
+    /// tampoco (`Player_Die` le pone `OBJ2_NO_TOUCH`) desde el paso en que lo procesa (`muerte` 2): con la
+    /// cámara de la muerte, choca ella. En los mapas de partida el muerto sí toca, sin que `Player_OnTouch` lo
+    /// separe: de los jugadores entre sí se encarga [`crate::Mundo::choques_partida`].
     /// Pública para las pruebas del oráculo.
     pub fn choca(&self) -> bool {
         !self.vuelo && self.muerte <= 1 && self.camara.is_none()

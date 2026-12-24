@@ -278,7 +278,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   que usa `Obj_Collide` para girar la velocidad de lo que choca con un objeto que no es el jugador
   (`obj_collide.c:467-468`). Aquí la simulación no guarda escala: la matriz de los objetos es la de
   escala 1 (el giro y la posición), y solo el dibujo de la aplicación aplica la escala de la `ObjDef`.
-  Se nota en el choque con el cohete (`ObjDef` 0x9EED43D5, escala 1,8 en diez niveles de la campaña)
+  Se nota en el choque con el cohete (`ObjDef` 0x9EED43D5, escala 1,8 en diez niveles de la campaña y en el 12_1,
+  donde el empujón del que da de lleno, que sale de su matriz, es también 1,8 veces mayor)
   y en lo que cambie de escala con `QRY_SCALE`, que tampoco se dibuja.
 
 ## Combate
@@ -290,10 +291,11 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   escenario (`noCollide`), pero sí con los objetos, como en el original. Con la mira telescópica y en los
   modos que no llaman a `Player_UpdateAim`, la recta de la mira se saca con un ángulo por eje, una
   aproximación de la vista invertida del original (`angulos_mira`).
-- **Los disparos van después de los choques.** En el original los proyectiles se mueven en
-  `Obj_UpdateAll`, antes de `Obj_CollideAll`; aquí el paso del mundo hace los choques antes que los
-  disparos y los proyectiles (`Mundo::paso`). Ninguna corrida del nativo lo distingue: en las de T9
-  todos los golpes llegan después de que el port y el nativo se separen por otra causa.
+- **Los disparos van después de los choques en los niveles.** En los mapas de partida las granadas y las explosiones se
+  mueven antes, como en el original, y los toques van en su orden (`Mundo::choques_partida`).
+  En los niveles, el original mueve los proyectiles en `Obj_UpdateAll`, antes de `Obj_CollideAll`, y aquí el paso del
+  mundo hace los choques antes que los disparos y los proyectiles (`Mundo::paso`). Además, la explosión que nace de un
+  choque toca ya en ese paso, y en el original, desde el siguiente (entra en la lista tras la cámara, ya pasada).
 - **La granada**, con física simplificada: cae con la gravedad del original (la suya, 3 por paso² y 10
   tras rebotar, más los 2 de `Obj_Move`, hasta 75 por paso), rebota en el triángulo que toca perdiendo
   un tercio y rueda (al menos a 30 por paso al empezar, a la mitad si choca rodando) frenando por el
@@ -323,8 +325,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   actualización hasta 0,5, partido por dos cada 128 de distancia en planta, y deja de hacer daño al
   acabar el fuego; el original lo acaba a las 25 o 31 actualizaciones según el azar de sus imágenes
   (que aquí no gasta la simulación) y aquí siempre a las 31.
-- **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido y a la primera pieza que
-  toca; la explosión, a la primera pieza de cada blanco por paso.
+- **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido (en los mapas de partida, como en el
+  original, al primero de la lista, desde el último jugador) y a la primera pieza que toca; la explosión, a la primera pieza de cada blanco por paso.
 - **El cohete que da en un soldado estalla una vez.** Tras `Projectile_OnTouch`, `Obj_CollideAll`
   llama también a `Projectile_OnDamage`, que con un proyectil que estalla crea otra explosión con su
   sonido; falta comprobar con el emulador si llega a pasar con el cohete. Con las balas sí se sigue:
@@ -680,10 +682,11 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
 - **Fuera de los mapas de partida, el empujón de un disparo va por su velocidad en unidades.** El original toma la
   tercera columna de la matriz del proyectil (`Player_OnDamage`), como aquí en los mapas de partida; en los niveles
   sale de la velocidad sin decimales, unas milésimas aparte.
-- **El orden de los toques en LEVEL2P.** La esfera de límites de cada jugador se arrastra y vuelve a su sitio como en el
-  original (`Obj_TrackBounds`, `Obj_UpdateBounds`), pero en `Obj_CollideAll` los toques van por el orden de la lista de
-  objetos y aquí por clases: los jugadores entre sí, las cajas, los proyectiles, las explosiones y los recogibles. Si dos
-  la tocan en el mismo paso, puede ver la esfera ya en su sitio otro que en el original.
+- **La esfera de límites en LEVEL2P.** Se arrastra y vuelve a su sitio como en el original (`Obj_TrackBounds`,
+  `Obj_UpdateBounds`), y en los mapas de partida los toques van en el orden de `Obj_CollideAll` (`Mundo::choques_partida`),
+  también con los muertos, que no empujan ni se llevan golpes pero paran las balas. Puede volver a su sitio en otro paso que
+  en el original por lo que la toca: el recogible gira al bailar y con él su esfera, que aquí no gira; la granada vuela con
+  física simplificada; y la bala avanza sin quitar los dieciseisavos de unidad que `Obj_Move` no cuenta.
 - **En red, cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
   de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
   la línea 0x3C) y la aplicación la pinta a la misma altura respecto al centro de la pantalla entera.

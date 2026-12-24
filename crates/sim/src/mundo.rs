@@ -513,11 +513,19 @@ impl Mundo {
         // ya movidos.
         self.apuntar_jugadores(esc, &esferas_antes, &vistas_antes);
         self.animar_cuerpos(esc);
-        self.choques(esc, &antes);
-        self.montar(esc, &usar);
-        self.cuerpo_a_cuerpo(esc, &antes);
-        self.disparos(esc, disparos, &esferas_antes);
-        self.paso_proyectiles(esc);
+        if esc.partida.activa {
+            self.montar(esc, &usar);
+            self.disparos(esc, disparos, &esferas_antes);
+            self.mover_proyectiles_partida(esc);
+            self.paso_recogibles(esc);
+            self.choques_partida(esc, &antes);
+        } else {
+            self.choques(esc, &antes);
+            self.montar(esc, &usar);
+            self.cuerpo_a_cuerpo(esc, &antes);
+            self.disparos(esc, disparos, &esferas_antes);
+            self.paso_proyectiles(esc);
+        }
         // Lo que sueltan los enemigos que acaban de morir.
         let mut sueltos = Vec::new();
         for e in self.entidades.iter_mut() {
@@ -532,7 +540,9 @@ impl Mundo {
         for (tipo, pos, cantidad) in sueltos {
             self.soltar(esc, tipo, pos, [Angulo(0); 3], cantidad, None);
         }
-        self.paso_recogibles(esc);
+        if !esc.partida.activa {
+            self.paso_recogibles(esc);
+        }
         self.recoger(esc);
         for e in self.entidades.iter_mut() {
             // Un blanco muerto se queda en su última pose.
@@ -579,7 +589,7 @@ impl Mundo {
     /// perros con las cajas. Los que vuelan y los muertos no chocan. Los soldados no chocan entre sí
     /// ni empujan al jugador: no tienen planos de choque, así que su `Enemy_OnTouch` no hace nada con
     /// un personaje.
-    fn choques(&mut self, esc: &Escenario, antes: &[Vec3Fx]) {
+    pub(crate) fn choques(&mut self, esc: &Escenario, antes: &[Vec3Fx]) {
         let cajas = self.cajas_vivas(esc);
         let datos: Vec<Option<([i16; 3], Vec3Fx)>> = self
             .jugadores
@@ -613,7 +623,8 @@ impl Mundo {
                 continue;
             };
             for k in i + 1..self.jugadores.len() {
-                let Some((otro, _)) = datos[k] else {
+                // En los mapas de partida, la pareja va en [`Mundo::tocarse`].
+                let Some((otro, _)) = datos[k].filter(|_| !esc.partida.activa) else {
                     continue;
                 };
                 let (ri, rk) = (
@@ -623,8 +634,6 @@ impl Mundo {
                 if !objetos::se_tocan(centro, ri, otro, rk) {
                     continue;
                 }
-                self.poner_limites(i);
-                self.poner_limites(k);
                 // `Player_OnTouch` de LEVEL2P, una vez por pareja y sin frenarlos.
                 let (pi, pk) = (self.pos_jugador(i), self.pos_jugador(k));
                 let (a, b) = self.jugadores.split_at_mut(k);
