@@ -443,13 +443,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   - la cámara montada se pone de golpe en la altura del ojo y del punto al que mira, sin el
     acercamiento de `Camera_StepOffsets`; el cabeceo del ratón sube ese punto lo que sube el ángulo a
     200 en planta.
-- **El V2 vuela sin chocar con el escenario.** Cae como en el original (`V2_StartDive`, `V2_Update`):
-  desde el punto 15000 por encima al otro lado de su meta, con el morro hacia ella, a 300 por paso en
-  sus ejes, bamboleándose y con la guiñada girando 0xC8 por paso, así que baja en espiral y no en línea
-  recta. Pero `Obj_Move` no lo choca con el suelo ni las paredes (lleva `OBJ_COLLIDES` y `OBJ_SCENE`
-  en su máscara, v2.c:568-569); su programa lo hace estallar al marcar `ST_BUMPED` a 0x226 del suelo.
-  Solo hay un V2, en 9_4, y su picado no sale en ninguna grabación ni en el nativo sin entrada (en
-  3000 pasos no llega a `V2_StartDive`).
+- **El V2 vuela sin chocar con el escenario.** Cae como en el original (`V2_StartDive`, `V2_Update`): desde el punto 15000
+  por encima al otro lado de su meta, con el morro hacia ella, a 300 por paso en sus ejes, bamboleándose y con la guiñada
+  girando 0xC8 por paso, así que baja en espiral y no en línea recta. `Obj_Move` lo chocaría con el suelo y las paredes
+  (lleva `OBJ_COLLIDES` y `OBJ_SCENE` en su máscara, v2.c:568-569), pero no lleva gravedad y su programa lo hace estallar
+  al marcar `ST_BUMPED` a 0x226 del suelo, antes de llegar: solo cambiaría si una pared le cortase el paso más arriba.
+  No se porta porque no se puede comparar: solo hay un V2, en 9_4, y su picado no sale en ninguna grabación ni en el
+  nativo sin entrada (en 3000 pasos no llega a `V2_StartDive`).
 - **La consulta 46 no corre en los programas de los objetos.** En el disco solo la usa la
   ametralladora fija, para guardar al jugador y a sí misma (consultas 8 y 13); ningún objeto pregunta
   si ve a alguien (`Ai_HasLineOfSight`).
@@ -554,8 +554,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   (`Level_ReadOptions`; ver **Sonido**). El silencio de `sfxStatus` 2 no llega al nivel: el nivel solo
   mira `sfxStatus == 0` para el estéreo (cd.c:739), así que suena en mono; si el `SsSetMute(1)` de la
   shell sigue después de `SpuInitHot` depende de libsnd y libspu, sin decompilar.
-- **La salud entre niveles** no pasa: cada nivel empieza con 128 (el original lleva la que quedaba,
-  `Progress_SaveWeapons`); la munición sí.
 - **El tono de los efectos de la shell** sale de la tabla de notas de LEVEL (`k_VabPitch`, 0x80090FD0)
   en vez de la de SHELL (`g_ToneRateTbl`, 0x8007C110): comprobado en el disco, sus 140 valores son los
   mismos.
@@ -764,9 +762,8 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   explosiones, de los efectos de los guiones y de los impactos de las balas en el escenario y en los
   objetos que tapan la vista, sin gastar números de la partida.
 - De los programas de animación de los objetos del escenario corren los sonidos, los mensajes, el giro
-  y la velocidad (órdenes 4 y 34–37, que mueven las puertas y su caja); los que tienen poses de
-  vértices se dibujan en su pose inicial, y los que tienen esqueleto (ninguno en los 24 niveles de la
-  campaña), con la pose de su programa pero girados solo en la guiñada. Las órdenes de luces se saltan
+  y la velocidad (órdenes 4 y 34–37, que mueven las puertas y su caja); los que tienen esqueleto
+  (ninguno en los 24 niveles de la campaña) se dibujan con la pose de su programa pero girados solo en la guiñada. Las órdenes de luces se saltan
   por su longitud, sin efecto. En un nivel sin guiones, que solo abre el visor, todo se crea al
   empezar, y los objetos con esqueleto sin programa (y los enemigos sin programa) repiten una animación
   (la tecla M y `--animacion` la cambian).
