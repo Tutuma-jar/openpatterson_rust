@@ -658,6 +658,38 @@ pub fn sonido_cuerpo(
     Sonido::new(0, n, Some(h), pos, v).tono(0x8000, azar)
 }
 
+/// `Player_PickSpawnPoint` (level/spawn.c:433, la de LEVEL2P): un punto de salida al azar de los que quedan a 2000 o más
+/// en planta de `yo` y de los `otros` o, si no hay ninguno, el primero; posado en el suelo, con el cabeceo y la guiñada
+/// que da a la vista. `None` si el escenario no tiene (allí, `Player_PlaceAtStart`).
+pub(crate) fn punto_salida(
+    esc: &Escenario,
+    yo: Vec3Fx,
+    otros: &[Vec3Fx],
+    rand: &mut crate::rand::Rand,
+) -> Option<(Vec3Fx, [Angulo; 2])> {
+    let salidas = &esc.partida.salidas;
+    if salidas.is_empty() {
+        return None;
+    }
+    let lejos = |s: &Salida| {
+        let v = Vec3Fx::de_unidades(s.pos);
+        std::iter::once(&yo)
+            .chain(otros)
+            .all(|&o| distancia_xz(v, o) >= LEJOS_SALIDA << 16)
+    };
+    let n = salidas.iter().filter(|s| lejos(s)).count() as i32;
+    let elegido = rand.hasta(n) as usize;
+    let s = salidas.iter().filter(|s| n == 0 || lejos(s)).nth(elegido)?;
+    let mut pos = Vec3Fx::de_unidades(s.pos);
+    if let Some(f) = crate::suelo::suelo(esc, pos) {
+        pos.y = Fx::ent(f.altura);
+    }
+    Some((
+        pos,
+        [s.rot[0], s.rot[1]].map(|r| Angulo::de_unidades(i32::from(r))),
+    ))
+}
+
 impl Mundo {
     /// Pone los límites y los trucos de la partida de las opciones `o`.
     pub fn configurar_partida(&mut self, esc: &Escenario, o: &crate::OpcionesPartida) {
@@ -798,22 +830,24 @@ impl Mundo {
     /// (`Player_StartDeath`), los que vuelven (`Player_Reset` y `Player_PickSpawnPoint`), las burlas
     /// y el transporte con la acción, y la cuenta de los potenciadores (`Powerups_Update`).
     pub(crate) fn partida_jugadores(&mut self, esc: &Escenario, sucesos: &[SucesoJugador]) {
-        let activa = esc.partida.activa;
         for s in sucesos {
             match *s {
                 SucesoJugador::Muere(i, pos) => self.empezar_muerte(esc, i, pos),
                 SucesoJugador::Vuelve(i, pos) => self.volver(esc, i, pos),
-                SucesoJugador::Accion { jugador, burla } => {
+                SucesoJugador::Accion {
+                    jugador,
+                    burla,
+                    transporte,
+                } => {
                     if burla {
                         self.burla(jugador);
                     }
-                    if activa && self.jugadores[jugador].partida.tiene(Poder::Transporte) {
+                    // Ya se ha movido ([`Jugador::paso`]): suena donde estaba, justo antes.
+                    if let Some(pos) = transporte {
                         let h = self.jugadores[jugador].entidad;
-                        let pos = self.pos_jugador(jugador);
                         let s = Sonido::new(0, snd0::TRANSPORTE, Some(h), pos, 0x1_0000)
                             .tono(0x8000, 0x1999);
                         self.sonar(esc, s);
-                        self.elegir_salida(esc, jugador, pos);
                     }
                 }
             }
@@ -1003,68 +1037,26 @@ impl Mundo {
         Some(a)
     }
 
-    /// `Player_PickSpawnPoint`: el jugador `i` (que estaba en `desde`) pasa a un punto de salida al
-    /// azar de los que quedan a 2000 o más en planta de todos los jugadores o, si no hay ninguno, al
-    /// primero; posado en el suelo y mirando como él. Sin puntos de salida, a su inicio. Pública
-    /// para las pruebas del oráculo.
+    /// `Player_PickSpawnPoint` del jugador `i`, que estaba en `desde`, al volver a la vida ([`punto_salida`]): pasa allí
+    /// mirando como el punto. Sin puntos de salida se queda en su inicio. Pública para las pruebas del oráculo.
     pub fn elegir_salida(&mut self, esc: &Escenario, i: usize, desde: Vec3Fx) {
-        let salidas = &esc.partida.salidas;
-        if salidas.is_empty() {
-            return;
-        }
-        let otros: Vec<Vec3Fx> = (0..self.jugadores.len())
-            .map(|k| if k == i { desde } else { self.pos_jugador(k) })
-            .collect();
-        let lejos = |s: &Salida| {
-            let v = Vec3Fx::de_unidades(s.pos);
-            otros
-                .iter()
-                .all(|&o| distancia_xz(v, o) >= LEJOS_SALIDA << 16)
-        };
-        let n = salidas.iter().filter(|s| lejos(s)).count() as i32;
-        let mut elegido = self.rand.hasta(n);
-        let Some(s) = salidas.iter().find(|s| {
-            if n == 0 || lejos(s) {
-                if elegido == 0 {
-                    return true;
-                }
-                elegido -= 1;
-            }
-            false
-        }) else {
+        let otros = self.pos_de_otros(i);
+        let Some((pos, rot)) = punto_salida(esc, desde, &otros, &mut self.rand) else {
             return;
         };
-        let mut pos = Vec3Fx::de_unidades(s.pos);
-        if let Some(f) = crate::suelo::suelo(esc, pos) {
-            pos.y = Fx::ent(f.altura);
-        }
-        let rot = s.rot.map(|r| Angulo::de_unidades(i32::from(r)));
         let j = &mut self.jugadores[i];
-        let Some(e) = self.entidades.get_mut(j.entidad) else {
-            return;
-        };
-        // El cuerpo se anima después del transporte (`Player_Update`): el salto cuenta como movimiento
-        // (`Player_PickSpawnPoint` no toca `prevPos`) y el paso siguiente mide desde aquí lo que se movió en este.
-        if let Some(v) = &mut j.partida.visible
-            && let Some(g) = &mut v.gesto
-        {
-            v.pos_previa = Vec3Fx::new(
-                v.pos_previa.x + pos.x - e.pos.x,
-                v.pos_previa.y + pos.y - e.pos.y,
-                v.pos_previa.z + pos.z - e.pos.z,
-            );
-            g.pos = pos;
+        if let Some(e) = self.entidades.get_mut(j.entidad) {
+            j.colocar(e, pos, rot);
+            j.pos_previa = pos;
         }
-        e.pos = pos;
-        e.rot[1] = rot[1];
-        j.cabeceo = rot[0];
-        j.giro.colocar([rot[0].0, rot[1].0]);
-        j.aparece = true;
-        j.giro.pos = e.pos;
-        j.pos_segura = pos;
-        j.suelo_y = pos.y;
-        j.vel = Vec3Fx::CERO;
-        j.mov = Vec3Fx::CERO;
+    }
+
+    /// Dónde están los jugadores que no son el `i`.
+    pub(crate) fn pos_de_otros(&self, i: usize) -> Vec<Vec3Fx> {
+        (0..self.jugadores.len())
+            .filter(|&k| k != i)
+            .map(|k| self.pos_jugador(k))
+            .collect()
     }
 
     /// `Player_Taunt` (level2p/player.c:3516): la burla según la cruceta (la que da el comando sin cambiar con el
@@ -1224,7 +1216,12 @@ pub(crate) enum SucesoJugador {
     /// Ha vuelto (`Player_NewLife`), desde donde estaba muerto.
     Vuelve(usize, Vec3Fx),
     /// Ha pulsado la acción vivo: se burla si puede y el cargador no se puede recargar.
-    Accion { jugador: usize, burla: bool },
+    Accion {
+        jugador: usize,
+        burla: bool,
+        /// Si se ha transportado, dónde estaba.
+        transporte: Option<Vec3Fx>,
+    },
 }
 
 /// Una voz para la cola del locutor (los argumentos de `SoundQueue_Push` que se usan).
@@ -1249,8 +1246,9 @@ fn voz_locutor(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::comando::Comando;
+    use crate::comando::{Comando, accion};
     use crate::jugador::Inicio;
+    use crate::objetos::limites_en_su_sitio;
     use crate::recogible::{ClaseRecogible, Efecto};
     use crate::suelo::pruebas::{suelo_plano, zona};
 
@@ -1612,62 +1610,194 @@ mod tests {
     /// El potenciador de transporte (level2p/player.c:1134-1137) coloca al jugador en una salida sin parar el giro del
     /// cuerpo, que pasa a ser su desfase (`Player_PickSpawnPoint`, level/spawn.c:500-501).
     #[test]
-    fn el_transporte_deja_el_giro_como_desfase() {
+    fn la_salida_deja_el_giro_como_desfase() {
         let mut esc = escenario();
         for s in &mut esc.partida.salidas {
             s.rot = [0, 512, 0];
         }
         let mut m = mundo(&esc);
-        m.conceder(0, Poder::Transporte, 0);
         let j = &mut m.jugadores[0];
         j.giro.spin = [3 << 16, -30 << 16];
         j.giro.desfase = [5 << 16, 70 << 16];
-        let accion = SucesoJugador::Accion {
-            jugador: 0,
-            burla: false,
-        };
-        m.partida_jugadores(&esc, &[accion]);
+        m.elegir_salida(&esc, 0, Vec3Fx::CERO);
         let g = &m.jugadores[0].giro;
         assert_eq!(g.rot, [0, 512 << 16]);
         assert_eq!(g.spin, [3 << 16, -30 << 16]);
         assert_eq!(g.desfase, g.spin);
     }
 
-    /// `Player_PickSpawnPoint` no toca `prevPos` y `Player_Update` anima el cuerpo después del transporte: el salto
-    /// cuenta entero, en los tres ejes, como movimiento del cuerpo en ese paso, y el siguiente mide desde la salida lo
-    /// que se movió en él.
+    /// Un mundo con el jugador 0 y su esfera de límites quietos, y el centro de esta.
+    fn con_esfera(esc: &Escenario) -> (Mundo, [i16; 3]) {
+        let mut m = mundo(esc);
+        for _ in 0..3 {
+            m.paso(esc, &[Comando::default(); 2]);
+        }
+        m.poner_limites(0);
+        let l = m.jugadores[0].partida.limites.unwrap();
+        (m, l.centro)
+    }
+
+    fn centro_esfera(m: &Mundo) -> [i16; 3] {
+        m.jugadores[0].partida.limites.unwrap().centro
+    }
+
+    /// `Obj_TrackBounds` arrastra la esfera con `pos - prevPos`, y `prevPos` la guarda `Obj_Move` (level/objects.c:1505)
+    /// después de que `Player_Control` haya vuelto al ancla al soltar la mira (level2p/player.c:3103): la esfera se queda
+    /// donde estaba asomado. `safePos` tampoco lo sigue hasta `Obj_Move`.
     #[test]
-    fn el_transporte_mueve_el_cuerpo() {
+    fn soltar_la_mira_no_arrastra_la_esfera() {
+        let esc = escenario();
+        let (mut m, _) = con_esfera(&esc);
+        let ancla = m.pos_jugador(0);
+        let h = m.jugadores[0].entidad;
+        m.entidades.get_mut(h).unwrap().pos.x += Fx::ent(70);
+        m.paso(&esc, &[Comando::default(); 2]);
+        m.poner_limites(0);
+        let asomado = centro_esfera(&m);
+        m.jugadores[0].ancla = Some(ancla);
+        for _ in 0..5 {
+            m.paso(&esc, &[Comando::default(); 2]);
+            assert_eq!(m.pos_jugador(0), ancla);
+            assert_eq!(centro_esfera(&m), asomado);
+        }
+        assert_eq!(asomado[0] - (ancla.x.0 >> 16) as i16, 70);
+    }
+
+    /// Al soltar la mira, `Player_Control` cambia `pos` y no `safePos`: si en el ancla `Obj_Move` no encuentra suelo, el
+    /// jugador vuelve a donde estaba asomado (level/objects.c:1801 la guardó allí), no al ancla. Con paredes de por
+    /// medio, las corridas `ancla_12_2_pared*` de T9.
+    #[test]
+    fn soltar_la_mira_deja_safe_pos() {
+        let esc = escenario();
+        let (mut m, _) = con_esfera(&esc);
+        let asomado = m.pos_jugador(0);
+        m.jugadores[0].ancla = Some(Vec3Fx::de_unidades([6000, 0, 0]));
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert_eq!(m.pos_jugador(0), asomado);
+        assert!(m.jugadores[0].ancla.is_none());
+    }
+
+    /// Apuntando, `Player_Control` devuelve la altura a la del ancla antes de `Obj_Move` (level2p/player.c:3135): con
+    /// velocidad de caída vuelve a caer en cada paso y la esfera la suma cada vez, aunque él no baje.
+    #[test]
+    fn apuntar_cayendo_arrastra_la_esfera() {
+        let esc = escenario();
+        let (mut m, _) = con_esfera(&esc);
+        let apunta = Comando {
+            acciones: accion::APUNTAR,
+            ..Default::default()
+        };
+        let h = m.jugadores[0].entidad;
+        m.entidades.get_mut(h).unwrap().pos.y -= Fx::ent(500);
+        m.paso(&esc, &[apunta, Comando::default()]);
+        assert!(m.jugadores[0].ancla.is_some());
+        m.jugadores[0].vel.y = Fx::ent(10);
+        m.paso(&esc, &[apunta, Comando::default()]);
+        let (y, c) = (m.pos_jugador(0).y, centro_esfera(&m));
+        for n in 1..=4 {
+            m.paso(&esc, &[apunta, Comando::default()]);
+            assert_eq!(m.pos_jugador(0).y, y, "{n}");
+            assert_eq!(centro_esfera(&m), [c[0], c[1] + 10 * n, c[2]], "{n}");
+        }
+    }
+
+    /// `Player_UpdateMounted` también coloca al jugador en su `onUpdate`: bajarse del arma fija y volver a donde estaba
+    /// no arrastra la esfera.
+    #[test]
+    fn bajarse_del_arma_fija_no_arrastra_la_esfera() {
+        let esc = escenario();
+        let (mut m, c) = con_esfera(&esc);
+        let guardada = m.pos_jugador(0) + Vec3Fx::de_unidades([300, 0, 0]);
+        m.jugadores[0].montado = Some(crate::arma_fija::Montado {
+            arma: None,
+            guardada,
+            mira: 0,
+        });
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert_eq!(m.pos_jugador(0), guardada);
+        assert_eq!(centro_esfera(&m), c);
+    }
+
+    /// El transporte (level2p/player.c:1134-1137) cambia al jugador de sitio en su `onUpdate`, antes de leer el mando y
+    /// de `Obj_Move`: sale andando de la salida en ese mismo paso, `prevPos` es la salida (la esfera se queda en el
+    /// sitio viejo hasta que toca ponerla: `blk_b` de la revisión, del paso 1641 al 1664) y el salto cuenta entero
+    /// como movimiento del cuerpo. No toca la velocidad ni el giro.
+    #[test]
+    fn el_transporte_es_antes_de_moverse() {
         let mut esc = escenario();
+        esc.duraciones = vec![vec![10; 0x40]];
         for s in &mut esc.partida.salidas {
             s.pos = [4000, 0, -1500];
         }
-        let mut m = mundo(&esc);
+        for c in esc.partida.cuerpos.iter_mut().take(2) {
+            *c = vec![
+                AnimCuerpo {
+                    ultimo: 7,
+                    rapidez: 0x1_0000,
+                    ..Default::default()
+                };
+                0x2E
+            ];
+        }
+        let (mut m, _) = con_esfera(&esc);
         m.conceder(0, Poder::Transporte, 0);
-        let antes = m.pos_jugador(0) + Vec3Fx::de_unidades([0, -300, 0]);
-        let h = m.jugadores[0].entidad;
-        m.entidades.get_mut(h).unwrap().pos = antes;
-        // Se ha movido (3, -5, 7) en este paso y (1, 2, 4) en el anterior.
-        let gesto = antes + Vec3Fx::de_unidades([-3, 5, -7]);
-        let previa = gesto + Vec3Fx::de_unidades([-1, -2, -4]);
-        let mut v = crate::cuerpo::CuerpoVisible::new(gesto, &[]);
-        v.gesto = Some(crate::cuerpo::Gesto {
-            pos: gesto,
-            previa,
-            ..Default::default()
-        });
+        let v = crate::cuerpo::CuerpoVisible::new(m.pos_jugador(0), &[]);
         m.jugadores[0].partida.visible = Some(Box::new(v));
-        let accion = SucesoJugador::Accion {
-            jugador: 0,
-            burla: false,
+        let anda = Comando {
+            andar: 127,
+            ..Default::default()
         };
-        m.partida_jugadores(&esc, &[accion]);
+        for _ in 0..4 {
+            m.paso(&esc, &[anda, Comando::default()]);
+        }
+        let mut quieto = m.clone();
+        let (desde, c) = (m.pos_jugador(0), centro_esfera(&m));
+        let usa = Comando {
+            acciones: accion::USAR,
+            ..anda
+        };
+        m.paso(&esc, &[usa, Comando::default()]);
+        // El mismo paso sin transportarse: lo que se mueve.
+        quieto.paso(&esc, &[anda, Comando::default()]);
+        let resta = |a: Vec3Fx, b: Vec3Fx| Vec3Fx::new(a.x - b.x, a.y - b.y, a.z - b.z);
+        let movido = resta(quieto.pos_jugador(0), desde);
+        assert!(movido.x.0 != 0 || movido.z.0 != 0);
+        let salida = Vec3Fx::de_unidades([4000, 0, -1500]);
+        assert_eq!(m.jugadores[0].pos_previa, salida);
+        assert_eq!(m.pos_jugador(0), salida + movido);
+        assert_eq!(m.jugadores[0].vel, quieto.jugadores[0].vel);
+        assert_eq!(centro_esfera(&m), centro_esfera(&quieto));
+        assert!((centro_esfera(&m)[0] - c[0]).abs() < 100);
+        // El cuerpo vio el salto en ese paso.
+        let v = |m: &Mundo| m.jugadores[0].partida.visible.as_ref().unwrap().pos_previa;
+        let (a, b) = (v(&m), v(&quieto));
+        assert_eq!(resta(a, b), resta(salida, desde));
+        // Suena donde estaba.
+        assert!(m.sonidos.iter().any(|s| s.muestra == snd0::TRANSPORTE
+            && s.pos == [desde.x, desde.y, desde.z].map(|c| c.0 >> 16)));
+    }
+
+    /// El que vuelve a la vida lo hace después de los choques (`Level_Respawn`): el salto a la salida no arrastra su
+    /// esfera nueva ni es un movimiento suyo, y en el paso siguiente la mueve lo que lo mueva a él.
+    #[test]
+    fn la_vuelta_no_arrastra_la_esfera() {
+        let esc = escenario();
+        let mut m = mundo(&esc);
+        m.jugadores[0].herir(i32::MAX);
+        m.jugadores[0].empuje = Vec3Fx::new(Fx(-3 << 16), Fx(0), Fx(-6 << 16));
+        m.jugadores[0].empuje_pasos = 8;
+        m.paso(&esc, &[Comando::default(); 2]);
+        while m.jugadores[0].muerte > 0 {
+            m.paso(&esc, &[Comando::default(); 2]);
+        }
         let salida = m.pos_jugador(0);
-        assert_eq!(salida, Vec3Fx::de_unidades([4000, 0, -1500]));
-        let v = m.jugadores[0].partida.visible.as_ref().unwrap();
-        let g = v.gesto.unwrap();
-        assert_eq!((g.pos, g.previa), (salida, previa));
-        assert_eq!(v.pos_previa, Vec3Fx::de_unidades([3997, 5, -1507]));
+        assert_eq!(m.jugadores[0].pos_previa, salida);
+        let c = limites_en_su_sitio(&m.jugadores[0], m.entidad_jugador(0).unwrap());
+        for n in 1..=8 {
+            m.paso(&esc, &[Comando::default(); 2]);
+            assert_eq!(centro_esfera(&m)[0], c[0] - 3 * n);
+            assert_eq!(centro_esfera(&m)[2], c[2] - 6 * n);
+        }
     }
 
     #[test]

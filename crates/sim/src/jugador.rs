@@ -303,6 +303,12 @@ pub struct Jugador {
     pub en_suelo: bool,
     /// La última posición sin choques (`Obj.safePos`).
     pub pos_segura: Vec3Fx,
+    /// Dónde estaba al empezar a moverse en este paso (`Obj.prevPos`): la guarda `Obj_Move` lo primero
+    /// (`Obj_SavePrevPos`, level/objects.c:1505), después de su `onUpdate`, así que no cuenta lo que este lo haya
+    /// cambiado de sitio (soltar la mira, el transporte, el arma fija). En los pasos sin `Obj_Move`, donde está al
+    /// acabar el `onUpdate`. Se pone en cada paso antes de leerla: no se guarda ni cuenta en la huella.
+    #[serde(skip)]
+    pub pos_previa: Vec3Fx,
     /// La altura del último suelo encontrado (`Obj.floorY`).
     pub suelo_y: Fx,
     /// Si cae (`OBJ_GRAVITY`).
@@ -516,6 +522,7 @@ impl Jugador {
             mov: Vec3Fx::CERO,
             en_suelo: false,
             pos_segura: inicio.pos,
+            pos_previa: inicio.pos,
             suelo_y: Fx::CERO,
             gravedad: true,
             agachado: false,
@@ -676,6 +683,17 @@ impl Jugador {
         self.rango_mira = rango_mira_con(o.zoom, self.mira_2p);
     }
 
+    /// Pone al jugador en `pos` con la vista en `rot` (cabeceo y guiñada), como `Player_PlaceAtStart` y
+    /// `Player_PickSpawnPoint` (level/spawn.c:414-428 y 482-502): no tocan ni su velocidad ni `safePos`.
+    pub(crate) fn colocar(&mut self, e: &mut Entidad, pos: Vec3Fx, rot: [Angulo; 2]) {
+        e.pos = pos;
+        e.rot[1] = rot[1];
+        self.cabeceo = rot[0];
+        self.giro.colocar(rot.map(|r| r.0));
+        self.giro.pos = pos;
+        self.aparece = true;
+    }
+
     /// Vuelve al punto de inicio, de pie y parado, con la salud llena.
     pub fn reaparecer(&mut self, e: &mut Entidad) {
         let vuelo = self.vuelo;
@@ -729,6 +747,7 @@ impl Jugador {
         self.aparece = true;
         e.pos = self.inicio.pos;
         e.rot[1] = self.inicio.guinada;
+        self.pos_previa = e.pos;
         // `Player_UpdateDead`: al pedir la reaparición, la vibración se para.
         self.vibrar(false, 0, 0, 0);
     }
@@ -767,8 +786,11 @@ impl Jugador {
         e: &mut Entidad,
         c: &Comando,
         pulsadas: u16,
+        transporte: Option<&[Vec3Fx]>,
         rand: &mut Rand,
     ) -> Option<Disparo> {
+        // Los pasos que no llegan a `mover` se quedan con esta.
+        self.pos_previa = e.pos;
         // Los trucos de las armas (`CHEAT_AMMO`, `CHEAT_RAPID_FIRE`).
         self.armas.infinita = self.truco(truco::MUNICION);
         self.armas.fuego_rapido = self.truco(truco::FUEGO_RAPIDO);
@@ -907,17 +929,24 @@ impl Jugador {
         // El modo de control se elige antes del cambio de arma (`Player_Update`): con el arma de antes y
         // apuntando o no según este paso; `Player_Control` usa ese (`ctlMode`).
         let modo = self.modo_con(esc, self.en_suelo && mandos.apuntar);
+        // La escalera actualiza antes que el jugador: le deja su tope si está a su alcance.
+        let escalera = self
+            .escalera
+            .and_then(|k| esc.escaleras.get(usize::from(k)))
+            .is_some_and(|l| alcanza(l, e.pos));
+        // El transporte (level2p/player.c:1134-1137): cambia de sitio aquí, antes de leer los ejes y de moverse, y sale
+        // andando de allí con la velocidad que llevaba. Ni `safePos` ni `prevPos` lo siguen hasta `Obj_Move`.
+        if let Some(otros) = transporte {
+            let (pos, rot) = crate::partida::punto_salida(esc, e.pos, otros, rand)
+                .unwrap_or((self.inicio.pos, [self.inicio.cabeceo, self.inicio.guinada]));
+            self.colocar(e, pos, rot);
+        }
         let enfundaba = self.armas.cambiando;
         self.armas
             .antes(&esc.armas, &mandos, self.en_suelo, &s, rand);
         // `PL_HOLSTERING`: solo en el paso en que empieza (`Player_HolsterWeapon`).
         let enfunda = self.armas.cambiando && !enfundaba;
         self.alto_del_arma(esc);
-        // La escalera actualiza antes que el jugador: le deja su tope si está a su alcance.
-        let escalera = self
-            .escalera
-            .and_then(|k| esc.escaleras.get(usize::from(k)))
-            .is_some_and(|l| alcanza(l, e.pos));
         self.actualizar(esc, c, pulsadas);
         if escalera && self.agachado {
             self.levantarse();
@@ -1127,7 +1156,6 @@ impl Jugador {
         } else {
             if let Some(a) = self.ancla.take() {
                 e.pos = a;
-                self.pos_segura = a;
                 self.asomo = 0;
                 self.gravedad = true;
             }
@@ -1697,6 +1725,8 @@ impl Jugador {
     /// Un paso de movimiento (`Obj_Move`, 0x8006C83C, la parte del jugador): gravedad, velocidad girada
     /// al mundo, paredes y suelo. `Player_OnCollide` para al jugador al aterrizar.
     fn mover(&mut self, esc: &Escenario, e: &mut Entidad) -> bool {
+        // `Obj_SavePrevPos`.
+        self.pos_previa = e.pos;
         let antes_en_suelo = self.en_suelo;
         self.vel.z = self.avance;
         // El empujón del potenciador (LEVEL2P), en el mundo.

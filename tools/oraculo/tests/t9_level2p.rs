@@ -869,6 +869,7 @@ fn partida_dos_jugadores() {
     let (mut mirando, mut girando) = (0, 0);
     let mut cabeceando = 0u64;
     let (mut con_zum, mut con_mira, mut con_zum_marca, mut con_meta) = (0u64, 0u64, 0u64, 0u64);
+    let mut con_esfera = 0u64;
     for g in grabaciones() {
         let nat = jugadores_nativos(&g);
         if nat.is_empty() {
@@ -951,6 +952,20 @@ fn partida_dos_jugadores() {
                     );
                     con_zum += u64::from(z != 0x190);
                 }
+                // El centro de la esfera de límites (`Obj.bound`), si lo trae (`f11b/jugadores.py`), mientras los dos la
+                // hayan puesto en su sitio en el mismo paso (`hace`): desde ahí solo la mueve `Obj_TrackBounds`. El paso
+                // en que se pone puede ser otro, porque depende de las balas y los recogibles que la tocan.
+                if let Some(&hace) = v.get("hace") {
+                    let l = j.partida.limites.unwrap();
+                    if hace > 0 && i64::from(m.paso - l.paso) == hace {
+                        assert_eq!(
+                            l.centro.map(i64::from),
+                            ["bound.vx", "bound.vy", "bound.vz"].map(|c| v[c]),
+                            "{g} paso {paso} jugador {k}: la esfera de límites, puesta en su sitio hace {hace}"
+                        );
+                        con_esfera += 1;
+                    }
+                }
                 // La meta del zum (`ctl.zoomGoal`: 0x98F al poner la mira telescópica, y se queda), si la trae.
                 if let Some(&z) = v.get("ctl.zoomGoal") {
                     assert_eq!(
@@ -1009,7 +1024,8 @@ fn partida_dos_jugadores() {
     eprintln!(
         "partida_dos_jugadores: {n} pasos de jugador; {mirando} del primero en los modos que miran, {girando} girando; \
          {cabeceando} con cabeceo; {con_zum} con zum y {con_mira} con la mira telescópica ({con_zum_marca} tras uno \
-         con el zum de la mira); {con_meta} con la meta del zum"
+         con el zum de la mira); {con_meta} con la meta del zum; {con_esfera} \
+         con la esfera"
     );
     if con_datos() {
         assert!(n > 5000, "{n}");
@@ -1019,6 +1035,7 @@ fn partida_dos_jugadores() {
             "{con_zum} {con_mira} {con_zum_marca} {con_meta}"
         );
         assert!(cabeceando > 0, "{cabeceando}");
+        assert!(con_esfera > 1000, "{con_esfera}");
         assert!(girando > 0 && mirando > girando, "{mirando} {girando}");
     }
 }

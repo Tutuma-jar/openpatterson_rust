@@ -2287,7 +2287,7 @@ fn player_update_dead() {
                     let e = m.entidades.get_mut(h).unwrap();
                     j.previo = cm;
                     j.partida.sonidos_cuerpo.clear();
-                    j.paso(esc, e, &cm, pulsadas, &mut m.rand);
+                    j.paso(esc, e, &cm, pulsadas, None, &mut m.rand);
                     // Lo que suena el cuerpo (`PlayerBody_UpdateDead`, anidada) frente a las voces que enciende la
                     // llamada, mientras el cuerpo va igual que en el nativo.
                     let sonidos: Vec<_> = j

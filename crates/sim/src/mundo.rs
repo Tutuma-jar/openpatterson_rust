@@ -306,7 +306,6 @@ impl Mundo {
         self.paso_sonidos(esc);
         self.sonidos.splice(0..0, locutor);
         let mut siguiente = false;
-        let mut antes = Vec::with_capacity(self.jugadores.len());
         let mut disparos = Vec::new();
         let mut actua = Vec::new();
         let mut sonidos = Vec::new();
@@ -337,6 +336,7 @@ impl Mundo {
             // Los mandos cambiados por un potenciador; la burla lee la cruceta sin cambiar.
             let c = self.partida_mandos(i, original);
             let burla = self.puede_burlarse(i);
+            let otros = self.pos_de_otros(i);
             let j = &mut self.jugadores[i];
             let pulsadas = c.acciones & !j.previo.acciones;
             // Lo que la partida atiende tras el paso: la muerte, la vuelta y la acción.
@@ -382,16 +382,17 @@ impl Mundo {
                 .and_then(|h| Some((h, self.entidades.get(h)?)))
                 .map(|(h, g)| (h, g.pos, g.rot));
             let Some(e) = self.entidades.get_mut(j.entidad) else {
-                antes.push(Vec3Fx::CERO);
                 continue;
             };
-            antes.push(e.pos);
+            let desde = e.pos;
             if muerte_antes == 1 {
                 sucesos.push(crate::partida::SucesoJugador::Muere(i, e.pos));
             }
-            if accion && j.montado.is_none() {
-                sucesos.push(crate::partida::SucesoJugador::Accion { jugador: i, burla });
-            }
+            let accion = accion && j.montado.is_none();
+            // Con el potenciador del transporte, la acción lo lleva a un punto de salida.
+            let transporte =
+                accion && esc.partida.activa && j.partida.tiene(crate::partida::Poder::Transporte);
+            let otros = transporte.then_some(otros.as_slice());
             // Subido a una ametralladora fija (`Player_UpdateMounted`): ni se mueve ni usa sus armas,
             // pero las flechas de los golpes y el aviso se apagan y su arma sigue animándose.
             let montado = j.montado.is_some() && !j.vuelo;
@@ -407,14 +408,23 @@ impl Mundo {
                 {
                     a.peticion |= pide;
                 }
+                // Lo coloca su `onUpdate` (`Player_UpdateMounted`), antes de `Obj_Move`.
+                j.pos_previa = e.pos;
                 j.descontar_avisos();
                 let s = j.armas.sistema(&esc.armas, false, j.agachado);
                 j.armas.animar(&esc.armas, &s, &mut self.rand);
             } else if pulsadas & accion::REINICIAR != 0 {
                 vistas_antes[i] = None;
-                j.paso(esc, e, &c, pulsadas, &mut self.rand);
-            } else if let Some(d) = j.paso(esc, e, &c, pulsadas, &mut self.rand) {
+                j.paso(esc, e, &c, pulsadas, None, &mut self.rand);
+            } else if let Some(d) = j.paso(esc, e, &c, pulsadas, otros, &mut self.rand) {
                 disparos.push((i, d));
+            }
+            if accion {
+                sucesos.push(crate::partida::SucesoJugador::Accion {
+                    jugador: i,
+                    burla,
+                    transporte: (transporte && j.aparece).then_some(desde),
+                });
             }
             // Con varios jugadores, el muerto puede volver antes con un botón (LEVEL2P): los del mando
             // (`g_PadButtons`), sin los mandos cambiados.
@@ -422,7 +432,7 @@ impl Mundo {
                 j.reaparecer(e);
             }
             if muerte_antes > 0 && j.muerte == 0 {
-                sucesos.push(crate::partida::SucesoJugador::Vuelve(i, antes[i]));
+                sucesos.push(crate::partida::SucesoJugador::Vuelve(i, desde));
             }
             self.estadisticas.golpes += std::mem::take(&mut j.armas.golpes);
             // Lo que sonó el cuerpo de la partida, del banco 0.
@@ -476,6 +486,8 @@ impl Mundo {
             self.fundir_voces(h, pasos);
         }
         self.partida_jugadores(esc, &sucesos);
+        // `prevPos` de cada jugador, para `Obj_TrackBounds` y la pasada de choques.
+        let antes: Vec<Vec3Fx> = self.jugadores.iter().map(|j| j.pos_previa).collect();
         self.arrastrar_limites(&antes);
         // El final de `Player_UpdateMounted`/`Player_Update` de LEVEL2P (player.c:1342-1345).
         if esc.partida.activa {
