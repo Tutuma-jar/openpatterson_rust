@@ -5063,6 +5063,11 @@ mod tests {
             rumbo_reflejado(direccion(0x155, 0x100), [0, 0, -0x8000]) >> 16,
             0x801 - 0x155
         );
+        // En una cuesta de 45°, la altura del eje no cuenta: pierde lo que iba hacia ella y sigue de lado (con la altura
+        // rebotaría hacia atrás, a 0x600).
+        let cuesta = [0, -0x5A82, -0x5A82];
+        let rumbo = rumbo_reflejado([2000, 2000, 2000], cuesta) >> 16;
+        assert!((rumbo - 0x400).abs() <= 2, "{rumbo:#x}");
         let esc = escenario();
         let mut m = Mundo::new(1);
         let (yo, en) = (Tirador::Jugador(0), Vec3Fx::de_unidades([0, -300, 0]));
