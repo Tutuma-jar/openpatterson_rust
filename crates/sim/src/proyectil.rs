@@ -1015,8 +1015,14 @@ pub fn retrasar(pos: Vec3Fx, eje: [i32; 3], escala: i32, cuerpo: Vec3Fx) -> Vec3
     let (a, b) = (unidades(pos), unidades(cuerpo));
     let mut dist = distancia_aprox([a[0] - b[0], 0, a[2] - b[2]]);
     dist -= dist >> 2;
-    let n = eje.map(|c| (c * (escala >> 4)) >> 12);
+    let n = escalado(eje, escala);
     mas(pos, n.map(|c| ((-c * dist) >> 12) << 16))
+}
+
+/// Una columna de la matriz de un objeto con la escala (16.16) de su modelo (`Obj_UpdateMatrix`: `scale >> 4` y
+/// `ScaleMatrix`, objects.c:270-271).
+fn escalado(eje: [i32; 3], escala: i32) -> [i32; 3] {
+    eje.map(|c| (c * (escala >> 4)) >> 12)
 }
 
 pub fn distancia_aprox(v: [i32; 3]) -> i32 {
@@ -2561,12 +2567,23 @@ impl Mundo {
             self.danar(esc, o.quien, golpe(&p, o, pieza));
             return;
         }
-        // Se queda donde toca (`Projectile_OnTouch`: `Obj_TraceMove`, que el cohete es `OBJ2_BULLET`), estalla ahí y
-        // además le da con su propio daño (`Obj_CollideAll`).
-        let en = mas_cercano(p.previo, hasta, o.piezas_para(p.clase)[pieza].pos);
+        let mut g = golpe(&p, o, pieza);
+        let en = if esc.partida.activa {
+            // El eje de su matriz, que es el empujón (`Player_OnDamage`), lleva la escala de su modelo.
+            let bazuca = esc.armas.iter().find(|a| a.tipo == tipo::BAZOOKA);
+            g.dir = escalado(g.dir, bazuca.map_or(0x1_0000, |a| a.escala_disparo));
+            // Un jugador no tiene planos (`Player_Create`): `Obj_TraceMove` da 0 (obj_collide.c:404-408) y
+            // `Projectile_OnTouch` no hace nada. Estalla en `Projectile_OnDamage` (level/projectile.c:383-389), donde
+            // acaba su tramo.
+            hasta
+        } else {
+            // Divergencia: en la campaña tampoco los tienen el jugador, los soldados ni los perros.
+            mas_cercano(p.previo, hasta, o.piezas_para(p.clase)[pieza].pos)
+        };
+        // Y además le da con su propio daño (`Obj_CollideAll`).
         self.estallar(esc, en, DISPERSION_OBJETO, true);
         self.heredar(&p);
-        if self.danar(esc, o.quien, golpe(&p, o, pieza))
+        if self.danar(esc, o.quien, g)
             && let Some(ex) = self.explosiones.last_mut()
         {
             ex.contado = true;
@@ -5760,6 +5777,54 @@ mod tests {
         assert_eq!(traza(&muerto[..1], nadie), (Some((0, 0)), [true; 2]));
         let suya = Tirador::Jugador(1);
         assert_eq!(traza(&vivos, suya), (Some((0, 0)), [true; 2]));
+    }
+
+    /// El cohete que da de lleno en un jugador, vivo o muerto, estalla donde acaba su tramo, no junto a la pieza: el
+    /// jugador no tiene planos y `Obj_TraceMove` da 0 (obj_collide.c:404-408), así que estalla en `Projectile_OnDamage`
+    /// (level/projectile.c:383-389). El empujón es el eje de su matriz, con la escala 1,8 de su modelo.
+    #[test]
+    fn el_cohete_estalla_al_final_de_su_tramo() {
+        let mut esc = escenario();
+        esc.partida.activa = true;
+        let bazuca = esc.armas.iter().position(|a| a.tipo == tipo::BAZOOKA);
+        let bazuca = bazuca.unwrap_or(0);
+        esc.armas[bazuca].tipo = tipo::BAZOOKA;
+        esc.armas[bazuca].escala_disparo = 0x1_CCCC;
+        let m = en_partida(&esc, 300);
+        for quien in [Quien::Jugador(1), Quien::Muerto(1)] {
+            let q = Pieza {
+                pos: [300, -120, 0],
+                radio_sq: 50 * 50,
+                clase: 1,
+            };
+            let o = Objetivo {
+                quien,
+                piezas: vec![q],
+                radios: vec![50],
+                cuerpo: Some(vec![q]),
+                limites: None,
+            };
+            let r = &mut crate::rand::Rand::new(1);
+            let en = Vec3Fx::de_unidades([200, -120, 0]);
+            let mut p = granada(Tirador::Jugador(0), en, 0, 0, 0, r);
+            p.clase = Clase::Cohete;
+            p.previo = en;
+            p.vel = velocidad(direccion(0x400, 0), 200);
+            p.pos = en + p.vel;
+            let hasta = p.pos;
+            let mut m = m.clone();
+            m.proyectiles.push(p);
+            m.dar(&esc, 0, &o, 0, hasta);
+            assert_eq!(m.explosiones.len(), 1, "{quien:?}");
+            assert_eq!(unidades(m.explosiones[0].pos), [400, -120, 0]);
+            // 0x1000 · 0x1CCC >> 12, por 96. Al muerto no le empuja.
+            let empuje = if quien == Quien::Jugador(1) {
+                0x1CCC * 96
+            } else {
+                0
+            };
+            assert_eq!(m.jugadores[1].empuje, Vec3Fx::new(Fx(empuje), Fx(0), Fx(0)));
+        }
     }
 
     /// La explosión que nace en la pasada (un choque) entra tras la cámara (`ObjList_InsertAfterCamera`), ya pasada: no

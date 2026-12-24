@@ -278,9 +278,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   que usa `Obj_Collide` para girar la velocidad de lo que choca con un objeto que no es el jugador
   (`obj_collide.c:467-468`). Aquí la simulación no guarda escala: la matriz de los objetos es la de
   escala 1 (el giro y la posición), y solo el dibujo de la aplicación aplica la escala de la `ObjDef`.
-  Se nota en el choque con el cohete (`ObjDef` 0x9EED43D5, escala 1,8 en diez niveles de la campaña y en el 12_1,
-  donde el empujón del que da de lleno, que sale de su matriz, es también 1,8 veces mayor)
-  y en lo que cambie de escala con `QRY_SCALE`, que tampoco se dibuja.
+  Se nota en el choque con el cohete (`ObjDef` 0x9EED43D5, escala 1,8 en diez niveles de la campaña y en los `12_n`) y,
+  en la campaña, en el empujón del que da de lleno en el jugador, que sale de su matriz (en los mapas de partida sí la
+  lleva); y en lo que cambie de escala con `QRY_SCALE`, que tampoco se dibuja.
 
 ## Combate
 
@@ -327,6 +327,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   (que aquí no gasta la simulación) y aquí siempre a las 31.
 - **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido (en los mapas de partida, como en el
   original, al primero de la lista, desde el último jugador) y a la primera pieza que toca; la explosión, a la primera pieza de cada blanco por paso.
+- **En la campaña, el cohete que da de lleno estalla junto a lo que toca.** En el original, ni el jugador ni los soldados
+  ni los perros tienen planos, `Obj_TraceMove` da 0 (`obj_collide.c:404-408`) y estalla en `Projectile_OnDamage`, donde
+  acaba su tramo, hasta 200 unidades más allá. En los mapas de partida ya es así.
 - **El cohete que da en un soldado estalla una vez.** Tras `Projectile_OnTouch`, `Obj_CollideAll`
   llama también a `Projectile_OnDamage`, que con un proyectil que estalla crea otra explosión con su
   sonido; falta comprobar con el emulador si llega a pasar con el cohete. Con las balas sí se sigue:
