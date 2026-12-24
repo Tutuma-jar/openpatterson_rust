@@ -41,6 +41,7 @@ mod gpu_pruebas;
 mod hud;
 mod pausa;
 mod personajes;
+mod quemadura;
 mod reparto;
 mod shell;
 mod sonido;
@@ -122,6 +123,8 @@ struct Escena {
     /// Los compartimentos van en alambre (el truco `CHEAT_WIREFRAME`): sus mallas no tienen texturas
     /// que animar.
     alambre: bool,
+    /// Los colores de las paredes quemadas por las explosiones.
+    quemaduras: quemadura::Quemaduras,
     /// En un mapa de partida, el nombre del personaje de cada jugador (`Match_CharacterName`).
     nombres: Vec<String>,
     /// Dónde estaba y cómo estaba girado cada objeto del escenario al empezar el último paso, para
@@ -152,6 +155,27 @@ impl Escena {
                 }
             }
         }
+        self.rehacer(gpu, zonas);
+    }
+
+    /// Quema las paredes a las que alcanza la explosión nacida en este paso, vistas desde `camara` (la de la primera
+    /// vista: `Scene_Draw` borra `g_DynLightOn` tras dibujarla).
+    fn quemar(&mut self, gpu: &mut render::Gpu, camara: &Camera) {
+        if let Some((centro, radio2)) = self.efectos.quema(&self.mundo) {
+            let q = &mut self.quemaduras;
+            let zonas = q.quemar(&self.nivel.tsps, centro, radio2, camara);
+            self.rehacer(gpu, zonas.into_iter().map(|z| z as u16).collect());
+        }
+    }
+
+    /// Las paredes vuelven a su color.
+    fn limpiar_quemaduras(&mut self, gpu: &mut render::Gpu) {
+        let zonas = self.quemaduras.limpiar();
+        self.rehacer(gpu, zonas.into_iter().map(|z| z as u16).collect());
+    }
+
+    /// Rehace la malla de los compartimentos `zonas` con sus texturas y colores de ahora.
+    fn rehacer(&mut self, gpu: &mut render::Gpu, zonas: Vec<u16>) {
         if self.alambre {
             return;
         }
@@ -170,7 +194,11 @@ impl Escena {
                 .filter(|(d, _)| d.zona == z)
                 .map(|(_, &f)| Some(f))
                 .collect();
-            gpu.update_mesh(mesh, &render::escena::tsp_mesh_con(tsp, &fotogramas));
+            let colores = self.quemaduras.colores(usize::from(z), tsp);
+            gpu.update_mesh(
+                mesh,
+                &render::escena::tsp_mesh_con(tsp, colores, &fotogramas),
+            );
         }
     }
 }
@@ -1048,6 +1076,7 @@ impl Visor {
             negro,
             alambre,
             texturas: Vec::new(),
+            quemaduras: quemadura::Quemaduras::default(),
             nombres,
             objetos_antes: Vec::new(),
         });
@@ -1332,6 +1361,9 @@ impl Visor {
         for l in &mut self.locales {
             l.seguir(&e.mundo, giro);
         }
+        if let Some(l) = self.locales.first() {
+            e.quemar(self.renderer.gpu(), &l.camera);
+        }
         e.cuerpos.aparecen(&e.mundo);
         self.sonidos
             .paso(&e.nivel, &e.mundo, &oyentes(&self.locales));
@@ -1483,6 +1515,7 @@ impl Visor {
             v.arma.olvidar();
         }
         let gpu = self.renderer.gpu();
+        e.limpiar_quemaduras(gpu);
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.sync_texturas(gpu);
         e.sync_cuerpos(gpu);

@@ -271,6 +271,12 @@ impl Efectos {
         self.estallidos.luz(mundo)
     }
 
+    /// Dónde y con qué radio al cuadrado quema las paredes la explosión nacida en este paso, si la hay.
+    pub fn quema(&self, mundo: &Mundo) -> Option<([i32; 3], i32)> {
+        let l = self.luz(mundo).filter(|_| self.estallidos.quema())?;
+        Some((l.pos.map(|c| c as i32), l.radio2 as i32))
+    }
+
     /// El gris del destello de pantalla de este paso, si lo hay.
     pub fn destello(&self) -> Option<u8> {
         self.estallidos.destello()

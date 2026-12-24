@@ -2,19 +2,19 @@
 
 use assets::bsd::pose::Skinned;
 use assets::bsd::{ObjDef, SkinMesh};
-use assets::tsp::{Face, FaceTex, Tsp};
+use assets::tsp::{Color, Face, FaceTex, Tsp};
 use glam::{Mat3, Mat4, Vec3};
 
 use crate::mundo::{FACE_LIT, FACE_MODEL, FACE_NO_ANIM, MeshData, Tri, TriTex};
 
 /// Un triángulo de un compartimento.
 pub fn tsp_tri(tsp: &Tsp, face: &Face) -> Option<Tri> {
-    tsp_tri_con(tsp, face, &face.tex)
+    tsp_tri_con(tsp, &tsp.colors, face, &face.tex)
 }
 
 /// Un triángulo de un compartimento con otra textura (la de un fotograma de una textura animada,
-/// `TexAnim_ApplyFrame`).
-pub fn tsp_tri_con(tsp: &Tsp, face: &Face, tex: &FaceTex) -> Option<Tri> {
+/// `TexAnim_ApplyFrame`) y con los colores de vértice `colores`.
+pub fn tsp_tri_con(tsp: &Tsp, colores: &[Color], face: &Face, tex: &FaceTex) -> Option<Tri> {
     let mut pos = [[0i16; 3]; 3];
     let mut color = [[0u8; 3]; 3];
     for (i, &v) in face.verts.iter().enumerate() {
@@ -23,8 +23,7 @@ pub fn tsp_tri_con(tsp: &Tsp, face: &Face, tex: &FaceTex) -> Option<Tri> {
         // En el disco cada compartimento tiene un color por vértice (`numColors` = `numVerts`, lo
         // comprueba `assets/tests/disco.rs`); a un archivo suelto que traiga menos, neutro: el original
         // leería lo que siga a la tabla.
-        color[i] = tsp
-            .colors
+        color[i] = colores
             .get(usize::from(v))
             .map_or([0x80; 3], |c| [c.r, c.g, c.b]);
     }
@@ -43,13 +42,13 @@ pub fn tsp_tri_con(tsp: &Tsp, face: &Face, tex: &FaceTex) -> Option<Tri> {
 
 /// Todas las caras de un compartimento.
 pub fn tsp_mesh(tsp: &Tsp) -> MeshData {
-    tsp_mesh_con(tsp, &[])
+    tsp_mesh_con(tsp, &tsp.colors, &[])
 }
 
 /// Todas las caras de un compartimento con el fotograma `fotogramas[k]` de su textura animada `k`
 /// (`None`, sin cambiar): lo que deja `TexAnim_ApplyFrame`. Un fotograma fuera de la animación no
-/// cambia nada.
-pub fn tsp_mesh_con(tsp: &Tsp, fotogramas: &[Option<i32>]) -> MeshData {
+/// cambia nada. Con los colores de vértice `colores` (los del archivo o los quemados).
+pub fn tsp_mesh_con(tsp: &Tsp, colores: &[Color], fotogramas: &[Option<i32>]) -> MeshData {
     let mut tex: Vec<&FaceTex> = tsp.faces.iter().map(|f| &f.tex).collect();
     for (a, f) in tsp.tex_anims.iter().zip(fotogramas) {
         let Some(frame) = f.and_then(|f| a.frames.get(usize::try_from(f).ok()?)) else {
@@ -63,7 +62,7 @@ pub fn tsp_mesh_con(tsp: &Tsp, fotogramas: &[Option<i32>]) -> MeshData {
     }
     let mut mesh = MeshData::new();
     for (face, t) in tsp.faces.iter().zip(tex) {
-        if let Some(tri) = tsp_tri_con(tsp, face, t) {
+        if let Some(tri) = tsp_tri_con(tsp, colores, face, t) {
             mesh.push_flags(&tri, FACE_LIT);
         }
     }

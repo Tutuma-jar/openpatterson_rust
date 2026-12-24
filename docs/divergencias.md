@@ -53,12 +53,14 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   pegadas, pero se cruzan de otra forma con los polígonos cercanos.
 - **La aguja del HUD** se coloca suponiendo el centro de la pantalla en (256, 120), el desplazamiento
   del GTE que no se ve en `HitIndicator_SetQuad`.
-- **La luz dinámica no quema.** La de las explosiones, los cohetes y el V2 se suma a los colores de los
-  compartimentos como en `CompTri_Shade` (1 − d² / radio², hasta 255, antes de la niebla), pero en el
-  vértice y en la GPU, no por triángulo. En el fotograma en que nace una explosión (`g_DynLightOn`) el
-  original además oscurece para siempre los colores de los vértices a su alcance (hasta 1/8 en el
-  centro, una vez por cada triángulo que comparte el vértice); aquí las paredes no se quedan
-  quemadas.
+- **La luz dinámica y las paredes quemadas.** La luz de las explosiones, los cohetes y el V2 se suma a los colores de
+  los compartimentos como en `CompTri_Shade` (1 − d² / radio², hasta 255, antes de la niebla), pero en el vértice y en
+  la GPU, no por triángulo. En el paso en que nace una explosión (`g_DynLightOn`) las paredes a su alcance se quedan
+  quemadas como en el original (hasta 1/8 menos en el centro, una vez por cada triángulo dibujado que comparte el
+  vértice), hasta la vida nueva u otro nivel (`app::quemadura`). Diferencias: cuentan los triángulos que vería la
+  primera vista en 4:3, sin la lista de nodos visibles (`g_VisNodes`), así que también se quema lo que tape otra pared;
+  se ven quemadas ya en ese paso, y no en el siguiente; y no se limpian al alejarse, porque aquí los compartimentos no
+  se vuelven a leer del disco. Al ponerse al día en una partida en red no se queman las de los pasos que no se vieron.
 - **Las chispas y las estelas** se abren en píxeles de la pantalla del original (240 líneas, la x a
   1,6), con el ancho llevado al mundo a la profundidad de cada extremo, y se cortan por la
   profundidad de su punta (`Sparks_Draw`, `Burst_Draw`); la GPU no redondea sus esquinas a píxeles.

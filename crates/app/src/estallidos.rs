@@ -270,6 +270,8 @@ pub struct Estallidos {
     /// El número de la explosión siguiente.
     siguiente: u32,
     luz: Option<Luz>,
+    /// Ha nacido una explosión en este paso (`g_DynLightOn`).
+    nueva: bool,
     /// Dónde estaban los cohetes en el paso anterior, para ver cuáles son nuevos.
     cohetes: Vec<Vec3Fx>,
     azar: u32,
@@ -383,6 +385,7 @@ impl Estallidos {
         {
             self.luz = None;
         }
+        self.nueva = !nuevas.is_empty();
         for n in nuevas {
             let centro = [n.pos.x.0, n.pos.y.0, n.pos.z.0];
             let mut e = self.crear(centro, n.dispersion);
@@ -471,6 +474,12 @@ impl Estallidos {
             color: l.color,
             radio2: (r * r) as f32,
         })
+    }
+
+    /// Si en este paso ha nacido una explosión, cuya luz quema las paredes (`g_DynLightOn`: la pone `Explosion_Create`
+    /// y la quita el V2 al tomar la luz).
+    pub fn quema(&self) -> bool {
+        self.nueva && !matches!(self.luz.map(|l| l.dueno), None | Some(Dueno::V2(_)))
     }
 
     /// Los restos que hay ahora, en el orden en que se crearon.
