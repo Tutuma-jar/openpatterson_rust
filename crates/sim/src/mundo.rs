@@ -283,6 +283,7 @@ impl Mundo {
     /// los que faltan entran antes del paso, cada uno en su inicio del escenario: así un jugador que
     /// se une a la partida ya empezada queda en la grabación sin nada más que su comando.
     pub fn paso(&mut self, esc: &Escenario, comandos: &[Comando]) {
+        let ya_estaban = self.jugadores.len();
         while self.jugadores.len() < comandos.len() {
             let j = self.jugadores.len();
             self.add_jugador(esc.inicio(j));
@@ -355,7 +356,8 @@ impl Mundo {
             j.previo = original;
             j.desmontado = false;
             j.vibracion = None;
-            j.aparece = false;
+            // El que entra ahora no viene de ningún sitio.
+            j.aparece = i >= ya_estaban;
             // Los trucos se quedan puestos con su combinación mantenida (`PlayerApplyOptions`). En la partida no
             // los hay: su `PlayerApplyOptions` solo suelta un recogible con la combinación del salto
             // (level2p/player.c:808-828), y solo al cambiar el tipo de mando.

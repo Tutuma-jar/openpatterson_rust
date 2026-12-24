@@ -849,7 +849,7 @@ impl ArmaFp {
 #[cfg(test)]
 pub(crate) mod saltos {
     use sim::comando::accion;
-    use sim::escenario::Escenario;
+    use sim::escenario::{Escenario, Nodo, Tri, Zona};
     use sim::fijo::{Angulo, Vec3Fx};
     use sim::{Comando, Mundo};
 
@@ -861,9 +861,34 @@ pub(crate) mod saltos {
     }
     pub const SALTOS: [Salto; 3] = [Salto::Muerte, Salto::Transporte, Salto::Reinicio];
 
+    /// Un suelo llano a la altura 0.
+    fn suelo() -> Zona {
+        const L: i16 = 8000;
+        Zona {
+            x0: -L,
+            z0: -L,
+            x1: L,
+            z1: L,
+            nodos: vec![Nodo::Hoja {
+                desde: 0,
+                cuenta: 2,
+                celda: 0,
+            }],
+            indices: vec![0, 1],
+            vertices: vec![[-L, 0, -L], [L, 0, L], [L, 0, -L], [-L, 0, L]],
+            normales: vec![[0, i16::MIN, 0]],
+            tris: [[0, 1, 2], [0, 3, 1]]
+                .map(|v| Tri { v, normal: 0, d: 0 })
+                .to_vec(),
+        }
+    }
+
     /// Dos jugadores en una partida de LEVEL2P con una salida lejos y girada; el primero, mirando a otro lado.
     pub fn mundo() -> (Escenario, Mundo) {
-        let mut esc = Escenario::default();
+        let mut esc = Escenario {
+            zonas: vec![suelo()],
+            ..Default::default()
+        };
         esc.partida.activa = true;
         esc.partida.salidas = vec![sim::partida::Salida {
             pos: [4000, 0, 4000],
@@ -884,14 +909,29 @@ pub(crate) mod saltos {
         for _ in 0..4 {
             m.paso(&esc, &[girar, Comando::default()]);
         }
-        // Quieto: el transporte conserva lo que gira el cuerpo (`spin`).
-        andar(&esc, &mut m);
-        andar(&esc, &mut m);
+        // El transporte conserva lo que gira el cuerpo (`spin`).
+        parar(&esc, &mut m);
+        parar(&esc, &mut m);
         (esc, m)
     }
 
-    pub fn andar(esc: &Escenario, m: &mut Mundo) {
+    /// Un paso con los dos quietos.
+    pub fn parar(esc: &Escenario, m: &mut Mundo) {
         m.paso(esc, &[Comando::default(); 2]);
+    }
+
+    /// Un paso con el primero andando y girando.
+    pub fn andar(esc: &Escenario, m: &mut Mundo) {
+        let sitio = |m: &Mundo| m.entidad_jugador(0).map(|e| (e.pos, e.rot[1]));
+        let antes = sitio(m);
+        let c = Comando {
+            andar: 127,
+            guinada: Angulo::de_unidades(100).0,
+            ..Default::default()
+        };
+        m.paso(esc, &[c, Comando::default()]);
+        let (a, b) = (antes.unwrap(), sitio(m).unwrap());
+        assert!(a.0 != b.0 && a.1 != b.1, "no se mueve");
     }
 
     /// Da los pasos hasta el del salto del primer jugador, y mira cada uno con `ver`. Devuelve cuántos.
@@ -934,7 +974,7 @@ mod tests {
     /// paso ni en el camino al siguiente (`Player_Respawn`: `Camera_Init`, level2p/main_loop.c:482).
     #[test]
     fn el_arma_sale_recta_al_aparecer() {
-        use saltos::{SALTOS, andar, dar, mundo};
+        use saltos::{SALTOS, andar, dar, mundo, parar};
         let torcida = |g: Quat32| (g * Vec3::Z).angle_between(Vec3::Z).to_degrees();
         for salto in SALTOS {
             let (esc, mut m) = mundo();
@@ -944,9 +984,14 @@ mod tests {
             for _ in 0..2 {
                 let g = a.giros.map(torcida);
                 assert!(g.iter().all(|&g| g < 1.0), "{salto:?} {g:?}");
-                andar(&esc, &mut m);
+                parar(&esc, &mut m);
                 a.girar(&m, &m.jugadores[0]);
             }
+            // Y al girar vuelve a ir de un paso a otro.
+            let antes = a.giros[1];
+            andar(&esc, &mut m);
+            a.girar(&m, &m.jugadores[0]);
+            assert!(a.giros[0] == antes && a.giros[1] != antes, "{salto:?}");
         }
     }
 

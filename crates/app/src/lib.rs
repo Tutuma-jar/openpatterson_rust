@@ -3037,7 +3037,28 @@ mod tests {
             l.prev = l.camera;
             l.seguir(&m, (0, 0));
             assert_eq!(l.prev.pos, antes);
+            assert_ne!(l.camera.pos, antes);
         }
+    }
+
+    /// El que entra en una partida en marcha con una plaza nueva nace en el primer paso que se le reproduce, cuando ya
+    /// se ha buscado su cámara: sale en su sitio, sin camino desde el origen.
+    #[test]
+    fn la_camara_del_que_entra_no_cruza_el_mapa() {
+        let (esc, mut m) = personajes::saltos::mundo();
+        let mut l = Local::new(2);
+        l.saltar(&m);
+        let paso = |l: &mut Local, m: &mut Mundo| {
+            m.paso(&esc, &[Comando::default(); 3]);
+            l.prev = l.camera;
+            l.seguir(m, (0, 0));
+        };
+        paso(&mut l, &mut m);
+        assert_ne!(l.camera.pos, Camera::default().pos);
+        assert_eq!(l.prev.pos, l.camera.pos);
+        assert!(m.jugadores[2].aparece && !m.jugadores[0].aparece);
+        paso(&mut l, &mut m);
+        assert!(!m.jugadores[2].aparece);
     }
 
     /// Los dos de la pantalla partida oyen, cada uno desde su cámara.

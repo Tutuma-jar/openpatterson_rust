@@ -684,7 +684,8 @@ mod tests {
             let antes = cs.cuerpos[0].ahora;
             saltos::andar(&esc, &mut m);
             situar(&mut cs, &m);
-            assert!(cs.cuerpos[0].antes == antes, "{salto:?}");
+            let c = &cs.cuerpos[0];
+            assert!(c.antes == antes && c.ahora != antes, "{salto:?}");
         }
     }
 

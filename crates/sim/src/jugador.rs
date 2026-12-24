@@ -390,7 +390,7 @@ pub struct Jugador {
     /// Es solo salida: no se guarda ni cuenta en la huella.
     #[serde(skip)]
     pub vibracion: Option<Vibracion>,
-    /// En este paso ha aparecido en otro sitio (ha vuelto a la vida, ha reiniciado o se ha transportado): no hay camino
+    /// En este paso ha aparecido en otro sitio (ha entrado en la partida, ha vuelto a la vida, ha reiniciado o se ha transportado): no hay camino
     /// que dibujar desde donde estaba. Es solo salida: no se guarda ni cuenta en la huella.
     #[serde(skip)]
     pub aparece: bool,
