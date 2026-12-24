@@ -5827,6 +5827,41 @@ mod tests {
         }
     }
 
+    /// En la lista de LEVEL2P lo último creado va delante (`ObjList_InsertAfterCamera`): lo que se soltó después de
+    /// nacer una explosión toca antes que ella, y lo que ya estaba, después. A quien ella mata, lo segundo ya no se le da
+    /// (`Powerup_CanTake`).
+    #[test]
+    fn la_explosion_y_los_recogibles_van_por_edad() {
+        use crate::partida::{Poder, VIDA_RECOGIBLE};
+        let mut esc = escenario();
+        esc.partida.activa = true;
+        esc.recogibles = vec![crate::recogible::ClaseRecogible {
+            tipo: 0x10,
+            modelo: None,
+            efecto: crate::recogible::Efecto::Potenciador(Poder::MasDano, 1),
+            centro: [0, -20, 0],
+            radio: 30,
+            cantidad: 0,
+            anuncio: -1,
+        }];
+        let coge = |edad_recogible: u16| {
+            let mut m = en_partida(&esc, 3000);
+            m.jugadores[1].vida = 1;
+            let en = Vec3Fx::de_unidades([3000, -120, 0]);
+            m.estallar(&esc, en, DISPERSION_OBJETO, true);
+            m.explosiones[0].edad = 3;
+            let k = m
+                .poner_recogible_partida(&esc, 0, [3000, 0, 0], [Angulo(0); 3], None)
+                .unwrap();
+            m.recogibles[k].dueno = Some(1);
+            m.recogibles[k].cuenta = Some(VIDA_RECOGIBLE - edad_recogible);
+            m.choques_partida(&esc, &[Vec3Fx::CERO; 2]);
+            assert!(m.jugadores[1].muerte > 0);
+            m.recogibles.is_empty()
+        };
+        assert_eq!([2, 5].map(coge), [true, false]);
+    }
+
     /// La explosión que nace en la pasada (un choque) entra tras la cámara (`ObjList_InsertAfterCamera`), ya pasada: no
     /// toca a nadie hasta el paso siguiente. La de la espoleta, que nace antes (`Obj_UpdateAll`), sí.
     #[test]
