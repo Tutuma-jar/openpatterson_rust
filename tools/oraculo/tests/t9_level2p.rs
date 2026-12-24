@@ -911,8 +911,16 @@ fn partida_dos_jugadores() {
                     ("ctl.kills", i64::from(j.partida.bajas)),
                     ("ctl.slot", i64::from(j.armas.ranura)),
                     // La altura del ojo (`CameraCtl.eyeHeight` de su cámara), con el vaivén agachado que sigue a
-                    // `spin.y` (`Player_UpdateAim`).
-                    ("ojo", i64::from(j.ojo)),
+                    // `spin.y` (`Player_UpdateAim`). La cámara del muerto está en su cuerpo (`CAM_BODY`), no a la
+                    // altura del ojo.
+                    (
+                        "ojo",
+                        if j.muerte > 1 {
+                            v["ojo"]
+                        } else {
+                            i64::from(j.ojo)
+                        },
+                    ),
                 ];
                 for (campo, valor) in port {
                     let nativo = v.get(campo).map(|&x| {

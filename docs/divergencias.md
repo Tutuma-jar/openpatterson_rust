@@ -665,22 +665,17 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
 - **Fuego y golpes entre jugadores con los valores de un jugador.** Solo LEVEL2P (pantalla partida)
   deja que los jugadores se disparen y se golpeen; fuera de los mapas de partida aquí se usa la vida,
   las armas y el daño de LEVEL (salud 128, el culatazo quita 0x50000; en los mapas de partida, como en
-  LEVEL2P, salud 32 y culatazo 0x80000), las piezas de golpe del modelo del arma que llevan (ver «Las
-  balas dan en las piezas del arma») y la regla de que los propios proyectiles no dañan a quien los
-  dispara (sus explosiones, sí). El golpe cuerpo a cuerpo es el de `Player_OnDamage` de LEVEL2P: gasta
+  LEVEL2P, salud 32 y culatazo 0x80000), las piezas de golpe del modelo del arma que llevan (en los
+  mapas de partida las balas y los cohetes chocan, como en LEVEL2P, con las del cuerpo) y la regla de
+  que los propios proyectiles no dañan a quien los dispara (sus explosiones, sí). El golpe cuerpo a cuerpo es el de `Player_OnDamage` de LEVEL2P: gasta
   las piezas que golpean de quien lo da y, si quita salud, la que dio vuelve a ser normal y suena el
   culatazo; los quejidos son los de LEVEL.
-- **Las balas dan en las piezas del arma.** En LEVEL2P las balas chocan con las piezas del modelo del
-  cuerpo del jugador (`body.def->parts`, colocadas con `bodyMtx` y la pose del cuerpo en
-  `Obj_UpdateBounds`: obj_collide.c:826-835 y 1306-1315), y el daño se escala con esa pieza
-  (obj_collide.c:649-651). Aquí, como en LEVEL, chocan con las piezas del modelo del arma que lleva,
-  porque la simulación no lleva la pose del cuerpo vivo (la que se ve es de la aplicación). Cambia si la bala da, en qué pieza y cuánto quita:
-  en las corridas `mata2_12_3` (paso 329) y `mata2_12_2` (paso 554), donde el nativo da y el port no, y en
-  `mata2_12_5` (paso 584, 6 de salud frente a 1,5) de T9.
-- **Las piezas del arma van con la pose de ahora.** `Obj_CalcHitPoints` coloca las piezas del arma del
-  jugador con las articulaciones de la última pose dibujada, la del paso anterior, y aquí con la de este
-  paso (`Mundo::objetivos`): un culatazo puede llegar un paso antes o después (en la corrida
-  `recoger_12_2` de T9, en el 1302 y no en el 1303).
+- **Fuera de los mapas de partida, las piezas del arma van con la pose de ahora.** `Obj_CalcHitPoints`
+  coloca las piezas del arma del jugador con las articulaciones de la última pose dibujada, la del paso
+  anterior, como aquí en los mapas de partida; en los niveles, con la de este paso (`Mundo::objetivos`).
+- **Fuera de los mapas de partida, el empujón de un disparo va por su velocidad en unidades.** El original toma la
+  tercera columna de la matriz del proyectil (`Player_OnDamage`), como aquí en los mapas de partida; en los niveles
+  sale de la velocidad sin decimales, unas milésimas aparte.
 - **La esfera de límites en LEVEL2P.** Mientras nada la toca, `Obj_TrackBounds` la arrastra hasta 30 pasos
   con lo andado en cada uno sin decimales, y se va apartando de su sitio (hasta 9 unidades en `dig_12_5`
   de T9, entre los pasos 860 y 894); aquí está siempre en el suyo. Cambia por muy
@@ -722,10 +717,6 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   4 y 5: cada jugador lleva la del personaje de su paridad, el grito al morir es solo de los dos
   primeros y el anuncio del líder compara las bajas de los dos primeros. El marcador lista las bajas de
   todos y el radar pone una cruz por cada otro jugador.
-- **El talón de Aquiles no tiene talón.** Con ese potenciador cada golpe quita 1, salvo en las piezas
-  de la zona 0x200 con lo que no es una explosión, que quitan el doble. Las piezas del jugador son las
-  del modelo de su arma (no las de su cuerpo: «Las balas dan en las piezas del arma»), y ninguna tiene
-  esa zona: siempre 1.
 - **Los mandos cambiados salen del comando.** `CtlLoadSchemeAltered` da a cada control (andar, de lado,
   el cabeceo y el giro) un stick y un par de botones, del revés o no; aquí igual, sobre el mando del
   esquema 1 que da el comando (el de `sim::mando::pad`, el que recibe el nativo del oráculo), también

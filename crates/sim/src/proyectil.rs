@@ -1131,6 +1131,21 @@ pub fn unitario(v: [i32; 3]) -> [i16; 3] {
     v.map(|c| ((i64::from(c) << 12) / i64::from(l)) as i16)
 }
 
+/// El eje de un proyectil (la tercera columna de su matriz, `src->m`) por su velocidad, que es ese eje por una rapidez
+/// entera ([`velocidad`]): sale exacto. Si no lo es (tras un rebote o con gravedad), [`unitario`].
+fn eje_de(vel: Vec3Fx) -> [i32; 3] {
+    let v = [vel.x.0, vel.y.0, vel.z.0].map(i64::from);
+    let rapidez = crate::trig::isqrt(v.iter().map(|c| c * c).sum::<i64>() as u64) as i64 >> 16;
+    [rapidez, rapidez + 1, rapidez - 1]
+        .into_iter()
+        .map(|r| r << 4)
+        .find(|&r| r > 0 && v.iter().all(|c| c % r == 0))
+        .map_or_else(
+            || unitario(unidades_vel(vel)).map(i32::from),
+            |r| v.map(|c| (c / r) as i32),
+        )
+}
+
 /// La guiñada y el cabeceo (en unidades) de `desde` hacia `hasta` (`Vec_AnglesTo`).
 pub fn angulos_hacia(desde: Vec3Fx, hasta: Vec3Fx) -> (i32, i32) {
     let d = |a: Fx, b: Fx| b.0.wrapping_sub(a.0) >> 16;
@@ -1172,9 +1187,24 @@ pub struct Objetivo {
     pub quien: Quien,
     pub piezas: Vec<Pieza>,
     pub radios: Vec<i32>,
+    /// Las del cuerpo visible de un jugador de LEVEL2P (`body.def->parts`), en las que dan las balas y los
+    /// cohetes (`Obj_RayParts`, obj_collide.c:826-835); los golpes de otra pieza (los culatazos, las granadas y las
+    /// explosiones) dan en las del arma. `None`, las balas dan también en `piezas`.
+    pub cuerpo: Option<Vec<Pieza>>,
     /// Su esfera de límites (`bound`, `boundRadius`), que tiene que tocar la de una explosión antes
     /// que sus piezas (`Obj_BoundsTouch`, objects.c:1142); `None` en los blancos, que no la miran.
     pub limites: Option<([i16; 3], i32)>,
+}
+
+impl Objetivo {
+    /// Las piezas en las que da un proyectil de la clase `clase`: las balas y los cohetes van por la recta de
+    /// `Obj_RayParts`; la granada toca con la suya las del arma.
+    pub fn piezas_para(&self, clase: Clase) -> &[Pieza] {
+        match &self.cuerpo {
+            Some(c) if clase != Clase::Granada => c,
+            _ => &self.piezas,
+        }
+    }
 }
 
 /// Un golpe a un blanco: qué pieza y con qué.
@@ -1216,6 +1246,9 @@ struct Golpe {
     culatazo: bool,
     /// Es una pieza del jugador (el culatazo), no un proyectil: no cuenta como acierto.
     cuerpo: bool,
+    /// Da en una pieza del cuerpo visible (`part < 0`: un proyectil; `Obj_DefaultOnDamage`, obj_collide.c:647-654) y no
+    /// en una del arma.
+    en_cuerpo: bool,
     /// El jugador que lo causa, él o lo que disparó (`OBJ2_PLAYER1`/`2`): las bajas y los
     /// potenciadores de daño son suyos.
     autor: Option<u8>,
@@ -1235,14 +1268,18 @@ impl Mundo {
                 continue;
             };
             // `Obj_CalcHitPoints` con la matriz del jugador (`Obj_UpdateMatrix`: el giro de su
-            // cuerpo): las piezas a la altura del ojo y las colgadas del arma, con su pose de ahora y
-            // también a la altura del ojo.
+            // cuerpo): las piezas a la altura del ojo y las colgadas del arma, con su última pose
+            // dibujada (en LEVEL, la de ahora) y también a la altura del ojo.
             let m = j.giro.matriz();
-            let pose = j.armas.anim.pose;
-            let centros = usize::try_from(pose.anim)
+            let pose = if esc.partida.activa {
+                pose_dibujada(j)
+            } else {
+                (j.armas.anim.pose.anim, j.armas.anim.pose.fotograma)
+            };
+            let centros = usize::try_from(pose.0)
                 .ok()
                 .and_then(|a| d.centros.get(a))
-                .and_then(|f| f.get(usize::try_from(pose.fotograma).ok()?));
+                .and_then(|f| f.get(usize::try_from(pose.1).ok()?));
             let pos = unidades(e.pos);
             let mut piezas = Vec::new();
             let mut radios = Vec::new();
@@ -1269,6 +1306,17 @@ impl Mundo {
                 quien: Quien::Jugador(i),
                 piezas,
                 radios,
+                cuerpo: j.partida.visible.as_ref().map(|v| {
+                    // Con la matriz del cuerpo de este paso (`bodyMtx`) y las articulaciones del último dibujo.
+                    let modelo = &esc.partida.modelos[i % 2];
+                    let centros = v.centros(modelo, j.giro.rot[1] >> 16);
+                    let pieza = |(p, c): (&crate::cuerpo::ParteCuerpo, Option<[i32; 3]>)| Pieza {
+                        pos: c.unwrap_or_default(),
+                        radio_sq: p.radio * p.radio,
+                        clase: c.map_or(PIEZA_APAGADA, |_| p.clase),
+                    };
+                    modelo.partes.iter().zip(centros).map(pieza).collect()
+                }),
                 limites: Some((crate::objetos::limites(j, e), j.armas.radio_limites)),
             });
         }
@@ -1306,6 +1354,7 @@ impl Mundo {
                 quien: Quien::Enemigo(en.entidad),
                 piezas,
                 radios,
+                cuerpo: None,
                 limites: Some((en.centro(), en.c.radio_limites)),
             });
         }
@@ -1345,6 +1394,7 @@ impl Mundo {
                 quien: Quien::Enemigo(h),
                 piezas,
                 radios: g.partes.iter().map(|p| p.radio).collect(),
+                cuerpo: None,
                 limites: None,
             });
         }
@@ -2150,7 +2200,9 @@ impl Mundo {
         let blanco = trazar(objetivos, previo, hasta, p.tirador, p.arma, clase);
         // Las `TYPE_BOX` que cruza antes de pararse las toca (`Prop_OnTouch` las daña) y sigue.
         let parada = match blanco {
-            Some((k, pieza)) => mas_cercano(previo, hasta, objetivos[k].piezas[pieza].pos),
+            Some((k, pieza)) => {
+                mas_cercano(previo, hasta, objetivos[k].piezas_para(clase)[pieza].pos)
+            }
             None => hasta,
         };
         let del_jugador = matches!(p.tirador, Tirador::Jugador(_));
@@ -2163,7 +2215,7 @@ impl Mundo {
         }
         if let Some((k, pieza)) = blanco {
             let p = self.proyectiles[i].clone();
-            let punto = objetivos[k].piezas[pieza].pos;
+            let punto = objetivos[k].piezas_para(clase)[pieza].pos;
             if clase == Clase::Cohete {
                 // Se queda donde toca (`Projectile_OnTouch`: `Obj_TraceMove`, que el cohete es
                 // `OBJ2_BULLET`), estalla ahí y además le da con su propio daño (`Obj_CollideAll`).
@@ -2894,7 +2946,7 @@ impl Mundo {
         let Some(o) = self
             .objetivos(esc)
             .into_iter()
-            .find(|o| o.quien == Quien::Jugador(i) && pieza < o.piezas.len())
+            .find(|o| o.quien == Quien::Jugador(i) && pieza < o.piezas_para(p.clase).len())
         else {
             return;
         };
@@ -3066,7 +3118,12 @@ impl Mundo {
         let j = &mut self.jugadores[i];
         let antes = j.vida;
         // Con el potenciador de Aquiles (LEVEL2P), las zonas de la pieza golpeada.
+        let en_cuerpo = g.en_cuerpo && j.partida.visible.is_some();
         let aquiles = j.partida.tiene(crate::partida::Poder::Aquiles).then(|| {
+            if en_cuerpo {
+                let partes = &esc.partida.modelos[i % 2].partes;
+                return partes.get(g.pieza).map_or(0, |p| p.zonas);
+            }
             j.armas
                 .arma(&esc.armas)
                 .and_then(|d| d.partes.get(g.pieza))
@@ -3332,6 +3389,7 @@ impl Mundo {
                 culatazo: true,
                 cuerpo: true,
                 autor: Some(a as u8),
+                en_cuerpo: false,
             },
         );
         if self.jugadores[v].vida != vida
@@ -3547,6 +3605,7 @@ impl Mundo {
                 contado: false,
                 con_pieza: false,
                 autor: None,
+                en_cuerpo: false,
             },
         );
         // El soldado deja de golpear con esa pieza.
@@ -3717,6 +3776,7 @@ fn golpe_con_pieza(
         cuerpo: true,
         contado: false,
         autor: Some(i as u8),
+        en_cuerpo: false,
     }
 }
 
@@ -3761,7 +3821,16 @@ pub fn unidades_vel(v: Vec3Fx) -> [i32; 3] {
 /// jugador `tirador`: el blanco más cercano (`OBJ2_FIRST_HIT`) y la pieza.
 /// El golpe del proyectil `p` en la pieza `pieza` de `o`, con el daño del proyectil.
 fn golpe(p: &Proyectil, o: &Objetivo, pieza: usize) -> Golpe {
-    golpe_en(p, pieza, o.piezas[pieza].clase, o.piezas[pieza].pos)
+    let q = o.piezas_para(p.clase)[pieza];
+    let g = golpe_en(p, pieza, q.clase, q.pos);
+    Golpe {
+        dir: if o.cuerpo.is_some() {
+            eje_de(p.vel)
+        } else {
+            g.dir
+        },
+        ..g
+    }
 }
 
 /// La herida que [`Mundo::danar_enemigo`] hace con el proyectil `p` a la pieza `pieza` (de clase `clase`, en
@@ -3809,6 +3878,7 @@ fn golpe_de_explosion(ex: &Explosion, pieza: usize, clase: i32, centro: [i32; 3]
         cuerpo: false,
         contado: ex.contado,
         autor: ex.autor,
+        en_cuerpo: false,
     }
 }
 
@@ -3836,6 +3906,7 @@ fn golpe_en(p: &Proyectil, pieza: usize, clase: i32, centro: [i32; 3]) -> Golpe 
         culatazo: false,
         cuerpo: false,
         autor: autor_de(p),
+        en_cuerpo: !granada,
     }
 }
 
@@ -3984,10 +4055,10 @@ fn trazar(
         if salta {
             continue;
         }
-        let Some(p) = rayo::piezas(desde, dir, max, &o.piezas) else {
+        let Some(p) = rayo::piezas(desde, dir, max, o.piezas_para(clase)) else {
             continue;
         };
-        let c = o.piezas[p].pos;
+        let c = o.piezas_para(clase)[p].pos;
         let d: i64 = (0..3).map(|q| i64::from(c[q] - a[q]).pow(2)).sum();
         if mejor.is_none_or(|m| d < m.2) {
             mejor = Some((k, p, d));
@@ -4337,6 +4408,105 @@ mod tests {
         disparar(&mut m, &esc, 30);
         let perdida = crate::armas::VIDA_MAX - m.jugadores[1].vida;
         assert!((1..=30).contains(&perdida), "{perdida:#x}");
+    }
+
+    /// La partida con un cuerpo de una sola pieza, de la zona `zonas`, que cuelga de la raíz en `offset`.
+    fn con_cuerpos(zonas: i32, offset: [i16; 3]) -> Escenario {
+        use crate::cuerpo::{ModeloCuerpo, ParteCuerpo, Postura};
+        let mut esc = escenario();
+        let modelo = ModeloCuerpo {
+            poses: vec![vec![Postura::default()]],
+            huesos: Vec::new(),
+            partes: vec![ParteCuerpo {
+                clase: parte::NORMAL,
+                radio: 60,
+                zonas,
+                juntas: [0xFFFF; 2],
+                offset,
+            }],
+        };
+        esc.partida.modelos = [modelo.clone(), modelo];
+        esc
+    }
+
+    /// `Obj_RayParts` y `Obj_DefaultOnDamage` de LEVEL2P (obj_collide.c:826-835, 647-654): las balas dan en las piezas
+    /// del cuerpo visible, y no en las del arma, y con su zona hace Aquiles el doble del daño o 1 (:673-685); un
+    /// culatazo y una explosión, en las del arma, que no tienen esa zona.
+    #[test]
+    fn las_balas_dan_en_el_cuerpo() {
+        use crate::partida::{Poder, Potenciador};
+        let mundo = |esc: &Escenario, aquiles| {
+            let mut m = Mundo::new(1);
+            m.add_jugador(inicio(0, 0));
+            m.add_jugador(inicio(1500, 2048));
+            m.paso(esc, &[Comando::default(); 2]);
+            if aquiles {
+                m.jugadores[1].partida.potenciadores.push(Potenciador {
+                    poder: Poder::Aquiles,
+                    tiempo: 1000,
+                });
+            }
+            m
+        };
+        let perdida = |esc: &Escenario, aquiles| {
+            let mut m = mundo(esc, aquiles);
+            disparar(&mut m, esc, 30);
+            crate::armas::VIDA_MAX - m.jugadores[1].vida
+        };
+        // Por donde van las balas de este mundo, o a un lado (y las piezas del arma, donde estaban).
+        let (en_medio, al_lado) = ([0, -40, 0], [400, -40, 0]);
+        let normal = perdida(&con_cuerpos(1, en_medio), false);
+        assert!(normal > 0 && normal % 0x2_0000 == 0, "{normal:#x}");
+        assert_eq!(perdida(&con_cuerpos(1, al_lado), false), 0);
+        // El talón es de cada pieza.
+        let tiros = normal / 0x2_0000;
+        assert_eq!(perdida(&con_cuerpos(1, en_medio), true), tiros);
+        assert_eq!(
+            perdida(&con_cuerpos(0x200, en_medio), true),
+            tiros * 0x4_0000
+        );
+        // Los demás golpes, con el cuerpo a un lado, dan igual y sin talón.
+        let esc = con_cuerpos(0x200, al_lado);
+        for aquiles in [false, true] {
+            let mut m = mundo(&esc, aquiles);
+            for p in &mut m.jugadores[0].armas.piezas {
+                p.clase = parte::GOLPEA;
+                p.dano = 0x5_0000;
+            }
+            m.golpe_entre_jugadores(&esc, 1, 0, 0, 0, &[]);
+            let d = crate::armas::VIDA_MAX - m.jugadores[1].vida;
+            assert_eq!(d == 1, aquiles, "{d:#x}");
+        }
+        let o = &mundo(&esc, false).objetivos(&esc)[1];
+        assert_eq!(o.piezas_para(Clase::Granada).len(), o.piezas.len());
+        assert_eq!(o.piezas_para(Clase::Cohete).len(), 1);
+    }
+
+    /// En la partida, las piezas del arma van con la última pose dibujada (`Obj_CalcHitPoints` con las articulaciones
+    /// del dibujo del paso anterior); en los niveles, con la de ahora.
+    #[test]
+    fn las_piezas_del_arma_van_con_la_pose_dibujada() {
+        let mut esc = escenario();
+        let mut m = Mundo::new(1);
+        m.add_jugador(inicio(0, 0));
+        m.paso(&esc, &[Comando::default()]);
+        let j = &mut m.jugadores[0];
+        let k = {
+            let a = j.armas.arma(&esc.armas).unwrap();
+            let n = a.partes.len();
+            let id = a.tipo;
+            let a = esc.armas.iter_mut().find(|a| a.tipo == id);
+            let a = a.unwrap();
+            a.centros = vec![vec![vec![[0, 0, 100]; n], vec![[0, 0, 300]; n]]];
+            a.partes.iter().position(|p| p.junta < 0xFFFE).unwrap()
+        };
+        j.giro.pose = (0, 0);
+        (j.armas.anim.pose.anim, j.armas.anim.pose.fotograma) = (0, 1);
+        let z = m.entidad_jugador(0).unwrap().pos.z.0 >> 16;
+        for (activa, lejos) in [(true, 100), (false, 300)] {
+            esc.partida.activa = activa;
+            assert_eq!(m.objetivos(&esc)[0].piezas[k].pos[2] - z, lejos);
+        }
     }
 
     #[test]
@@ -5008,6 +5178,42 @@ mod tests {
         assert_eq!(direccion(0, 0), [0, 0, 4096]);
         assert_eq!(direccion(1024, 0), [4096, 0, 0]);
         assert_eq!(direccion(0, 1024), [0, -4096, 0]);
+    }
+
+    /// El eje sale de la velocidad tal como entró, con cualquier ángulo y rapidez de las balas.
+    #[test]
+    fn el_eje_de_la_velocidad() {
+        for g in (0..4096).step_by(37) {
+            for c in [-700, -35, -1, 0, 3, 210] {
+                for rapidez in [100, 200, 0x258, 0x258 + 33, 0x258 + 69, 749] {
+                    let d = direccion(g, c);
+                    assert_eq!(eje_de(velocidad(d, rapidez)), d, "{g} {c} {rapidez}");
+                }
+            }
+        }
+        // El empujón lo lleva (`Player_OnDamage`, player.c:2096-2099): el nativo, con estos giros, (3728, 220, 1680).
+        let r = &mut crate::rand::Rand::new(1);
+        let mut p = granada(Tirador::Jugador(0), Vec3Fx::CERO, 0, 1, 0, r);
+        p.vel = velocidad(direccion(748, -35), 626);
+        let q = Pieza {
+            pos: [0; 3],
+            radio_sq: 0,
+            clase: 0,
+        };
+        let mut o = Objetivo {
+            quien: Quien::Jugador(0),
+            piezas: vec![q],
+            radios: vec![0],
+            cuerpo: Some(vec![q]),
+            limites: None,
+        };
+        assert_eq!(golpe(&p, &o, 0).dir, [3728, 220, 1680]);
+        // Fuera de la partida, la de su velocidad en unidades.
+        o.cuerpo = None;
+        assert_ne!(golpe(&p, &o, 0).dir, [3728, 220, 1680]);
+        let v = Vec3Fx::new(Fx(0x3_0001), Fx(0), Fx(0x4_0000));
+        assert_eq!(eje_de(v), [2457, 0, 3276]);
+        assert_eq!(eje_de(Vec3Fx::CERO), [0; 3]);
     }
 
     #[test]

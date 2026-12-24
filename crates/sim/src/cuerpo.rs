@@ -782,6 +782,60 @@ mod tests {
         }
     }
 
+    /// `Player_Reset`: en la vida nueva no queda burla pedida ni cámara de la muerte, y sale como si viniera del suelo.
+    #[test]
+    fn la_vida_nueva_no_se_burla() {
+        let mut c = CuerpoVisible {
+            burla: 2,
+            ..CuerpoVisible::default()
+        };
+        c.reiniciar();
+        assert_eq!((c.burla, c.estaba_en_suelo), (0, true));
+        assert_eq!(c.elegir(&quieto(), &mueve(0, 0)), 0);
+    }
+
+    /// Lo que cae depende de si venía del suelo (`wasOnGround`): sale saltando, cae y, al tocar, aterriza.
+    #[test]
+    fn salta_cae_y_aterriza() {
+        let anims = vec![AnimCuerpo::default(); 0x2E];
+        let mut c = cuerpo();
+        let mut paso = |en_suelo, vel_y| {
+            let g = Gesto {
+                en_suelo,
+                vel_y,
+                ..quieto()
+            };
+            c.animar(&g, &mueve(0, 0), &anims);
+            c.anim
+        };
+        let vistas = [
+            paso(false, -U),
+            paso(false, -U),
+            paso(false, U),
+            paso(true, 0),
+            paso(true, 0),
+        ];
+        assert_eq!(vistas, [0x11, 0x12, 0x12, 0x13, 0]);
+    }
+
+    /// Una animación que se queda en su último fotograma (`PlayerBody_Advance`): acabada (`BODY_ENDED`) y parada.
+    #[test]
+    fn la_que_se_queda_acaba() {
+        let anims = [AnimCuerpo {
+            ultimo: 2,
+            rapidez: U,
+            banderas: cuerpo_bit::QUEDA,
+            ..AnimCuerpo::default()
+        }];
+        let mut c = CuerpoVisible::new(Vec3Fx::default(), &anims);
+        c.banderas = cuerpo_bit::QUEDA;
+        for _ in 0..6 {
+            c.animar(&quieto(), &mueve(0, 0), &anims);
+        }
+        assert_eq!((c.visto, c.rapidez), (2, 0));
+        assert_eq!(c.banderas, cuerpo_bit::QUEDA | cuerpo_bit::ACABADA);
+    }
+
     /// Una animación que no se puede cortar (`BODY_LOCKED`) sigue hasta acabar; la que además no vuelve a empezar
     /// (`BODY_NO_RESTART`), solo cambia a las de herido.
     #[test]
@@ -806,6 +860,30 @@ mod tests {
         c.anim = 0x2B;
         c.banderas = cuerpo_bit::BLOQUEADA | cuerpo_bit::SIN_REINICIO;
         assert_eq!(corre(&mut c), 0x17);
+    }
+
+    /// La caída del muerto (`PlayerBody_StartDeath`) empieza mezclando desde lo que se veía, y la mezcla baja con cada
+    /// fotograma.
+    #[test]
+    fn la_caida_sigue_desde_lo_que_hacia() {
+        let mut v = CuerpoVisible {
+            pose: Postura {
+                q: vec![[1, 2, 3, 4]],
+                raiz: [5, 6, 7],
+            },
+            ..cuerpo()
+        };
+        let mut c = crate::partida::Cuerpo {
+            anim: 0x23,
+            ..Default::default()
+        };
+        v.seguir(&c);
+        assert_eq!((v.anim, v.mezcla), (0x23, MEZCLA));
+        assert_eq!(v.previa, v.pose);
+        c.visto = 1;
+        v.seguir(&c);
+        v.seguir(&c);
+        assert_eq!((v.visto, v.mezcla), (1, MEZCLA - 1));
     }
 
     /// La marca (`bodyMarkPos`) se queda donde estaba hasta que cambia el fotograma.

@@ -59,6 +59,14 @@ fn escenario(c: &Path) -> Escenario {
     game::escenario::escenario(&nivel)
 }
 
+/// Hasta qué paso (sin él) van juntos el port y el nativo en la grabación de una carpeta (`acuerdo.txt`).
+fn acuerdo(c: &Path) -> u32 {
+    std::fs::read_to_string(c.join("acuerdo.txt"))
+        .ok()
+        .and_then(|t| t.split_whitespace().next()?.parse().ok())
+        .unwrap_or(u32::MAX)
+}
+
 /// Los campos de `obj` de una llamada, antes o después.
 struct Campos<'a>(&'a Llamada, bool);
 
@@ -273,5 +281,52 @@ fn la_pose_y_las_piezas_del_cuerpo() {
     );
     if !carpetas("Player_PoseBody").is_empty() {
         assert!(poses >= 40 && muertos >= 5 && palabras >= 500);
+    }
+}
+
+/// La partida jugada en el port hasta la ventana: el cuerpo de cada jugador vivo tiene en cada paso la animación, el
+/// fotograma, la mezcla, la marca, el brazo y la pose que dibuja el nativo.
+#[test]
+fn el_cuerpo_de_la_partida() {
+    let (mut n, mut vistas) = (0, BTreeSet::new());
+    for c in carpetas("Player_PoseBody") {
+        let nombre = c.file_name().unwrap().to_string_lossy().into_owned();
+        let bytes = std::fs::read(c.join(format!("{nombre}.opgrab"))).unwrap();
+        let g = sim::Grabacion::from_bytes(&bytes).unwrap();
+        let p = std::env::var_os("OPENPATTERSON_DISC").unwrap();
+        let mut d = disc::open_path(Path::new(&p)).expect("abrir la imagen");
+        let nivel = game::nivel::cargar_con(&mut d, &g.arranque.nivel, &g.arranque.partida)
+            .expect("cargar el nivel");
+        let esc = game::escenario::escenario(&nivel);
+        let mut m = game::partida::crear(&nivel, &g.arranque);
+        let (p0, fin) = (primero(&c), acuerdo(&c));
+        let ls = llamadas(&c, "Player_PoseBody");
+        let ultimo = ls.iter().map(|l| l.paso).max().unwrap().min(fin - 1);
+        for (paso, comandos) in (1..=ultimo).zip(&g.comandos) {
+            m.paso(&esc, comandos);
+            for l in ls.iter().filter(|l| l.paso == paso) {
+                let k = usize::from(objeto(l) != p0);
+                if m.jugadores[k].muerte > 0 {
+                    continue;
+                }
+                let (a, d) = (Campos(l, false), Campos(l, true));
+                let v = m.jugadores[k].partida.visible.as_ref().unwrap();
+                let donde = format!("{nombre} paso {paso} jugador {k}");
+                let nativo = animacion(&a);
+                let resumen =
+                    |v: &CuerpoVisible| (v.anim, v.cuadro, v.visto, v.rapidez, v.banderas, v.marca);
+                assert_eq!(resumen(v), resumen(&nativo), "{donde}");
+                let brazo = ["armFrame", "armFrameGoal"].map(|x| a.i(&format!("ctl.{x}")) as i16);
+                assert_eq!(v.brazo, brazo, "{donde}: el brazo");
+                assert_eq!(v.pose.raiz, a.raiz("rootPos"), "{donde}: la raíz");
+                assert_eq!(v.pose.q, d.pose(), "{donde}: la pose");
+                vistas.insert(v.anim);
+                n += 1;
+            }
+        }
+    }
+    eprintln!("el cuerpo en la partida: {n} dibujos, animaciones {vistas:X?}");
+    if !carpetas("Player_PoseBody").is_empty() {
+        assert!(n >= 20, "{n} dibujos");
     }
 }
