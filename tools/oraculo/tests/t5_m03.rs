@@ -1111,27 +1111,10 @@ fn herida(l: &Llamada, hit: usize, part: i64) -> Result<sim::enemigo::Herida, &'
         Tirador::Jugador(0)
     };
     let posicion = pos(l, "other.pos", false).ok_or("sin causante")?;
-    let p = sim::proyectil::Proyectil {
-        clase: clase_p,
-        tirador,
-        arma,
-        pos: posicion,
-        previo: pos(l, "other.prevPos", false).ok_or("sin causante")?,
-        vel: Vec3Fx::default(),
-        vida: 0,
-        dano: campo(l, "other.damage", false).ok_or("sin causante")? as i32,
-        sin_choque: 0,
-        espoleta: 0,
-        gravedad: 0,
-        rodando: false,
-        choco: false,
-        humo: None,
-        salida: None,
-        contado: false,
-        rebota: false,
-        granada: Default::default(),
-        quieto: false,
-    };
+    let dano = campo(l, "other.damage", false).ok_or("sin causante")? as i32;
+    let mut p =
+        sim::proyectil::Proyectil::nuevo(clase_p, tirador, arma, posicion, [0; 3], 0, dano, 0);
+    p.previo = pos(l, "other.prevPos", false).ok_or("sin causante")?;
     Ok(herida_de_proyectil(&p, hit, clase, centro, [0; 2]))
 }
 

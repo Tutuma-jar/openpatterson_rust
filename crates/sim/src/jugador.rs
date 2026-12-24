@@ -1764,13 +1764,7 @@ impl Jugador {
         let antes_en_suelo = self.en_suelo;
         self.vel.z = self.avance;
         // El empujón del potenciador (LEVEL2P), en el mundo.
-        match self.partida.empuje {
-            2 => self.mov.x += Fx(crate::partida::EMPUJE),
-            3 => self.mov.x -= Fx(crate::partida::EMPUJE),
-            4 => self.mov.z += Fx(crate::partida::EMPUJE),
-            5 => self.mov.z -= Fx(crate::partida::EMPUJE),
-            _ => {}
-        }
+        self.mov += crate::partida::empujon(self.partida.empuje);
         if !self.en_suelo && self.gravedad {
             // El truco del salto o el potenciador del aire (LEVEL2P): cae despacio.
             let aire = self.truco_salto || self.partida.tiene(crate::partida::Poder::Aire);

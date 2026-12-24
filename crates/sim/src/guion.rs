@@ -907,8 +907,9 @@ impl Mundo {
         }
     }
 
-    /// `Entity_SpawnOnce` → `Entity_Spawn`: crea el objeto de una entidad que aún no existe.
-    fn crear_entidad(&mut self, esc: &Escenario, e: u16) {
+    /// `Entity_SpawnOnce` → `Entity_Spawn`: crea el objeto de una entidad que aún no existe. Pública para las pruebas del
+    /// oráculo.
+    pub fn crear_entidad(&mut self, esc: &Escenario, e: u16) {
         let k = usize::from(e);
         if self.guiones.creadas.get(k).copied().unwrap_or(true) {
             return;

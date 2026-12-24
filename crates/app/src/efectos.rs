@@ -723,27 +723,11 @@ mod tests {
             return;
         };
         let mut m = Mundo::new(1);
-        m.proyectiles.push(Proyectil {
-            clase: Clase::Bala,
-            tirador: Tirador::Jugador(1),
-            arma: 0,
-            pos: Vec3Fx::de_unidades([200, 0, 1000]),
-            previo: Vec3Fx::de_unidades([-200, 0, 1000]),
-            vel: Vec3Fx::de_unidades([400, 0, 0]),
-            vida: 10,
-            dano: 0,
-            sin_choque: 0,
-            espoleta: 0,
-            gravedad: 0,
-            rodando: false,
-            choco: false,
-            humo: None,
-            salida: None,
-            contado: false,
-            rebota: false,
-            granada: Default::default(),
-            quieto: false,
-        });
+        let en = Vec3Fx::de_unidades([200, 0, 1000]);
+        let rot = [0, 0x400, 0];
+        let mut p = Proyectil::nuevo(Clase::Bala, Tirador::Jugador(1), 0, en, rot, 400, 0, 10);
+        p.previo = Vec3Fx::de_unidades([-200, 0, 1000]);
+        m.proyectiles.push(p);
         let mut efectos = Efectos::new();
         let camara = Camera::default();
         efectos.actualizar(&mut gpu, 0, &m, &[], &[], &camara, 0.0);

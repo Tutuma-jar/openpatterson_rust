@@ -35,6 +35,18 @@ pub const CADA_CAIDA: u32 = 0x20;
 pub const RANURAS: usize = 4;
 /// Lo que empuja el potenciador de empujón por paso (`Obj_Move`).
 pub const EMPUJE: i32 = 0xA_0000;
+
+/// Lo que mueve en un paso el potenciador del empujón hacia `dir` (`g_PushDir`, de 2 a 5; `Obj_Move`, objects.c:1563-1579).
+pub fn empujon(dir: u8) -> Vec3Fx {
+    let (x, z) = match dir {
+        2 => (EMPUJE, 0),
+        3 => (-EMPUJE, 0),
+        4 => (0, EMPUJE),
+        5 => (0, -EMPUJE),
+        _ => (0, 0),
+    };
+    Vec3Fx::new(Fx(x), Fx(0), Fx(z))
+}
 /// Los modelos de lo que suelta un jugador con el truco de soltar, según el dueño
 /// (`Player_DropPowerup`).
 pub const MODELOS_SUELTA: [u32; 2] = [0x7FC2_236C, 0xE6CB_72D6];

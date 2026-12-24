@@ -516,15 +516,20 @@ impl Mundo {
         if esc.partida.activa {
             self.montar(esc, &usar);
             self.disparos(esc, disparos, &esferas_antes);
-            self.mover_proyectiles_partida(esc);
+            self.mover_proyectiles(esc);
             self.paso_recogibles(esc);
             self.choques_partida(esc, &antes);
         } else {
+            // Lo que dispara el jugador y lo que avanzan los proyectiles son de `Obj_UpdateAll`; lo demás, de
+            // `Obj_CollideAll`, con las explosiones delante en la lista y las granadas y las balas al final.
+            self.disparos(esc, disparos, &esferas_antes);
+            self.mover_proyectiles(esc);
+            let objetivos = self.objetivos(esc);
+            self.tocar_explosiones(esc, &objetivos);
             self.choques(esc, &antes);
             self.montar(esc, &usar);
             self.cuerpo_a_cuerpo(esc, &antes);
-            self.disparos(esc, disparos, &esferas_antes);
-            self.paso_proyectiles(esc);
+            self.chocar_proyectiles_nivel(esc, objetivos);
         }
         // Lo que sueltan los enemigos que acaban de morir.
         let mut sueltos = Vec::new();

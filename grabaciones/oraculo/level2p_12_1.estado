@@ -17,9 +17,9 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 1559050216
   obj(13F6).pos.x: desde el paso 77 (38 pasos): paso 77 obj[0024001F].pos.x: nativo -181782687 port -176400061
   obj(13F6).pos.y: desde el paso 77 (34 pasos): paso 77 obj[0024001F].pos.y: nativo -5373952 port -5308416
   obj(13F6).pos.z: desde el paso 77 (38 pasos): paso 77 obj[0024001F].pos.z: nativo 95275799 port 95164695
-  obj(13F7).pos.x: desde el paso 867 (32 pasos): paso 867 obj[00C50035].pos.x: nativo -184393728 port -178525008
-  obj(13F7).pos.y: desde el paso 867 (32 pasos): paso 867 obj[00C50035].pos.y: nativo -59187200 port -58622384
-  obj(13F7).pos.z: desde el paso 867 (32 pasos): paso 867 obj[00C50035].pos.z: nativo -137469952 port -108106720
+  obj(13F7).pos.x: desde el paso 867 (32 pasos): paso 867 obj[00C50035].pos.x: nativo -184393728 port -178528256
+  obj(13F7).pos.y: desde el paso 867 (32 pasos): paso 867 obj[00C50035].pos.y: nativo -59187200 port -58626048
+  obj(13F7).pos.z: desde el paso 867 (32 pasos): paso 867 obj[00C50035].pos.z: nativo -137469952 port -108109824
   objetos de tipo 0031: desde el paso 65 (1173 pasos): paso 65 objetos de tipo 0031: nativo 1 port 0
   objetos de tipo 13F6: desde el paso 186 (21 pasos): paso 186 objetos de tipo 13F6: nativo 1 port 0
   objetos de tipo 13F7: desde el paso 815 (77 pasos): paso 815 objetos de tipo 13F7: nativo 0 port 1

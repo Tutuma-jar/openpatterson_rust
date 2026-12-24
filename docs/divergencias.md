@@ -114,7 +114,7 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Entre dos pasos se interpolan también** los objetos del escenario (las puertas que se mueven, el
   objeto que gira, la ametralladora fija con su retroceso), en posición y en cada ángulo por el camino
   corto, y las granadas y los cohetes en vuelo, en línea recta desde donde estaban al empezar el paso
-  (la granada gira con la vida que le quedaba). Sin un paso nuevo (en la pausa, o en red mientras no
+  (la granada, además, gira la parte del paso que toca). Sin un paso nuevo (en la pausa, o en red mientras no
   llegan) no hay nada entre lo que interpolar: se dibuja el estado del último paso.
 - **La pose de los soldados y perros se calcula en cada paso**, se vean o no. En el original
   `Obj_PoseSkeleton` solo corre al dibujar, así que una mezcla que arranca fuera de la vista parte de
@@ -203,11 +203,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   `g_WallHits[i]` (`Obj_SlideOnWalls`). `Walls_CollectTris` llena `g_WallHits` con el índice dentro de
   la zona que recoge, así que con dos zonas cerca el plano `i` se prueba con el triángulo de otra zona,
   o con uno que quedó de una recogida anterior. Aquí cada plano se prueba con su triángulo.
-- **El rebote de la granada en una pendiente.** El original rebota el rumbo en planta: refleja el eje
-  z del objeto, sin altura, en la normal del choque (`sa − 2(sa·n)n` en x y z, `Projectile_OnCollide`)
-  y sigue con su rapidez. Aquí se refleja la velocidad entera y el rumbo sale de ella. En una pared
-  vertical y en el suelo plano da el mismo rumbo; en una pendiente, la altura de la velocidad también
-  cuenta.
 - **La mira y el orden de los objetos.** La mira del jugador (`Player_UpdateAim`) recorre
   `g_pObjectList`, donde el último objeto creado va el primero (`ObjList_InsertAfterCamera`) y los
   jugadores al final. El soldado o el perro que es el más cercano hasta entonces marca la mira de
@@ -279,9 +274,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   que usa `Obj_Collide` para girar la velocidad de lo que choca con un objeto que no es el jugador
   (`obj_collide.c:467-468`). Aquí la simulación no guarda escala: la matriz de los objetos es la de
   escala 1 (el giro y la posición), y solo el dibujo de la aplicación aplica la escala de la `ObjDef`.
-  Se nota en el choque con el cohete (`ObjDef` 0x9EED43D5, escala 1,8 en diez niveles de la campaña y en los `12_n`) y,
-  en la campaña, en el empujón del que da de lleno en el jugador, que sale de su matriz (en los mapas de partida sí la
-  lleva); y en lo que cambie de escala con `QRY_SCALE`, que tampoco se dibuja.
+  Se nota en el choque con el cohete (`ObjDef` 0x9EED43D5, escala 1,8 en diez niveles de la campaña y en los `12_n`; el
+  empujón del que da de lleno sí la lleva) y en lo que cambie de escala con `QRY_SCALE`, que tampoco se dibuja.
 
 ## Combate
 
@@ -292,35 +286,19 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   escenario (`noCollide`), pero sí con los objetos, como en el original. Con la mira telescópica y en los
   modos que no llaman a `Player_UpdateAim`, la recta de la mira se saca con un ángulo por eje, una
   aproximación de la vista invertida del original (`angulos_mira`).
-- **Los disparos van después de los choques en los niveles.** En los mapas de partida las granadas y las explosiones se
-  mueven antes, como en el original, y los toques van en su orden (`Mundo::choques_partida`).
-  En los niveles, el original mueve los proyectiles en `Obj_UpdateAll`, antes de `Obj_CollideAll`, y aquí el paso del
-  mundo hace los choques antes que los disparos y los proyectiles (`Mundo::paso`). Además, la explosión que nace de un
-  choque toca ya en ese paso, y en el original, desde el siguiente (entra en la lista tras la cámara, ya pasada).
-- **La granada**, con física simplificada: cae con la gravedad del original (la suya, 3 por paso² y 10
-  tras rebotar, más los 2 de `Obj_Move`, hasta 75 por paso), rebota en el triángulo que toca perdiendo
-  un tercio y rueda (al menos a 30 por paso al empezar, a la mitad si choca rodando) frenando por el
-  suelo, pero en línea recta con su velocidad, sin el rumbo y el reparto de `Obj_Move` entre paredes y
-  suelo. Estalla a los 90 pasos (`Player_ThrowGrenade`) o si toca a alguien. La del jugador sale de
-  la mano como en el original (`throwPoint` del modelo, unas 336 por delante del ojo, traída hacia el
-  cuerpo si hay pared en medio).
-- **Los soldados y las granadas.** Cada granada tiene una entidad que ven los programas de los
-  personajes (tipo 0x13F3) y a la que mandan sus peticiones (orden 63); avisa una vez a los soldados
-  y perros a menos de 1200 y pide al más cercano cogerla o tirarse al suelo, y entonces ya no estalla
-  al tocar a nadie, como en el original (`Projectile_OnCollide`, `Grenade_HandleRequests`). El aviso
-  llega con el choque con el que empieza a rodar o con el primero contra una pared ya rodando: aquí la
-  granada que rueda sigue el suelo sin chocar con él. Al despedirla o devolverla sale con el giro del
-  personaje y su rapidez en línea recta, sin el reparto de `Obj_Move`. Las búsquedas por tipo de los programas (`Obj_FindNearestOfType`, órdenes
-  46 y 50) ven a los jugadores, los soldados, los perros, las ametralladoras fijas y las granadas, no a
-  los demás objetos.
-- **El giro con que se dibuja la granada** (`spin`, `spinVel`) va en la simulación y se sortea con el
-  `rand` de la partida al lanzarla, despedirla o devolverla, como en el original. Al rebotar, el rumbo
-  nuevo con el que se compara (`rot`) es el de la velocidad reflejada en planta, no el eje de su
-  matriz reflejado a medias (`Projectile_OnCollide`), y la granada que rueda solo rebota contra las
-  paredes (ver **Los soldados y las granadas**); se para cuando su rapidez no pasa del freno de ese
-  paso, no cuando la deja por debajo de 0.
-- **La explosión** hace daño 9 pasos, como en el original (el paso en que nace y sus 8 primeras
-  actualizaciones: lo que tardan en crecer y mantenerse sus imágenes de fuego, que no depende del
+- **El orden de los toques en los niveles.** Los proyectiles se mueven antes que los choques y tocan al final, con las
+  explosiones delante, como en `Obj_UpdateAll` y `Obj_CollideAll` (`Mundo::paso`), pero los toques van por clases:
+  primero las explosiones, luego los personajes entre sí, los golpes cuerpo a cuerpo, las granadas y las balas. En el
+  original, los soldados, los perros y las explosiones se mezclan por orden de creación (en los mapas de partida sí va
+  todo en su orden, `Mundo::choques_partida`). La explosión que nace en un paso toca desde el siguiente, como en el
+  original, donde su esfera de límites sigue en el origen del mapa hasta su primera actualización (`Explosion_Create`
+  no la pone en LEVEL); allí, además, toca en ese paso lo que esté en ese origen, y aquí no.
+- **Los soldados y las granadas.** Las búsquedas por tipo de los programas (`Obj_FindNearestOfType`, órdenes 46 y 50) ven
+  a los jugadores, los soldados, los perros, las ametralladoras fijas y las granadas, no a los demás objetos. La granada
+  vuela, rebota, rueda y pide que la cojan como en el original (`Projectile_Update`, `Obj_Move`,
+  `Projectile_OnCollide`, `Grenade_HandleRequests`), y lo comprueba `tools/oraculo/tests/f12_proyectiles.rs`.
+- **La explosión** hace daño 9 pasos, como en el original (en los mapas de partida, el paso en que nace y sus 8 primeras
+  actualizaciones; en los niveles, solo estas 8: lo que tardan en crecer y mantenerse sus imágenes de fuego, que no depende del
   azar), y se ve 90; en el original se borra al apagarse su humo, que sí depende del azar (unos 86
   pasos). En dos jugadores, como en el original, la explosión da 100 de daño, que baja cada
   actualización hasta 0,5, partido por dos cada 128 de distancia en planta, y deja de hacer daño al
@@ -328,13 +306,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   (que aquí no gasta la simulación) y aquí siempre a las 31.
 - **Un golpe por blanco**: la bala da al blanco más cercano en su recorrido (en los mapas de partida, como en el
   original, al primero de la lista, desde el último jugador) y a la primera pieza que toca; la explosión, a la primera pieza de cada blanco por paso.
-- **En la campaña, el cohete que da de lleno estalla junto a lo que toca.** En el original, ni el jugador ni los soldados
-  ni los perros tienen planos, `Obj_TraceMove` da 0 (`obj_collide.c:404-408`) y estalla en `Projectile_OnDamage`, donde
-  acaba su tramo, hasta 200 unidades más allá. En los mapas de partida ya es así.
-- **El cohete que da en un soldado estalla una vez.** Tras `Projectile_OnTouch`, `Obj_CollideAll`
-  llama también a `Projectile_OnDamage`, que con un proyectil que estalla crea otra explosión con su
-  sonido; falta comprobar con el emulador si llega a pasar con el cohete. Con las balas sí se sigue:
-  suenan dos veces a carne en un soldado.
 - **Las piezas tocadas** (`touched`) se miran por pareja: el original las acumula de todos los
   choques del paso, y `Player_OnDamage` toma la primera pieza de golpe tocada del soldado aunque la
   tocara otro. Con una sola pieza de golpe, que es lo que llevan, da lo mismo.
@@ -683,14 +654,10 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
 - **Fuera de los mapas de partida, las piezas del arma van con la pose de ahora.** `Obj_CalcHitPoints`
   coloca las piezas del arma del jugador con las articulaciones de la última pose dibujada, la del paso
   anterior, como aquí en los mapas de partida; en los niveles, con la de este paso (`Mundo::objetivos`).
-- **Fuera de los mapas de partida, el empujón de un disparo va por su velocidad en unidades.** El original toma la
-  tercera columna de la matriz del proyectil (`Player_OnDamage`), como aquí en los mapas de partida; en los niveles
-  sale de la velocidad sin decimales, unas milésimas aparte.
 - **La esfera de límites en LEVEL2P.** Se arrastra y vuelve a su sitio como en el original (`Obj_TrackBounds`,
   `Obj_UpdateBounds`), y en los mapas de partida los toques van en el orden de `Obj_CollideAll` (`Mundo::choques_partida`),
   también con los muertos, que no empujan ni se llevan golpes pero paran las balas. Puede volver a su sitio en otro paso que
-  en el original por lo que la toca: la granada vuela con física simplificada; la bala avanza sin quitar los dieciseisavos
-  de unidad que `Obj_Move` no cuenta; la explosión dura siempre 31 actualizaciones y no a veces 25; y el muerto que vuelve
+  en el original por lo que la toca: la explosión dura siempre 31 actualizaciones y no a veces 25; y el muerto que vuelve
   a la vida lo hace antes de la pasada de choques, así que en ese paso ya no lo toca quien está sobre su cuerpo.
 - **En red, cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
   de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
@@ -744,8 +711,8 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   andar va por botones. El ratón, que el original no tiene, gira y cabecea del revés si su eje lo
   está. La burla mira la cruceta que da el comando sin cambiar con el esquema del jugador (con el 1, andar y girar;
   de lado, L1 y R1, no cuenta).
-- **El empujón solo mueve a los jugadores** que lo tienen, en la dirección que salió al darlo; lo
-  demás del mundo no se entera (en el original tampoco: solo lo lee `Player_Update`).
+- **El empujón mueve a los jugadores** que lo tienen, y lo que han disparado o lanzado (`OBJ2_PLAYER1`/`2`), en la
+  dirección que salió al darlo, como en `Obj_Move`; lo demás del mundo no se entera.
 - **Sin límite, la partida no acaba.** La opción de límites de la shell (`g_MultLimit`) se elige con
   `--limite` (0 a 7); sin ella no hay límite de bajas ni de tiempo. SELECT es la T en el teclado. El
   marcador se escribe al enseñarlo (al morir o con SELECT, que solo cuenta vivo) y, enseñado, al morir otro

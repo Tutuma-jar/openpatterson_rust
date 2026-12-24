@@ -477,28 +477,16 @@ impl crate::Mundo {
         a.vars[gvar::RETROCESO_X] = rx;
         a.vars[gvar::RETROCESO_Y] = ry;
         let inicio = Vec3Fx::de_unidades(boca.map(|v| v as i16));
-        let dir = crate::proyectil::direccion(g + ry, c + rx);
-        self.proyectiles.push(Proyectil {
-            clase: Clase::Bala,
+        self.proyectiles.push(Proyectil::nuevo(
+            Clase::Bala,
             tirador,
             arma,
-            pos: inicio,
-            previo: inicio,
-            vel: crate::proyectil::velocidad(dir, rapidez),
-            vida: crate::proyectil::VIDA_BALA,
-            dano: DANO,
-            sin_choque: 0,
-            espoleta: 0,
-            gravedad: 0,
-            rodando: false,
-            choco: false,
-            humo: None,
-            salida: None,
-            contado: false,
-            rebota: false,
-            granada: Default::default(),
-            quieto: false,
-        });
+            inicio,
+            [c + rx, g + ry, 0],
+            rapidez,
+            DANO,
+            crate::proyectil::VIDA_BALA,
+        ));
         let s = crate::sonido::Sonido::new(BANCO, MUESTRA, Some(h), pos, 0x2_0000)
             .tono(0x1_0000, 0x1800)
             .alcance(2);

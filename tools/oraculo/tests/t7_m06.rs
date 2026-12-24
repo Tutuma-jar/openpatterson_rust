@@ -1521,27 +1521,18 @@ fn smoke_set_pos() {
             };
             let (p0, p1) = (pos(pasos[0]), pos(pasos[1]));
             let mut m = sim::Mundo::new(0);
-            m.proyectiles.push(sim::proyectil::Proyectil {
-                clase: sim::proyectil::Clase::Cohete,
-                tirador: sim::proyectil::Tirador::Jugador(0),
-                arma: 0,
-                pos: p0,
-                previo: p0,
-                vel: Vec3Fx::new(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z),
-                vida: u16::MAX,
-                dano: 0,
-                sin_choque: 0,
-                espoleta: 0,
-                gravedad: 0,
-                rodando: false,
-                choco: false,
-                humo: None,
-                salida: None,
-                contado: false,
-                rebota: false,
-                granada: Default::default(),
-                quieto: false,
-            });
+            let mut p = sim::proyectil::Proyectil::nuevo(
+                sim::proyectil::Clase::Cohete,
+                sim::proyectil::Tirador::Jugador(0),
+                0,
+                p0,
+                [0; 3],
+                0,
+                0,
+                u16::MAX,
+            );
+            p.vel = Vec3Fx::new(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z);
+            m.proyectiles.push(p);
             for f in &pasos {
                 let Some(u) = actualizar
                     .iter()

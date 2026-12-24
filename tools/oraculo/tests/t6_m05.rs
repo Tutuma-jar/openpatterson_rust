@@ -453,8 +453,8 @@ const CORTES: &[Corte] = &[
     Corte {
         corrida: "5_3",
         hasta: 1181,
-        vida: Some((1180, 621)),
-        motivo: "el jugador vuelve a la vida en el paso 1180 en el nativo y en el 621 en el port (su salud difiere \
+        vida: Some((1180, 616)),
+        motivo: "el jugador vuelve a la vida en el paso 1180 en el nativo y en el 616 en el port (su salud difiere \
                  desde el 80)",
     },
     Corte {
@@ -481,8 +481,8 @@ const CORTES: &[Corte] = &[
     Corte {
         corrida: "9_2",
         hasta: 427,
-        vida: Some((426, 787)),
-        motivo: "el jugador vuelve a la vida en el paso 426 en el nativo y en el 787 en el port: su salud difiere desde \
+        vida: Some((426, 685)),
+        motivo: "el jugador vuelve a la vida en el paso 426 en el nativo y en el 685 en el port: su salud difiere desde \
                  el 51 (combate)",
     },
     Corte {

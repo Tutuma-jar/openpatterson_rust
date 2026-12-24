@@ -2746,35 +2746,16 @@ impl Ctx<'_> {
             }
         };
         let pos = Vec3Fx::new(Fx(boca[0] << 16), Fx(boca[1] << 16), Fx(boca[2] << 16));
+        let vida = if clase == Clase::Cohete {
+            VIDA_COHETE
+        } else {
+            VIDA_BALA
+        };
+        let tirador = Tirador::Enemigo(self.yo);
         Tiro {
-            p: Proyectil {
-                clase,
-                tirador: Tirador::Enemigo(self.yo),
-                arma: 0,
-                pos,
-                previo: pos,
-                vel: proyectil::velocidad(proyectil::direccion(g, c), rapidez),
-                vida: if clase == Clase::Cohete {
-                    VIDA_COHETE
-                } else {
-                    VIDA_BALA
-                },
-                dano,
-                sin_choque: 0,
-                espoleta: 0,
-                gravedad: 0,
-                rodando: false,
-                choco: false,
-                humo: None,
-                salida: None,
-                contado: false,
-                rebota: false,
-                granada: Default::default(),
-                quieto: false,
-            },
+            p: Proyectil::nuevo(clase, tirador, 0, pos, [c, g, 0], rapidez, dano, vida),
             guinada: g,
             cabeceo: c,
-            rapidez,
         }
     }
 
@@ -2808,7 +2789,6 @@ struct Tiro {
     p: Proyectil,
     guinada: i32,
     cabeceo: i32,
-    rapidez: i32,
 }
 
 impl Tiro {
@@ -2829,10 +2809,8 @@ impl Tiro {
     fn desviar(&mut self, cabeceo: i32, guinada: i32) {
         self.cabeceo += cabeceo;
         self.guinada += guinada;
-        self.p.vel = proyectil::velocidad(
-            proyectil::direccion(self.guinada, self.cabeceo),
-            self.rapidez,
-        );
+        let rot = [self.cabeceo << 16, self.guinada << 16, 0];
+        self.p.dirigir(rot, self.p.rapidez);
     }
 }
 

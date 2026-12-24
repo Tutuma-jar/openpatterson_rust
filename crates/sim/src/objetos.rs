@@ -363,10 +363,10 @@ pub fn limites_en_su_sitio(j: &Jugador, e: &Entidad) -> [i16; 3] {
 /// obj_collide.c:1330).
 pub const PASOS_LIMITES: u32 = 0x1E;
 
-/// La esfera de límites de un jugador en LEVEL2P. `Obj_UpdateBounds` (obj_collide.c:1266) solo la pone en su sitio
+/// La esfera de límites de un jugador o de una granada en LEVEL2P. `Obj_UpdateBounds` (obj_collide.c:1266) solo la pone en su sitio
 /// al aparecer, cuando la toca otra o la cruza una bala (objects.c:1361 y 1418) y cada [`PASOS_LIMITES`] pasos;
 /// entre medias, `Obj_TrackBounds` (obj_collide.c:1324) la arrastra.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Limites {
     /// `bound`.
     pub centro: [i16; 3],

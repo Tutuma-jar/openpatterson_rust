@@ -98,8 +98,8 @@ fn soldados_deterministas() {
 
 /// Ningún soldado de la misión 1 lleva granada en su entidad, y la sacan los programas (35, 37) que
 /// eligen las variables que ponen los guiones. Con una y las órdenes de esos programas (`EVAR_ATTACH`
-/// = 4 con `ATTC_SHOW` y luego con `ATTC_THROW`), el primero de 1_1 la lanza delante de él, cae,
-/// estalla y quita vida al jugador que tiene a 700.
+/// = 4 con `ATTC_SHOW` y luego con `ATTC_THROW`), el primero de 1_1 la lanza delante de él, rebota en la
+/// pared que tiene a unos 300 y estalla.
 #[test]
 fn un_soldado_lanza_su_granada() {
     use sim::acople::{MODELO_GRANADA, att, orden};
@@ -138,21 +138,24 @@ fn un_soldado_lanza_su_granada() {
     let frente = i64::from(g.vel.x.0 >> 8) * i64::from(rsin(gy))
         + i64::from(g.vel.z.0 >> 8) * i64::from(rcos(gy));
     assert!(frente > 0);
-    let mut estallo = None;
+    let lejos = |p: sim::fijo::Vec3Fx| {
+        ((p.x.0 - pos.x.0) >> 16)
+            .abs()
+            .max(((p.z.0 - pos.z.0) >> 16).abs())
+    };
+    let (mut d, mut estallo) = (0, None);
     for t in 0..150 {
         m.paso(&esc, &[Comando::default()]);
-        if estallo.is_none()
-            && let Some(x) = m.explosiones.first()
-        {
-            let d = ((x.pos.x.0 - pos.x.0) >> 16)
-                .abs()
-                .max(((x.pos.z.0 - pos.z.0) >> 16).abs());
-            estallo = Some((t, d));
+        if let Some(p) = m.proyectiles.get(n) {
+            d = d.max(lejos(p.pos));
+        }
+        if estallo.is_none() && !m.explosiones.is_empty() {
+            estallo = Some(t);
         }
     }
-    let (t, d) = estallo.expect("no ha estallado");
+    let t = estallo.expect("no ha estallado");
     eprintln!(
-        "estalla en {t} a {d} del soldado; vida {}",
+        "llega a {d} del soldado y estalla en {t}; vida {}",
         m.jugadores[0].vida >> 16
     );
     assert!((200..1200).contains(&d), "{d}");

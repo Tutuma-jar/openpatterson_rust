@@ -12,12 +12,12 @@ primera diferencia: paso 1 rand.semilla: nativo 3583612070 port 1559050216
   jugador.obj.vel.x: desde el paso 701 (546 pasos): paso 701 jugador.obj.vel.x: nativo 0 port 507733
   jugador.obj.vel.y: desde el paso 1732 (5 pasos): paso 1732 jugador.obj.vel.y: nativo 786432 port 0
   jugador.obj.vel.z: desde el paso 701 (107 pasos): paso 701 jugador.obj.vel.z: nativo 0 port 2284800
-  obj(13F6).pos.x: desde el paso 79 (47 pasos): paso 79 obj[0021001C].pos.x: nativo -218882048 port -219170576
-  obj(13F6).pos.y: desde el paso 79 (44 pasos): paso 79 obj[0021001C].pos.y: nativo -876544 port -865680
-  obj(13F6).pos.z: desde el paso 79 (47 pasos): paso 79 obj[0021001C].pos.z: nativo -66965504 port -65752832
-  obj(13F7).pos.x: desde el paso 867 (33 pasos): paso 867 obj[00AA0037].pos.x: nativo -184295424 port -178661952
-  obj(13F7).pos.y: desde el paso 867 (33 pasos): paso 867 obj[00AA0037].pos.y: nativo -60911616 port -59740352
-  obj(13F7).pos.z: desde el paso 867 (33 pasos): paso 867 obj[00AA0037].pos.z: nativo -137244672 port -107074752
+  obj(13F6).pos.x: desde el paso 79 (47 pasos): paso 79 obj[0021001C].pos.x: nativo -218882048 port -219172864
+  obj(13F6).pos.y: desde el paso 79 (44 pasos): paso 79 obj[0021001C].pos.y: nativo -876544 port -868352
+  obj(13F6).pos.z: desde el paso 79 (47 pasos): paso 79 obj[0021001C].pos.z: nativo -66965504 port -65753088
+  obj(13F7).pos.x: desde el paso 867 (33 pasos): paso 867 obj[00AA0037].pos.x: nativo -184295424 port -178663424
+  obj(13F7).pos.y: desde el paso 867 (33 pasos): paso 867 obj[00AA0037].pos.y: nativo -60911616 port -59744256
+  obj(13F7).pos.z: desde el paso 867 (33 pasos): paso 867 obj[00AA0037].pos.z: nativo -137244672 port -107077632
   objetos de tipo 0031: desde el paso 66 (1230 pasos): paso 66 objetos de tipo 0031: nativo 1 port 0
   objetos de tipo 13F6: desde el paso 200 (28 pasos): paso 200 objetos de tipo 13F6: nativo 1 port 0
   objetos de tipo 13F7: desde el paso 815 (85 pasos): paso 815 objetos de tipo 13F7: nativo 0 port 1

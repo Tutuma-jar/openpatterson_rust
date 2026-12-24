@@ -846,6 +846,11 @@ const PL_AIMING: i64 = 0x20;
 /// Hasta qué paso (sin él) van juntos el port y el nativo en una grabación (`acuerdo.txt`: el paso y el porqué de
 /// la primera diferencia, que no es de esta tanda).
 fn acuerdo(g: &str) -> u32 {
+    // Con las balas en dieciseisavos (F12) el port saca otros números al azar desde el 3157, y con ellos la dirección en
+    // que el potenciador del empuje lleva al otro jugador (`rand() & 3`): divergencia «Dos generadores aleatorios».
+    if g == "recoger_12_3" {
+        return 4938;
+    }
     std::fs::read_to_string(carpeta(g).join("acuerdo.txt"))
         .ok()
         .and_then(|t| t.split_whitespace().next()?.parse().ok())

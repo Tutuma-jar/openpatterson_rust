@@ -12,12 +12,12 @@ primera diferencia: paso 1 rand.semilla: nativo 1687282666 port 3692236519
   jugador.obj.rot.y: desde el paso 1377 (167 pasos): paso 1377 jugador.obj.rot.y: nativo 72974336 port 72908800
   jugador.obj.spin.x: desde el paso 1377 (9 pasos): paso 1377 jugador.obj.spin.x: nativo 0 port 57344
   jugador.obj.spin.y: desde el paso 1377 (6 pasos): paso 1377 jugador.obj.spin.y: nativo 0 port -65536
-  obj(13F4).pos.x: desde el paso 569 (4 pasos): paso 569 obj[00480008].pos.x: nativo -722862080 port -596853760
-  obj(13F4).pos.y: desde el paso 569 (4 pasos): paso 569 obj[00480008].pos.y: nativo 10076160 port 10397120
-  obj(13F4).pos.z: desde el paso 569 (4 pasos): paso 569 obj[00480008].pos.z: nativo 1056423936 port 1034503936
-  obj(13F6).pos.x: desde el paso 151 (90 pasos): paso 151 obj[00090008].pos.x: nativo -624205824 port -623884672
-  obj(13F6).pos.y: desde el paso 151 (90 pasos): paso 151 obj[00090008].pos.y: nativo 13905920 port 13925248
-  obj(13F6).pos.z: desde el paso 151 (90 pasos): paso 151 obj[00090008].pos.z: nativo 1041801216 port 1041731648
+  obj(13F4).pos.x: desde el paso 569 (4 pasos): paso 569 obj[00480008].pos.x: nativo -722862080 port -596856832
+  obj(13F4).pos.y: desde el paso 569 (4 pasos): paso 569 obj[00480008].pos.y: nativo 10076160 port 10395648
+  obj(13F4).pos.z: desde el paso 569 (4 pasos): paso 569 obj[00480008].pos.z: nativo 1056423936 port 1034502144
+  obj(13F6).pos.x: desde el paso 151 (90 pasos): paso 151 obj[00090008].pos.x: nativo -624205824 port -623886336
+  obj(13F6).pos.y: desde el paso 151 (90 pasos): paso 151 obj[00090008].pos.y: nativo 13905920 port 13922304
+  obj(13F6).pos.z: desde el paso 151 (90 pasos): paso 151 obj[00090008].pos.z: nativo 1041801216 port 1041731584
   obj(1402).floorY: desde el paso 33 (27 pasos): paso 33 obj[00080007].floorY: nativo 0 port 17891328
   obj(1402).pos.x: desde el paso 171 (47 pasos): paso 171 obj[00080007].pos.x: nativo -551747584 port -551682048
   obj(1402).pos.y: desde el paso 178 (26 pasos): paso 178 obj[00080007].pos.y: nativo 16252928 port 16187392

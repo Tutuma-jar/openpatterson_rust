@@ -4,7 +4,7 @@ primera diferencia: paso 1 rand.semilla: nativo 785130577 port 4252610049
   jugador.ctl.knockFrames: desde el paso 865 (40 pasos): paso 865 jugador.ctl.knockFrames: nativo 0 port 8
   jugador.ctl.lastHitBy: desde el paso 865 (860 pasos): paso 865 jugador.ctl.lastHitBy: nativo -1 port 5108
   jugador.obj.health: desde el paso 865 (935 pasos): paso 865 jugador.obj.health: nativo 8388608 port 7864320
-  jugador.obj.pos.x: desde el paso 866 (934 pasos): paso 866 jugador.obj.pos.x: nativo -10614016 port -10746496
+  jugador.obj.pos.x: desde el paso 866 (934 pasos): paso 866 jugador.obj.pos.x: nativo -10614016 port -10746208
   jugador.obj.pos.z: desde el paso 866 (934 pasos): paso 866 jugador.obj.pos.z: nativo -546219464 port -546494504
   jugador.obj.rot.x: desde el paso 1150 (240 pasos): paso 1150 jugador.obj.rot.x: nativo 892928 port 835584
   jugador.obj.rot.y: desde el paso 1144 (304 pasos): paso 1144 jugador.obj.rot.y: nativo 36110336 port 36175872

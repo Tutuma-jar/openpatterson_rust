@@ -590,7 +590,6 @@ fn empujon(dir: [i32; 3]) -> [i64; 3] {
 fn player_on_damage() {
     let (mut n, mut perdidas, mut propios) = (0, 0, 0);
     let mut empujes = 0;
-    let mut aprox = Vec::new();
     for g in grabaciones() {
         let ls = llamadas(&g, "Player_OnDamage");
         if ls.is_empty() {
@@ -649,36 +648,22 @@ fn player_on_damage() {
                 ]);
                 Some([r[0][2], r[1][2], r[2][2]])
             } else if es_proyectil(tipo) {
-                // La velocidad del proyectil en el mundo: la del nativo va en sus ejes (`vel` y `speed` hacia
-                // delante, que `Obj_Move` gira con `src->m`), la del port en el mundo.
-                let mut v = ["x", "y", "z"].map(|e| antes(l, &format!("src.vel.{e}")));
-                v[2] += antes(l, "src.speed");
-                let fila = |i: usize| -> i64 {
-                    (0..3)
-                        .map(|c| antes(l, &format!("src.m.m[{i}][{c}]")) * v[c])
-                        .sum::<i64>()
-                        >> 12
-                };
-                let vel = Vec3Fx::new(Fx(fila(0) as i32), Fx(fila(1) as i32), Fx(fila(2) as i32));
-                Some(sim::proyectil::unitario(sim::proyectil::unidades_vel(vel)).map(i32::from))
+                // El eje z de la matriz del proyectil, que en el port es el de su giro (`Proyectil::eje`).
+                let eje = [0, 1, 2].map(|f| antes(l, &format!("src.m.m[{f}][2]")) as i32);
+                let giro = ["x", "y"].map(|e| (antes(l, &format!("src.rot.{e}")) >> 16) as i32);
+                assert_eq!(
+                    sim::proyectil::direccion(giro[1], giro[0]),
+                    eje,
+                    "{donde}: eje"
+                );
+                Some(eje)
             } else {
                 None
             };
             if let Some(d) = dir {
                 let nativo = ["x", "y", "z"].map(|e| despues(l, &format!("self.ctl.knock.{e}")));
                 let port = empujon(d);
-                if es_proyectil(tipo) && port != nativo {
-                    // La dirección del proyectil: el port la saca de su velocidad hecha unitaria y el nativo de
-                    // la columna de su matriz, que no mide justo 4096 (hallazgo, aproximación del port).
-                    let dif = (0..3)
-                        .map(|c| (port[c] - nativo[c]).abs() / 96)
-                        .max()
-                        .unwrap();
-                    assert!(dif <= 8, "{donde}: knock {port:?} {nativo:?}");
-                    aprox.push((donde.clone(), port, nativo));
-                } else {
-                    assert_eq!(port, nativo, "{donde}: knock");
-                }
+                assert_eq!(port, nativo, "{donde}: knock");
                 empujes += 1;
             }
             assert_eq!(
@@ -711,13 +696,8 @@ fn player_on_damage() {
         }
     }
     eprintln!(
-        "player_on_damage: {perdidas} con daño, {propios} de su propio proyectil, {empujes} empujones ({} de un \
-         proyectil con la dirección a unas unidades de 4096 de la del nativo)",
-        aprox.len()
+        "player_on_damage: {perdidas} con daño, {propios} de su propio proyectil, {empujes} empujones"
     );
-    if let Some((d, p, n)) = aprox.first() {
-        eprintln!("player_on_damage: p. ej. {d}: port {p:?}, nativo {n:?}");
-    }
     minimo("player_on_damage", "Player_OnDamage", n);
 }
 
@@ -833,31 +813,15 @@ fn golpe_del_port(pa: &Partida, l: &Llamada, k: usize, p0: &str) -> Option<Golpe
             "paso {}: causante de tipo {tipo:#X}",
             l.paso
         );
-        let p = Proyectil {
-            clase: Clase::Bala,
-            tirador: Tirador::Jugador(dueno.unwrap_or(otro as u8)),
-            arma: sim::armas::tipo::PISTOLA,
-            pos: pos_de(l, "src", false),
-            previo: Vec3Fx::new(
-                Fx(antes(l, "src.prevPos.x") as i32),
-                Fx(antes(l, "src.prevPos.y") as i32),
-                Fx(antes(l, "src.prevPos.z") as i32),
-            ),
-            vel: Vec3Fx::default(),
-            vida: 0,
-            dano: hb - ha,
-            sin_choque: 0,
-            espoleta: 0,
-            gravedad: 0,
-            rodando: false,
-            choco: false,
-            humo: None,
-            salida: None,
-            contado: false,
-            rebota: false,
-            granada: Default::default(),
-            quieto: false,
-        };
+        let tirador = Tirador::Jugador(dueno.unwrap_or(otro as u8));
+        let arma = sim::armas::tipo::PISTOLA;
+        let pos = pos_de(l, "src", false);
+        let mut p = Proyectil::nuevo(Clase::Bala, tirador, arma, pos, [0; 3], 0, hb - ha, 0);
+        p.previo = Vec3Fx::new(
+            Fx(antes(l, "src.prevPos.x") as i32),
+            Fx(antes(l, "src.prevPos.y") as i32),
+            Fx(antes(l, "src.prevPos.z") as i32),
+        );
         m.proyectil_da_al_jugador(esc, k, &p, pieza);
     }
     let j = &m.jugadores[k];
@@ -3156,6 +3120,11 @@ fn player_throw_grenade_colocar() {
         let esc = &p.0;
         let creados = llamadas(&g, "Projectile_Create");
         let objetivos = p.1.objetivos(esc);
+        let esferas = |k: usize| -> Vec<_> {
+            let otros = objetivos.iter();
+            let otros = otros.filter(|o| o.quien != pr::Quien::Jugador(k));
+            otros.filter_map(|o| o.limites).collect()
+        };
         let p0 = primer_jugador(&g);
         for l in &ls {
             // La granada nueva: el objeto cuya posición escribe la llamada, y su creación en el mismo paso.
@@ -3181,33 +3150,23 @@ fn player_throw_grenade_colocar() {
             let guinada = Angulo(antes(l, "obj.rot.y") as i32).unidades();
             let cabeceo = Angulo(antes(l, "obj.ctl.pitch") as i32).unidades();
             let rapidez = (num(c, "speed") >> 16) as i32;
-            let mut q = pr::Proyectil {
-                clase: pr::Clase::Granada,
-                tirador: pr::Tirador::Jugador(k as u8),
-                arma: sim::armas::tipo::GRANADA,
-                pos: v3("vuelve.pos"),
-                previo: v3("vuelve.pos"),
-                vel: pr::velocidad(pr::direccion(guinada, cabeceo), rapidez),
-                vida: pr::VIDA_GRANADA,
-                dano: 0,
-                sin_choque: 0,
-                espoleta: 0,
-                gravedad: 0,
-                rodando: false,
-                choco: false,
-                humo: None,
-                salida: None,
-                contado: false,
-                rebota: false,
-                granada: Default::default(),
-                quieto: false,
-            };
+            let mut q = pr::Proyectil::nuevo(
+                pr::Clase::Granada,
+                pr::Tirador::Jugador(k as u8),
+                sim::armas::tipo::GRANADA,
+                v3("vuelve.pos"),
+                [cabeceo, guinada, 0],
+                rapidez,
+                0,
+                pr::VIDA_GRANADA,
+            );
+            q.hacer_granada(&mut sim::rand::Rand::new(1));
             let suelo = Fx(antes(l, "obj.floorY") as i32);
             if suelo.0 < q.pos.y.0 {
                 bajo_suelo += 1;
             }
             let cuerpo = pos_de(l, "obj", false);
-            pr::colocar_granada(esc, &objetivos, &mut q, cuerpo, suelo, guinada, cabeceo);
+            pr::colocar_granada(esc, &esferas(k), &mut q, cuerpo, suelo);
             let escrito = |campo: &str| {
                 mem(l, &format!("obj[{h:08X}].{campo}")).and_then(|m| m.despues.numero())
             };
@@ -3227,12 +3186,8 @@ fn player_throw_grenade_colocar() {
                     suelo.0
                 );
             }
-            // La subida limitada a 0x37 (la velocidad sin limitar no es la del nativo: la granada del port no
-            // lleva el rumbo de `Obj_Move`, docs/divergencias.md).
-            if let Some(vy) = escrito("vel.y")
-                && (vy == 0x37_0000 || q.vel.y.0 == 0x37_0000)
-            {
-                assert_eq!(i64::from(q.vel.y.0), vy, "{donde}: vel.y");
+            if let Some(vy) = escrito("vel.y") {
+                assert_eq!(i64::from(q.granada.vel_y), vy, "{donde}: vel.y");
             }
             n += 1;
         }
