@@ -731,7 +731,8 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   (`CtlAxisValueWith(pad, 0, 2, 1)`: con su inversión, `flip`, y aunque andar vaya por botones); aquí
   se lee de andar ya cambiado: con la inversión de andar (`inv`), que al azar puede ser otra, y nada si
   andar va por botones. El ratón, que el original no tiene, gira y cabecea del revés si su eje lo
-  está. La burla mira la cruceta en los ejes de andar y de lado del comando sin cambiar.
+  está. La burla mira la cruceta que da el comando sin cambiar con el esquema del jugador (con el 1, andar y girar;
+  de lado, L1 y R1, no cuenta).
 - **El empujón solo mueve a los jugadores** que lo tienen, en la dirección que salió al darlo; lo
   demás del mundo no se entera (en el original tampoco: solo lo lee `Player_Update`).
 - **Sin límite, la partida no acaba.** La opción de límites de la shell (`g_MultLimit`) se elige con

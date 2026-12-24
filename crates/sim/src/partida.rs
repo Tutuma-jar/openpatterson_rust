@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::comando::Comando;
 use crate::escenario::Escenario;
 use crate::fijo::{Angulo, Fx, Vec3Fx};
-use crate::mando::boton;
+use crate::mando::{boton, pad_aproximado};
 use crate::mundo::Mundo;
 use crate::sonido::{Sonido, voz};
 
@@ -1065,23 +1065,35 @@ impl Mundo {
         j.mov = Vec3Fx::CERO;
     }
 
-    /// `Player_Taunt`: la burla según la cruceta (aquí, los ejes de andar y de lado del comando sin
-    /// cambiar), por la cola del locutor con la voz del rival.
+    /// `Player_Taunt` (level2p/player.c:3516): la burla según la cruceta (la que da el comando sin cambiar con el
+    /// esquema del jugador: en el 1, andar y girar), con el gesto que hace el cuerpo en este mismo paso y por la cola del
+    /// locutor con la voz del rival.
     fn burla(&mut self, i: usize) {
-        let c = self.jugadores[i].previo;
+        let j = &self.jugadores[i];
+        let botones = pad_aproximado(&j.mando.config(), &j.previo).botones;
         // La voz del rival (`(pad ^ 1) + 4`): cada jugador tiene la del personaje de su paridad.
         let otro = self.rival(i).unwrap_or(i ^ 1) as i16 % 2 + 4;
-        let k = if c.lateral < 0 {
+        let k = if botones & boton::IZQUIERDA != 0 {
             4
-        } else if c.lateral > 0 {
+        } else if botones & boton::DERECHA != 0 {
             3
-        } else if c.andar > 0 {
+        } else if botones & boton::ARRIBA != 0 {
             1
-        } else if c.andar < 0 {
+        } else if botones & boton::ABAJO != 0 {
             5
         } else {
             2
         };
+        if let Some(v) = &mut self.jugadores[i].partida.visible {
+            // `ctl->flags += k << PL_TAUNT_SHIFT`: 1 arriba y abajo, 3 a la derecha y 2 a la izquierda y sin cruceta. El
+            // campo es de 2 bits.
+            let gesto = match k {
+                1 | 5 => 1,
+                3 => 3,
+                _ => 2,
+            };
+            v.burla = (v.burla + gesto) & 3;
+        }
         let l = &mut self.partida.locutor;
         match k {
             1 => l.meter(voz_locutor(0, otro, 5, 0x2_0000, 0x1_6666, 0)),
@@ -1509,6 +1521,52 @@ mod tests {
             assert!(pasos < 1000, "no vuelve");
         }
         assert!(visible(&m).vista.is_none() && !m.jugadores[0].arma_caida);
+    }
+
+    /// `Player_Taunt` (level2p/player.c:3536-3562) y `PlayerBody_Update` (:712-714): cada dirección de la cruceta tiene
+    /// su animación, la 0x2B, la 0x2C o la 0x2D, y empieza en el paso en que se pide.
+    #[test]
+    fn el_cuerpo_se_burla_en_el_mismo_paso() {
+        let mut esc = escenario();
+        for a in &mut esc.partida.cuerpos {
+            *a = vec![AnimCuerpo::default(); 0x2E];
+        }
+        for x in &mut esc.partida.modelos {
+            x.poses = vec![vec![crate::cuerpo::Postura::default()]];
+        }
+        let casos = [
+            (0, 0x2C),
+            (boton::ARRIBA, 0x2B),
+            (boton::ABAJO, 0x2B),
+            (boton::DERECHA, 0x2D),
+            (boton::IZQUIERDA, 0x2C),
+            // De lado con el esquema 1 no es la cruceta.
+            (boton::R1, 0x2C),
+        ];
+        for (cruceta, anim) in casos {
+            let mut m = mundo(&esc);
+            m.paso(&esc, &[Comando::default(); 2]);
+            let c = crate::mando::comando(
+                &m.jugadores[0].mando.config(),
+                &crate::mando::Pad {
+                    botones: cruceta | boton::CUADRADO,
+                    ..Default::default()
+                },
+            );
+            assert!(c.tiene(crate::accion::USAR));
+            let cuerpo = |m: &Mundo| {
+                let v = m.jugadores[0].partida.visible.as_ref().unwrap();
+                (v.anim, v.burla)
+            };
+            // Sin una baja no hay burla.
+            let mut sin = m.clone();
+            sin.paso(&esc, &[c, Comando::default()]);
+            assert!(!(0x2B..=0x2D).contains(&cuerpo(&sin).0));
+            m.jugadores[0].partida.burla = true;
+            m.paso(&esc, &[c, Comando::default()]);
+            assert_eq!(cuerpo(&m), (anim, 0), "{cruceta:#x}");
+            assert!(!m.jugadores[0].partida.burla);
+        }
     }
 
     /// El potenciador de transporte (level2p/player.c:1134-1137) coloca al jugador en una salida sin parar el giro del

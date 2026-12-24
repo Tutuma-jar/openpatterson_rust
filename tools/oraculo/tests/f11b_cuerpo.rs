@@ -200,13 +200,18 @@ fn la_pose_y_las_piezas_del_cuerpo() {
             // La pose y la raíz de las que parte la mezcla y lo último que se vio.
             let antes = cuerpos[k].take();
             let sigue = antes.is_some();
+            // Con la animación más lenta que los pasos, la mezcla se queda en 4 más de uno: empieza en el primero.
+            let empieza = v.mezcla == 4
+                && antes
+                    .as_ref()
+                    .is_some_and(|b| b.mezcla != 4 || b.anim != v.anim);
             if let Some(b) = antes {
                 (v.previa, v.base, v.pose, v.mostrado) = (b.previa, b.base, b.pose, b.mostrado);
             } else if v.mezcla > 0 {
                 // Una ventana que empieza a media mezcla: no se sabe desde qué pose.
                 continue;
             }
-            if v.mezcla == 4 {
+            if empieza {
                 v.previa = v.pose.clone();
                 v.previa.raiz = a.raiz("prevRootPos");
                 mezclas += 1;
@@ -381,5 +386,12 @@ fn el_cuerpo_de_la_partida() {
     eprintln!("el cuerpo en la partida: {n} dibujos, animaciones {vistas:X?}");
     if !carpetas("Player_PoseBody").is_empty() {
         assert!(n >= 20, "{n} dibujos");
+        // Las burlas, en el mismo paso y con el mismo gesto (`burla_12_2_*`).
+        if carpetas("Player_PoseBody")
+            .iter()
+            .any(|c| c.to_string_lossy().contains("burla"))
+        {
+            assert!((0x2B..=0x2D).all(|a| vistas.contains(&a)), "{vistas:X?}");
+        }
     }
 }
