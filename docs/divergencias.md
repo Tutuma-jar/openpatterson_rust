@@ -677,10 +677,10 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
 - **Fuera de los mapas de partida, el empujón de un disparo va por su velocidad en unidades.** El original toma la
   tercera columna de la matriz del proyectil (`Player_OnDamage`), como aquí en los mapas de partida; en los niveles
   sale de la velocidad sin decimales, unas milésimas aparte.
-- **La esfera de límites en LEVEL2P.** Mientras nada la toca, `Obj_TrackBounds` la arrastra hasta 30 pasos
-  con lo andado en cada uno sin decimales, y se va apartando de su sitio (hasta 9 unidades en `dig_12_5`
-  de T9, entre los pasos 860 y 894); aquí está siempre en el suyo. Cambia por muy
-  poco si el otro jugador está bajo la mira (en esa corrida, en el 892 y no en el 893).
+- **El orden de los toques en LEVEL2P.** La esfera de límites de cada jugador se arrastra y vuelve a su sitio como en el
+  original (`Obj_TrackBounds`, `Obj_UpdateBounds`), pero en `Obj_CollideAll` los toques van por el orden de la lista de
+  objetos y aquí por clases: los jugadores entre sí, las cajas, los proyectiles, las explosiones y los recogibles. Si dos
+  la tocan en el mismo paso, puede ver la esfera ya en su sitio otro que en el original.
 - **En red, cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
   de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
   la línea 0x3C) y la aplicación la pinta a la misma altura respecto al centro de la pantalla entera.

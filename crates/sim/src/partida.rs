@@ -381,6 +381,8 @@ pub struct DelJugador {
     pub cuerpo: Option<Cuerpo>,
     /// El cuerpo que ven los demás, vivo o muerto; solo en los mapas de partida.
     pub visible: Option<Box<crate::cuerpo::CuerpoVisible>>,
+    /// Su esfera de límites arrastrada; solo en los mapas de partida.
+    pub limites: Option<crate::objetos::Limites>,
     /// Lo que ha sonado el cuerpo en este paso (muestra del banco 0, volumen y azar del tono; solo
     /// salida).
     #[serde(skip)]
@@ -1407,6 +1409,9 @@ mod tests {
             .unwrap();
         assert_eq!(m.recogibles[k].cuenta, Some(VIDA_RECOGIBLE));
         m.paso(&esc, &[Comando::default(); 2]);
+        // Al tocarlo, su esfera de límites vuelve a su sitio (`Obj_UpdateBounds`); la del otro, no.
+        let sello = |i: usize| m.jugadores[i].partida.limites.unwrap().paso == m.paso;
+        assert!(sello(0) && !sello(1));
         assert!(m.jugadores[0].partida.tiene(Poder::MasDano));
         assert!(m.jugadores[0].partida.anuncio.is_some());
         assert_eq!(m.recogibles[k].oculto, 5);

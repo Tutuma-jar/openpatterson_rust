@@ -320,11 +320,16 @@ impl Mundo {
             }
             let muerto = j.muerte > 0;
             let radio_limites = j.armas.radio_limites;
+            let arrastrada = j.partida.limites;
             let Some(e) = self.entidades.get(j.entidad) else {
                 continue;
             };
             let alto = if j.agachado { 0 } else { CENTRO_DE_PIE };
-            let centro = [e.pos.x.0 >> 16, (e.pos.y.0 >> 16) + alto, e.pos.z.0 >> 16];
+            // En los mapas de partida, la esfera arrastrada (`Obj_BoundsTouch`).
+            let centro = match arrastrada {
+                Some(l) => l.centro.map(i32::from),
+                None => [e.pos.x.0 >> 16, (e.pos.y.0 >> 16) + alto, e.pos.z.0 >> 16],
+            };
             let mut k = 0;
             while k < self.recogibles.len() {
                 let r = &self.recogibles[k];
@@ -351,8 +356,12 @@ impl Mundo {
                 let s = i64::from(radio_limites + radio);
                 // Los de partida, escondidos, no chocan (`collideMask` 0); los demás, con sus reglas.
                 if r.partida {
-                    if r.oculto == 0 && d < s * s && !self.tocar_partida(esc, i, k) {
-                        continue;
+                    if r.oculto == 0 && d < s * s {
+                        let sigue = self.tocar_partida(esc, i, k);
+                        self.poner_limites(i);
+                        if !sigue {
+                            continue;
+                        }
                     }
                     k += 1;
                     continue;

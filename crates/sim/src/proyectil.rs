@@ -1952,16 +1952,50 @@ impl Mundo {
                 self.proyectiles[k].granada.entidad = Some(h);
             }
         }
-        let objetivos = self.objetivos(esc);
+        let mut objetivos = self.objetivos(esc);
         let mut i = 0;
         while i < self.proyectiles.len() {
-            if self.paso_proyectil(esc, i, &objetivos) {
+            if self.paso_proyectil(esc, i, &mut objetivos) {
                 i += 1;
             } else {
                 self.quitar_proyectil(i);
             }
         }
         self.paso_explosiones(esc);
+    }
+
+    /// Los jugadores que toca un proyectil en `Obj_CollideAll` de LEVEL2P ponen su esfera de límites en su sitio
+    /// (`Obj_UpdateBounds`, objects.c:1362 y 1419), también la de quien lo dispara: aquellos cuya esfera cruza la
+    /// recta de `desde` a `hasta` (`Obj_TraceFromPrev`; si no se ha movido, la de su velocidad `vel`) o, con la
+    /// granada, la toca la suya. Los siguientes proyectiles del paso la ven ya así.
+    fn cruzar_limites(
+        &mut self,
+        desde: Vec3Fx,
+        hasta: Vec3Fx,
+        clase: Clase,
+        vel: Vec3Fx,
+        objetivos: &mut [Objetivo],
+    ) {
+        if clase == Clase::Granada {
+            self.tocar_limites(unidades(hasta).map(|c| c as i16), RADIO_LIMITES_GRANADA);
+        } else {
+            let (dir, _) = recta(desde, hasta, vel);
+            for i in 0..self.jugadores.len() {
+                let j = &self.jugadores[i];
+                if j.partida.limites.is_some_and(|l| {
+                    rayo::esfera(desde, l.centro, j.armas.radio_limites, dir).is_some()
+                }) {
+                    self.poner_limites(i);
+                }
+            }
+        }
+        for o in objetivos {
+            if let Quien::Jugador(i) = o.quien
+                && let (Some(l), Some(m)) = (self.jugadores[i].partida.limites, &mut o.limites)
+            {
+                m.0 = l.centro;
+            }
+        }
     }
 
     /// Borra el proyectil `i` y, si es una granada, su entidad.
@@ -2122,9 +2156,12 @@ impl Mundo {
 
     /// Un paso del proyectil `i` (`Projectile_Update`, `Obj_Move` y su parte de `Obj_CollideAll`).
     /// Devuelve si sigue.
-    fn paso_proyectil(&mut self, esc: &Escenario, i: usize, objetivos: &[Objetivo]) -> bool {
+    fn paso_proyectil(&mut self, esc: &Escenario, i: usize, objetivos: &mut [Objetivo]) -> bool {
         let p = &mut self.proyectiles[i];
         if std::mem::take(&mut p.quieto) {
+            // Aún no se ha movido, pero `Obj_CollideAll` ya lo pasa.
+            let (pos, clase, vel) = (p.pos, p.clase, p.vel);
+            self.cruzar_limites(pos, pos, clase, vel, objetivos);
             return true;
         }
         p.salida = match p.salida {
@@ -2197,7 +2234,10 @@ impl Mundo {
             hasta = punto;
         }
         let p = &self.proyectiles[i];
-        let blanco = trazar(objetivos, previo, hasta, p.vel, p.tirador, p.arma, clase);
+        let vel = p.vel;
+        let blanco = trazar(objetivos, previo, hasta, vel, p.tirador, p.arma, clase);
+        self.cruzar_limites(previo, hasta, clase, vel, objetivos);
+        let p = &self.proyectiles[i];
         // Las `TYPE_BOX` que cruza antes de pararse las toca (`Prop_OnTouch` las daña) y sigue.
         let parada = match blanco {
             Some((k, pieza)) => {
@@ -2372,6 +2412,7 @@ impl Mundo {
         } else {
             trazar(objetivos, previo, pos, vel, tirador, 0, Clase::Granada)
         };
+        self.tocar_limites(unidades(pos).map(|c| c as i16), RADIO_LIMITES_GRANADA);
         if let Some((k, pieza)) = toca {
             // Estalla al tocarlo y además le da con su propio daño (`Grenade_OnDamage`).
             let p = self.proyectiles[i].clone();
@@ -2732,6 +2773,9 @@ impl Mundo {
                 }
             }
             if ex.con_pieza() {
+                if ex.a_jugadores {
+                    self.tocar_limites(unidades(ex.pos).map(|c| c as i16), ex.radio);
+                }
                 // Las granadas del jugador (`OBJ_GRENADE`) que toca su pieza (radio 50) estallan
                 // (`Grenade_OnDamage`). Antes, las esferas de límites (`Obj_BoundsTouch`,
                 // objects.c:1142): solo limitan con los efectos 0 y 5 de los guiones (376 frente a 470).
@@ -5253,6 +5297,109 @@ mod tests {
             }
             assert_eq!(da(200, Clase::Granada), Some((0, 0)));
         }
+    }
+
+    /// `Obj_UpdateBounds` tras `Obj_TraceFromPrev` (level2p/objects.c:1418): la bala que cruza una esfera arrastrada la
+    /// pone en su sitio, también la de quien dispara, y las siguientes del paso ya la ven así; la que no, la deja.
+    #[test]
+    fn la_bala_pone_en_su_sitio_las_esferas_que_cruza() {
+        let mut esc = escenario();
+        esc.partida.activa = true;
+        let mut m = Mundo::new(1);
+        for z in [0, 1000] {
+            m.add_jugador(inicio(z, 0));
+        }
+        m.paso(&esc, &[Comando::default(); 2]);
+        m.paso += 1;
+        let sitio: Vec<_> = (0..2)
+            .map(|i| m.jugadores[i].partida.limites.unwrap().centro)
+            .collect();
+        for j in &mut m.jugadores {
+            j.partida.limites.as_mut().unwrap().centro[0] += 7;
+        }
+        let centros = |m: &Mundo| -> Vec<_> {
+            m.jugadores
+                .iter()
+                .map(|j| j.partida.limites.unwrap().centro)
+                .collect()
+        };
+        let desviados = centros(&m);
+        let y = sitio[0][1];
+        let p = |x, z| Vec3Fx::de_unidades([x, y, z]);
+        let mut o = m.objetivos(&esc);
+        // Por fuera de las dos.
+        m.cruzar_limites(p(900, 0), p(900, 640), Clase::Bala, p(0, 640), &mut o);
+        assert_eq!(centros(&m), desviados);
+        // Cruza la del primero (el que dispara) y no la del segundo.
+        let mut n = m.clone();
+        n.cruzar_limites(p(-900, 0), p(900, 0), Clase::Bala, p(1800, 0), &mut o);
+        assert_eq!(centros(&n), [sitio[0], desviados[1]]);
+        // Las dos, y los blancos de ese paso las llevan.
+        m.cruzar_limites(p(0, 0), p(0, 640), Clase::Bala, p(0, 640), &mut o);
+        assert_eq!(centros(&m), sitio);
+        for x in &o {
+            let Quien::Jugador(i) = x.quien else { continue };
+            assert_eq!(x.limites.unwrap().0, sitio[i]);
+        }
+    }
+
+    /// Lo que toca la esfera de límites en un paso la pone en su sitio con el sello de ese paso (`Obj_UpdateBounds`,
+    /// level2p/objects.c:1361 y 1418): una bala en el paso en que nace y al volar, una granada, una explosión y el otro
+    /// jugador.
+    #[test]
+    fn lo_que_toca_la_esfera_la_pone_en_su_sitio() {
+        let mut esc = escenario();
+        esc.partida.activa = true;
+        esc.guion.entidades = vec![crate::guion::DefEntidad {
+            clase: 1,
+            pos: [0, -20, 100],
+            ..Default::default()
+        }];
+        let mundo = |x| {
+            let mut m = Mundo::new(1);
+            m.add_jugador(inicio(0, 0));
+            m.add_jugador(Inicio {
+                pos: Vec3Fx::de_unidades([x, 0, 0]),
+                ..inicio(0, 0)
+            });
+            for _ in 0..2 {
+                m.paso(&esc, &[Comando::default(); 2]);
+            }
+            m
+        };
+        let tocado = |m: &mut Mundo| {
+            m.paso(&esc, &[Comando::default(); 2]);
+            [0, 1].map(|i| m.jugadores[i].partida.limites.unwrap().paso == m.paso)
+        };
+        assert_eq!(tocado(&mut mundo(3000)), [false; 2]);
+        // El otro jugador.
+        assert_eq!(tocado(&mut mundo(100)), [true; 2]);
+        // Una granada parada en el aire a su lado, de cualquiera.
+        let r = &mut crate::rand::Rand::new(1);
+        let de = Tirador::Jugador(0);
+        let en = Vec3Fx::de_unidades([2850, -100, 0]);
+        let mut m = mundo(3000);
+        m.proyectiles.push(granada(de, en, 0, 0, 0, r));
+        assert_eq!(tocado(&mut m), [false, true]);
+        // Una explosión.
+        let mut m = mundo(3000);
+        m.efecto(&esc, None, Some(0), 0);
+        assert_eq!(tocado(&mut m), [true, false]);
+        // Una bala que nace a su lado hacia él, y luego en vuelo hasta que lo pasa.
+        let mut m = mundo(3000);
+        let mut p = granada(de, Vec3Fx::de_unidades([2000, -120, 150]), 0, 0, 0, r);
+        p.clase = Clase::Bala;
+        p.quieto = true;
+        p.vel = velocidad(direccion(1024, 0), 600);
+        m.proyectiles.push(p);
+        assert_eq!(tocado(&mut m), [true, true]);
+        assert_eq!(tocado(&mut m), [true, true]);
+        let mut m = mundo(3000);
+        let mut p = granada(de, Vec3Fx::de_unidades([2000, -120, 900]), 0, 0, 0, r);
+        p.clase = Clase::Bala;
+        p.vel = velocidad(direccion(1024, 0), 600);
+        m.proyectiles.push(p);
+        assert_eq!(tocado(&mut m), [false; 2]);
     }
 
     /// El eje sale de la velocidad tal como entró, con cualquier ángulo y rapidez de las balas.

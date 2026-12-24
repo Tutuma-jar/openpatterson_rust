@@ -717,6 +717,7 @@ impl Jugador {
         };
         self.armas.culatazo = culatazo;
         self.partida.cuerpo = None;
+        self.partida.limites = None;
         if let Some(v) = &mut self.partida.visible {
             v.reiniciar();
         }

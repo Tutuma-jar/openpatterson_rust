@@ -295,6 +295,9 @@ impl Mundo {
         self.partida_antes(esc);
         let locutor: Vec<_> = self.sonidos.drain(previos..).collect();
         self.paso = self.paso.wrapping_add(1);
+        if esc.partida.activa {
+            self.empezar_limites();
+        }
         self.impactos.clear();
         self.restos.clear();
         self.estallidos.clear();
@@ -473,6 +476,7 @@ impl Mundo {
             self.fundir_voces(h, pasos);
         }
         self.partida_jugadores(esc, &sucesos);
+        self.arrastrar_limites(&antes);
         // El final de `Player_UpdateMounted`/`Player_Update` de LEVEL2P (player.c:1342-1345).
         if esc.partida.activa {
             for (j, &v) in self.jugadores.iter_mut().zip(&vivos) {
@@ -603,6 +607,8 @@ impl Mundo {
                 if !objetos::se_tocan(centro, ri, otro, rk) {
                     continue;
                 }
+                self.poner_limites(i);
+                self.poner_limites(k);
                 // `Player_OnTouch` de LEVEL2P, una vez por pareja y sin frenarlos.
                 let (pi, pk) = (self.pos_jugador(i), self.pos_jugador(k));
                 let (a, b) = self.jugadores.split_at_mut(k);
@@ -621,15 +627,19 @@ impl Mundo {
                     objetos::apartar(&mut self.jugadores[i], pi, en.c.pos, en.c.radio);
                 }
             }
-            let j = &mut self.jugadores[i];
-            let Some(e) = self.entidades.get_mut(j.entidad) else {
-                continue;
-            };
             for (caja, dueno) in cajas.iter().zip(&duenos) {
+                let j = &mut self.jugadores[i];
+                let Some(e) = self.entidades.get_mut(j.entidad) else {
+                    break;
+                };
+                let toca = objetos::se_tocan(centro, ri, caja.centro, caja.radio);
                 let estaba = j.sobre;
                 objetos::chocar(caja, j, e, centro, antes[i]);
                 if !estaba && j.sobre {
                     j.padre = *dueno;
+                }
+                if toca {
+                    self.poner_limites(i);
                 }
             }
         }
@@ -1742,7 +1752,7 @@ mod tests {
     fn huella_dorada() {
         let mut m = mundo(2);
         jugar(&mut m, &comandos(2, 500, 7));
-        assert_eq!(m.huella(), 0x59EE_9A7B_C148_1CFD);
+        assert_eq!(m.huella(), 0x9B9B_96F9_6090_0CCF);
     }
 
     #[test]

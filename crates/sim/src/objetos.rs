@@ -342,12 +342,118 @@ pub fn unidades(p: Vec3Fx) -> [i16; 3] {
     [p.x, p.y, p.z].map(|c| (c.0 >> 16) as i16)
 }
 
-/// El centro de la esfera de límites del jugador (`Obj_UpdateBounds`): `boundLocal.vy` sobre los pies
-/// ([`Jugador::centro_limites`]). Su giro no lo mueve: solo tiene altura.
+/// El centro de la esfera de límites del jugador (`bound`): en los mapas de partida, el que lleva arrastrado
+/// ([`Limites`]); en los niveles, el de [`limites_en_su_sitio`].
 pub fn limites(j: &Jugador, e: &Entidad) -> [i16; 3] {
+    match &j.partida.limites {
+        Some(l) => l.centro,
+        None => limites_en_su_sitio(j, e),
+    }
+}
+
+/// El centro que calcula `Obj_UpdateBounds` (obj_collide.c:1230): `boundLocal.vy` sobre los pies
+/// ([`Jugador::centro_limites`]). Su giro no lo mueve: solo tiene altura.
+pub fn limites_en_su_sitio(j: &Jugador, e: &Entidad) -> [i16; 3] {
     let mut c = unidades(e.pos);
     c[1] = c[1].wrapping_add(j.centro_limites);
     c
+}
+
+/// Cada cuántos pasos se recalcula de todos modos la esfera de límites en LEVEL2P (`Obj_TrackBounds`,
+/// obj_collide.c:1330).
+pub const PASOS_LIMITES: u32 = 0x1E;
+
+/// La esfera de límites de un jugador en LEVEL2P. `Obj_UpdateBounds` (obj_collide.c:1266) solo la pone en su sitio
+/// al aparecer, cuando la toca otra o la cruza una bala (objects.c:1361 y 1418) y cada [`PASOS_LIMITES`] pasos;
+/// entre medias, `Obj_TrackBounds` (obj_collide.c:1324) la arrastra.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Limites {
+    /// `bound`.
+    pub centro: [i16; 3],
+    /// El paso en que se puso en su sitio por última vez (`boundsStamp`).
+    pub paso: u32,
+}
+
+impl Limites {
+    /// `Obj_TrackBounds` en el paso `paso`, con el jugador `j` movido de `antes` (`prevPos`) a donde está: suma lo
+    /// andado en cada eje, redondeado hacia abajo, así que se va apartando de su sitio.
+    pub fn arrastrar(&mut self, j: &Jugador, e: &Entidad, antes: Vec3Fx, paso: u32) {
+        if paso.wrapping_sub(self.paso) >= PASOS_LIMITES {
+            self.poner(j, e, paso);
+            return;
+        }
+        let d = [
+            e.pos.x.0.wrapping_sub(antes.x.0),
+            e.pos.y.0.wrapping_sub(antes.y.0),
+            e.pos.z.0.wrapping_sub(antes.z.0),
+        ];
+        for (c, d) in self.centro.iter_mut().zip(d) {
+            *c = c.wrapping_add((d >> 16) as i16);
+        }
+    }
+
+    /// `Obj_UpdateBounds` en el paso `paso`: en su sitio, una vez por paso.
+    pub fn poner(&mut self, j: &Jugador, e: &Entidad, paso: u32) {
+        if self.paso != paso {
+            *self = Self {
+                centro: limites_en_su_sitio(j, e),
+                paso,
+            };
+        }
+    }
+}
+
+impl crate::mundo::Mundo {
+    /// La esfera de límites de los jugadores que aún no la llevan (los que entran y los que acaban de volver), antes
+    /// de moverse: `Player_NewLife` (level2p/main_loop.c:361) la pone en su sitio con el sello del paso anterior.
+    pub(crate) fn empezar_limites(&mut self) {
+        let paso = self.paso.wrapping_sub(1);
+        for j in &mut self.jugadores {
+            if j.partida.limites.is_none()
+                && let Some(e) = self.entidades.get(j.entidad)
+            {
+                let centro = limites_en_su_sitio(j, e);
+                j.partida.limites = Some(Limites { centro, paso });
+            }
+        }
+    }
+
+    /// `Obj_TrackBounds` de cada jugador tras moverse desde `antes`.
+    pub(crate) fn arrastrar_limites(&mut self, antes: &[Vec3Fx]) {
+        for (j, &antes) in self.jugadores.iter_mut().zip(antes) {
+            if let Some(mut l) = j.partida.limites
+                && let Some(e) = self.entidades.get(j.entidad)
+            {
+                l.arrastrar(j, e, antes, self.paso);
+                j.partida.limites = Some(l);
+            }
+        }
+    }
+
+    /// `Obj_UpdateBounds` del jugador `i`, cuando algo toca su esfera o una bala la cruza.
+    pub(crate) fn poner_limites(&mut self, i: usize) {
+        let j = &mut self.jugadores[i];
+        if let Some(mut l) = j.partida.limites
+            && let Some(e) = self.entidades.get(j.entidad)
+        {
+            l.poner(j, e, self.paso);
+            j.partida.limites = Some(l);
+        }
+    }
+
+    /// Los jugadores cuya esfera toca la de centro `centro` y radio `radio` (una granada, una explosión) la ponen en
+    /// su sitio.
+    pub(crate) fn tocar_limites(&mut self, centro: [i16; 3], radio: i32) {
+        for i in 0..self.jugadores.len() {
+            let j = &self.jugadores[i];
+            if j.partida
+                .limites
+                .is_some_and(|l| se_tocan(centro, radio, l.centro, j.armas.radio_limites))
+            {
+                self.poner_limites(i);
+            }
+        }
+    }
 }
 
 /// Si dos esferas se tocan (`Obj_BoundsTouch`), con los cuadrados de 16 bits de la GTE y su suma de 32.
@@ -660,6 +766,96 @@ mod tests {
         Comando {
             andar: a,
             ..Default::default()
+        }
+    }
+
+    /// `Obj_TrackBounds` y `Obj_UpdateBounds` (level2p/obj_collide.c:1323-1335 y 1266).
+    #[test]
+    fn la_esfera_se_arrastra_y_vuelve_a_su_sitio() {
+        let mut m = Mundo::new(1);
+        jugador(&mut m, 0, 0, 0, 0);
+        let j = m.jugadores[0].clone();
+        let mut e = m.entidad_jugador(0).unwrap().clone();
+        let mut l = Limites {
+            centro: limites_en_su_sitio(&j, &e),
+            paso: 10,
+        };
+        let y = l.centro[1];
+        // Medio paso atrás en x y un paso y medio en z: lo andado se redondea hacia abajo en cada paso.
+        let mut paso = 10;
+        for n in 1..30i16 {
+            let antes = e.pos;
+            e.pos.x.0 -= 0x8000;
+            e.pos.z.0 += 0x1_8000;
+            paso += 1;
+            l.arrastrar(&j, &e, antes, paso);
+            assert_eq!((l.centro, l.paso), ([-n, y, n], 10), "{n}");
+        }
+        // A los 30 pasos, en su sitio.
+        let antes = e.pos;
+        paso += 1;
+        l.arrastrar(&j, &e, antes, paso);
+        assert_eq!((l.centro, l.paso), ([-15, y, 43], 40));
+        // Tocada, también, una sola vez por paso.
+        e.pos.x.0 = 5 << 16;
+        l.poner(&j, &e, paso);
+        assert_eq!(l.centro[0], -15);
+        l.poner(&j, &e, paso + 1);
+        assert_eq!((l.centro[0], l.paso), (5, 41));
+    }
+
+    /// Una caja que toca su esfera la pone en su sitio en ese paso (`Obj_UpdateBounds`, level2p/objects.c:1361).
+    #[test]
+    fn la_caja_pone_la_esfera_en_su_sitio() {
+        let mut esc = con_caja(120);
+        esc.partida.activa = true;
+        for (z, toca) in [(300, true), (-1000, false)] {
+            let mut m = Mundo::new(1);
+            jugador(&mut m, 0, 0, z, 0);
+            for _ in 0..3 {
+                m.paso(&esc, &[Comando::default()]);
+            }
+            let l = m.jugadores[0].partida.limites.unwrap();
+            assert_eq!(l.paso == m.paso, toca, "{z}");
+        }
+    }
+
+    /// En los mapas de partida la llevan todos los jugadores, y al volver a la vida empieza en su sitio
+    /// (`Player_NewLife`, level2p/main_loop.c:361); en los niveles, siempre en su sitio.
+    #[test]
+    fn la_esfera_arrastrada_solo_en_la_partida() {
+        for activa in [false, true] {
+            let mut esc = con_caja(120);
+            esc.partida.activa = activa;
+            let mut m = Mundo::new(1);
+            jugador(&mut m, 0, 0, -2000, 0);
+            jugador(&mut m, 2000, 0, 0, 0);
+            let ver = |m: &Mundo| {
+                let (j, e) = (&m.jugadores[0], m.entidad_jugador(0).unwrap());
+                (limites(j, e), limites_en_su_sitio(j, e))
+            };
+            let lado = Comando {
+                andar: 127,
+                lateral: -127,
+                guinada: 5 << 16,
+                ..Default::default()
+            };
+            let (inicio, mut aparte) = (ver(&m).1, 0);
+            for n in 1..20 {
+                m.paso(&esc, &[lado, Comando::default()]);
+                let (a, b) = ver(&m);
+                aparte += u32::from(a != b);
+                // Le sigue, a menos de una unidad por paso.
+                assert!((0..3).all(|k| (b[k] - a[k]).abs() <= n), "{a:?} {b:?}");
+            }
+            assert!((ver(&m).1[2] - inicio[2]).abs() > 50);
+            assert_eq!(aparte > 10, activa, "{aparte}");
+            assert_eq!(m.jugadores[0].partida.limites.is_some(), activa);
+            let mut e = m.entidad_jugador(0).unwrap().clone();
+            m.jugadores[0].reaparecer(&mut e);
+            m.paso(&esc, &[Comando::default(); 2]);
+            let (a, b) = ver(&m);
+            assert_eq!(a, b);
         }
     }
 
