@@ -390,6 +390,10 @@ pub struct Jugador {
     /// Es solo salida: no se guarda ni cuenta en la huella.
     #[serde(skip)]
     pub vibracion: Option<Vibracion>,
+    /// En este paso ha aparecido en otro sitio (ha vuelto a la vida, ha reiniciado o se ha transportado): no hay camino
+    /// que dibujar desde donde estaba. Es solo salida: no se guarda ni cuenta en la huella.
+    #[serde(skip)]
+    pub aparece: bool,
     /// El truco del salto (`PL_CHEAT_JUMP`): salta y cae despacio.
     pub truco_salto: bool,
     /// El truco del daño (`PL_CHEAT_DAMAGE`): sus balas y sus golpes quitan cuatro veces más.
@@ -547,6 +551,7 @@ impl Jugador {
             fundido: 0,
             arma_caida: false,
             vibracion: None,
+            aparece: false,
             truco_salto: false,
             truco_dano: false,
             centro_limites: crate::objetos::CENTRO_DE_PIE as i16,
@@ -713,6 +718,7 @@ impl Jugador {
         self.armas.culatazo = culatazo;
         self.partida.cuerpo = None;
         self.reaparecido = true;
+        self.aparece = true;
         e.pos = self.inicio.pos;
         e.rot[1] = self.inicio.guinada;
         // `Player_UpdateDead`: al pedir la reaparición, la vibración se para.

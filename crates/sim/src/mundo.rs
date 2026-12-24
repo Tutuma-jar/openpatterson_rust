@@ -355,6 +355,7 @@ impl Mundo {
             j.previo = original;
             j.desmontado = false;
             j.vibracion = None;
+            j.aparece = false;
             // Los trucos se quedan puestos con su combinación mantenida (`PlayerApplyOptions`). En la partida no
             // los hay: su `PlayerApplyOptions` solo suelta un recogible con la combinación del salto
             // (level2p/player.c:808-828), y solo al cambiar el tipo de mando.

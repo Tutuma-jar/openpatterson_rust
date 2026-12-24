@@ -32,7 +32,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   limpia (en el original, su OT empalmada en la casilla 1), y con x e y escaladas en el espacio de la
   vista a la proyección de las manos (0x85 en vez de 0x190, lo mismo que proyectarla aparte). Gira
   con el cuerpo del jugador (`Player_UpdateAim`) respecto a la vista del paso anterior, como en el
-  original, y entre un paso y el siguiente ese giro se interpola. Lo que el ratón ya ha movido la
+  original, y entre un paso y el siguiente ese giro se interpola. Cuando el jugador aparece en otro sitio
+  (vuelve a la vida, se transporta o reinicia), el arma, la cámara y su cuerpo salen ya allí, sin camino
+  desde donde estaba; al transportarse, el original dibuja aún un paso el sitio de antes, con el arma
+  girada con el cuerpo nuevo. Lo que el ratón ya ha movido la
   vista y la simulación aún no ha visto lleva consigo el arma, que se retrasa cuando le llega el paso.
   Durante la cámara de la muerte se dibuja delante de ella con su animación de muerte hasta que acaba
   (`PL_DEATH_FADE_OUT`); en el original su matriz (`Gte_SetPlayerMatrix` en `CAM_ANIM`) usa una
@@ -683,9 +686,9 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   paso (`Mundo::objetivos`): un culatazo puede llegar un paso antes o después (en la corrida
   `recoger_12_2` de T9, en el 1302 y no en el 1303).
 - **La esfera de límites en LEVEL2P.** Mientras nada la toca, `Obj_TrackBounds` la arrastra hasta 30 pasos
-  con lo andado en cada uno sin decimales, y se queda alguna unidad fuera de su sitio; aquí está siempre
-  en el suyo. Cambia por muy poco si el otro jugador está bajo la mira (en `dig_12_5` de T9, en el 892 y
-  no en el 893).
+  con lo andado en cada uno sin decimales, y se va apartando de su sitio (hasta 9 unidades en `dig_12_5`
+  de T9, entre los pasos 860 y 894); aquí está siempre en el suyo. Cambia por muy
+  poco si el otro jugador está bajo la mira (en esa corrida, en el 892 y no en el 893).
 - **En red, cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
   de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
   la línea 0x3C) y la aplicación la pinta a la misma altura respecto al centro de la pantalla entera.

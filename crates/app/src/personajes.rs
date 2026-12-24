@@ -675,7 +675,7 @@ pub struct ArmaFp {
     /// ([`giro_en_la_vista`]), y el que se dibuja entre los dos.
     giros: [Quat32; 2],
     giro: Quat32,
-    /// El cabeceo y la guiñada de la vista en el paso anterior.
+    /// El cabeceo y la guiñada de la vista en el paso anterior; ninguna si no hay de dónde venir.
     vista: Option<[Angulo; 2]>,
 }
 
@@ -691,6 +691,33 @@ fn giro_en_la_vista(vista: [Angulo; 2], cuerpo: [i32; 2]) -> Quat32 {
 }
 
 impl ArmaFp {
+    /// Olvida la vista y los giros anteriores: el jugador aparece en otro sitio y el arma sale ya girada como toca,
+    /// sin camino desde lo de antes.
+    pub fn olvidar(&mut self) {
+        self.vista = None;
+    }
+
+    /// El giro del arma tras un paso. Si el jugador aparece en otro sitio, sin contar con la vista de antes: al volver,
+    /// el original rehace la cámara (`Player_Respawn`: `Camera_Init`, level2p/main_loop.c:482) antes de dibujar el arma.
+    fn girar(&mut self, mundo: &Mundo, j: &sim::jugador::Jugador) {
+        if j.aparece {
+            self.olvidar();
+        }
+        // Con la cámara de la muerte el arma no lleva el giro del cuerpo (`Gte_SetPlayerMatrix`).
+        let vista = mundo
+            .entidades
+            .get(j.entidad)
+            .filter(|_| j.camara.is_none())
+            .map(|e| [j.cabeceo, e.rot[1]]);
+        let previa = std::mem::replace(&mut self.vista, vista);
+        let ahora = vista
+            .map(|v| giro_en_la_vista(previa.unwrap_or(v), j.giro.rot))
+            .unwrap_or_default();
+        let sigue = vista.is_some() && previa.is_some();
+        self.giros = [if sigue { self.giros[1] } else { ahora }, ahora];
+        self.giro = ahora;
+    }
+
     /// La pose que se ve del arma tras un paso. Sin arma, con la animación de muerte acabada,
     /// apuntando con mira, en vuelo o subido a una ametralladora fija, no se dibuja (`Player_Draw`:
     /// solo con el zum normal y sin `PL_MOUNTED` ni `PL_DEATH_FADE_OUT`).
@@ -709,19 +736,7 @@ impl ArmaFp {
         let Some(j) = mundo.jugadores.get(yo) else {
             return;
         };
-        // Con la cámara de la muerte el arma no lleva el giro del cuerpo (`Gte_SetPlayerMatrix`).
-        let vista = mundo
-            .entidades
-            .get(j.entidad)
-            .filter(|_| j.camara.is_none())
-            .map(|e| [j.cabeceo, e.rot[1]]);
-        let previa = std::mem::replace(&mut self.vista, vista).or(vista);
-        let ahora = vista
-            .and(previa)
-            .map(|v| giro_en_la_vista(v, j.giro.rot))
-            .unwrap_or_default();
-        self.giros = [vista.map_or(ahora, |_| self.giros[1]), ahora];
-        self.giro = ahora;
+        self.girar(mundo, j);
         let Some(d) = j.armas.arma(&esc.armas) else {
             return;
         };
@@ -830,9 +845,125 @@ impl ArmaFp {
     }
 }
 
+/// Los saltos de un jugador, para las pruebas de lo que se dibuja entre un paso y otro.
+#[cfg(test)]
+pub(crate) mod saltos {
+    use sim::comando::accion;
+    use sim::escenario::Escenario;
+    use sim::fijo::{Angulo, Vec3Fx};
+    use sim::{Comando, Mundo};
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum Salto {
+        Muerte,
+        Transporte,
+        Reinicio,
+    }
+    pub const SALTOS: [Salto; 3] = [Salto::Muerte, Salto::Transporte, Salto::Reinicio];
+
+    /// Dos jugadores en una partida de LEVEL2P con una salida lejos y girada; el primero, mirando a otro lado.
+    pub fn mundo() -> (Escenario, Mundo) {
+        let mut esc = Escenario::default();
+        esc.partida.activa = true;
+        esc.partida.salidas = vec![sim::partida::Salida {
+            pos: [4000, 0, 4000],
+            rot: [0, 512, 0],
+        }];
+        let mut m = Mundo::new(1);
+        for x in [0, 3000] {
+            m.add_jugador(sim::jugador::Inicio {
+                pos: Vec3Fx::de_unidades([x, 0, 0]),
+                guinada: Angulo::de_unidades(512),
+                cabeceo: Angulo(0),
+            });
+        }
+        let girar = Comando {
+            guinada: Angulo::de_unidades(300).0,
+            ..Default::default()
+        };
+        for _ in 0..4 {
+            m.paso(&esc, &[girar, Comando::default()]);
+        }
+        // Quieto: el transporte conserva lo que gira el cuerpo (`spin`).
+        andar(&esc, &mut m);
+        andar(&esc, &mut m);
+        (esc, m)
+    }
+
+    pub fn andar(esc: &Escenario, m: &mut Mundo) {
+        m.paso(esc, &[Comando::default(); 2]);
+    }
+
+    /// Da los pasos hasta el del salto del primer jugador, y mira cada uno con `ver`. Devuelve cuántos.
+    pub fn dar(salto: Salto, esc: &Escenario, m: &mut Mundo, mut ver: impl FnMut(&Mundo)) -> u32 {
+        let acciones = match salto {
+            Salto::Muerte => {
+                m.jugadores[0].herir(i32::MAX);
+                0
+            }
+            Salto::Transporte => {
+                m.conceder(0, sim::partida::Poder::Transporte, 0);
+                accion::USAR
+            }
+            Salto::Reinicio => accion::REINICIAR,
+        };
+        let c = Comando {
+            acciones,
+            ..Default::default()
+        };
+        let antes = m.entidad_jugador(0).unwrap().rot[1];
+        for n in 1..1000 {
+            m.paso(esc, &[c, Comando::default()]);
+            ver(m);
+            let j = &m.jugadores[0];
+            if j.aparece {
+                assert_eq!(j.muerte, 0);
+                assert_ne!(m.entidad_jugador(0).unwrap().rot[1], antes);
+                return n;
+            }
+        }
+        panic!("{salto:?}: no aparece");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Al volver a la vida en LEVEL2P, transportarse o reiniciar, el arma no se tuerce por la vista de antes: ni en ese
+    /// paso ni en el camino al siguiente (`Player_Respawn`: `Camera_Init`, level2p/main_loop.c:482).
+    #[test]
+    fn el_arma_sale_recta_al_aparecer() {
+        use saltos::{SALTOS, andar, dar, mundo};
+        let torcida = |g: Quat32| (g * Vec3::Z).angle_between(Vec3::Z).to_degrees();
+        for salto in SALTOS {
+            let (esc, mut m) = mundo();
+            let mut a = ArmaFp::default();
+            a.girar(&m, &m.jugadores[0]);
+            dar(salto, &esc, &mut m, |m| a.girar(m, &m.jugadores[0]));
+            for _ in 0..2 {
+                let g = a.giros.map(torcida);
+                assert!(g.iter().all(|&g| g < 1.0), "{salto:?} {g:?}");
+                andar(&esc, &mut m);
+                a.girar(&m, &m.jugadores[0]);
+            }
+        }
+    }
+
+    /// Olvidada la vista (vida nueva en LEVEL, cambio de nivel, al ponerse al día en red), tampoco.
+    #[test]
+    fn el_arma_olvida_la_vista() {
+        let mut m = saltos::mundo().1;
+        let mut a = ArmaFp::default();
+        a.girar(&m, &m.jugadores[0]);
+        let e = m.jugadores[0].entidad;
+        m.entidades.get_mut(e).unwrap().rot[1] = Angulo::de_unidades(3000);
+        m.jugadores[0].giro.rot[1] = Angulo::de_unidades(3000).0;
+        a.olvidar();
+        a.girar(&m, &m.jugadores[0]);
+        assert!(a.giros[0] == a.giros[1]);
+        assert!((a.giro * Vec3::Z).angle_between(Vec3::Z).to_degrees() < 1.0);
+    }
 
     fn q(x: i16, w: i16) -> Quat {
         Quat { x, y: 0, z: 0, w }

@@ -1022,6 +1022,7 @@ impl Mundo {
         e.rot[1] = rot[1];
         j.cabeceo = rot[0];
         j.giro.colocar([rot[0].0, rot[1].0]);
+        j.aparece = true;
         j.giro.pos = e.pos;
         j.pos_segura = pos;
         j.suelo_y = pos.y;

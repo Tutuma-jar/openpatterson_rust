@@ -277,6 +277,16 @@ impl Local {
         }
     }
 
+    /// La cámara tras un paso, con los `giro` de [`camara`]; sin camino si el jugador aparece en otro sitio.
+    fn seguir(&mut self, mundo: &Mundo, giro: (i32, i32)) {
+        if let Some(c) = camara(mundo, self.jugador, giro) {
+            self.camera = c;
+            if mundo.jugadores[self.jugador].aparece {
+                self.prev = c;
+            }
+        }
+    }
+
     /// La cámara a `alpha` del último paso.
     fn vista(&self, alpha: f32) -> Camera {
         let (a, b) = (&self.prev, &self.camera);
@@ -1300,10 +1310,9 @@ impl Visor {
         }
         let giro = self.red.as_ref().map_or((0, 0), |r| r.cliente.prediccion());
         for l in &mut self.locales {
-            if let Some(c) = camara(&e.mundo, l.jugador, giro) {
-                l.camera = c;
-            }
+            l.seguir(&e.mundo, giro);
         }
+        e.cuerpos.aparecen(&e.mundo);
         self.sonidos
             .paso(&e.nivel, &e.mundo, &oyentes(&self.locales));
         // El guion pide la música (`Level_SetState(1)`): una vez por nivel.
@@ -1417,6 +1426,9 @@ impl Visor {
                 &esc_antes,
             );
             e.objetos_antes.clear();
+            for v in &mut e.vistas {
+                v.arma.olvidar();
+            }
             let gpu = self.renderer.gpu();
             e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
             e.sync_texturas(gpu);
@@ -1448,6 +1460,7 @@ impl Visor {
         e.negro = fundido::FundidoVida::nuevo();
         for v in &mut e.vistas {
             v.reaparicion = None;
+            v.arma.olvidar();
         }
         let gpu = self.renderer.gpu();
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
@@ -1550,6 +1563,7 @@ impl Visor {
         e.personajes.sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo);
         e.sync_texturas(gpu);
         for (l, v) in self.locales.iter().zip(&mut e.vistas) {
+            v.arma.olvidar();
             v.arma
                 .sync(gpu, &e.nivel.bsd, &e.escenario, &e.mundo, l.jugador);
         }
@@ -3002,6 +3016,28 @@ mod tests {
         // El que fue el 2 en una partida en red: el 0 y el 1, quietos.
         let tras_red = de_la_partida(&[Local::new(2)], &c);
         assert_eq!(ve(&tras_red), [(0, 0), (0, 0), (127, 0)]);
+    }
+
+    /// La cámara no barre el mapa cuando el jugador aparece en otro sitio; en los demás pasos va del anterior al nuevo.
+    #[test]
+    fn la_camara_aparece_sin_camino() {
+        use personajes::saltos;
+        for salto in saltos::SALTOS {
+            let (esc, mut m) = saltos::mundo();
+            let mut l = Local::new(0);
+            l.saltar(&m);
+            saltos::dar(salto, &esc, &mut m, |m| {
+                l.prev = l.camera;
+                l.seguir(m, (0, 0));
+            });
+            assert_eq!(l.prev.pos, l.camera.pos, "{salto:?}");
+            assert_eq!(l.prev.yaw, l.camera.yaw, "{salto:?}");
+            let antes = l.camera.pos;
+            saltos::andar(&esc, &mut m);
+            l.prev = l.camera;
+            l.seguir(&m, (0, 0));
+            assert_eq!(l.prev.pos, antes);
+        }
     }
 
     /// Los dos de la pantalla partida oyen, cada uno desde su cámara.

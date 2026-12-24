@@ -358,6 +358,8 @@ struct Cuerpo {
     antes: Option<Sitio>,
     ahora: Option<Sitio>,
     muerto: bool,
+    /// Ha aparecido en otro sitio desde el último [`Cuerpos::sync`].
+    aparece: bool,
     animacion: Animacion,
     posado: Posado,
     brazo: Brazo,
@@ -367,6 +369,20 @@ struct Cuerpo {
 }
 
 impl Cuerpo {
+    /// Dónde está tras un paso el jugador `j`, en `pos`. Al volver a la vida, reiniciar o transportarse aparece en otro
+    /// sitio: no hay camino que dibujar.
+    fn situar(&mut self, j: &sim::jugador::Jugador, pos: sim::fijo::Vec3Fx, partida: bool) {
+        let muerto = j.muerte > 0;
+        let aparece = std::mem::take(&mut self.aparece) || (self.muerto && !muerto);
+        self.muerto = muerto;
+        let sitio = match self.ahora {
+            Some(a) if muerto && !partida => a,
+            _ => (Vec3::from(pos.to_f32()), Angulo(j.giro.rot[1]).radianes()),
+        };
+        self.antes = self.ahora.filter(|_| !aparece).or(Some(sitio));
+        self.ahora = Some(sitio);
+    }
+
     /// La pose del paso, la de la animación en curso con lo que le hace la mirada `cabeceo` (y, con una
     /// granada, el brazo). El muerto, con su animación tal cual (`PL_DEAD_BODY`).
     fn posar(
@@ -441,6 +457,14 @@ impl Cuerpos {
         Self::default()
     }
 
+    /// Los jugadores que aparecen en otro sitio en este paso del mundo; de un [`Self::sync`] a otro puede haber
+    /// varios (en red).
+    pub fn aparecen(&mut self, mundo: &Mundo) {
+        for (j, c) in mundo.jugadores.iter().zip(&mut self.cuerpos) {
+            c.aparece |= j.aparece;
+        }
+    }
+
     /// Lo que ha hecho cada jugador en este paso de lógica. Fuera de los mapas de partida, un muerto se
     /// queda donde cayó: su entidad sigue a su cámara de la muerte, que no se ve.
     pub fn sync(
@@ -460,14 +484,7 @@ impl Cuerpos {
                 continue;
             };
             let vuelve = c.muerto && j.muerte == 0;
-            c.muerto = j.muerte > 0;
-            let sitio = match c.ahora {
-                Some(a) if c.muerto && !partida => a,
-                _ => (Vec3::from(e.pos.to_f32()), Angulo(j.giro.rot[1]).radianes()),
-            };
-            // Al volver a la vida aparece en otro sitio: no hay camino que dibujar.
-            c.antes = c.ahora.filter(|_| !vuelve).or(Some(sitio));
-            c.ahora = Some(sitio);
+            c.situar(j, e.pos, partida);
             if !partida {
                 continue;
             }
@@ -646,6 +663,30 @@ fn posar_tronco(bsd: &Bsd, def: &ObjDef, q: &mut Postura, cabeceo: i32, brazo: O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// El cuerpo de un jugador que se transporta o reinicia aparece en el sitio nuevo; el que anda va de un paso a otro.
+    #[test]
+    fn el_cuerpo_aparece_sin_camino() {
+        use crate::personajes::saltos;
+        for salto in saltos::SALTOS {
+            let (esc, mut m) = saltos::mundo();
+            let mut cs = Cuerpos::default();
+            cs.cuerpos.push(Cuerpo::default());
+            let situar = |cs: &mut Cuerpos, m: &Mundo| {
+                cs.aparecen(m);
+                let pos = m.entidad_jugador(0).unwrap().pos;
+                cs.cuerpos[0].situar(&m.jugadores[0], pos, true);
+            };
+            situar(&mut cs, &m);
+            let n = saltos::dar(salto, &esc, &mut m, |m| situar(&mut cs, m));
+            assert!(n > 0, "{salto:?}");
+            assert!(cs.cuerpos[0].antes == cs.cuerpos[0].ahora, "{salto:?}");
+            let antes = cs.cuerpos[0].ahora;
+            saltos::andar(&esc, &mut m);
+            situar(&mut cs, &m);
+            assert!(cs.cuerpos[0].antes == antes, "{salto:?}");
+        }
+    }
 
     const U: i32 = 0x1_0000;
 
