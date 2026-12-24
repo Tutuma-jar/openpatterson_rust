@@ -556,7 +556,11 @@ impl Mundo {
             j.temblar();
             // El dibujo posa el arma si se ve (`Player_Draw`: con el zum normal y sin `PL_MOUNTED` ni
             // `PL_DEATH_FADE_OUT`).
-            if j.armas.zoom == crate::armas::ZOOM_NORMAL && j.montado.is_none() && !j.arma_caida {
+            if j.armas.zoom == crate::armas::ZOOM_NORMAL
+                && j.montado.is_none()
+                && !j.arma_caida
+                && j.armas.armado(&esc.armas)
+            {
                 let p = &j.armas.anim.pose;
                 j.giro.pose = (p.anim, p.fotograma);
             }

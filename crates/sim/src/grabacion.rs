@@ -380,7 +380,7 @@ impl Traza {
                     e.rot[1].0,
                     j.cabeceo.0,
                     j.vida,
-                    j.armas.ranura,
+                    j.armas.slot(),
                     j.armas
                         .cargador
                         .get(usize::from(j.armas.ranura))

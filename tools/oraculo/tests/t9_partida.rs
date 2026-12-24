@@ -2752,7 +2752,7 @@ fn player_reset() {
                 "{donde}: boundRadius"
             );
             assert_eq!(
-                i64::from(j.armas.ranura),
+                i64::from(j.armas.slot()),
                 despues(l, "obj.ctl.slot"),
                 "{donde}: slot"
             );

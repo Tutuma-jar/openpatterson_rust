@@ -219,7 +219,7 @@ pub fn primitivas(
     // Entrada 0: el icono, el panel de la pausa, la aguja, las flechas, el anillo, el fundido, el
     // destello y encima los textos. El fundido de la muerte no se ve: en LEVEL su color no llega a la
     // pantalla hasta acabar sus pasos, y entonces se borra (`ScreenFade_Update` con `hold` 0).
-    let ranura = usize::from(j.armas.ranura);
+    let ranura = usize::from(j.armas.slot());
     icono(&mut out, ranura);
     if let Some(p) = pausa {
         out.extend(p.panel(alto));

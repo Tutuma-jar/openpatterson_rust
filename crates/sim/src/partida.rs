@@ -1506,6 +1506,108 @@ mod tests {
         }
     }
 
+    /// La vida nueva es el mismo `Obj` y el mismo `PlayerCtl`: lo que no escriben `Player_NewLife`, `Player_Restart`,
+    /// `Player_Reset` ni `Camera_Init` sigue como estaba al morir, y lo mismo por las dos vías del port, `reaparecer`
+    /// (varios jugadores) y `heredar` (uno). La tabla, en el informe de F11b.
+    #[test]
+    fn la_vida_nueva_conserva_lo_que_no_toca_el_original() {
+        let esc = escenario();
+        let mut m = mundo(&esc);
+        let nuevo = m.jugadores[0].clone();
+        let v = |x: i32| Vec3Fx::new(Fx(x), Fx(x + 1), Fx(x + 2));
+        let mut e = m.entidad_jugador(0).unwrap().clone();
+        let j = &mut m.jugadores[0];
+        j.empuje = v(10);
+        j.empuje_pasos = 8;
+        j.mov = v(20);
+        j.pos_segura = v(30);
+        j.suelo_y = Fx(40);
+        j.vel = v(50);
+        j.avance = Fx(60);
+        j.asomo = 70;
+        j.en_escalera = true;
+        for (k, x) in j.ejes.iter_mut().enumerate() {
+            (x.valor, x.velocidad) = (80 + k as i32, 90 + k as i32);
+        }
+        j.previo.acciones = accion::DISPARAR;
+        j.modo_previo = 3;
+        j.cruz = [100, 101];
+        j.desvio = [110, 111];
+        j.giro.spin = [120, 121];
+        j.dotacion = vec![7];
+        let a = &mut j.armas;
+        (a.espera, a.auto, a.carga, a.mantenido) = (12, 13, 14, true);
+        (a.lanzamiento, a.lanzamiento_espera, a.gastado) = (15, 16, 17);
+        (a.zoom, a.zoom_meta, a.zoom_paso) = (500, 501, 5);
+        a.anim.vars[2] = 1;
+        a.anim.bits = 4;
+        // Y lo que sí pone.
+        (a.retroceso, a.retroceso_add, a.cambiando) = (1, 1, true);
+        (a.apuntando, a.mira, a.zoom_suave) = (true, true, true);
+        a.radio_limites = 400;
+        a.ranura = 1;
+        j.cabeceo = Angulo(5);
+        j.ancla = Some(v(0));
+        j.en_suelo = true;
+        j.gravedad = false;
+        j.agacharse(120);
+        (j.muerte, j.fundido, j.arma_caida, j.causa) = (9, 9, true, 5);
+        (j.sacudida, j.sacudida_pasos, j.ojo) = (3, 3, -80);
+        j.golpes = [1; 4];
+        j.vida = 0;
+        let antes = j.clone();
+        let mut hereda = nuevo.clone();
+        hereda.heredar(&antes);
+        j.reaparecer(&mut e);
+        for (via, j) in [("reaparecer", &*j), ("heredar", &hereda)] {
+            let k = &antes;
+            assert_eq!((j.empuje, j.empuje_pasos), (k.empuje, 8), "{via}");
+            assert_eq!((j.mov, j.pos_segura), (k.mov, k.pos_segura), "{via}");
+            assert_eq!((j.suelo_y, j.avance), (k.suelo_y, k.avance), "{via}");
+            assert_eq!(
+                (j.vel.x, j.vel.y, j.vel.z),
+                (k.vel.x, Fx(0), k.vel.z),
+                "{via}"
+            );
+            assert_eq!((j.asomo, j.en_escalera), (70, true), "{via}");
+            for (x, y) in j.ejes.iter().zip(&k.ejes) {
+                assert_eq!((x.valor, x.velocidad), (y.valor, y.velocidad), "{via}");
+            }
+            assert_eq!(j.ejes.map(|x| x.max), nuevo.ejes.map(|x| x.max), "{via}");
+            assert_eq!((&j.previo, j.modo_previo), (&k.previo, 3), "{via}");
+            assert_eq!((j.cruz, j.desvio), ([100, 101], [110, 0]), "{via}");
+            assert_eq!(
+                (j.giro.spin, j.giro.desfase),
+                ([120, 121], [120, 121]),
+                "{via}"
+            );
+            assert_eq!(j.dotacion, [7], "{via}");
+            let (a, b) = (&j.armas, &k.armas);
+            assert_eq!((a.espera, a.auto, a.carga, a.mantenido), (12, 13, 14, true));
+            assert_eq!(
+                (a.lanzamiento, a.lanzamiento_espera, a.gastado),
+                (15, 16, 17),
+                "{via}"
+            );
+            assert_eq!((a.zoom, a.zoom_meta, a.zoom_paso), (500, 501, 5), "{via}");
+            assert_eq!((&a.anim.vars, a.anim.bits), (&b.anim.vars, 4), "{via}");
+            assert_eq!((a.retroceso, a.retroceso_add, a.cambiando), (0, 0, false));
+            assert_eq!((a.apuntando, a.mira, a.zoom_suave), (false, false, false));
+            assert_eq!((a.radio_limites, a.municion.len()), (200, 0), "{via}");
+            // `Player_Reset` pone `slot` a 0; el arma sigue siendo la de antes hasta `Player_Restart`.
+            assert_eq!((a.slot(), a.ranura), (0, 1), "{via}");
+            assert_eq!((j.cabeceo, j.ancla), (nuevo.inicio.cabeceo, None), "{via}");
+            assert_eq!((j.en_suelo, j.gravedad, j.agachado), (false, true, false));
+            assert_eq!(
+                (j.muerte, j.fundido, j.arma_caida, j.causa),
+                (0, 0, false, -1)
+            );
+            assert_eq!((j.sacudida, j.sacudida_pasos, j.ojo), (0, 0, nuevo.ojo));
+            assert_eq!((j.golpes, j.vida), ([0; 4], j.vida_max), "{via}");
+            assert!(j.reaparecido, "{via}");
+        }
+    }
+
     /// `Player_StartDeath`: la cámara pasa a su cuerpo (`CAM_BODY`) cuando la de ese paso ya había actualizado, con el
     /// cuerpo dibujado en el paso anterior, y su arma deja de dibujarse (`PL_DEATH_FADE_OUT`). Al volver, la primera
     /// persona y el arma.

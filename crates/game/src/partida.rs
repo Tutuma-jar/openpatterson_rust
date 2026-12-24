@@ -306,21 +306,14 @@ pub fn vida_nueva(nivel: &Nivel, esc: &Escenario, a: &Arranque, antes: &Mundo) -
     };
     let mut m = crear_seguido(nivel, esc, &a, antes.rand.clone(), Some(antes));
     for (j, k) in m.jugadores.iter_mut().zip(&antes.jugadores) {
-        j.dotacion.clone_from(&k.dotacion);
-        // Ni `Player_Die` ni la vida nueva tocan lo que giraba el cuerpo (`spin`), y `Player_PlaceAtStart` lo deja como
-        // su desfase (level/spawn.c:426-427).
-        j.giro.spin = k.giro.spin;
-        j.giro.colocar(j.giro.rot);
-        // El objeto cámara sobrevive a `InitNewLife` (`Camera_Create` va solo con el nivel; la vida nueva hace
-        // `Camera_Init`): su animación sigue donde la dejó la cámara de la muerte, sin volver a crearse (ni gastar el
-        // azar de su primer paso), y su giro y su pose, los últimos.
-        j.rot_camara = k.camara.as_ref().map_or(k.rot_camara, |c| c.rot);
-        j.pose_camara = k.camara.as_ref().map_or(k.pose_camara, |c| c.posada);
-        j.camara_lista = k
-            .camara
-            .as_ref()
-            .map(|c| Box::new(c.anim.clone()))
-            .or_else(|| k.camara_lista.clone());
+        // El objeto del jugador es el mismo: lo que `Player_NewLife` no toca sigue como estaba al morir.
+        j.heredar(k);
+        // También los volúmenes en los que estaba (`cell`, `prevTriggerMask`).
+        if let Some(d) = antes.guiones.dentro.iter().find(|d| d.h == k.entidad) {
+            m.guiones
+                .dentro
+                .push(sim::guion::Dentro { h: j.entidad, ..*d });
+        }
     }
     m.paso = antes.paso;
     // El objeto escena sobrevive a `InitNewLife`: los colores animados siguen su fase…

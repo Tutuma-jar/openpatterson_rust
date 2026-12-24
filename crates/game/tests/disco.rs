@@ -749,6 +749,14 @@ fn vida_nueva_al_morir() {
     assert!(pasos > partida::PASOS_MUERTE, "{pasos}");
     assert_eq!(m.jugadores[0].fundido, partida::PASOS_MUERTE);
     let otra = partida::vida_nueva(&nivel, &esc, &a, &m);
+    // Sigue en los volúmenes en que murió (`Obj.prevCell`, `prevTriggerMask`): el primer paso no entra otra vez.
+    let dentro = |m: &sim::Mundo| {
+        let h = m.jugadores[0].entidad;
+        let d = m.guiones.dentro.iter().find(|d| d.h == h);
+        d.map(|d| (d.celda, d.mascara))
+    };
+    assert!(dentro(&m).is_some());
+    assert_eq!(dentro(&otra), dentro(&m));
     assert_eq!(otra.paso, m.paso);
     assert_eq!(otra.jugadores[0].muerte, 0);
     assert_eq!(otra.jugadores[0].vida, otra.jugadores[0].vida_max);
@@ -773,6 +781,128 @@ fn vida_nueva_al_morir() {
             usuario: 0,
         }
     );
+}
+
+/// La vida nueva con un jugador (`InitNewLife`, level/main_loop.c:354) sigue con el mismo objeto del jugador, y ni
+/// `Player_Restart` ni `Player_Reset` tocan el empujón del golpe mortal, el giro ni los ejes del mando. Tres muertes de
+/// `grabaciones/oraculo` corridas en el nativo de LEVEL: con lo que el jugador llevaba allí al morir y los mandos de la
+/// grabación, los primeros pasos de la vida nueva lo dejan donde el nativo, al bit.
+#[test]
+fn la_vida_nueva_sigue_con_el_empujon() {
+    use sim::fijo::{Fx, Vec3Fx};
+    let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+        eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+        return;
+    };
+    let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+    struct Muerte {
+        corrida: &'static str,
+        /// El último paso de muerto.
+        paso: u32,
+        empuje: [i32; 3],
+        spin: [i32; 2],
+        /// Su última posición sin choques (`safePos`), de la que sale la barrida contra las paredes del primer paso.
+        segura: [i32; 3],
+        /// Su velocidad de lado y de frente (`vel.x`, `vel.z`): el empujón del primer paso resta un cuarto de la `vel.z`
+        /// con la que murió (level/player.c:747), que `Obj_Move` no cambia hasta después.
+        vel: [i32; 2],
+        /// Cómo estaban los ejes de andar y de lado (`g_CtlDigital`).
+        ejes: [i32; 2],
+        /// Paso, posición, velocidad de caída y pasos de empujón que quedan, del nativo.
+        sigue: &'static [(u32, [i32; 3], i32, u8)],
+    }
+    let muertes = [
+        // Sin mandos: solo lo mueve el empujón.
+        Muerte {
+            corrida: "nivel_5_4",
+            paso: 907,
+            empuje: [12000, -14496, -392_832],
+            spin: [0, 0],
+            segura: [1_395_429_760, -19_202_048, -218_618_116],
+            vel: [0, 0],
+            ejes: [0, 0],
+            sigue: &[
+                (908, [1_396_387_552, -21_772_448, -204_144_256], 131_072, 7),
+                (910, [1_396_411_552, -21_244_384, -204_929_920], 393_216, 5),
+                (911, [1_396_423_552, -20_832_896, -205_322_752], 524_288, 4),
+            ],
+        },
+        // Andando y girando desde parado.
+        Muerte {
+            corrida: "nivel_4_3",
+            paso: 789,
+            empuje: [391_296, 19296, -33696],
+            spin: [0, 0],
+            segura: [-73_018_695, 1_900_544, 146_216_952],
+            vel: [0, 0],
+            ejes: [0, 0],
+            sigue: &[
+                (790, [-30_750_592, -5_485_728, 12_352_608], 131_072, 7),
+                (792, [-30_078_592, -4_890_080, 15_770_912], 393_216, 5),
+                (793, [-29_834_752, -4_444_800, 17_449_344], 524_288, 4),
+                (794, [-29_693_312, -3_901_216, 19_119_584], 655_360, 3),
+            ],
+        },
+        // Murió andando de frente y el botón sigue pulsado: el eje no vuelve a acelerar.
+        Muerte {
+            corrida: "nivel_5_3",
+            paso: 1180,
+            empuje: [-386_016, 10272, 74880],
+            spin: [65536, -65536],
+            segura: [-697_333, 589_824, -902_286],
+            vel: [-(35 << 16), 35 << 16],
+            ejes: [35 << 16, -(35 << 16)],
+            sigue: &[
+                (1181, [2_628_640, 589_824, -105_344], 0, 7),
+                (1182, [3_962_944, 589_824, -920_704], 0, 6),
+                (1183, [5_297_248, 589_824, -905_984], 0, 5),
+                (1184, [6_631_552, 589_824, -923_904], 0, 4),
+            ],
+        },
+    ];
+    for x in &muertes {
+        let n = x.corrida;
+        let f = format!("../../grabaciones/oraculo/{n}.opgrab");
+        let g = sim::Grabacion::from_bytes(&std::fs::read(f).unwrap()).unwrap();
+        let nivel = game::nivel::cargar_con(&mut disc, &g.arranque.nivel, &g.arranque.partida)
+            .expect("cargar el nivel");
+        let esc = escenario::escenario(&nivel);
+        let mut m = partida::crear(&nivel, &g.arranque);
+        m.paso(&esc, &[Comando::default()]);
+        m.jugadores[0].herir(i32::MAX);
+        while !partida::toca_vida_nueva(&m) {
+            m.paso(&esc, &[Comando::default()]);
+        }
+        m.paso = x.paso;
+        let j = &mut m.jugadores[0];
+        let [a, b, c] = x.empuje;
+        j.empuje = Vec3Fx::new(Fx(a), Fx(b), Fx(c));
+        j.empuje_pasos = 8;
+        j.giro.spin = x.spin;
+        let [a, b, c] = x.segura;
+        j.pos_segura = Vec3Fx::new(Fx(a), Fx(b), Fx(c));
+        for (k, v) in x.ejes.into_iter().enumerate() {
+            j.ejes[k].valor = v;
+            j.ejes[k].velocidad = v.abs();
+        }
+        (j.vel.x, j.vel.z, j.avance) = (Fx(x.vel[0]), Fx(x.vel[1]), Fx(x.vel[1]));
+        j.previo = g.comandos[x.paso as usize - 1][0];
+        let mut m = partida::vida_nueva(&nivel, &esc, &g.arranque, &m);
+        for &(paso, pos, vel_y, quedan) in x.sigue {
+            while m.paso < paso {
+                let c = g.comandos[m.paso as usize].clone();
+                m.paso(&esc, &c);
+            }
+            let (j, e) = (&m.jugadores[0], m.entidad_jugador(0).unwrap());
+            assert_eq!(
+                ([e.pos.x.0, e.pos.y.0, e.pos.z.0], j.vel.y.0, j.empuje_pasos),
+                (pos, vel_y, quedan),
+                "{n} paso {paso}"
+            );
+            // La altura es la del modelo del arma (`Player_SelectWeapon`), no la de pie.
+            assert_eq!(j.altura, 188, "{n} paso {paso}");
+        }
+    }
 }
 
 /// Los actores de los dos títulos (F8, `Menu_Parse` y `Menu_LoadActors`): dos en cada uno, el oficial de

@@ -696,60 +696,93 @@ impl Jugador {
 
     /// Vuelve al punto de inicio, de pie y parado, con la salud llena.
     pub fn reaparecer(&mut self, e: &mut Entidad) {
-        let vuelo = self.vuelo;
-        let dotacion = std::mem::take(&mut self.dotacion);
-        let culatazo = self.armas.culatazo;
+        self.nueva_vida();
+        self.colocar(
+            e,
+            self.inicio.pos,
+            [self.inicio.cabeceo, self.inicio.guinada],
+        );
+        self.pos_previa = e.pos;
+        // `Player_UpdateDead`: al pedir la reaparición, la vibración se para.
+        self.vibrar(false, 0, 0, 0);
+    }
+
+    /// El jugador `antes` en su vida nueva de LEVEL (`InitNewLife`, level/main_loop.c:354), que borra los demás objetos
+    /// y se queda con el del jugador: aquí `self` es el del mundo nuevo, del que se quedan la entidad y el inicio.
+    pub fn heredar(&mut self, antes: &Self) {
         *self = Self {
-            // `Player_NewLife` (main_loop.c:312-318): con el código de medalla, la salud guardada del nivel.
-            vida: self.salud_vida.unwrap_or(self.vida_max),
-            vida_max: self.vida_max,
-            salud_vida: self.salud_vida,
-            previo: self.previo,
-            vuelo,
-            trucos: self.trucos,
-            // Las opciones de control no se vuelven a aplicar (`Player_Reset` no llama a `PlayerApplyOptions`).
-            mando: self.mando,
-            // Ni la mira: `Player_Reset` (LEVEL2P 0x80078148, player.c:1679) deja su margen (`crossRangeX`,
-            // `crossRangeY`), su sitio (`crossX`, `crossY`), el desvío de lado (`aimYaw`) y el modo del paso anterior
-            // (`ctlModePrev`); solo pone a 0 el desvío vertical (`inl_ResetPlayer`: `aimPitch`).
-            rango_mira: self.rango_mira,
-            mira_2p: self.mira_2p,
-            cruz: self.cruz,
-            desvio: [self.desvio[0], 0],
-            // Ni lo que giraba el cuerpo (`spin`), que al colocarlo pasa al desfase (`Giro::colocar`).
-            giro: crate::giro::Giro {
-                spin: self.giro.spin,
-                desfase: self.giro.spin,
-                ..crate::giro::Giro::new(self.inicio.pos, self.inicio.cabeceo, self.inicio.guinada)
-            },
-            modo_previo: self.modo_previo,
-            // Ni el empujón del último golpe (`knock`, `knockFrames`): ni `Player_Restart` ni `Player_Reset` lo
-            // borran, y muerto no corre, así que el del golpe mortal sigue en los primeros pasos de la vida nueva.
-            empuje: self.empuje,
-            empuje_pasos: self.empuje_pasos,
-            dotacion,
-            // `Player_Init` guarda los trucos.
-            truco_salto: self.truco_salto,
-            truco_dano: self.truco_dano,
-            // Las bajas y los potenciadores siguen (`Player_Reset` los pone en orden aparte).
+            entidad: self.entidad,
+            inicio: self.inicio,
+            // `Player_NewLife` de LEVEL pone a 0 las bajas (main_loop.c:305); lo demás es de la partida.
             partida: std::mem::take(&mut self.partida),
-            rot_camara: self.camara.as_ref().map_or(self.rot_camara, |c| c.rot),
-            pose_camara: self.camara.as_ref().map_or(self.pose_camara, |c| c.posada),
-            ..Self::new(self.entidad, self.inicio)
+            ..antes.clone()
         };
-        self.armas.culatazo = culatazo;
+        self.nueva_vida();
+        self.giro
+            .colocar([self.inicio.cabeceo.0, self.inicio.guinada.0]);
+        self.giro.pos = self.inicio.pos;
+        self.cabeceo = self.inicio.cabeceo;
+        self.pos_previa = self.inicio.pos;
+        // La escalera era otro objeto, y ya no está.
+        self.escalera = None;
+        self.dentro = None;
+        self.vibracion = None;
+    }
+
+    /// Lo que la vida nueva cambia del objeto del jugador, que es el mismo de antes: `Player_NewLife`,
+    /// `Player_Restart` y `Player_Reset` (level/main_loop.c:229-321, level/player.c:1105-1140; en LEVEL2P,
+    /// main_loop.c:282-365 y player.c:1679-1733) y `Camera_Init` (level/camera.c:251). **Lo que no está aquí sigue como
+    /// estaba al morir, como en el original**: el empujón (`knock`, `knockFrames`), el giro (`spin`), la velocidad de los
+    /// ejes del mando (`g_CtlDigital`), la espera entre disparos (`fireWait`) y lo de la granada, el desplazamiento
+    /// pendiente (`move`), `safePos`, `floorY`, el asomo (`aimStrafe`), la mira y las variables del arma.
+    fn nueva_vida(&mut self) {
+        // `Player_NewLife` (main_loop.c:312-318): con el código de medalla, la salud guardada del nivel.
+        self.vida = self.salud_vida.unwrap_or(self.vida_max);
+        // `Player_Restart`: en el aire y sin caer (`vel.y`; ni `vel.x`, ni `vel.z`, ni `speed`).
+        self.en_suelo = false;
+        self.vel.y = Fx::CERO;
+        // `Player_Reset`: las banderas, de pie (`Player_Stand`: las escalas de los ejes de andar y de lado, no su
+        // velocidad), sin retroceso ni culpable y la vista recta (`inl_ResetPlayer`: `pitch`, `aimPitch`).
+        self.gravedad = true;
+        self.levantarse();
+        self.armas.nueva_vida();
+        self.causa = -1;
+        self.desvio[1] = 0;
+        self.sobre_enemigo = 0;
+        self.sin_mira = false;
+        self.ancla = None;
+        self.montado = None;
+        self.desmontado = false;
+        self.muerte = 0;
+        self.fundido = 0;
+        self.arma_caida = false;
+        self.reaparecido = true;
+        // Lo que lo llevaba (`hParent`) lo vuelve a decir la pasada de choques.
+        self.sobre = false;
+        self.padre = None;
+        // `Camera_Init`: el ojo en su sitio y sin temblor. El objeto cámara es el de antes: su animación sigue donde la
+        // dejó la cámara de la muerte, sin volver a crearse (ni gastar el azar de su primer paso), y su giro y su pose
+        // son los últimos.
+        self.ojo = OJO;
+        self.sacudida = 0;
+        self.sacudida_pasos = 0;
+        self.temblor = 0;
+        if let Some(c) = self.camara.take() {
+            self.rot_camara = c.rot;
+            self.pose_camara = c.posada;
+            self.camara_lista = Some(Box::new(c.anim));
+        }
+        // `Player_NewLife` de LEVEL (`g_HitBlink*`) y el aviso, que era otro objeto.
+        self.golpes = [0; 4];
+        self.aviso = None;
+        // El modelo del arma es nuevo (`RenderObj_InitByType`): sin pose dibujada.
+        self.giro.pose = (-1, -1);
         self.partida.cuerpo = None;
         self.partida.limites = None;
         if let Some(v) = &mut self.partida.visible {
             v.reiniciar();
         }
-        self.reaparecido = true;
         self.aparece = true;
-        e.pos = self.inicio.pos;
-        e.rot[1] = self.inicio.guinada;
-        self.pos_previa = e.pos;
-        // `Player_UpdateDead`: al pedir la reaparición, la vibración se para.
-        self.vibrar(false, 0, 0, 0);
     }
 
     /// Las armas de nuevo, sin ninguna en la mano (`Player_Restart`): el arma de la dotación sacada

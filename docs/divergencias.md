@@ -480,7 +480,10 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **La vida nueva** (`InitNewLife`) llega, como en el original, cuando se borra el fundido de la muerte
   (68 pasos después de que acabe la cámara de la muerte; sin ella, 0x78 más de negro), pero solo con
   un jugador: con varios, cada uno reaparece por su cuenta (ver **Red**). Los efectos que quedaban
-  (explosiones, restos, chispas, la luz) se borran con ella, como los objetos en el original.
+  (explosiones, restos, chispas, la luz) se borran con ella, como los objetos en el original. El jugador
+  es el mismo objeto y conserva lo que no toca `Player_NewLife` (el empujón y el giro del golpe mortal, los
+  ejes del mando, las esperas del arma), salvo el tope de la escalera: quien muere dentro de una lo lleva
+  aún en su primer paso de vuelta (`PlayerCtl.ladderTop`), y aquí no.
 - **Las estadísticas del nivel** son del nivel entero, como en el original (`g_Level*`), aunque haya
   varios jugadores. Como allí, cuenta un acierto por proyectil del jugador que quita salud a un
   soldado o que hiere a un perro, un objeto o un blanco, y las explosiones heredan el arma de lo que

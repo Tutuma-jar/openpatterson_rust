@@ -734,7 +734,9 @@ impl ArmaFp {
             return;
         };
         self.girar(mundo, j);
-        let Some(d) = j.armas.arma(&esc.armas) else {
+        // En una vida nueva, hasta que saca el arma (`Player_Restart`), la de antes ya no se ve.
+        let armado = j.armas.armado(&esc.armas);
+        let Some(d) = j.armas.arma(&esc.armas).filter(|_| armado) else {
             return;
         };
         if j.arma_caida || j.vuelo || j.montado.is_some() || j.armas.zoom != sim::armas::ZOOM_NORMAL

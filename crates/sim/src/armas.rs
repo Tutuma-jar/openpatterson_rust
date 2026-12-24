@@ -468,6 +468,17 @@ impl Armas {
         self.municion.len() == defs.len()
     }
 
+    /// `PlayerCtl.slot`. Es [`Armas::ranura`], salvo en una vida nueva hasta que `Player_Restart` la elige
+    /// ([`Armas::reiniciar`]): `Player_Reset` la pone a 0, y `ranura` sigue diciendo el arma de antes
+    /// (`PlayerCtl.weapon`), que es con la que corre `ST_RESTARTED`.
+    pub fn slot(&self) -> u8 {
+        if self.municion.is_empty() {
+            0
+        } else {
+            self.ranura
+        }
+    }
+
     /// El arma en la mano.
     pub fn arma<'d>(&self, defs: &'d [DefArma]) -> Option<&'d DefArma> {
         defs.get(usize::from(self.ranura))
@@ -516,6 +527,12 @@ impl Armas {
     /// la que dejó el nivel anterior de la misión (`GameOpts.mis[].lv[].ammo`); sin ella, la de la definición.
     pub fn reiniciar(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand, dotacion: &[i16]) {
         let n = defs.len();
+        // `ST_RESTARTED`, los disparadores y un paso de la animación, aún con el modelo del arma de antes.
+        let a = &mut self.anim;
+        a.estado = st::REINICIADO;
+        a.peticion = 0;
+        a.guion = 0;
+        self.correr(defs, s, rand, true);
         self.municion = defs
             .iter()
             .map(|d| {
@@ -560,14 +577,26 @@ impl Armas {
         self.apuntando = false;
         self.mira = false;
         self.zoom_suave = false;
-        let a = &mut self.anim;
-        a.estado = 0;
-        a.peticion = 0;
-        a.guion = 0;
-        a.estado |= st::REINICIADO;
-        self.gastado = 0;
-        self.correr(defs, s, rand, true);
         self.seleccionar(defs, s, rand);
+    }
+
+    /// Lo que `Player_Reset` cambia de las armas en una vida nueva (level/player.c:1105-1140): suelta la mira y el
+    /// cambio de arma, quita el retroceso y las banderas que puso su programa (`flags`, `flags2`) y devuelve la esfera
+    /// de límites a su radio. La munición la pone [`Armas::reiniciar`] en el paso siguiente. Lo demás no lo toca nadie:
+    /// `fireWait`, `autoFire`, `throwCharge`, `throwTimer`, `throwDelay`, `fireHeld`, `spentTimer`, las variables
+    /// (`Obj.vars`) y el canal 1 de la animación siguen como estaban.
+    pub fn nueva_vida(&mut self) {
+        self.municion.clear();
+        self.cambiando = false;
+        self.apuntando = false;
+        self.mira = false;
+        self.zoom_suave = false;
+        self.retroceso = 0;
+        self.retroceso_add = 0;
+        self.fogonazo = false;
+        self.radio_limites = crate::objetos::RADIO_LIMITES;
+        self.anim.flags = 0;
+        self.anim.flags2 = 0;
     }
 
     /// Los disparadores (si `disparadores`) y un paso de la animación del arma en la mano, con lo que
@@ -1205,6 +1234,27 @@ pub(crate) mod pruebas {
         let (a, _) = nuevo(&defs);
         assert_eq!(a.ranura, 1);
         assert_eq!(a.municion, [-1, 3]);
+    }
+
+    /// `Player_Restart` (main_loop.c:284-292) corre un paso del programa antes de `Player_SelectWeapon`, aún con el
+    /// modelo del arma que llevaba al morir, y las variables que ponga se quedan.
+    #[test]
+    fn al_reiniciar_corre_aun_el_arma_de_antes() {
+        let mut defs = ranuras();
+        // El programa de disparo de la granada, tras un fotograma, pone la variable 5; el del Garand, no.
+        let orden = |v: u32| [(0x13 << 24) | 5, v];
+        defs[1].anim.programas[8].ordenes =
+            [&frame(2, 0, 0)[..], &orden(7), &frame(2, 1, 3)].concat();
+        let (mut a, mut rand) = nuevo(&defs);
+        a.ranura = 1;
+        a.anim.cambiar_modelo(&defs[1].anim);
+        assert!(a.poner_anim(&defs, 8, true));
+        let s = Sistema::default();
+        a.correr(&defs, &s, &mut rand, false);
+        assert_eq!(a.anim.var(5, &s), 0);
+        a.nueva_vida();
+        a.reiniciar(&defs, &s, &mut rand, &[]);
+        assert_eq!((a.ranura, a.anim.var(5, &s)), (0, 7));
     }
 
     #[test]
