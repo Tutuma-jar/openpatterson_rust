@@ -197,8 +197,7 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   última zona. Aquí se compara en unidades, que es lo que buscaba: el suelo más cercano por debajo.
   El suelo del módulo de colisión (`Coll_WorldFloorAt`: lo que sueltan los soldados y el borde que
   vigilan al moverse) sigue su propia regla, como el original: el más bajo de las zonas.
-  Los recogibles de partida que caen (`Powerup_UpdateFalling`) también lo buscan así en el original y aquí
-  con `World_FloorAt`: solo cambia uno del 12_2, en (86, −10287), que se posa en 513 y no en 612.
+  También los recogibles de partida que caen (`Powerup_UpdateFalling`).
 - **Las paredes de los soldados con dos zonas.** Los que bordean paredes (`AI_WALLS`) recogen los
   planos cercanos de cada zona activa y luego prueban cada plano `i` con el triángulo
   `g_WallHits[i]` (`Obj_SlideOnWalls`). `Walls_CollectTris` llena `g_WallHits` con el índice dentro de

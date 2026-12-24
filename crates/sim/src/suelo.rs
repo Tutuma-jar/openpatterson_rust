@@ -10,7 +10,7 @@ use crate::fijo::Vec3Fx;
 use crate::gte::nclip;
 
 /// La altura que significa «sin suelo» (`-0x7FFF` en el original).
-const NINGUNO: i32 = -0x7FFF;
+pub(crate) const NINGUNO: i32 = -0x7FFF;
 
 /// Hasta cuánto puede estar hundido el punto en un suelo para que cuente (`Floor_FindPoly`).
 pub const HUNDIDO: i32 = 0x20;

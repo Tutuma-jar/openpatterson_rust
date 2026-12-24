@@ -143,8 +143,20 @@ impl Escenario {
     }
 }
 
+/// El suelo que busca un recogible de partida que cae (`Powerup_UpdateFalling`): el del módulo de colisión
+/// (`Coll_WorldFloorAt`, el más bajo de las zonas) y, si no lo hay, el de `Obj_FloorHeight`.
+fn suelo_al_caer(esc: &Escenario, pos: Vec3Fx) -> Option<i32> {
+    match crate::suelo::suelo_coll(esc, pos, true) {
+        crate::suelo::NINGUNO => crate::suelo::suelo(esc, pos).map(|s| s.altura),
+        h => Some(h),
+    }
+}
+
 impl Mundo {
-    /// Pone un recogible de la clase `clase` (`Pickup_Create`): a menos de 55 del suelo, se posa.
+    /// Pone un recogible de la clase `clase` (`Pickup_Create`): a menos de 55 del suelo, se posa. Al cargar
+    /// el nivel (paso 0) se queda a la altura de su entidad: los guiones corren antes que
+    /// `Compartments_LoadInitial` (`InitNewLife`) y sin zonas `Obj_FloorHeight` da −0x7FFF. En una vida
+    /// nueva las zonas siguen cargadas, y sí se posa.
     pub fn poner_recogible(
         &mut self,
         esc: &Escenario,
@@ -156,7 +168,8 @@ impl Mundo {
         if usize::from(clase) >= esc.recogibles.len() {
             return;
         }
-        if let Some(s) = crate::suelo::suelo(esc, pos)
+        if self.paso > 0
+            && let Some(s) = crate::suelo::suelo(esc, pos)
             && ((pos.y.0 >> 16) - s.altura).abs() < POSARSE
         {
             pos.y = Fx::ent(s.altura);
@@ -275,9 +288,9 @@ impl Mundo {
             let mut posado = false;
             if r.cayendo
                 && self.paso % crate::partida::CADA_CAIDA == 0
-                && let Some(s) = crate::suelo::suelo(esc, r.pos)
+                && let Some(h) = suelo_al_caer(esc, r.pos)
             {
-                r.pos.y = Fx::ent(s.altura - 6);
+                r.pos.y = Fx::ent(h - 6);
                 r.cayendo = false;
                 posado = true;
             }
@@ -727,6 +740,31 @@ mod tests {
         });
         m.paso(esc, &[Comando::default()]);
         m
+    }
+
+    #[test]
+    fn al_cargar_el_nivel_los_recogibles_no_se_posan() {
+        let esc = escenario();
+        let mut m = mundo(&esc);
+        let alto = Vec3Fx::de_unidades([0, -30, 50]);
+        m.poner_recogible(&esc, 0, alto, [Angulo(0); 3], 0);
+        assert_eq!(m.recogibles[0].pos.y, Fx::CERO);
+        m.paso = 0;
+        m.poner_recogible(&esc, 0, alto, [Angulo(0); 3], 0);
+        assert_eq!(m.recogibles[1].pos.y, Fx::ent(-30));
+    }
+
+    #[test]
+    fn el_recogible_que_cae_se_posa_en_el_suelo_mas_bajo() {
+        // Dos zonas una encima de otra: a -100 y a 0.
+        let mut esc = escenario();
+        use crate::suelo::pruebas::{suelo_plano, zona};
+        esc.zonas = [-100, 0]
+            .map(|y| zona([0, 0, 1000, 1000], &suelo_plano(0, 0, 1000, 1000, y)))
+            .into();
+        let pos = Vec3Fx::de_unidades([200, -200, 500]);
+        assert_eq!(crate::suelo::suelo(&esc, pos).map(|s| s.altura), Some(-100));
+        assert_eq!(suelo_al_caer(&esc, pos), Some(0));
     }
 
     #[test]
