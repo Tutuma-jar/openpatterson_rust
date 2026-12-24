@@ -2197,7 +2197,7 @@ impl Mundo {
             hasta = punto;
         }
         let p = &self.proyectiles[i];
-        let blanco = trazar(objetivos, previo, hasta, p.tirador, p.arma, clase);
+        let blanco = trazar(objetivos, previo, hasta, p.vel, p.tirador, p.arma, clase);
         // Las `TYPE_BOX` que cruza antes de pararse las toca (`Prop_OnTouch` las daña) y sigue.
         let parada = match blanco {
             Some((k, pieza)) => {
@@ -2365,12 +2365,12 @@ impl Mundo {
         }
         p.previo = p.pos;
         p.pos += p.vel;
-        let (previo, pos, tirador) = (p.previo, p.pos, p.tirador);
+        let (previo, pos, vel, tirador) = (p.previo, p.pos, p.vel, p.tirador);
         // Con las piezas apagadas ya no estalla al tocar a nadie.
         let toca = if p.granada.apagada {
             None
         } else {
-            trazar(objetivos, previo, pos, tirador, 0, Clase::Granada)
+            trazar(objetivos, previo, pos, vel, tirador, 0, Clase::Granada)
         };
         if let Some((k, pieza)) = toca {
             // Estalla al tocarlo y además le da con su propio daño (`Grenade_OnDamage`).
@@ -4008,7 +4008,8 @@ pub fn colocar_granada(
         bajo_suelo(p);
     }
     p.previo = atras;
-    if trazar(objetivos, atras, p.pos, p.tirador, 0, Clase::Granada).is_some() {
+    let clase = Clase::Granada;
+    if trazar(objetivos, atras, p.pos, p.vel, p.tirador, 0, clase).is_some() {
         p.pos = atras;
     }
 }
@@ -4029,21 +4030,36 @@ fn mas_cercano(desde: Vec3Fx, hasta: Vec3Fx, c: [i32; 3]) -> Vec3Fx {
     Vec3Fx::de_unidades(p)
 }
 
+/// La recta con la que `Obj_CollideAll` traza una bala de `desde` (`prevPos`) a `hasta` (objects.c:1384-1398): lo
+/// que se ha movido, restado en 16.16 y luego sin decimales, hecho unitario con `VectorNormalSS` (aproximado), y el
+/// cuadrado de su largo. Si no se ha movido, el eje de su matriz (el de su velocidad `vel`).
+fn recta(desde: Vec3Fx, hasta: Vec3Fx, vel: Vec3Fx) -> ([i16; 3], i32) {
+    let v = [
+        hasta.x.0.wrapping_sub(desde.x.0),
+        hasta.y.0.wrapping_sub(desde.y.0),
+        hasta.z.0.wrapping_sub(desde.z.0),
+    ]
+    .map(|c| c >> 16);
+    let (dir, largo_sq) = libgte::vector_normal(v);
+    if dir == [0; 3] {
+        return (eje_de(vel).map(|c| c as i16), largo_sq);
+    }
+    (dir.map(|c| c as i16), largo_sq)
+}
+
+/// El blanco y la pieza en que da el proyectil que va de `desde` a `hasta` con la velocidad `vel`: el de la pieza
+/// más cercana a `desde` entre los que cruza.
 fn trazar(
     objetivos: &[Objetivo],
     desde: Vec3Fx,
     hasta: Vec3Fx,
+    vel: Vec3Fx,
     tirador: Tirador,
     arma: u8,
     clase: Clase,
 ) -> Option<(usize, usize)> {
     let a = unidades(desde);
-    let v: [i32; 3] = std::array::from_fn(|k| unidades(hasta)[k] - a[k]);
-    let dir = unitario(v);
-    let max = v
-        .iter()
-        .map(|&c| c.wrapping_mul(c))
-        .fold(0i32, i32::wrapping_add);
+    let (dir, max) = recta(desde, hasta, vel);
     let mut mejor: Option<(usize, usize, i64)> = None;
     for (k, o) in objetivos.iter().enumerate() {
         let salta = match (tirador, o.quien) {
@@ -4053,6 +4069,14 @@ fn trazar(
             _ => false,
         };
         if salta {
+            continue;
+        }
+        // La recta tiene que cruzar antes su esfera de límites (`Obj_TraceFromPrev`, objects.c:1204 y 1412): las
+        // piezas que asoman de ella no reciben. La granada no traza: la toca con la suya (`Obj_BoundsTouch`).
+        if clase != Clase::Granada
+            && let Some((centro, radio)) = o.limites
+            && rayo::esfera(desde, centro, radio, dir).is_none()
+        {
             continue;
         }
         let Some(p) = rayo::piezas(desde, dir, max, o.piezas_para(clase)) else {
@@ -5178,6 +5202,57 @@ mod tests {
         assert_eq!(direccion(0, 0), [0, 0, 4096]);
         assert_eq!(direccion(1024, 0), [4096, 0, 0]);
         assert_eq!(direccion(0, 1024), [0, -4096, 0]);
+    }
+
+    /// La recta de una bala: los valores del nativo en los pasos 342 y 343 de `mata2_12_3` (T9), en los que da en la
+    /// pared, y el eje de su velocidad si no se ha movido.
+    #[test]
+    fn la_recta_de_la_bala() {
+        let p = |x: f64, y: f64, z: f64| {
+            Vec3Fx::new(
+                Fx((x * 65536.0) as i32),
+                Fx((y * 65536.0) as i32),
+                Fx((z * 65536.0) as i32),
+            )
+        };
+        let (a, b) = (p(-2456.1875, 717.125, 2588.6875), p(-2386.0, 709.0, 2100.0));
+        // Lo andado es (70, -9, -489): con las posiciones ya sin decimales saldría (71, -8, -488).
+        assert_eq!(recta(a, b, Vec3Fx::CERO), ([580, -75, -4058], 244_102));
+        let (dir, _) = recta(p(-2549.0, 727.0, 3221.0), a, Vec3Fx::CERO);
+        assert_eq!(dir, [591, -65, -4072]);
+        let d = direccion(748, -35);
+        let eje = d.map(|c| c as i16);
+        assert_eq!(recta(a, a, velocidad(d, 626)), (eje, 0));
+    }
+
+    /// `Obj_CollideAll` (level/objects.c:1204, level2p/objects.c:1412): las piezas solo se miran si la recta cruza la
+    /// esfera de límites; las que asoman de ella no reciben. La granada no traza.
+    #[test]
+    fn la_bala_cruza_antes_la_esfera_de_limites() {
+        let q = Pieza {
+            pos: [0, 0, 500],
+            radio_sq: 50 * 50,
+            clase: 1,
+        };
+        for cuerpo in [None, Some(vec![q])] {
+            let da = |radio, clase| {
+                let o = Objetivo {
+                    quien: Quien::Jugador(1),
+                    piezas: vec![q],
+                    radios: vec![50],
+                    cuerpo: cuerpo.clone(),
+                    limites: Some(([201, 0, 500], radio)),
+                };
+                let hasta = Vec3Fx::de_unidades([0, 0, 640]);
+                let yo = Tirador::Jugador(0);
+                trazar(&[o], Vec3Fx::CERO, hasta, hasta, yo, 0, clase)
+            };
+            for clase in [Clase::Bala, Clase::Perdigon, Clase::Cohete] {
+                assert_eq!(da(200, clase), None, "{clase:?}");
+                assert_eq!(da(202, clase), Some((0, 0)), "{clase:?}");
+            }
+            assert_eq!(da(200, Clase::Granada), Some((0, 0)));
+        }
     }
 
     /// El eje sale de la velocidad tal como entró, con cualquier ángulo y rapidez de las balas.

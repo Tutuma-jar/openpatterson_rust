@@ -224,9 +224,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
 - **Las balas contra soldados y jugadores.** El original toca primero los objetos cuya esfera de
   límites corta la recta del tramo de la bala (`Obj_TraceFromPrev`), del más cercano al más lejano
   por la distancia aproximada al centro de esa esfera (`OBJ2_FIRST_HIT`), y en cada uno busca la
-  pieza (`Obj_RayPartsFromPrev`). Aquí no se mira la esfera: se busca la pieza en todos y gana la
-  pieza más cercana. Solo cambia algo con dos blancos en el mismo tramo o con una pieza que sale de
-  la esfera.
+  pieza (`Obj_RayPartsFromPrev`). Aquí se busca la pieza en todos los que corta y gana la pieza más
+  cercana: solo cambia algo con dos en el mismo tramo. Los blancos (`TYPE_TARGET`) reciben sin mirar
+  su esfera.
 - **Cámara sin retraso.** En el original la cámara sigue al jugador con un paso de lógica de retraso;
   aquí va en su ojo en el mismo paso y se interpola entre pasos para que vaya suave a más de 30
   fotogramas por segundo.
