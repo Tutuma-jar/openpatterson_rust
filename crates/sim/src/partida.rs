@@ -1691,10 +1691,13 @@ mod tests {
         }
         let mut pasos = 0;
         while m.jugadores[0].muerte > 0 {
+            assert!(m.jugadores[0].partida.cuerpo.is_some());
             m.paso(&esc, &quietos);
             pasos += 1;
             assert!(pasos < 1000, "no vuelve");
         }
+        // Sin el cuerpo del muerto, que lo dibujaría como tal (`Mundo::posar_cuerpos`).
+        assert!(m.jugadores[0].partida.cuerpo.is_none());
         assert!(visible(&m).vista.is_none() && !m.jugadores[0].arma_caida);
     }
 
