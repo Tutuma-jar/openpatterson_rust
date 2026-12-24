@@ -719,12 +719,8 @@ mod tests {
     /// Una bala que cruza delante de la cámara deja una línea anaranjada.
     #[test]
     fn la_trazadora_se_ve() {
-        let mut gpu = match pollster::block_on(Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
+        let Some((_turno, mut gpu)) = crate::gpu_pruebas::gpu() else {
+            return;
         };
         let mut m = Mundo::new(1);
         m.proyectiles.push(Proyectil {
@@ -775,12 +771,8 @@ mod tests {
     /// Un impacto en una pared delante de la cámara saca chispas rojizas, que se ven 5 pasos.
     #[test]
     fn las_chispas_se_ven_y_se_apagan() {
-        let mut gpu = match pollster::block_on(Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
+        let Some((_turno, mut gpu)) = crate::gpu_pruebas::gpu() else {
+            return;
         };
         let mut m = Mundo::new(1);
         m.impactos.push(([0, 0, 300], [0x1000, 0, 0]));

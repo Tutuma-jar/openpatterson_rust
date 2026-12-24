@@ -36,6 +36,8 @@ mod efectos;
 pub mod estallidos;
 mod fija;
 pub mod fundido;
+#[cfg(test)]
+mod gpu_pruebas;
 mod hud;
 mod pausa;
 mod personajes;
@@ -2745,7 +2747,6 @@ fn con_mando(cfg: &sim::mando::Config, pad: &sim::mando::Pad, c: &mut Comando) {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use render::Gpu;
 
     /// Un nivel lanzado desde la shell lleva las opciones del mando del jugador 1 de la partida (`PlayerApplyOptions`):
     /// su esquema (el 5 con el mando digital), la vista del revés, FAST AIM, ZOOM AIM y la ayuda al apuntar; y los
@@ -3191,12 +3192,8 @@ mod tests {
             eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
             return;
         };
-        let mut gpu = match pollster::block_on(Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
+        let Some((_turno, mut gpu)) = crate::gpu_pruebas::gpu() else {
+            return;
         };
         let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
         let nivel = nivel::cargar(&mut disc, "1_1").expect("cargar el nivel");
@@ -3371,12 +3368,8 @@ mod tests {
             eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
             return;
         };
-        let mut gpu = match pollster::block_on(Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
+        let Some((_turno, mut gpu)) = crate::gpu_pruebas::gpu() else {
+            return;
         };
         let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
         let ids: Vec<String> = nivel::ids(&disc)

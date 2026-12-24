@@ -435,12 +435,8 @@ mod tests {
             eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
             return;
         };
-        let mut gpu = match pollster::block_on(render::Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
+        let Some((_turno, mut gpu)) = crate::gpu_pruebas::gpu() else {
+            return;
         };
         let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
         let mut sh = ShellApp::new(&mut disc).expect("la shell");
@@ -503,12 +499,8 @@ mod tests {
             eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
             return;
         };
-        let mut gpu = match pollster::block_on(render::Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
+        let Some((_turno, mut gpu)) = crate::gpu_pruebas::gpu() else {
+            return;
         };
         let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
         let mut sh = ShellApp::new(&mut disc).expect("la shell");
@@ -582,12 +574,8 @@ mod tests {
             eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
             return;
         };
-        let mut gpu = match pollster::block_on(render::Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
+        let Some((_turno, mut gpu)) = crate::gpu_pruebas::gpu() else {
+            return;
         };
         let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
         let mut sh = ShellApp::new(&mut disc).expect("la shell");
@@ -713,12 +701,8 @@ mod tests {
             eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
             return;
         };
-        let mut gpu = match pollster::block_on(render::Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
+        let Some((_turno, mut gpu)) = crate::gpu_pruebas::gpu() else {
+            return;
         };
         let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
         let mut sh = ShellApp::new(&mut disc).expect("la shell");
@@ -770,12 +754,8 @@ mod tests {
             eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
             return;
         };
-        let mut gpu = match pollster::block_on(render::Gpu::headless()) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("prueba saltada: {e}");
-                return;
-            }
+        let Some((_turno, mut gpu)) = crate::gpu_pruebas::gpu() else {
+            return;
         };
         let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
         let mut sh = ShellApp::new(&mut disc).expect("la shell");
