@@ -1473,6 +1473,41 @@ mod tests {
         assert_eq!((g.spin, g.desfase), ([0; 2], [0; 2]));
     }
 
+    /// Ni `Player_Restart` ni `Player_Reset` (level/player.c, level2p/player.c) borran `knockFrames`, y muerto no corre:
+    /// los pasos que le quedan al empujón del golpe mortal lo mueven al volver. Los números son los de
+    /// `toma_12_2_633` (T9), del 690 al 697.
+    #[test]
+    fn el_empujon_sigue_en_la_vida_nueva() {
+        for activa in [false, true] {
+            let mut esc = escenario();
+            esc.partida.activa = activa;
+            let mut m = mundo(&esc);
+            let j = &mut m.jugadores[0];
+            j.herir(i32::MAX);
+            j.empuje = Vec3Fx::new(Fx(366_624), Fx(0), Fx(123_648));
+            j.empuje_pasos = 8;
+            let quietos = [Comando::default(); 2];
+            let mut pasos = 0;
+            m.paso(&esc, &quietos);
+            while m.jugadores[0].muerte > 0 {
+                m.paso(&esc, &quietos);
+                pasos += 1;
+                assert!(pasos < 1000, "no vuelve");
+            }
+            let p = m.pos_jugador(0);
+            for n in 1..=10 {
+                m.paso(&esc, &quietos);
+                let q = m.pos_jugador(0);
+                let dado = n.min(8);
+                assert_eq!(
+                    [q.x.0 - p.x.0, q.z.0 - p.z.0],
+                    [366_624 * dado, 123_648 * dado],
+                    "{activa} {n}"
+                );
+            }
+        }
+    }
+
     /// `Player_StartDeath`: la cámara pasa a su cuerpo (`CAM_BODY`) cuando la de ese paso ya había actualizado, con el
     /// cuerpo dibujado en el paso anterior, y su arma deja de dibujarse (`PL_DEATH_FADE_OUT`). Al volver, la primera
     /// persona y el arma.

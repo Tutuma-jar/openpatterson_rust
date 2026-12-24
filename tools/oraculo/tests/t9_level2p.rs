@@ -884,6 +884,7 @@ fn partida_dos_jugadores() {
         // La marca del enemigo bajo la mira del paso anterior (port, nativo) y si tenía el zum de la mira.
         let mut marcas: [Option<(bool, bool, bool)>; 2] = [None; 2];
         for (i, c) in gr.comandos.iter().enumerate() {
+            let muertos: Vec<bool> = m.jugadores.iter().map(|j| j.muerte > 0).collect();
             m.paso(&esc, c);
             let paso = i as u32 + 1;
             if paso >= hasta {
@@ -896,6 +897,14 @@ fn partida_dos_jugadores() {
                 };
                 let j = &m.jugadores[k];
                 let e = m.entidad_jugador(k).unwrap();
+                // El paso en que vuelve a la vida: la traza del nativo se toma al acabar `MainLoop`, antes de
+                // `Level_Respawn`, y lo trae aún muerto; el port ya lo ha colocado. Desde el siguiente se compara todo.
+                if muertos.get(k) == Some(&true) && j.muerte == 0 {
+                    assert_eq!(v["health"], 0, "{g} paso {paso} jugador {k}: vuelve antes");
+                    marcas[k] = None;
+                    n += 1;
+                    continue;
+                }
                 let port = [
                     ("pos.x", i64::from(e.pos.x.0)),
                     ("pos.y", i64::from(e.pos.y.0)),

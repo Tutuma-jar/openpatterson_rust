@@ -705,6 +705,10 @@ impl Jugador {
                 ..crate::giro::Giro::new(self.inicio.pos, self.inicio.cabeceo, self.inicio.guinada)
             },
             modo_previo: self.modo_previo,
+            // Ni el empujón del último golpe (`knock`, `knockFrames`): ni `Player_Restart` ni `Player_Reset` lo
+            // borran, y muerto no corre, así que el del golpe mortal sigue en los primeros pasos de la vida nueva.
+            empuje: self.empuje,
+            empuje_pasos: self.empuje_pasos,
             dotacion,
             // `Player_Init` guarda los trucos.
             truco_salto: self.truco_salto,
