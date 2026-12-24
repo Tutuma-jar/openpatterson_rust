@@ -257,8 +257,11 @@ impl VistaEscena {
         if p.acabada {
             self.marcador.clear();
         }
+        // El original crea los fundidos en el paso en que el muerto pide volver, que aún se ve desde su cuerpo; el
+        // sitio nuevo se ve por primera vez con el primer paso de negro ya dado (`Player_UpdateDead`,
+        // `Level_Respawn` tras `MainLoop`). Aquí el paso en que vuelve ya se ve desde el sitio nuevo.
         self.reaparicion = if p.vuelve {
-            Some(0)
+            Some(1)
         } else {
             self.reaparicion
                 .map(|n| n + 1)
@@ -2110,7 +2113,6 @@ impl Visor {
             hud: Vec<render::Prim2d>,
             anim: Vec<[u8; 3]>,
         }
-        let alto = if camaras.len() > 1 { 0x78 } else { 0xF0 };
         let mut partes: Vec<Parte> = camaras
             .iter()
             .enumerate()
@@ -2118,11 +2120,7 @@ impl Visor {
                 let mut hud = self.hud(k);
                 if let Some(b) = apagado {
                     let gris = (u32::from(b) * 255 / 0x80).min(255) as u8;
-                    hud.push(render::Prim2d::F4 {
-                        xy: [[0, 0], [512, 0], [0, alto], [512, alto]],
-                        color: [gris; 3],
-                        blend: Some(render::MULTIPLICA),
-                    });
+                    hud.push(hud::toda_la_vista([gris; 3], render::MULTIPLICA));
                 }
                 Parte {
                     draws: self.draws(k, camera, alpha),
@@ -3242,8 +3240,9 @@ mod tests {
             ..Default::default()
         };
         v.paso(vuelve, &[]);
-        assert_eq!(v.reaparicion, Some(0));
-        for n in 1..=hud::FIN_REAPARICION {
+        assert_eq!(v.reaparicion, Some(1));
+        assert_eq!(hud::fundidos_reaparicion(1), [Some(51), None]);
+        for n in 2..=hud::FIN_REAPARICION {
             v.paso(PasoVista::default(), &[]);
             assert_eq!(v.reaparicion, Some(n));
         }
@@ -3472,7 +3471,7 @@ mod tests {
             };
             assert!(letra(&v) && letra(&hud(k, None)), "vista {k}");
         }
-        // El fundido de reaparecer (51 en el paso 1) y el destello, de una mitad: 512 × 120, y 512 × 119.
+        // El fundido de reaparecer (51 en el paso 1) y el destello, en toda la vista.
         let v = con(
             1,
             None,
@@ -3482,12 +3481,8 @@ mod tests {
                 ..Default::default()
             },
         );
-        let tapa = |y, blend| Prim2d::F4 {
-            xy: [[0, 0], [512, 0], [0, y], [512, y]],
-            color: [0x33; 3],
-            blend: Some(blend),
-        };
-        assert!(v.contains(&tapa(0x78, 2)) && v.contains(&tapa(0x77, 1)));
+        let tapa = |blend| hud::toda_la_vista([0x33; 3], blend);
+        assert!(v.contains(&tapa(2)) && v.contains(&tapa(1)));
         // Con la mira telescópica, la máscara de la media pantalla: los lados, de 0x80, y la cruz por
         // (0x100, 0x3C).
         for j in &mut mundo.borrow_mut().jugadores {

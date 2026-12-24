@@ -26,7 +26,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   ventana (todo el alto; todo el ancho si es más estrecha) y se centra (`render::HudViewport`): en
   pantalla ancha el mundo llega a los bordes pero las esquinas del HUD se quedan donde caerían en una
   tele 4:3, con la mira en el centro y sin estirar nada. Llevarlas a los bordes sería cambiar el
-  origen de las primitivas de cada esquina, no el pase 2D.
+  origen de las primitivas de cada esquina, no el pase 2D. Los fundidos a negro, el destello y el apagado al salir
+  sí tapan toda la vista de cada jugador (`hud::toda_la_vista`); el destello, también la última columna y la última
+  línea, que el original deja sin cubrir (`ScreenFlash_Create`: viewW − 1, viewH − 1).
 
 - **El arma en primera persona** se dibuja en una pasada propia después del mundo, con la profundidad
   limpia (en el original, su OT empalmada en la casilla 1), y con x e y escaladas en el espacio de la
@@ -614,7 +616,7 @@ Dos jugadores en el mismo equipo (`--jugadores 2` en un mapa `12_n`), como LEVEL
   maneja quien la abrió, y el teclado vale si es el 1 o si a ese jugador le falta su mando.
 - **Las dos mitades llenan la ventana.** Cada vista es de 512 × 120 en el original y la tele las enseña a
   4:3; aquí cada mitad ocupa todo el ancho de la ventana y, a más de 4:3, se ve más a los lados, como con
-  uno. El HUD, el panel de la pausa, los fundidos y la línea de separación se quedan en el 4:3 central (ver
+  uno. El HUD, el panel de la pausa y la línea de separación se quedan en el 4:3 central (ver
   «El HUD, en el 4:3 central»).
 - **La distancia en que se parten los triángulos es de cada jugador.** `g_TspNearZ` es una sola variable
   que escriben los dos (agacharse, el zum) y que las dos vistas usan con lo que dejó el último.
@@ -676,7 +678,8 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
   volver antes manteniendo un botón que no sea de los hombros, cuando acaban los pasos del fundido; la
   cruceta y los sticks, que aquí son ejes, no cuentan (en los mapas de partida, como en LEVEL2P: ver el
   punto siguiente). Al volver, su vista se funde a negro y vuelve como en LEVEL2P (5 pasos
-  y 0x19); el fundido de la muerte de LEVEL no se ve con varios.
+  y 0x19), un paso antes: aquí el sitio nuevo se ve ya en el paso en que vuelve, y en el original, en el siguiente, los
+  dos con el primer paso de negro; el fundido de la muerte de LEVEL no se ve con varios.
 - **Fuera de los mapas de partida, los demás muertos se ven tumbados** donde cayeron, girados un cuarto
   de vuelta sobre los pies, hasta que reaparecen, sin la animación de muerte. En los mapas de partida el cuerpo del muerto sigue
   `PlayerBody_StartDeath` y `PlayerBody_UpdateDead` de LEVEL2P en la simulación: de pie, una de tres

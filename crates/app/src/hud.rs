@@ -160,7 +160,7 @@ pub fn primitivas(
     };
     let tapar = |out: &mut Vec<Prim2d>| {
         if pantalla.negro {
-            out.push(restar(0xFF, alto));
+            out.push(restar(0xFF));
         }
         for k in pantalla
             .reaparicion
@@ -169,17 +169,11 @@ pub fn primitivas(
             .flatten()
             .flatten()
         {
-            out.push(restar(k, alto));
+            out.push(restar(k));
         }
-        // El destello: hasta viewW − 1 y viewH − 1 (`ScreenFlash_Create`); en LEVEL2P el ancho pasa de
-        // la pantalla.
+        // El destello (`ScreenFlash_Create`).
         if let Some(k) = pantalla.destello {
-            let (x, y) = (if mitad.is_some() { 512 } else { 511 }, alto - 1);
-            out.push(Prim2d::F4 {
-                xy: [[0, 0], [x, 0], [0, y], [x, y]],
-                color: [k; 3],
-                blend: Some(1),
-            });
+            out.push(toda_la_vista([k; 3], 1));
         }
     };
     let (Some(j), Some(e)) = (mundo.jugadores.get(yo), mundo.entidad_jugador(yo)) else {
@@ -417,12 +411,21 @@ fn radar(out: &mut Vec<Prim2d>, mundo: &Mundo, yo: usize, vida: i32, vida_max: i
     out.extend(propia.iter().rev().copied());
 }
 
-/// Toda la pantalla, de `alto` líneas, restando `k` (modo de mezcla 2): a 255, negro.
-fn restar(k: u8, alto: i16) -> Prim2d {
+/// Toda la vista restando `k` (modo de mezcla 2): a 255, negro.
+fn restar(k: u8) -> Prim2d {
+    toda_la_vista([k; 3], 2)
+}
+
+/// Un color plano sobre toda la vista del jugador, también lo que en una ventana más ancha o más alta que 4:3 queda
+/// fuera de la pantalla del original: mucho más grande que ella, y lo que sobra lo recorta la vista (la ventana o su
+/// mitad).
+pub fn toda_la_vista(color: [u8; 3], blend: u8) -> Prim2d {
+    const FUERA: i16 = 0x2000;
+    let (a, b) = (-FUERA, FUERA);
     Prim2d::F4 {
-        xy: [[0, 0], [512, 0], [0, alto], [512, alto]],
-        color: [k; 3],
-        blend: Some(2),
+        xy: [[a, a], [b, a], [a, b], [b, b]],
+        color,
+        blend: Some(blend),
     }
 }
 
