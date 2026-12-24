@@ -188,6 +188,7 @@ fn recogible(l: &Llamada, arg: &str, clase: u8) -> Recogible {
         cantidad: 0,
         entidad: None,
         modelo: None,
+        centro: None,
         partida: true,
         cuenta: None,
         vida: None,
@@ -1431,7 +1432,8 @@ fn powerup_update_falling_partida() {
                     funcion_despues(l, "obj.onUpdate").as_deref() == Some("Powerup_UpdateFalling");
                 assert_eq!(
                     (r.cayendo, i64::from(r.pos.y.0)),
-                    (cae, despues(l, "obj.pos.y")),
+                    // Cogido más tarde en el mismo paso (`Powerup_Taken`), ya no cae.
+                    (cae && r.oculto == 0, despues(l, "obj.pos.y")),
                     "{donde}: después"
                 );
                 if !cae {

@@ -1433,6 +1433,49 @@ mod tests {
         assert_eq!(coge([true; 2], None), ([false; 2], [true; 2], 1));
     }
 
+    /// La esfera de límites del recogible de una entidad no se mueve con él: queda como al crearlo, en su altura de
+    /// `Pickup_Create` y sin girar, hasta que se posa (`Powerup_UpdateFalling`) o alguien lo toca (`Obj_UpdateBounds`).
+    /// Escondido deja de buscar suelo: vuelve con `Powerup_Update`.
+    #[test]
+    fn la_esfera_del_recogible_se_queda_donde_se_calculo() {
+        let mut esc = escenario();
+        esc.recogibles[0].centro = [-8, 0, -25];
+        let media = [Angulo(0), Angulo::de_unidades(2048), Angulo(0)];
+        let crea = |x, cayendo| {
+            let mut m = mundo(&esc);
+            let k = m
+                .poner_recogible_entidad(&esc, 0, [x, -40, 700], media, Some(5))
+                .unwrap();
+            m.recogibles[k].cayendo = cayendo;
+            (m, k)
+        };
+        // Al posarse, girada; si no cae, no cambia sola.
+        for (cae, z) in [(true, 725), (false, 675)] {
+            let (mut m, k) = crea(-3000, cae);
+            assert_eq!(m.recogibles[k].centro, Some([-3008, -6, 675]));
+            for _ in 0..CADA_CAIDA {
+                m.paso(&esc, &[Comando::default(); 2]);
+            }
+            let x = if cae { -2992 } else { -3008 };
+            assert_eq!(m.recogibles[k].centro, Some([x, -6, z]));
+            assert!(!m.recogibles[k].cayendo);
+        }
+        // Un jugador que toca la esfera de antes la pone en su sitio; el que solo toca la de ahora, no.
+        let r = esc.recogibles[0].radio;
+        for (dz, toca) in [(-1, true), (1, false)] {
+            let (mut m, k) = crea(0, true);
+            m.paso += 1;
+            let lejos = m.jugadores[0].armas.radio_limites + r - 20;
+            let l = m.jugadores[0].partida.limites.as_mut().unwrap();
+            l.centro = [0, -6, 700 + (dz * lejos) as i16];
+            m.tocar_recogible(&esc, k);
+            let hay = m.recogibles[k].centro.unwrap();
+            assert_eq!(hay, if toca { [8, -40, 725] } else { [-8, -6, 675] });
+            assert_eq!(m.recogibles[k].oculto > 0, toca);
+            assert_eq!(m.recogibles[k].cayendo, !toca);
+        }
+    }
+
     #[test]
     fn el_recogible_se_esconde_y_reaparece() {
         let esc = escenario();

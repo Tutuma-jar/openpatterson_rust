@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::armas::VIDA_MAX;
 use crate::escenario::Escenario;
 use crate::fijo::{Angulo, Fx, Vec3Fx};
+use crate::gte::{girar, rot_yxz};
 use crate::jugador::Jugador;
 use crate::mundo::Mundo;
 use crate::objetos::CENTRO_DE_PIE;
@@ -81,6 +82,11 @@ pub struct Recogible {
     /// que suelta un soldado (`Pickup_Drop`).
     #[serde(default)]
     pub modelo: Option<u32>,
+    /// En la partida, el centro de su esfera de límites (`Obj.bound`): no se mueve (`OBJ_FROZEN`: sin `Obj_TrackBounds`),
+    /// así que es el de la última vez que se calculó: al crearse, al posarse o al tocarlo alguien. En la campaña se
+    /// calcula en cada paso (level/objects.c:1078).
+    #[serde(default)]
+    pub centro: Option<[i16; 3]>,
     /// Es de la partida (LEVEL2P): caduca, reaparece y se coge con sus reglas.
     #[serde(default)]
     pub partida: bool,
@@ -162,6 +168,7 @@ impl Mundo {
             cantidad,
             entidad: None,
             modelo: None,
+            centro: None,
             partida: false,
             cuenta: None,
             vida: None,
@@ -210,6 +217,7 @@ impl Mundo {
             cantidad: u8::try_from(c.cantidad).unwrap_or(u8::MAX),
             entidad: None,
             modelo: None,
+            centro: None,
             partida: true,
             cuenta: vida,
             vida,
@@ -219,12 +227,15 @@ impl Mundo {
             dueno: None,
             suelta: Vec::new(),
         });
-        Some(self.recogibles.len() - 1)
+        let k = self.recogibles.len() - 1;
+        self.poner_centro(esc, k);
+        Some(k)
     }
 
     /// `SpawnEntityPickup` de LEVEL2P: el recogible de partida de una entidad (`Pickup_Create`, con su
     /// posición `pos` y su reaparición) colocado en ella (`Obj_PlaceAtEntity`, spawn.c:26-27): con su
-    /// posición, la altura también, y sus ángulos `rot`. Si busca suelo, lo sigue buscando desde ahí.
+    /// posición, la altura también, y sus ángulos `rot`. Si busca suelo, lo sigue buscando desde ahí. Su esfera de
+    /// límites se queda como al crearlo, sin girar, hasta que se posa o alguien lo toca.
     /// Devuelve su índice.
     pub fn poner_recogible_entidad(
         &mut self,
@@ -261,18 +272,23 @@ impl Mundo {
                 k += 1;
                 continue;
             }
+            let mut posado = false;
             if r.cayendo
                 && self.paso % crate::partida::CADA_CAIDA == 0
                 && let Some(s) = crate::suelo::suelo(esc, r.pos)
             {
                 r.pos.y = Fx::ent(s.altura - 6);
                 r.cayendo = false;
+                posado = true;
             }
             if let Some(c) = &mut r.cuenta {
                 *c = c.saturating_sub(1);
                 if *c == 0 && !self.tomar(k) {
                     continue;
                 }
+            }
+            if posado {
+                self.poner_centro(esc, k);
             }
             k += 1;
         }
@@ -286,6 +302,8 @@ impl Mundo {
         match r.reaparece {
             Some(n) => {
                 r.oculto = n.max(1);
+                // Al volver sigue con `Powerup_Update`: ya no busca suelo (`Powerup_UpdateHidden`, powerup.c:51).
+                r.cayendo = false;
                 true
             }
             None => {
@@ -321,25 +339,15 @@ impl Mundo {
         }
     }
 
-    /// La esfera de límites del recogible `r`: la del modelo con el que se creó.
-    fn esfera_recogible(&self, esc: &Escenario, r: &Recogible) -> Option<([i32; 3], i32)> {
-        let c = esc.recogibles.get(usize::from(r.clase))?;
-        let (cr, radio) = r
-            .modelo
-            .and_then(|m| esc.armas_enemigo.iter().find(|w| w.modelo == m))
-            .and_then(|w| w.limites)
-            .unwrap_or((c.centro, c.radio));
-        let p = [
-            (r.pos.x.0 >> 16) + i32::from(cr[0]),
-            (r.pos.y.0 >> 16) + i32::from(cr[1]),
-            (r.pos.z.0 >> 16) + i32::from(cr[2]),
-        ];
-        Some((p, radio))
+    /// `Obj_UpdateBounds` del recogible `k` de partida: su esfera de límites, donde está ahora.
+    fn poner_centro(&mut self, esc: &Escenario, k: usize) {
+        let r = &mut self.recogibles[k];
+        r.centro = esfera(esc, r).map(|(c, _)| c.map(|c| c as i16));
     }
 
     /// El recogible `k` en `Obj_CollideAll` de LEVEL2P ([`Mundo::choques_partida`]), con el segundo jugador y luego con
-    /// el primero. Escondido no toca (`collideMask` 0, `Powerup_Taken`). El que lo toca pone su esfera de límites en su
-    /// sitio, lo coja o no, y también muerto, a quien `Powerup_CanTake` no se lo da. El que se borra al cogerlo aún lo
+    /// el primero. Escondido no toca (`collideMask` 0, `Powerup_Taken`). Al tocarse, las esferas de límites de los dos van
+    /// a su sitio, lo coja o no, y también muerto, a quien `Powerup_CanTake` no se lo da. El que se borra al cogerlo aún lo
     /// coge el otro si también lo toca: la pasada solo mira `OBJ_DELETED` tras tocarse las piezas (objects.c:1363-1374),
     /// y un recogible no tiene.
     pub(crate) fn tocar_recogible(&mut self, esc: &Escenario, k: usize) {
@@ -352,20 +360,25 @@ impl Mundo {
             if r.oculto > 0 {
                 return;
             }
-            let Some((centro, radio)) = self.esfera_recogible(esc, r) else {
+            let Some((sitio, radio)) = esfera(esc, r) else {
                 return;
             };
-            if !self.tocar_limites(i, centro.map(|c| c as i16), radio)
-                || self.jugadores[i].muerte > 0
-            {
+            let sitio = sitio.map(|c| c as i16);
+            if !self.tocar_limites(i, r.centro.unwrap_or(sitio), radio) {
                 continue;
             }
-            if let Some(r) = borrado.take() {
+            // Cogido por el otro jugador en esta pasada, vuelve a la lista solo si este también lo coge.
+            let vivo = self.jugadores[i].muerte == 0;
+            if vivo && let Some(r) = borrado.take() {
                 self.recogibles.insert(k, r);
             }
-            let r = self.recogibles[k].clone();
-            if !self.tocar_partida(esc, i, k) {
-                borrado = Some(r);
+            let r = borrado.as_mut().unwrap_or_else(|| &mut self.recogibles[k]);
+            r.centro = Some(sitio);
+            if vivo {
+                let r = r.clone();
+                if !self.tocar_partida(esc, i, k) {
+                    borrado = Some(r);
+                }
             }
         }
     }
@@ -392,7 +405,7 @@ impl Mundo {
                     .recogibles
                     .get(usize::from(r.clase))
                     .filter(|c| !r.partida && puede_coger(muerto, c.efecto))
-                    .zip(self.esfera_recogible(esc, r))
+                    .zip(esfera(esc, r))
                 else {
                     k += 1;
                     continue;
@@ -654,6 +667,24 @@ pub fn coger(j: &mut Jugador, esc: &Escenario, clase: u8, efecto: Efecto, cantid
     true
 }
 
+/// La esfera de límites del recogible `r` donde está ahora: la del modelo con el que se creó, con el centro girado con él
+/// (`Obj_UpdateBounds`, obj_collide.c:1230-1250, con la matriz de `Obj_UpdateMatrix`; estos modelos no llevan escala).
+fn esfera(esc: &Escenario, r: &Recogible) -> Option<([i32; 3], i32)> {
+    let c = esc.recogibles.get(usize::from(r.clase))?;
+    let (cr, radio) = r
+        .modelo
+        .and_then(|m| esc.armas_enemigo.iter().find(|w| w.modelo == m))
+        .and_then(|w| w.limites)
+        .unwrap_or((c.centro, c.radio));
+    let g = girar(&rot_yxz(r.rot.map(Angulo::unidades)), cr);
+    let p = [
+        (r.pos.x.0 >> 16) + g[0],
+        (r.pos.y.0 >> 16) + g[1],
+        (r.pos.z.0 >> 16) + g[2],
+    ];
+    Some((p, radio))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -718,6 +749,45 @@ mod tests {
         assert!(m.recogibles.is_empty());
         assert_eq!(m.jugadores[0].vida, VIDA_MAX);
         assert_eq!(m.jugadores[0].aviso.map(|a| a.clase), Some(0));
+    }
+
+    /// La esfera gira con el recogible (`Obj_UpdateBounds`), en los niveles y en la partida: el centro de la BAR, a media
+    /// vuelta (casi todas las entidades de los `12_n`), queda al otro lado de su origen.
+    #[test]
+    fn la_esfera_gira_con_el_recogible() {
+        let mut esc = escenario();
+        esc.recogibles[0].centro = [-20, 1, 9];
+        esc.recogibles[0].radio = 89;
+        let m = mundo(&esc);
+        let u = |r: [i32; 3]| r.map(Angulo::de_unidades);
+        let centro = |rot| {
+            let mut m = m.clone();
+            m.poner_recogible(&esc, 0, Vec3Fx::de_unidades([500, 0, -700]), rot, 0);
+            esfera(&esc, &m.recogibles[0]).unwrap()
+        };
+        assert_eq!(centro(u([0; 3])), ([480, 1, -691], 89));
+        assert_eq!(centro(u([0, 2048, 0])), ([520, 1, -709], 89));
+        assert_eq!(centro(u([0, 1024, 0])), ([509, 1, -680], 89));
+        // Lo que suelta un soldado gira en los tres ejes.
+        assert_eq!(centro(u([1024, 0, 0])), ([480, -9, -699], 89));
+        // El arma que suelta un soldado en el 4_1 del nativo (`nivel_4_1`, paso 297).
+        let mut n = m.clone();
+        let en = Vec3Fx::new(Fx(187_498_496), Fx(39_059_456), Fx(30_081_024));
+        n.poner_recogible(&esc, 0, en, [Angulo(0), Angulo(-72_876_032), Angulo(0)], 0);
+        n.recogibles[0].pos = en;
+        let c = esfera(&esc, &n.recogibles[0]).unwrap().0;
+        assert_eq!(c, [2854, 597, 437]);
+        // En el borde, lo coge o no según hacia dónde quede.
+        let x = 20 + m.jugadores[0].armas.radio_limites + 89 - 15;
+        let coge = |guinada| {
+            let mut m = m.clone();
+            m.jugadores[0].vida = VIDA_MAX - 0x8_0000;
+            let en = Vec3Fx::de_unidades([x as i16, crate::objetos::CENTRO_DE_PIE as i16, 0]);
+            m.poner_recogible(&esc, 0, en, u([0, guinada, 0]), 0);
+            m.recoger(&esc);
+            m.recogibles.is_empty()
+        };
+        assert_eq!([0, 2048].map(coge), [true, false]);
     }
 
     #[test]

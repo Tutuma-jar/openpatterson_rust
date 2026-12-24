@@ -396,6 +396,89 @@ fn el_cuerpo_de_la_partida() {
     }
 }
 
+/// El escenario, el mundo y la grabación de una carpeta de partida.
+fn partida(c: &Path, disco: &std::ffi::OsStr) -> (Escenario, sim::Mundo, sim::Grabacion) {
+    let n = c.file_name().unwrap().to_string_lossy();
+    let g =
+        sim::Grabacion::from_bytes(&std::fs::read(c.join(format!("{n}.opgrab"))).unwrap()).unwrap();
+    let mut d = disc::open_path(Path::new(disco)).expect("abrir la imagen");
+    let nivel = game::nivel::cargar_con(&mut d, &g.arranque.nivel, &g.arranque.partida)
+        .expect("cargar el nivel");
+    let esc = game::escenario::escenario(&nivel);
+    let m = game::partida::crear(&nivel, &g.arranque);
+    (esc, m, g)
+}
+
+/// La posición, la salud, el centro de la esfera de límites y los pasos desde que se puso en su sitio de los dos
+/// jugadores en cada paso del nativo (`jugadores.txt`).
+fn jugadores(c: &Path) -> BTreeMap<u32, Vec<[i64; 8]>> {
+    let mut nativo: BTreeMap<u32, Vec<[i64; 8]>> = BTreeMap::new();
+    for l in std::fs::read_to_string(c.join("jugadores.txt"))
+        .unwrap()
+        .lines()
+    {
+        let v: BTreeMap<&str, i64> = l
+            .split_whitespace()
+            .filter_map(|kv| kv.split_once('='))
+            .map(|(k, v)| (k, v.parse().unwrap()))
+            .collect();
+        let campos = [
+            "pos.x", "pos.y", "pos.z", "health", "bound.vx", "bound.vy", "bound.vz", "hace",
+        ];
+        let fila = campos.map(|k| v[k]);
+        nativo.entry(v["paso"] as u32).or_default().push(fila);
+    }
+    nativo
+}
+
+/// Lo mismo que [`jugadores`], del port.
+fn port(m: &sim::Mundo) -> Vec<[i64; 8]> {
+    (0..2)
+        .map(|i| {
+            let (j, e) = (&m.jugadores[i], m.entidad_jugador(i).unwrap());
+            let l = j.partida.limites.unwrap();
+            let [x, y, z] = l.centro.map(i64::from);
+            let p = [e.pos.x, e.pos.y, e.pos.z].map(|c| i64::from(c.0));
+            let hace = i64::from(m.paso - l.paso);
+            [p[0], p[1], p[2], i64::from(j.vida), x, y, z, hace]
+        })
+        .collect()
+}
+
+/// El cohete que da de lleno en un jugador de LEVEL2P: estalla donde acaba su tramo (`Projectile_OnDamage`), así que el
+/// del 384 de `cohete_12_2` lo deja con vida, y lo empuja con la escala 1,8 de su modelo. Y la esfera de los recogibles,
+/// que gira con ellos (`girado_12_1`: el jugador 1 pasa junto a dos). Hasta que muere uno, que cae al azar.
+#[test]
+fn el_cohete_y_los_recogibles_como_el_nativo() {
+    let (Some(raiz), Some(disco)) = (
+        std::env::var_os("ORACULO_VECTORES"),
+        std::env::var_os("OPENPATTERSON_DISC"),
+    ) else {
+        eprintln!("prueba saltada: falta ORACULO_VECTORES u OPENPATTERSON_DISC");
+        return;
+    };
+    for nombre in ["cohete_12_2", "girado_12_1"] {
+        let c = Path::new(&raiz).join(nombre);
+        if !c.exists() {
+            eprintln!("prueba saltada: falta {nombre}");
+            continue;
+        }
+        let (esc, mut m, g) = partida(&c, &disco);
+        let nativo = jugadores(&c);
+        for c in &g.comandos {
+            m.paso(&esc, c);
+            // El paso 2 no sale en la traza del nativo.
+            if let Some(n) = nativo.get(&m.paso) {
+                assert_eq!(&port(&m), n, "{nombre} paso {}", m.paso);
+            }
+            if m.jugadores.iter().any(|j| j.muerte > 0) {
+                break;
+            }
+        }
+        eprintln!("{nombre}: igual hasta la muerte, en el {}", m.paso);
+    }
+}
+
 /// Tocar a un muerto en LEVEL2P (`Obj_CollideAll`, level/objects.c:1323-1430): pone en su sitio las esferas de límites
 /// de los dos, y su cuerpo para las balas, que no llegan a marcar la pared de detrás. En `muerto_12_2` el jugador 1 pasa
 /// por encima del 0 recién muerto; en `cadaver_12_2` le dispara. La caída es una de tres al azar
@@ -418,42 +501,8 @@ fn tocar_a_un_muerto_como_el_nativo() {
             eprintln!("prueba saltada: falta {nombre}");
             continue;
         }
-        let g =
-            sim::Grabacion::from_bytes(&std::fs::read(c.join(format!("{nombre}.opgrab"))).unwrap())
-                .unwrap();
-        let mut d = disc::open_path(Path::new(&disco)).expect("abrir la imagen");
-        let nivel = game::nivel::cargar_con(&mut d, &g.arranque.nivel, &g.arranque.partida)
-            .expect("cargar el nivel");
-        let esc = game::escenario::escenario(&nivel);
-        let mut m = game::partida::crear(&nivel, &g.arranque);
-        let mut nativo: BTreeMap<u32, Vec<[i64; 8]>> = BTreeMap::new();
-        for l in std::fs::read_to_string(c.join("jugadores.txt"))
-            .unwrap()
-            .lines()
-        {
-            let v: BTreeMap<&str, i64> = l
-                .split_whitespace()
-                .filter_map(|kv| kv.split_once('='))
-                .map(|(k, v)| (k, v.parse().unwrap()))
-                .collect();
-            let campos = [
-                "pos.x", "pos.y", "pos.z", "health", "bound.vx", "bound.vy", "bound.vz", "hace",
-            ];
-            let fila = campos.map(|k| v[k]);
-            nativo.entry(v["paso"] as u32).or_default().push(fila);
-        }
-        let port = |m: &sim::Mundo| -> Vec<[i64; 8]> {
-            (0..2)
-                .map(|i| {
-                    let (j, e) = (&m.jugadores[i], m.entidad_jugador(i).unwrap());
-                    let l = j.partida.limites.unwrap();
-                    let [x, y, z] = l.centro.map(i64::from);
-                    let p = [e.pos.x, e.pos.y, e.pos.z].map(|c| i64::from(c.0));
-                    let hace = i64::from(m.paso - l.paso);
-                    [p[0], p[1], p[2], i64::from(j.vida), x, y, z, hace]
-                })
-                .collect()
-        };
+        let (esc, mut m, g) = partida(&c, &disco);
+        let nativo = jugadores(&c);
         let mut pasos = g.comandos.iter();
         let mut previo = m.clone();
         while m.jugadores[0].muerte == 0 {

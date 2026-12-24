@@ -197,6 +197,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   última zona. Aquí se compara en unidades, que es lo que buscaba: el suelo más cercano por debajo.
   El suelo del módulo de colisión (`Coll_WorldFloorAt`: lo que sueltan los soldados y el borde que
   vigilan al moverse) sigue su propia regla, como el original: el más bajo de las zonas.
+  Los recogibles de partida que caen (`Powerup_UpdateFalling`) también lo buscan así en el original y aquí
+  con `World_FloorAt`: solo cambia uno del 12_2, en (86, −10287), que se posa en 513 y no en 612.
 - **Las paredes de los soldados con dos zonas.** Los que bordean paredes (`AI_WALLS`) recogen los
   planos cercanos de cada zona activa y luego prueban cada plano `i` con el triángulo
   `g_WallHits[i]` (`Obj_SlideOnWalls`). `Walls_CollectTris` llena `g_WallHits` con el índice dentro de
@@ -688,8 +690,9 @@ partida**). Todo esto es nuevo y es un prototipo (fase 5); el multijugador compl
 - **La esfera de límites en LEVEL2P.** Se arrastra y vuelve a su sitio como en el original (`Obj_TrackBounds`,
   `Obj_UpdateBounds`), y en los mapas de partida los toques van en el orden de `Obj_CollideAll` (`Mundo::choques_partida`),
   también con los muertos, que no empujan ni se llevan golpes pero paran las balas. Puede volver a su sitio en otro paso que
-  en el original por lo que la toca: el recogible gira al bailar y con él su esfera, que aquí no gira; la granada vuela con
-  física simplificada; y la bala avanza sin quitar los dieciseisavos de unidad que `Obj_Move` no cuenta.
+  en el original por lo que la toca: la granada vuela con física simplificada; la bala avanza sin quitar los dieciseisavos
+  de unidad que `Obj_Move` no cuenta; la explosión dura siempre 31 actualizaciones y no a veces 25; y el muerto que vuelve
+  a la vida lo hace antes de la pasada de choques, así que en ese paso ya no lo toca quien está sobre su cuerpo.
 - **En red, cada jugador ve su vista a pantalla entera, con la mira de LEVEL2P.** La simulación lleva la mira
   de la media pantalla de LEVEL2P (centro 0x47, 60 líneas por el máximo del eje, la vista centrada en
   la línea 0x3C) y la aplicación la pinta a la misma altura respecto al centro de la pantalla entera.
