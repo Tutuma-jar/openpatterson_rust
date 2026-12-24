@@ -246,10 +246,21 @@ fn todos_acaban_igual() {
     assert!((350..360).contains(&reinicios[0]), "{reinicios:?}");
 }
 
+/// Lo que pasa en una partida de [`dos_en_partida`].
+#[derive(Debug, Default)]
+struct Visto {
+    muertes: usize,
+    /// Pasos con la cámara en el cuerpo de un muerto.
+    desde_el_cuerpo: usize,
+    /// Pasos en que el cuerpo de un vivo cambia de fotograma.
+    vivo: usize,
+    /// Las animaciones que ha hecho el cuerpo del primero.
+    anims: std::collections::BTreeSet<u8>,
+}
+
 /// Dos equipos en la partida de `esc`, el segundo con ella empezada: los cuerpos, las muertes y las vueltas salen iguales
-/// en los dos y en la grabación reproducida. Devuelve las muertes, los pasos con la cámara en el cuerpo de un muerto y las
-/// animaciones que ha hecho el cuerpo del primero.
-fn dos_en_partida(esc: &Escenario) -> (usize, usize, std::collections::BTreeSet<u8>) {
+/// en los dos y en la grabación reproducida.
+fn dos_en_partida(esc: &Escenario) -> Visto {
     let mut srv = Servidor::new(config(2));
     let mut equipos = vec![Equipo::new(1, 1, &mut srv, 0)];
     for t in 0..1300 {
@@ -277,19 +288,19 @@ fn dos_en_partida(esc: &Escenario) -> (usize, usize, std::collections::BTreeSet<
     );
     let g = srv.grabacion();
     let mut m = crear(&g.arranque, esc);
-    let (mut muertes, mut desde_el_cuerpo) = (0, 0);
-    let mut anims = std::collections::BTreeSet::new();
-    let mut antes = [0; 2];
+    let mut visto = Visto::default();
+    let mut antes = [(0, 0); 2];
     for c in &g.comandos {
         m.paso(esc, c);
         for (j, antes) in m.jugadores.iter().zip(&mut antes) {
-            muertes += usize::from(*antes == 0 && j.muerte > 0);
-            *antes = j.muerte;
             let v = j.partida.visible.as_ref().expect("su cuerpo");
-            desde_el_cuerpo += usize::from(v.vista.is_some());
+            visto.muertes += usize::from(antes.0 == 0 && j.muerte > 0);
+            visto.desde_el_cuerpo += usize::from(v.vista.is_some());
+            visto.vivo += usize::from(j.muerte == 0 && antes.1 != v.cuadro);
+            *antes = (j.muerte, v.cuadro);
         }
         let v = m.jugadores[0].partida.visible.as_ref().unwrap();
-        anims.insert(v.anim);
+        visto.anims.insert(v.anim);
     }
     for e in &mut equipos {
         let suyo = e.mundo.as_ref().expect("mundo");
@@ -301,21 +312,21 @@ fn dos_en_partida(esc: &Escenario) -> (usize, usize, std::collections::BTreeSet<
         assert!(e.cliente.avisos().is_empty());
     }
     assert_eq!(m.jugadores.len(), 2);
-    (muertes, desde_el_cuerpo, anims)
+    visto
 }
 
-/// Siempre fuera del mundo: mueren al empezar y cada vez que vuelven.
-#[test]
-fn los_cuerpos_acaban_igual() {
+/// Un mapa de partida inventado, con cuerpos, que empieza a la altura `y`.
+fn con_cuerpos(y: i16) -> Escenario {
     use sim::cuerpo::{Hueso, Postura};
     let mut esc = escenario();
     esc.partida.activa = true;
     esc.inicios
         .iter_mut()
-        .for_each(|i| i.pos = Vec3Fx::de_unidades([0, 6000, 0]));
+        .enumerate()
+        .for_each(|(j, i)| i.pos = Vec3Fx::de_unidades([600 * j as i16, y, 0]));
     esc.partida.salidas = (0..4)
         .map(|j| sim::partida::Salida {
-            pos: [600 * j, 6000, 0],
+            pos: [600 * j, y, 0],
             rot: [0; 3],
         })
         .collect();
@@ -345,12 +356,37 @@ fn los_cuerpos_acaban_igual() {
             })
             .collect();
     }
-    let (muertes, desde_el_cuerpo, anims) = dos_en_partida(&esc);
-    assert!(
-        muertes >= 4 && desde_el_cuerpo > muertes,
-        "{muertes} {desde_el_cuerpo}"
-    );
-    assert!(anims.len() >= 2, "{anims:?}");
+    esc
+}
+
+/// Siempre fuera del mundo, mueren al empezar y cada vez que vuelven; con un suelo llano, viven y andan casi siempre.
+#[test]
+fn los_cuerpos_acaban_igual() {
+    let v = dos_en_partida(&con_cuerpos(6000));
+    assert!(v.muertes >= 4 && v.desde_el_cuerpo > v.muertes, "{v:?}");
+    assert!(v.anims.len() >= 2, "{v:?}");
+
+    const L: i16 = 8000;
+    let mut esc = con_cuerpos(0);
+    esc.zonas = vec![sim::escenario::Zona {
+        x0: -L,
+        z0: -L,
+        x1: L,
+        z1: L,
+        nodos: vec![sim::escenario::Nodo::Hoja {
+            desde: 0,
+            cuenta: 2,
+            celda: 0,
+        }],
+        indices: vec![0, 1],
+        vertices: vec![[-L, 0, -L], [L, 0, L], [L, 0, -L], [-L, 0, L]],
+        normales: vec![[0, i16::MIN, 0]],
+        tris: [[0, 1, 2], [0, 3, 1]]
+            .map(|v| sim::escenario::Tri { v, normal: 0, d: 0 })
+            .to_vec(),
+    }];
+    let v = dos_en_partida(&esc);
+    assert!(v.vivo > 1000 && v.anims.len() >= 5, "{v:?}");
 }
 
 /// En un mapa de partida del disco, el 12_2.
@@ -362,8 +398,8 @@ fn los_cuerpos_acaban_igual_en_el_12_2() {
     };
     let mut disco = disc::open_path(std::path::Path::new(&path)).unwrap();
     let nivel = game::nivel::cargar_con(&mut disco, "12_2", &Default::default()).unwrap();
-    let (_, _, anims) = dos_en_partida(&game::escenario::escenario(&nivel));
-    assert!(anims.len() >= 5, "{anims:?}");
+    let v = dos_en_partida(&game::escenario::escenario(&nivel));
+    assert!(v.vivo > 1000 && v.anims.len() >= 5, "{v:?}");
 }
 
 #[test]

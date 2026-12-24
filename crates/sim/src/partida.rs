@@ -1633,6 +1633,43 @@ mod tests {
         assert_eq!(g.desfase, g.spin);
     }
 
+    /// `Player_PickSpawnPoint` no toca `prevPos` y `Player_Update` anima el cuerpo después del transporte: el salto
+    /// cuenta entero, en los tres ejes, como movimiento del cuerpo en ese paso, y el siguiente mide desde la salida lo
+    /// que se movió en él.
+    #[test]
+    fn el_transporte_mueve_el_cuerpo() {
+        let mut esc = escenario();
+        for s in &mut esc.partida.salidas {
+            s.pos = [4000, 0, -1500];
+        }
+        let mut m = mundo(&esc);
+        m.conceder(0, Poder::Transporte, 0);
+        let antes = m.pos_jugador(0) + Vec3Fx::de_unidades([0, -300, 0]);
+        let h = m.jugadores[0].entidad;
+        m.entidades.get_mut(h).unwrap().pos = antes;
+        // Se ha movido (3, -5, 7) en este paso y (1, 2, 4) en el anterior.
+        let gesto = antes + Vec3Fx::de_unidades([-3, 5, -7]);
+        let previa = gesto + Vec3Fx::de_unidades([-1, -2, -4]);
+        let mut v = crate::cuerpo::CuerpoVisible::new(gesto, &[]);
+        v.gesto = Some(crate::cuerpo::Gesto {
+            pos: gesto,
+            previa,
+            ..Default::default()
+        });
+        m.jugadores[0].partida.visible = Some(Box::new(v));
+        let accion = SucesoJugador::Accion {
+            jugador: 0,
+            burla: false,
+        };
+        m.partida_jugadores(&esc, &[accion]);
+        let salida = m.pos_jugador(0);
+        assert_eq!(salida, Vec3Fx::de_unidades([4000, 0, -1500]));
+        let v = m.jugadores[0].partida.visible.as_ref().unwrap();
+        let g = v.gesto.unwrap();
+        assert_eq!((g.pos, g.previa), (salida, previa));
+        assert_eq!(v.pos_previa, Vec3Fx::de_unidades([3997, 5, -1507]));
+    }
+
     #[test]
     fn los_mandos_al_reves() {
         let c = Comando {
