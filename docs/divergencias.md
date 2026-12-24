@@ -751,11 +751,11 @@ Lo que falta mientras no lleguen las fases que lo hacen:
   de las explosiones, del cohete y del V2; pero el polvo de un personaje vivo se
   pinta si tiene el centro delante de la cámara (el original, si se dibujó). La estela de humo del
   cohete corre en la simulación (gasta el azar de la partida y borra el cohete al acabarse), pero sus
-  bocanadas se dibujan como cuadros grises sin su imagen (`Projectile_DrawSmoke`: en (0x278, 0x1EC),
-  que no está en la VRAM que cargan los niveles). Las estelas del estallido (`Burst_Spawn`) salen de
-  la normal del choque o de la del giro de lo que estalla; la granada no lleva su giro
-  (`rot.y`), así que la suya sale de la dirección de su velocidad al estallar, media vuelta, y solo
-  cambia el reparto. Los restos (`Debris_Create`) salen de las
+  bocanadas llevan la primera imagen del humo de los guiones (0x360, 0x1C0), por decisión del proyecto. La del original
+  (`Smoke_SetTexture` en `Rocket_Create`: (0x278, 0x1EC), con la CLUT en (0x190, 0x1F5)) no está en ningún nivel: en
+  24 de los 31 la imagen y la paleta están vacías, y las bocanadas no se verían; en 2_2, 3_2, 3_3, 4_1, 5_2, 5_4 y 9_2 hay
+  allí trozos de otras texturas o paletas, y se verían cuadros con ellos. Las estelas del estallido (`Burst_Spawn`) salen de
+  la normal del choque o de la del giro de lo que estalla. Los restos (`Debris_Create`) salen de las
   explosiones, de los efectos de los guiones y de los impactos de las balas en el escenario y en los
   objetos que tapan la vista, sin gastar números de la partida.
 - De los programas de animación de los objetos del escenario corren los sonidos, los mensajes, el giro

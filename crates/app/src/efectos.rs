@@ -498,7 +498,8 @@ impl Efectos {
         }
         // El humo de los cohetes (`Projectile_DrawSmoke`): cada bocanada, un cuadro de la pantalla que
         // sube desde su punto, más pequeño cuanto más lejos (en línea con la profundidad) y que crece y
-        // se oscurece al apagarse. Sumando y sin su imagen, que no está en la VRAM de los niveles.
+        // se oscurece al apagarse. Sumando y con la imagen de las fuentes de humo de los guiones (la primera): la
+        // suya, en (0x278, 0x1EC), no la carga ningún nivel, y en casi todos no se vería nada (divergencia).
         for b in mundo
             .proyectiles
             .iter()
@@ -519,7 +520,16 @@ impl Efectos {
             let w = r as f32 * z * camara.tan_pantalla() / 120.0;
             let (u, v) = (derecha * w, arriba * w);
             let gris = (b.vida * 2 + 10).clamp(0, 0xFF) as u8;
-            cuadro(&mut m, p + v * 0.5, u, v * 0.5, [gris; 3], SUMA);
+            imagen_en(
+                &mut m,
+                p + v * 0.5,
+                u,
+                v * 0.5,
+                HUMO_FUENTE_UV,
+                LADO_IMAGEN,
+                (HUMO_FUENTE_CLUT, HUMO_FUENTE_TPAGE),
+                [gris; 3],
+            );
         }
         // Las fuentes de humo de los guiones (`SmokeObj_DrawPuffs`): cada bocanada viva, su imagen de
         // cara a la cámara, con el gris de 16 · la vida que le queda en un byte (con más de 15 da la
@@ -687,24 +697,6 @@ fn imagen_en(
                 tpage,
             }),
             blend: Some(SUMA),
-        });
-    }
-}
-
-/// Un cuadro de color plano con centro `c` y semiejes `u` y `v`, por las dos caras.
-fn cuadro(m: &mut MeshData, c: Vec3, u: Vec3, v: Vec3, color: [u8; 3], blend: u8) {
-    let q = [c - u - v, c + u - v, c + u + v, c - u + v].map(a_i16);
-    for pos in [
-        [q[0], q[1], q[2]],
-        [q[0], q[2], q[3]],
-        [q[2], q[1], q[0]],
-        [q[3], q[2], q[0]],
-    ] {
-        m.push(&Tri {
-            pos,
-            color: [color; 3],
-            tex: None,
-            blend: Some(blend),
         });
     }
 }
