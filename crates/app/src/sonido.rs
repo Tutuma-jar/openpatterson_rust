@@ -239,6 +239,12 @@ impl Sonidos {
         Self::con(audio, mezcla)
     }
 
+    /// Sin salida de audio, para las pruebas.
+    #[cfg(test)]
+    pub(crate) fn mudos() -> Self {
+        Self::con(None, Self::mezcla_vacia())
+    }
+
     fn mezcla_vacia() -> Arc<Mutex<Mezcla>> {
         Arc::new(Mutex::new(Mezcla {
             voces: vec![None; VOCES],

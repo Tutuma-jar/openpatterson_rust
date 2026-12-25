@@ -129,12 +129,12 @@ impl ShellApp {
             .paso_con(&pads_de_la_shell(input, plazas, teclas, tipo_de_mando()));
     }
 
-    /// Un paso con esos botones en el mando 1 (para capturas).
+    /// Un paso con esos botones en el mando 1, del tipo que diga `mando` (para capturas).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn paso_con(&mut self, botones: u16, sonidos: &crate::sonido::Sonidos) {
         self.shell.voz_suena = self.vigilada.is_some_and(|k| sonidos.suena(k));
-        self.shell
-            .paso_con(&[PadShell::digital(botones), PadShell::default()]);
+        let pads = pads_de_la_shell(&Input::default(), [None; 2], botones, tipo_de_mando());
+        self.shell.paso_con(&pads);
     }
 
     /// Carga las texturas de la pantalla en curso (`Screen_Enter`): del primer `.rsc` de `rutas`
@@ -690,6 +690,29 @@ mod tests {
         }
         // Sin el parámetro `mando`, el DualShock.
         assert_eq!(tipo_de_mando(), tipo::DUALSHOCK);
+    }
+
+    /// El paso de las capturas lleva el mando de `mando`, sin él el DualShock, y no uno digital: `m_ctrl` enseña la
+    /// vibración, que el digital oculta (`Ctrl_EnableItems`).
+    #[test]
+    fn las_capturas_llevan_el_tipo_del_mando() {
+        use game::shell::control::{CTRL_CALIBRAR, CTRL_VIBRACION};
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let mut sh = ShellApp::new(&mut disc).expect("la shell");
+        let sonidos = crate::sonido::Sonidos::mudos();
+        sh.shell.empezar_en("m_ctrl");
+        for _ in 0..40 {
+            sh.paso_con(0, &sonidos);
+        }
+        let p = &sh.shell.menus.pantallas[sh.shell.actual];
+        assert_eq!(sh.shell.nombre(), "m_ctrl");
+        let oculto = |n| p.elementos[p.elemento(n).expect("la fila")].oculto;
+        assert!(!oculto(CTRL_VIBRACION));
+        assert!(oculto(CTRL_CALIBRAR));
     }
 
     /// Cada jugador lleva el mando de su plaza, y el teclado va con el primero.
