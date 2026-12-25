@@ -619,6 +619,17 @@ fn guardar_png(path: &str, img: &render::Image) {
     }
 }
 
+/// El tramado del dibujo, por el parámetro `tramado` (`no`, `suave` o `ps1`): sin él, el color completo.
+fn tramado() -> render::Tramado {
+    let Some(s) = platform::arg("tramado") else {
+        return Default::default();
+    };
+    render::Tramado::de_nombre(&s).unwrap_or_else(|| {
+        log::warn!("tramado «{s}»: no es no, suave ni ps1; se dibuja sin él");
+        Default::default()
+    })
+}
+
 /// Si el mando es digital (`mando=digital` en la línea de órdenes o en la dirección): LEVEL carga entonces el
 /// esquema 5 (`PlayerApplyOptions`, player.c:346-377).
 fn mando_digital() -> bool {
@@ -1899,7 +1910,9 @@ impl Visor {
 
     /// Pone a pantalla completa una imagen fija de la shell.
     fn mostrar_fija(&mut self, rgba: Vec<u8>) {
-        self.renderer.gpu().set_image(Some(&imagen_de_fija(rgba)));
+        let gpu = self.renderer.gpu();
+        let img = imagen_de_fija(rgba, gpu.tramado());
+        gpu.set_image(Some(&img));
     }
 
     /// Lo que pide la shell en el último paso.
@@ -2271,7 +2284,7 @@ impl Visor {
 impl App for Visor {
     async fn create(window: Window) -> Self {
         let (w, h) = window.size();
-        let renderer = match Renderer::new(window.clone(), w, h).await {
+        let renderer = match Renderer::new(window.clone(), w, h, tramado()).await {
             Ok(r) => r,
             Err(e) => panic!("{e}"),
         };
@@ -2854,8 +2867,8 @@ fn con_mando(cfg: &sim::mando::Config, pad: &sim::mando::Pad, c: &mut Comando) {
     }
 }
 
-/// Una imagen fija de la shell ([`game::shell::FIJA`]) como la dibuja la GPU.
-fn imagen_de_fija(rgba: Vec<u8>) -> render::Image {
+/// Una imagen fija de la shell ([`game::shell::FIJA`]) como la dibuja la GPU, con ese tramado.
+fn imagen_de_fija(rgba: Vec<u8>, tramado: render::Tramado) -> render::Image {
     let (width, height) = game::shell::FIJA;
     let mut img = render::Image {
         width,
@@ -2864,7 +2877,7 @@ fn imagen_de_fija(rgba: Vec<u8>) -> render::Image {
     };
     // Son dos `POLY_FT4` de color neutro (`Shell_ShowStill`), un téxel por píxel: van tramados. Las de fin de nivel
     // no (`Screen_ShowImage`: sprites y `dtd` 0).
-    img.tramar();
+    img.tramar(tramado);
     img
 }
 
@@ -3585,10 +3598,13 @@ mod tests {
     #[test]
     fn la_imagen_fija_va_tramada() {
         let (w, h) = game::shell::FIJA;
-        let img = imagen_de_fija([107, 107, 107, 255].repeat((w * h) as usize));
+        let gris = || [107, 107, 107, 255].repeat((w * h) as usize);
+        let img = imagen_de_fija(gris(), render::Tramado::Ps1);
         assert_eq!((img.width, img.height), (w, h));
         assert_eq!(img.pixel(0, 0), [99, 99, 99, 255]);
         assert_eq!(img.pixel(1, 0), [107, 107, 107, 255]);
+        // Con el color completo no cambia.
+        assert_eq!(imagen_de_fija(gris(), render::Tramado::No).rgba, gris());
     }
 
     #[test]

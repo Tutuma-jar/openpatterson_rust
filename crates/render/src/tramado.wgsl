@@ -1,5 +1,6 @@
 // El paso de 8 a 5 bits por canal del búfer de la PlayStation, con el tramado de su GPU o sin él. Se antepone a
-// `cielo.wgsl` y a `psx.wgsl`.
+// `cielo.wgsl` y a `psx.wgsl`, detrás de la constante `FUERZA` (`Tramado::fuerza`): cuánto se nota, de 0 (el color
+// completo, sin tramar ni truncar) a 1 (el de la consola).
 //
 // La GPU suma al color de 8 bits el valor de la matriz que toca al píxel (x & 3, y & 3), lo satura y le quita los
 // 3 bits bajos (psx-spx, «24bit RGB to 15bit RGB Dithering»). Traman las caras con Gouraud o con textura por color
@@ -14,6 +15,17 @@ const TRAMA_3: vec4<f32> = vec4<f32>(3.0, -1.0, 2.0, -2.0);
 // De 5 a 8 bits como `assets::tim::rgba5551`.
 fn a_8_bits(m: vec3<u32>) -> vec3<f32> {
     return vec3<f32>((m << vec3<u32>(3u)) | (m >> vec3<u32>(2u))) / 255.0;
+}
+
+// El color de 8 bits `v` sin truncar, de 0 a 1. El blanco de una textura con el color neutro (31 · 8 = 248) es 1, como
+// en `a_8_bits`.
+fn completo(v: vec3<u32>) -> vec3<f32> {
+    return min(vec3<f32>(v) / 248.0, vec3<f32>(1.0));
+}
+
+// El color de 8 bits `v` truncado a 5, sin tramar.
+fn truncar(v: vec3<u32>) -> vec3<f32> {
+    return mix(completo(v), a_8_bits(v >> vec3<u32>(3u)), FUERZA);
 }
 
 // El trozo de la pantalla del original (512 × 240) que tapa el píxel de la ventana de centro `p`: x e y de donde
@@ -36,6 +48,9 @@ fn reparto(a: f32, b: f32) -> vec4<f32> {
 // media, según lo que tapa de cada una: así las celdas miden lo mismo a cualquier tamaño de ventana, sin rayas ni
 // muaré donde no es múltiplo de la pantalla del original.
 fn tramar(v: vec3<u32>, celdas: vec4<f32>) -> vec3<f32> {
+    if FUERZA == 0.0 {
+        return completo(v);
+    }
     let base = v >> vec3<u32>(3u);
     let resto = v & vec3<u32>(7u);
     // La matriz va de −4 a 3: el color acaba en su nivel o, según el resto, en el de debajo o en el de encima. Queda
@@ -58,5 +73,6 @@ fn tramar(v: vec3<u32>, celdas: vec4<f32>) -> vec3<f32> {
         );
         f[i] = dot(filas, wy);
     }
-    return mix(a_8_bits(abajo), a_8_bits(arriba), clamp(f, vec3<f32>(0.0), vec3<f32>(1.0)));
+    let tramado = mix(a_8_bits(abajo), a_8_bits(arriba), clamp(f, vec3<f32>(0.0), vec3<f32>(1.0)));
+    return mix(completo(v), tramado, FUERZA);
 }

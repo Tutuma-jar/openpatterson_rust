@@ -15,7 +15,12 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   geometría tiembla. Aquí la interpolación es la de la GPU moderna. El téxel sí se elige como en la
   PS1: UV enteras, limitadas a la caja de la cara y decodificadas de la VRAM con su página y su
   paleta.
-- **El tramado y los 5 bits por canal** son los de la GPU de la PS1 (`crates/render/src/tramado.wgsl`): al color de
+- **Sin tramado de serie.** Los colores salen con sus 8 bits por canal, sin puntos ni franjas: en un monitor el patrón
+  de la consola se nota mucho más que en una tele de tubo. `tramado=ps1` lo pone como en la consola y `tramado=suave`
+  va del color completo a ese un 40 % del camino (`crates/render/src/tramado.rs`). El color completo es algo más claro
+  que el de la consola, que al tramar y truncar pierde de media unos 4 niveles de 255.
+- **Con `tramado=ps1`, el tramado y los 5 bits por canal** son los de la GPU de la PS1
+  (`crates/render/src/tramado.wgsl`): al color de
   8 bits (en las caras con textura, el producto por el color) se le suma su matriz de 4 × 4 y se trunca a 5 bits. Se
   trama lo mismo que en la consola con el tramado puesto (`InitLevel`; en la shell, `SetDefDrawEnv`): el cielo, el
   mundo, los modelos, el arma, los efectos, la luna, las líneas y, del HUD y la shell, las caras con textura o con

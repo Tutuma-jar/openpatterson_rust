@@ -270,6 +270,7 @@ local (con CORS) en vez de pedirlo.
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
 | `bot` | los jugadores de este equipo juegan solos con comandos al azar desde esa semilla, para probar la red o la pantalla partida sin manos |
 | `mando` | `analogico`: en la shell, el mando es un analógico sin modo DualShock (el que se calibra; sin el parámetro es un DualShock). `digital`: el mando cuenta como uno digital, sin sticks: el nivel carga el esquema 5 (el del mando digital del original: X disparar, triángulo saltar, círculo cambiar de arma, cuadrado usar, L2 agacharse, R2 apuntar —mantenido, la cruceta mira arriba y abajo—, L1 y R1 de lado; cada vez que se pulsa L2 o R2 la vista se queda a la altura que tiene o se suelta) |
+| `tramado` | cómo salen los colores: `no` (el de serie), con sus 8 bits, sin puntos; `suave`, con el patrón de puntos de la PS1 al 40 %; `ps1`, con el patrón entero y 5 bits por canal, como en la consola |
 | `desarrollo` | sin valor: las herramientas de desarrollo (V, Retroceso, F y M; N y B nunca) también en la partida que lanza la shell |
 
 **Controles de la shell** (con un mando, sus botones; con el teclado como mando): flechas o W, A, S, D para moverse; espacio, la X

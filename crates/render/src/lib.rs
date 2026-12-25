@@ -15,6 +15,7 @@ pub mod escena;
 pub mod hud;
 mod imagen;
 mod mundo;
+mod tramado;
 mod vista;
 
 use std::fmt;
@@ -26,6 +27,7 @@ pub use mundo::{
     Draw, FACE_HANDS, FACE_LIT, FACE_MODEL, FACE_NO_ANIM, FACE_NO_FOG, FACE_SEMI, FACE_SKY,
     FACE_UNTEXTURED, Fog, Frame, LuzDinamica, MeshData, MeshId, Tri, TriTex, Vertex,
 };
+pub use tramado::Tramado;
 pub use vista::{Rect, Vista};
 
 use hud::Hud;
@@ -127,14 +129,17 @@ impl Image {
     }
 
     /// Trama una imagen de 15 bits de color (téxeles pasados a 8 bits por canal) como la GPU una cara con esa textura
-    /// y el color neutro, con un téxel por píxel de la pantalla: `téxel · 8` más la matriz, saturado y entre 8.
-    pub fn tramar(&mut self) {
+    /// y el color neutro, con un téxel por píxel de la pantalla: `téxel · 8` más la matriz, saturado y entre 8. Se nota
+    /// lo que diga `tramado`; con [`Tramado::No`], la imagen no cambia.
+    pub fn tramar(&mut self, tramado: Tramado) {
+        let fuerza = tramado.fuerza();
         let ancho = self.width.max(1) as usize;
         for (i, p) in self.rgba.chunks_exact_mut(4).enumerate() {
             let d = TRAMA[i / ancho % 4][i % ancho % 4];
             for c in &mut p[..3] {
                 let v = (i32::from(*c & 0xF8) + d).clamp(0, 255);
-                *c = mundo::a_5_bits(v as u8);
+                let (sin, con) = (f32::from(*c), f32::from(tramado::a_5_bits(v as u8)));
+                *c = (sin + (con - sin) * fuerza).round() as u8;
             }
         }
     }
@@ -154,20 +159,27 @@ pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     format: wgpu::TextureFormat,
+    tramado: Tramado,
     world: World,
     imagen: imagen::Imagen,
     hud: Hud,
 }
 
 impl Gpu {
-    fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let world = World::new(&device, format);
-        let hud = Hud::new(&device, format, world.vram());
+    fn new(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        tramado: Tramado,
+    ) -> Self {
+        let world = World::new(&device, format, tramado);
+        let hud = Hud::new(&device, format, tramado, world.vram());
         let imagen = imagen::Imagen::new(&device, format);
         Self {
             device,
             queue,
             format,
+            tramado,
             world,
             imagen,
             hud,
@@ -175,10 +187,16 @@ impl Gpu {
     }
 
     /// Un dispositivo sin ventana, para dibujar con [`Gpu::capture`].
-    pub async fn headless() -> Result<Self, RenderError> {
+    pub async fn headless(tramado: Tramado) -> Result<Self, RenderError> {
         let instance = instance();
         let (_adapter, device, queue) = device(&instance, None).await?;
-        Ok(Self::new(device, queue, wgpu::TextureFormat::Rgba8Unorm))
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        Ok(Self::new(device, queue, format, tramado))
+    }
+
+    /// El tramado con el que dibuja.
+    pub fn tramado(&self) -> Tramado {
+        self.tramado
     }
 
     /// Sube un rectángulo de la VRAM (`w` × `h` unidades de 16 bits, fila a fila). Lo que se sale de
@@ -356,6 +374,7 @@ impl Renderer {
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
         height: u32,
+        tramado: Tramado,
     ) -> Result<Self, RenderError> {
         let instance = instance();
         let surface = instance
@@ -396,7 +415,7 @@ impl Renderer {
         );
 
         let depth = depth_view(&device, config.width, config.height);
-        let gpu = Gpu::new(device, queue, view_format);
+        let gpu = Gpu::new(device, queue, view_format, tramado);
         Ok(Self {
             surface,
             config,

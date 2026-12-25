@@ -13,6 +13,7 @@
 use std::ops::Range;
 
 use crate::mundo::{psx_blend, psx_shader};
+use crate::tramado::Tramado;
 use crate::vista::{Franja, Rect};
 
 /// Ancho de la pantalla del HUD, en píxeles del original.
@@ -430,9 +431,10 @@ impl Hud {
     pub(crate) fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        tramado: Tramado,
         vram: &wgpu::Texture,
     ) -> Self {
-        let shader = psx_shader(device, "hud", include_str!("hud.wgsl"));
+        let shader = psx_shader(device, "hud", tramado, include_str!("hud.wgsl"));
         let screen_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("hud: pantalla"),
             size: 32,

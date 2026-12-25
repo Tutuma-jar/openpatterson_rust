@@ -3,7 +3,7 @@
 use assets::tim::{Block, Vram, rgba5551};
 use render::{
     Camera, Draw, FACE_LIT, FACE_SKY, Fog, Frame, Gpu, HudViewport, Image, MULTIPLICA, MeshData,
-    Prim2d, Tex2d, Tri, TriTex, Vista, cielo::SkyBands,
+    Prim2d, Tex2d, Tramado, Tri, TriTex, Vista, cielo::SkyBands,
 };
 
 const W: u32 = 256;
@@ -13,10 +13,15 @@ const H: u32 = 192;
 /// queda esperando en `poll` para siempre.
 static UNA_A_LA_VEZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// El cerrojo va primero en la tupla para soltarse después del dispositivo.
+/// Una GPU que trama como la de la PS1.
 fn gpu() -> Option<(std::sync::MutexGuard<'static, ()>, Gpu)> {
+    gpu_con(Tramado::Ps1)
+}
+
+/// El cerrojo va primero en la tupla para soltarse después del dispositivo.
+fn gpu_con(tramado: Tramado) -> Option<(std::sync::MutexGuard<'static, ()>, Gpu)> {
     let turno = UNA_A_LA_VEZ.lock().unwrap_or_else(|e| e.into_inner());
-    match pollster::block_on(Gpu::headless()) {
+    match pollster::block_on(Gpu::headless(tramado)) {
         Ok(g) => Some((turno, g)),
         Err(e) => {
             eprintln!("prueba saltada: {e}");
@@ -1185,11 +1190,84 @@ fn imagen_tramada() {
         height: 6,
         rgba: rgba5551(t).repeat(30),
     };
-    img.tramar();
+    img.tramar(Tramado::Ps1);
     for y in 0..6 {
         for x in 0..5 {
             let want = psx(modulado(t, [128; 3]), true, x as i32, y as i32).map(|v| v as u8);
             assert_eq!(img.pixel(x, y)[..3], want, "({x}, {y})");
         }
     }
+}
+
+/// El color completo: `c` de 248 (el blanco de una textura con el color neutro) a 255, sin truncar.
+fn completo(c: i32) -> f64 {
+    (f64::from(c) * 255.0 / 248.0).min(255.0)
+}
+
+/// Sin tramado, el cielo, el fondo, las caras y el HUD salen lisos y con sus 8 bits; con el suave, a 0,4 del camino
+/// entre eso y lo que da la PS1.
+#[test]
+fn el_tramado_no_y_suave() {
+    for (modo, fuerza) in [(Tramado::No, 0.0), (Tramado::Suave, 0.4)] {
+        let Some((_turno, mut gpu)) = gpu_con(modo) else {
+            return;
+        };
+        let color = [101, 75, 203];
+        let c = color.map(i32::from);
+        let v = (1280, 960);
+        let camera = Camera::default();
+        let draws = [Draw {
+            mesh: gpu.create_mesh(&quad(None, color, None, 400)),
+            model: render::glam::Mat4::IDENTITY,
+        }];
+        let vacio = Frame::vacio(&camera, [0; 3]);
+        let cielo = Frame {
+            sky: Some([[color; 2]; 8]),
+            ..Frame::vacio(&camera, [0; 3])
+        };
+        let mundo = Frame {
+            draws: &draws,
+            ..Frame::vacio(&camera, [0; 3])
+        };
+        let fondo = Frame::vacio(&camera, color);
+        let plana = [Prim2d::F4 {
+            xy: [[-2000, -2000], [4000, -2000], [-2000, 4000], [4000, 4000]],
+            color,
+            blend: None,
+        }];
+        let casos = [
+            ("cielo", &cielo, &[][..], true),
+            ("mundo", &mundo, &[][..], true),
+            ("fondo", &fondo, &[][..], false),
+            ("hud", &vacio, &liso(color)[..], true),
+            ("hud plano", &vacio, &plana[..], false),
+        ];
+        for (que, frame, hud, trama) in casos {
+            let img = gpu.capture_with_hud(frame, hud, v.0, v.1);
+            for ((px, py), (x, y)) in enteros(v) {
+                if px < 2 || py < 2 || px > v.0 - 3 || py > v.1 - 3 {
+                    continue;
+                }
+                let consola = psx(c, trama, x, y);
+                for (i, got) in img.pixel(px, py)[..3].iter().enumerate() {
+                    let sin = completo(c[i]);
+                    let want = sin + (f64::from(consola[i]) - sin) * fuerza;
+                    assert!(
+                        (f64::from(*got) - want).abs() <= 0.51,
+                        "{modo:?}, {que}, ({x}, {y}), canal {i}: {got} ≠ {want}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Los nombres del parámetro `tramado`; sin él, el color completo.
+#[test]
+fn nombres_del_tramado() {
+    let modos = ["no", "suave", "ps1", ""].map(Tramado::de_nombre);
+    let want = [Tramado::No, Tramado::Suave, Tramado::Ps1].map(Some);
+    assert_eq!(modos[..3], want);
+    assert_eq!(modos[3], None);
+    assert_eq!(Tramado::default(), Tramado::No);
 }

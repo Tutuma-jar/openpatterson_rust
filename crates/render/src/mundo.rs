@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 
 use crate::camara::Camera;
 use crate::cielo::SkyBands;
+use crate::tramado::Tramado;
 use crate::vista::{Franja, Rect};
 
 /// Formato de la profundidad (Z invertida: 1 cerca, 0 lejos).
@@ -310,18 +311,20 @@ struct SkyUniforms {
 }
 
 /// Un módulo con `tramado.wgsl` (el paso a 5 bits) y `psx.wgsl` (VRAM, téxel y mezcla de la PS1) delante de `src`.
-pub(crate) fn psx_shader(device: &wgpu::Device, label: &str, src: &str) -> wgpu::ShaderModule {
+pub(crate) fn psx_shader(
+    device: &wgpu::Device,
+    label: &str,
+    tramado: Tramado,
+    src: &str,
+) -> wgpu::ShaderModule {
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
-        source: wgpu::ShaderSource::Wgsl([TRAMADO, include_str!("psx.wgsl"), src].concat().into()),
+        source: wgpu::ShaderSource::Wgsl(
+            [&tramado.wgsl(), include_str!("psx.wgsl"), src]
+                .concat()
+                .into(),
+        ),
     })
-}
-
-const TRAMADO: &str = include_str!("tramado.wgsl");
-
-/// El canal de 8 bits `c` en los 5 del búfer de la PS1, truncado, y de vuelta a 8.
-pub(crate) fn a_5_bits(c: u8) -> u8 {
-    (c & 0xF8) | (c >> 5)
 }
 
 /// Mezcla del pipeline para el modo semitransparente `modo` (0–3) de la PS1; el shader da el alfa
@@ -355,6 +358,7 @@ pub(crate) fn psx_blend(modo: u8) -> wgpu::BlendState {
 
 /// Pipelines, VRAM y mallas.
 pub(crate) struct World {
+    tramado: Tramado,
     sky: wgpu::RenderPipeline,
     sky_buf: wgpu::Buffer,
     sky_group: wgpu::BindGroup,
@@ -387,8 +391,12 @@ fn rect_de(pass: &mut wgpu::RenderPass<'_>, r: Rect) {
 }
 
 impl World {
-    pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        let shader = psx_shader(device, "mundo", include_str!("mundo.wgsl"));
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        tramado: Tramado,
+    ) -> Self {
+        let shader = psx_shader(device, "mundo", tramado, include_str!("mundo.wgsl"));
 
         let vram = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("vram"),
@@ -552,7 +560,11 @@ impl World {
         // El degradado del cielo: a pantalla completa, antes que nada y sin tocar la profundidad.
         let sky_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cielo"),
-            source: wgpu::ShaderSource::Wgsl([TRAMADO, include_str!("cielo.wgsl")].concat().into()),
+            source: wgpu::ShaderSource::Wgsl(
+                [&tramado.wgsl(), include_str!("cielo.wgsl")]
+                    .concat()
+                    .into(),
+            ),
         });
         let sky_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cielo"),
@@ -619,6 +631,7 @@ impl World {
         });
 
         Self {
+            tramado,
             sky,
             sky_buf,
             sky_group,
@@ -843,7 +856,7 @@ impl World {
         queue.write_buffer(&self.object_buf, 0, &objects);
 
         // El fondo es un relleno (`isbg`): 5 bits por canal, sin tramar.
-        let [r, g, b] = frame.clear.map(|c| f64::from(a_5_bits(c)) / 255.0);
+        let [r, g, b] = frame.clear.map(|c| self.tramado.truncar(c));
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("mundo"),
         });

@@ -51,7 +51,7 @@ fn mezcla_alfa() -> f32 {
 // Color de un píxel de una primitiva con banderas `flags` en la pasada `PASADA`. Con alfa negativo, el
 // píxel no va en esta pasada (el que llama hace `discard`). Sale con los 5 bits por canal del búfer de la PS1,
 // tramado si lo pide `tramada`, con lo que tapa de su pantalla (`celdas`); también el de una cara semitransparente,
-// antes de mezclarlo, como en la GPU.
+// antes de mezclarlo, como en la GPU. Todo eso, según `FUERZA`.
 fn pixel_psx(
     flags: u32,
     color: vec3<f32>,
@@ -97,5 +97,5 @@ fn a_5_bits(c: vec3<u32>, tramada: bool, celdas: vec4<f32>) -> vec3<f32> {
     if tramada {
         return tramar(c, celdas);
     }
-    return a_8_bits(c >> vec3<u32>(3u));
+    return truncar(c);
 }
