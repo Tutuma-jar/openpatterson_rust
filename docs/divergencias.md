@@ -15,8 +15,22 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   geometría tiembla. Aquí la interpolación es la de la GPU moderna. El téxel sí se elige como en la
   PS1: UV enteras, limitadas a la caja de la cara y decodificadas de la VRAM con su página y su
   paleta.
-- **Sin tramado (dithering).** El color sale con los 5 bits por canal de la PS1, sin la trama que la
-  GPU aplica a las caras con Gouraud.
+- **El tramado y los 5 bits por canal** son los de la GPU de la PS1 (`crates/render/src/tramado.wgsl`): al color de
+  8 bits (en las caras con textura, el producto por el color) se le suma su matriz de 4 × 4 y se trunca a 5 bits. Se
+  trama lo mismo que en la consola con el tramado puesto (`InitLevel`; en la shell, `SetDefDrawEnv`): el cielo, el
+  mundo, los modelos, el arma, los efectos, la luna, las líneas y, del HUD y la shell, las caras con textura o con
+  Gouraud. No se traman, y solo se truncan, las estrellas (`TILE_1`), los textos (`SPRT`), las caras de color plano y
+  el fondo. Lo que no es igual:
+  - El patrón va por píxel de la pantalla de 512 × 240 y fijo a ella, pero se dibuja a la resolución de la ventana:
+    los bordes de las caras no tienen el escalón de la consola, y cada píxel de la ventana trama su propio color. El
+    del cielo sí es el de la línea del original.
+  - Un píxel de la ventana que pisa varios de los de la consola lleva su media, según lo que tapa de cada uno: en una
+    ventana que no es múltiplo hay tonos intermedios en los bordes de las celdas, y en una de menos de 240 líneas el
+    patrón se funde. Sin eso saldrían rayas. A los lados del 4:3 el patrón sigue.
+  - Lo semitransparente se trama y se trunca antes de mezclarlo, como en la GPU, pero la mezcla se hace con 8 bits por
+    canal: el resultado no se vuelve a truncar a 5.
+  - Las imágenes fijas de carga de la shell (`Shell_ShowStill`) se traman a su tamaño y luego se amplían suavizadas.
+    El apagado de la pantalla (`Screen_ShowImage`) baja con 8 bits por canal.
 - **Recorte por el plano cercano.** El original descarta el triángulo entero si un vértice queda
   detrás de la cámara (en los modelos, `vz < 0`); aquí se recorta en el plano cercano.
 - **Pantalla ancha.** El campo de visión vertical es el del original (240 líneas con la proyección
@@ -48,8 +62,6 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   la de los modelos con DPCT desde el punto de cada cara que toma el original (el tercer vértice, o el
   último vértice proyectado de la malla de un personaje) y con la proyección en curso (el zum, o 0x85
   en las manos). La GPU interpola el color entre los vértices, no cada píxel como la PS1.
-- **Los colores sin textura** salen con 8 bits por canal; en la PS1 el búfer es de 15 bits. Solo el
-  cielo (el degradado y las estrellas) se trunca a 5 bits como allí.
 - **Las marcas de bala** se adelantan 1,5 unidades por su normal para quedar por delante de la
   pared; el original las adelanta 0x23 en la tabla de ordenación (`Decals_Draw`). Se ven igual de
   pegadas, pero se cruzan de otra forma con los polígonos cercanos.
