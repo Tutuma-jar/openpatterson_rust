@@ -200,6 +200,8 @@ de evaluación de `Menu_ParseRsc` y `LOAD_STILL` (abajo, en «Diferencias del x8
    - `n2_fotograma.txt`: `nat_fin_fotograma()` al entrar en `Frame_Sync`, el punto de la traza por paso.
    - `n3_tras_espera.txt`: `nat_tras_espera()` al salir de `Frame_Sync`, el segundo punto de la traza.
    - `n3_sonido.txt`: `Sound_Play` apunta sus argumentos para `--presentacion`.
+   - `f15_voces.txt`: lo que pide a las voces cada jugador (`Sound_Play` y `Sound_FadeOutObj`), en su orden, para
+     `--presentacion`.
    - `n3_marcos.txt`, `shell.txt`: ver «Diferencias del x86».
 3. Pasa a C el asm transliterado del dibujo del SLUS (`build/traductor.rs`), sobre el C ya preprocesado: registros
    como variables, saltos con su hueco de retardo, la tabla de saltos de `Tri_Subdivide` como `switch`, HI/LO, GTE.
