@@ -1,0 +1,40 @@
+Lo que piden los jugadores a las voces, en su orden, para la presentación por paso (--presentacion,
+src/presentacion.rs; tanda F15): cada Sound_Play desde un jugador y cada Sound_FadeOutObj sobre él, que decide cuáles
+de los sonidos de un paso se apagan al sacar un arma. Solo lee. Vale para LEVEL y LEVEL2P. Con ello compara el orden
+tools/oraculo/tests/f15_voces.rs.
+@@ archivo: src/level/sound.c
+@@ buscar
+        s32 voice = Sound_FindFreeVoice();
+
+        if (voice != -1) {
+            s16 l;
+            s16 r;
+@@ poner
+        s32 voice = Sound_FindFreeVoice();
+
+        if (voice != -1) {
+            s16 l;
+            s16 r;
+            s32 nat_jugador = src == NULL ? 0 : src == g_pPlayerObj ? 1 : 0;
+#ifdef LEVEL2P
+            if (src != NULL && src == g_pPlayerObj2) {
+                nat_jugador = 2;
+            }
+#endif
+            nat_voces(nat_jugador, bank, snd, 0);
+@@ fin
+@@ archivo: src/level/sound.c
+@@ buscar
+void Sound_FadeOutObj(Obj *obj, s32 frames) {
+    s32 i = 1;
+
+@@ poner
+void Sound_FadeOutObj(Obj *obj, s32 frames) {
+    s32 i = 1;
+
+#ifdef LEVEL2P
+    nat_voces(obj == g_pPlayerObj ? 1 : obj == g_pPlayerObj2 ? 2 : 0, 0, 0, frames);
+#else
+    nat_voces(obj == g_pPlayerObj ? 1 : 0, 0, 0, frames);
+#endif
+@@ fin

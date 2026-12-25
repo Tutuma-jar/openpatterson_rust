@@ -291,6 +291,9 @@ sonido banco=0 muestra=24 vol=65536 vol_azar=0 tono=32768 tono_azar=13108 bucle=
   filtrar-modelos` deja de ellos cuántos hay en cada paso y su huella, sin los datos del disco.
 - `spu`: cada voz que se enciende (`SpuSetKey`): voz, dirección en la RAM de sonido, tono (4.12) y volumen.
 - `sonido`: cada llamada a `Sound_Play` (`parches/n3_sonido.txt`) con sus argumentos menos el objeto.
+- `voces` (desde F15, `parches/f15_voces.txt`): lo que pide a las voces cada jugador (`jugador=1` o `2`), en su orden:
+  `voces jugador=1 banco=2 muestra=1`, un `Sound_Play` desde él que encuentra voz, o `voces jugador=1 apaga=10`, un
+  `Sound_FadeOutObj` sobre él. Lo compara `tools/oraculo/tests/f15_voces.rs`; `oraculo filtrar-presentacion` las quita.
 
 `tools/oraculo` (`oraculo presentacion`, módulo `presentacion`) compara los `sonido` con los que pide el port en cada
 paso (`Mundo::sonidos`). El port no tiene tabla de ordenación ni SPU: de esas dos solo se da el resumen del nativo.

@@ -593,6 +593,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   tono que tenía al abrir la pausa (`g_PauseVoiceVol`), que dependen de lo que sonó antes en ella.
 - **El apagado de las voces al cambiar de arma** (`Sound_FadeOutObj`) baja una vez por paso; el
   original, una vez por fotograma dibujado (`Sound_Update`), que con el juego a su ritmo es lo mismo.
+- **Lo que se recoge a la vez al empezar un nivel** (la munición y las armas puestas encima del jugador) se toca,
+  y suena, en otro orden que en el original. Va todo después de sacar el arma, así que nada se apaga: se oye
+  lo mismo.
 - **Los sonidos en bucle** se cortan cuando desaparece quien los emite; en el original siguen hasta que
   alguien para su voz.
 - **La interpolación de las muestras** es lineal entre dos muestras; la SPU usa un filtro gaussiano de

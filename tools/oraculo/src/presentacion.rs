@@ -109,12 +109,12 @@ pub fn leer(texto: &str) -> Result<Vec<PasoP>, String> {
     Ok(v)
 }
 
-/// La presentación del nativo sin el detalle de las primitivas 2D (lo que se guarda en `grabaciones/oraculo` como
+/// La presentación del nativo sin las líneas `voces` ni el detalle de las primitivas 2D (lo que se guarda en `grabaciones/oraculo` como
 /// `X.presentacion`): los pasos, el resumen de cada tabla, los encendidos de la SPU y los sonidos.
 pub fn filtrar(texto: &str) -> String {
     texto
         .lines()
-        .filter(|l| !l.starts_with("  "))
+        .filter(|l| !l.starts_with("  ") && !l.starts_with("voces "))
         .map(|l| {
             format!(
                 "{l}

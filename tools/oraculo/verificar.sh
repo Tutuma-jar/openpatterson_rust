@@ -9,7 +9,8 @@
 #   ORACULO_RAIZ=<oraculo_moh> OPENPATTERSON_DISC=<.cue> [CARGO_TARGET_DIR=…] [AUDITORIA=<revision>] \
 #     tools/oraculo/verificar.sh [carpeta de registros]
 #
-# - `ORACULO_RAIZ`: la carpeta con `vectores_t1` … `vectores_t10`, `vectores_t6c`, `vectores_t8e` y `vectores_f11a`.
+# - `ORACULO_RAIZ`: la carpeta con `vectores_t1` … `vectores_t10`, `vectores_t6c`, `vectores_t8e`, `vectores_f11a` y
+#   `f15/vectores_f15`.
 # - `AUDITORIA` (opcional): la carpeta `revision` de la auditoría; con ella corre también
 #   `herramientas/comprobar_funciones.py`.
 # - `PERFIL` (opcional): el perfil de cargo de las pruebas y de `replay`; por defecto `pruebas` (`Cargo.toml`: release
@@ -51,15 +52,16 @@ for t in "t1_m13 vectores_t1" "t2_m02 vectores_t2" "t3_m01 vectores_t3" "t4_m04 
     "t8_m07 vectores_t8" "t8_m07 vectores_t8e" "t9_level2p vectores_t9" \
     "t9_jugador vectores_t9" "t9_recogibles vectores_t9" "t9_partida vectores_t9" \
     "t10_shell vectores_t10" "f11a_giro vectores_f11a" "f11b_cuerpo vectores_t9" \
-    "f12_proyectiles vectores_t9"; do
+    "f12_proyectiles vectores_t9" "f3_sonido vectores_t9" "f15_voces f15/vectores_f15"; do
     set -- $t
+    n=${1}_${2##*/}
     if [ ! -d "$(vec "$2")" ]; then
-        anotar "${1}_$2" falta
+        anotar "$n" falta
         continue
     fi
     ORACULO_VECTORES=$(vec "$2") cargo test --profile "$PERFIL" -p oraculo --test "$1" --no-fail-fast -- --nocapture \
-        > "$O/${1}_$2.log" 2>&1
-    anotar "${1}_$2" $?
+        > "$O/$n.log" 2>&1
+    anotar "$n" $?
 done
 cargo build --profile "$PERFIL" -p replay > "$O/build_replay.log" 2>&1; anotar build_replay $?
 "$T/$PERFIL/replay" todas "$OPENPATTERSON_DISC" grabaciones > "$O/replay_todas.log" 2>&1; anotar replay_todas $?

@@ -51,6 +51,9 @@ void nat_tras_espera(void);
 /* Sound_Play, para --presentacion (parches/n3_sonido.txt, src/presentacion.rs). */
 void nat_sonido(int banco, int muestra, int vol, int vol_azar, int tono, int tono_azar, int bucle, int alcance,
                 int banderas);
+/* Lo que pide a las voces el jugador `jugador` (1 o 2; con 0 no apunta nada): un Sound_Play, o con `pasos` un
+   Sound_FadeOutObj, para --presentacion (parches/f15_voces.txt). */
+void nat_voces(int jugador, int banco, int muestra, int pasos);
 
 /* Pause_Update: lo que lee de los mandos y el estado de la pausa al volver, para --pausa (parches/t1_pausa.txt);
    nat_pausa_empieza, antes de la llamada, empieza a juntar sus Sound_Play. */

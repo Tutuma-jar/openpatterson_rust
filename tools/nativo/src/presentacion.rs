@@ -158,6 +158,26 @@ pub extern "C" fn nat_sonido(
     });
 }
 
+/// Lo que pide a las voces un jugador (desde el parche `f15_voces.txt`), en su orden: un `Sound_Play` o, con `pasos`,
+/// un `Sound_FadeOutObj`.
+#[unsafe(no_mangle)]
+pub extern "C" fn nat_voces(jugador: i32, banco: i32, muestra: i32, pasos: i32) {
+    if jugador == 0 {
+        return;
+    }
+    con(|p| {
+        let _ = if pasos != 0 {
+            writeln!(p.lineas, "voces jugador={jugador} apaga={pasos}")
+        } else {
+            writeln!(
+                p.lineas,
+                "voces jugador={jugador} banco={} muestra={muestra}",
+                banco as i16
+            )
+        };
+    });
+}
+
 /// Fin de fotograma: con un paso nuevo, escribe el bloque con lo juntado desde el anterior.
 pub fn fin_fotograma(tick: i32) {
     con(|p| {
