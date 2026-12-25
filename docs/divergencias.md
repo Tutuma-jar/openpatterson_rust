@@ -19,8 +19,9 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   8 bits (en las caras con textura, el producto por el color) se le suma su matriz de 4 × 4 y se trunca a 5 bits. Se
   trama lo mismo que en la consola con el tramado puesto (`InitLevel`; en la shell, `SetDefDrawEnv`): el cielo, el
   mundo, los modelos, el arma, los efectos, la luna, las líneas y, del HUD y la shell, las caras con textura o con
-  Gouraud. No se traman, y solo se truncan, las estrellas (`TILE_1`), los textos (`SPRT`), las caras de color plano y
-  el fondo. Lo que no es igual:
+  Gouraud. No se traman, y solo se truncan, las estrellas (`TILE_1`), los textos (`SPRT`), las caras de color plano,
+  el fondo y, en la pausa, la mira de las armas de tiro a tiro (`Player_DrawAimCross`), que en la consola cae tras el
+  `DR_MODE` del panel. Lo que no es igual:
   - El patrón va por píxel de la pantalla de 512 × 240 y fijo a ella, pero se dibuja a la resolución de la ventana:
     los bordes de las caras no tienen el escalón de la consola, y cada píxel de la ventana trama su propio color. El
     del cielo sí es el de la línea del original.

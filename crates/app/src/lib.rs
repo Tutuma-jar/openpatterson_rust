@@ -3462,6 +3462,7 @@ mod tests {
         mundo.paso(&esc, &[]);
         for j in &mut mundo.jugadores {
             j.armas.apuntando = true;
+            j.sin_mira = false;
         }
         let mundo = std::cell::RefCell::new(mundo);
         let nombres = ["A".to_owned(), "B".to_owned()];
@@ -3501,13 +3502,14 @@ mod tests {
             assert_eq!((color, [xy[0][1], xy[3][1]]), (gris, y));
             assert!(propia(&v[v.len() - 2]), "el radar, justo debajo");
             // La mira: sus trazos rodean (0x100, 0x47).
-            let trazo = Prim2d::LineF2 {
+            let trazo = |tramada| Prim2d::LineF2 {
                 a: [0x100, 0x47 - 0xC],
                 b: [0x100, 0x47 - 5],
                 color: [0x80, 0x20, 0x20],
                 blend: None,
+                tramada,
             };
-            assert!(v.contains(&trazo), "vista {k}");
+            assert!(v.contains(&trazo(true)), "vista {k}");
             for p in &v {
                 if let Prim2d::Sprt { xy, .. } = p {
                     assert!(xy[1] < 0x78, "{p:?}");
@@ -3518,6 +3520,18 @@ mod tests {
             assert!(!v.iter().any(|p| separa(p) || propia(p)));
             let panel = |p: &&Prim2d| matches!(p, Prim2d::F4 { xy, color: [0x6D, 0x77, 0x52], .. } if xy[3] == [512, 0x78]);
             assert_eq!(v.iter().filter(panel).count(), 2);
+            // La mira de `Player_DrawAimCross`, justo encima del panel y sin tramar; con una animación que la suelta va
+            // a la entrada 1: debajo del panel y tramada.
+            let en = |v: &[Prim2d], q: Prim2d| v.iter().position(|p| *p == q);
+            let ultimo = |v: &[Prim2d]| v.iter().rposition(|p| panel(&p)).expect("el panel");
+            assert_eq!(en(&v, trazo(true)), None, "vista {k}");
+            // Es el primero de los cuatro que se enlazan: el último que se dibuja.
+            assert_eq!(en(&v, trazo(false)), Some(ultimo(&v) + 4), "vista {k}");
+            mundo.borrow_mut().jugadores[k].sin_mira = true;
+            let suelta = hud(k, Some(&p));
+            mundo.borrow_mut().jugadores[k].sin_mira = false;
+            assert_eq!(en(&suelta, trazo(false)), None, "vista {k}");
+            assert!(en(&suelta, trazo(true)).expect("la mira") < ultimo(&suelta));
             // El marcador sigue en la pausa (una letra de su primera línea, en y 0x30).
             let letra = |v: &[Prim2d]| {
                 v.iter()
@@ -3548,6 +3562,7 @@ mod tests {
             b,
             color: [0x80; 3],
             blend: None,
+            tramada: true,
         };
         assert!(v.contains(&cruz([0x80, 0x3C], [0x180, 0x3C])));
         assert!(v.contains(&cruz([0x100, 0], [0x100, 0x78])));

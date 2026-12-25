@@ -188,7 +188,8 @@ pub fn primitivas(
     };
     let arma = j.armas.arma(&esc.armas).map(|d| d.tipo);
     // La mira (entrada 1 de la tabla de orden: debajo de lo demás); con la mira telescópica, su
-    // máscara (`Player_Draw`: `PL_SCOPE_MASK`).
+    // máscara (`Player_Draw`: `PL_SCOPE_MASK`). La de `Player_DrawAimCross` va a la entrada 0.
+    let mut mira_tiro = Vec::new();
     if j.armas.mira && j.muerte == 0 {
         if let Some(def) = mascara {
             if mitad.is_some() {
@@ -205,18 +206,29 @@ pub fn primitivas(
         // red), a la misma altura respecto a su centro.
         let subida = if mitad.is_some() { 0 } else { j.subida_mira() };
         let mut cruz = [j.cruz[0], j.cruz[1] + subida].map(|c| c as i16);
-        if j.modo(esc) == sim::jugador::modo::APUNTAR_TIRO {
+        let tiro = j.modo(esc) == sim::jugador::modo::APUNTAR_TIRO;
+        if tiro {
             cruz[1] = cruz[1].wrapping_sub((j.armas.retroceso >> 16) as i16);
         }
-        mira(&mut out, arma, cruz);
+        if tiro && !j.sin_mira {
+            // `Player_DrawAimCross` (level/player.c:1399). En la pausa cae entre el `DR_MODE` del panel, que quita el
+            // tramado, y el de los textos, que lo vuelve a poner.
+            mira(&mut mira_tiro, arma, cruz, pausa.is_none());
+        } else {
+            mira(&mut out, arma, cruz, true);
+        }
     }
-    // Entrada 0: el icono, el panel de la pausa, la aguja, las flechas, el anillo, el fundido, el
-    // destello y encima los textos. El fundido de la muerte no se ve: en LEVEL su color no llega a la
+    // Entrada 0: el icono, el panel de la pausa, la mira de tiro a tiro, la aguja, las flechas, el anillo, el
+    // fundido, el destello y encima los textos. El fundido de la muerte no se ve: en LEVEL su color no llega a la
     // pantalla hasta acabar sus pasos, y entonces se borra (`ScreenFade_Update` con `hold` 0).
     let ranura = usize::from(j.armas.slot());
     icono(&mut out, ranura);
     if let Some(p) = pausa {
         out.extend(p.panel(alto));
+    }
+    out.append(&mut mira_tiro);
+    if pausa.is_some() {
+        // Sin el anillo ni el radar (`g_Paused`).
     } else if partida.is_some() {
         // En la pantalla partida va encima de los textos.
         if mitad.is_none() {
@@ -369,6 +381,7 @@ fn radar(out: &mut Vec<Prim2d>, mundo: &Mundo, yo: usize, vida: i32, vida_max: i
             b,
             color,
             blend: None,
+            tramada: true,
         };
         // En el orden en que se enlazan (la horizontal y la vertical): se dibujan al revés.
         [linea([x - 1, y], [x + 1, y]), linea([x, y - 1], [x, y + 1])]
@@ -674,6 +687,7 @@ fn mascara_mitad(out: &mut Vec<Prim2d>, def: &ObjDef) {
         b,
         color: [0x80; 3],
         blend: None,
+        tramada: true,
     };
     let lado = |x: i16| Prim2d::F4 {
         xy: [
@@ -716,13 +730,14 @@ fn mascara(out: &mut Vec<Prim2d>, def: &ObjDef, [ex, ey]: [i32; 2], cy: i32) {
 
 /// La mira al apuntar (`Player_DrawCrosshair`): cuatro trazos alrededor de (`crossX`, `crossY`), que se
 /// mueve con las armas de tiro a tiro y automáticas; la del lanzacohetes, otra y en otro sitio; con
-/// las granadas y el saludo (el mismo modo de apuntar), ninguna.
-fn mira(out: &mut Vec<Prim2d>, arma: Option<u8>, [x, y]: [i16; 2]) {
+/// las granadas y el saludo (el mismo modo de apuntar), ninguna. `tramada`, si se dibuja con el tramado puesto.
+fn mira(out: &mut Vec<Prim2d>, arma: Option<u8>, [x, y]: [i16; 2], tramada: bool) {
     let linea = |a: [i16; 2], b: [i16; 2]| Prim2d::LineF2 {
         a,
         b,
         color: MIRA_COLOR,
         blend: None,
+        tramada,
     };
     let trazos: Vec<([i16; 2], [i16; 2])> = match arma {
         Some(tipo::GRANADA | tipo::GRANADA_ALEMANA | tipo::SALUDO) => Vec::new(),

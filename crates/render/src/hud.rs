@@ -23,10 +23,10 @@ pub const HUD_HEIGHT: f32 = 240.0;
 const SEMI: u8 = 1;
 const UNTEXTURED: u8 = 2;
 /// La GPU trama la primitiva: las de Gouraud, las caras con textura (por su color) y las líneas; no las caras de
-/// color plano ni los `SPRT`. En el HUD del nivel el tramado está puesto (`InitLevel`) salvo tras el panel de la
-/// pausa (`Panel_DrawAll`, un `DR_MODE` sin `dtd`) hasta los textos (`Text_Draw`, otro con él): ahí en medio no se
-/// dibuja nada que se trame, porque con un fundido no hay pausa. En la shell lo deja puesto `SetDefDrawEnv`
-/// (0x8001BB28).
+/// color plano ni los `SPRT`. En el HUD del nivel el tramado está puesto (`InitLevel`) salvo desde el panel de la
+/// pausa (`Panel_DrawAll`, un `DR_MODE` sin `dtd`) hasta los textos (`Text_Draw`, otro con él). De lo que se tramaría,
+/// ahí en medio solo cae la mira de `Player_DrawAimCross`: por eso las líneas dicen si van tramadas
+/// ([`Prim2d::LineF2`]). En la shell lo deja puesto `SetDefDrawEnv` (0x8001BB28).
 const TRAMADA: u8 = 4;
 
 /// Textura de una primitiva 2D: CLUT y página en el formato de la GPU (como en [`crate::TriTex`]).
@@ -93,12 +93,14 @@ pub enum Prim2d {
         color: [u8; 3],
         blend: Option<u8>,
     },
-    /// `LINE_F2`: línea de un píxel de grueso de `a` a `b`, los dos extremos incluidos.
+    /// `LINE_F2`: línea de un píxel de grueso de `a` a `b`, los dos extremos incluidos. `tramada`, si se dibuja con el
+    /// tramado puesto (`dtd`): la GPU trama todas las líneas.
     LineF2 {
         a: [i16; 2],
         b: [i16; 2],
         color: [u8; 3],
         blend: Option<u8>,
+        tramada: bool,
     },
 }
 
@@ -365,8 +367,14 @@ fn emit(prim: &Prim2d, verts: &mut Vec<HudVertex>) -> (Option<u8>, bool) {
             );
             (blend, true)
         }
-        Prim2d::LineF2 { a, b, color, blend } => {
-            let f = flags(blend, false) | TRAMADA;
+        Prim2d::LineF2 {
+            a,
+            b,
+            color,
+            blend,
+            tramada,
+        } => {
+            let f = flags(blend, false) | if tramada { TRAMADA } else { 0 };
             quad(verts, line(a, b).map(|p| plain(p, color, f)));
             (blend, false)
         }

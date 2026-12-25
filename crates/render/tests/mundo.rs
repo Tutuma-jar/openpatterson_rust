@@ -551,6 +551,7 @@ fn hud_cuadro_linea_y_sprite() {
             b: [20, 100],
             color: [40, 200, 40],
             blend: None,
+            tramada: true,
         },
         // SPRT de 32 × 16 con los téxeles desde (16, 0).
         Prim2d::Sprt {
@@ -1026,9 +1027,22 @@ fn que_se_trama_en_el_hud() {
                 b: [511, 101],
                 color,
                 blend: None,
+                tramada: true,
             },
             c,
             true,
+        ),
+        // Con el tramado quitado, como la mira en la pausa.
+        (
+            Prim2d::LineF2 {
+                a: [0, 101],
+                b: [511, 101],
+                color,
+                blend: None,
+                tramada: false,
+            },
+            c,
+            false,
         ),
     ];
     let v = (1280, 960);
@@ -1080,6 +1094,7 @@ fn el_tramado_en_las_dos_mitades() {
             b: [511, y],
             color,
             blend: None,
+            tramada: true,
         }]
     };
     let (h0, h1) = (linea(30), linea(31));
