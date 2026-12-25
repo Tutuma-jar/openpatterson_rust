@@ -791,6 +791,43 @@ mod tests {
         assert_eq!(m.jugadores[0].aviso.map(|a| a.clase), Some(0));
     }
 
+    /// `Powerup_OnTouchSwapAmmo` (level2p/powerup.c:352-373): el que coge, sin el arma que los dos llevan en la mano, se
+    /// queda con la reserva del rival, y el rival, sin ella, la guarda: suena ya, una vez, con el banco de esa arma.
+    #[test]
+    fn el_cambio_de_municion_guarda_el_arma_en_su_paso() {
+        let mut esc = escenario();
+        esc.armas[0].banco = 1;
+        esc.armas[0].sonido_guardar = [3, -1];
+        esc.duraciones = vec![vec![40; 4]; 2];
+        let mut m = mundo(&esc);
+        m.add_jugador(Inicio {
+            pos: Vec3Fx::de_unidades([400, 0, 0]),
+            guinada: Angulo(0),
+            cabeceo: Angulo(0),
+        });
+        m.paso(&esc, &[Comando::default(); 2]);
+        for (j, reserva) in m.jugadores.iter_mut().zip([-1, 10]) {
+            assert_eq!(j.armas.ranura, 0);
+            j.armas.municion = vec![reserva, 5];
+            j.armas.cargador = vec![8, 0];
+        }
+        m.sonidos.clear();
+        m.cambiar_municion(&esc, 0);
+        let reservas = [0, 1].map(|k: usize| m.jugadores[k].armas.municion[0]);
+        assert_eq!(reservas, [10, -1]);
+        assert_eq!(
+            [0, 1].map(|k: usize| m.jugadores[k].armas.cambiando),
+            [false, true]
+        );
+        let guarda = |m: &Mundo| -> Vec<_> {
+            let v = m.sonidos.iter();
+            v.map(|s| (s.banco, s.muestra, s.emisor)).collect()
+        };
+        assert_eq!(guarda(&m), [(1, 3, Some(m.jugadores[1].entidad))]);
+        m.paso(&esc, &[Comando::default(); 2]);
+        assert_eq!(guarda(&m), []);
+    }
+
     /// La esfera gira con el recogible (`Obj_UpdateBounds`), en los niveles y en la partida: el centro de la BAR, a media
     /// vuelta (casi todas las entidades de los `12_n`), queda al otro lado de su origen.
     #[test]
