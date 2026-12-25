@@ -548,8 +548,13 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
     mensajes duran solo las esperas que pone el juego.
   - Al sustituir no se borra antes el archivo viejo: se escribe el nuevo a un lado y se cambia de una vez, así que un
     fallo deja la partida que había. En el original, `Card_DeleteFile` va primero y un fallo al escribir la pierde.
-  - Un archivo que no es una partida del juego ni tiene un título legible sale como «block used», igual que en el original
-    los de otros juegos; no se carga (suena que no). Uno estropeado con el título legible sale con su nombre y da el
+  - Al sustituir, la partida se queda en su línea. En el original, el archivo borrado deja su bloque libre y el nuevo va
+    al primero que lo esté: si hay un hueco antes, la partida pasa a él y cambia de línea.
+  - Si falla la escritura en una línea libre, sigue libre. En el original, `Card_SaveFile` ya ha creado el archivo
+    (`CARD_CREATE` va antes que `CARD_WRITE`): queda una línea ocupada, sin nombre y con 0 %, que da error al cargarla.
+  - Un archivo que no es una partida del juego ni tiene un título legible sale como «block used» y no se carga (suena que
+    no), como en el original los de otros juegos; pero el original enseña además, al elegirlo, el icono de ese archivo, y
+    aquí no se ve ninguno. Uno estropeado con el título legible sale con su nombre y da el
     mensaje de error al cargarlo.
   - El icono es siempre el del disco (`msave\icon1.tim`): no se guarda en la partida.
 - **La pantalla de vídeo** (`m_video`): el original la esconde en las opciones (`OptionMenu_OnEnter`) y no se llega a ella.
