@@ -411,16 +411,30 @@ fn radar(out: &mut Vec<Prim2d>, mundo: &Mundo, yo: usize, vida: i32, vida_max: i
     out.extend(propia.iter().rev().copied());
 }
 
-/// Toda la vista restando `k` (modo de mezcla 2): a 255, negro.
-fn restar(k: u8) -> Prim2d {
-    toda_la_vista([k; 3], 2)
+/// Toda la vista restando `k` (modo de mezcla 2): a 255, negro. Es el `POLY_FT4` de `ScreenFade_Create`
+/// (fade.c:153-184), con los cuatro téxeles de gris medio de la página 0x3C0: así la GPU lo trama, y no lo haría con
+/// una cara sin textura.
+pub fn restar(k: u8) -> Prim2d {
+    let (a, b) = (-FUERA, FUERA);
+    Prim2d::Ft4 {
+        xy: [[a, a], [b, a], [a, b], [b, b]],
+        uv: [[0xFC, 0], [0xFF, 0], [0xFC, 3], [0xFF, 3]],
+        tex: Tex2d {
+            clut: clut(0x3E0, 0xFD),
+            tpage: tpage(2, 0x3C0),
+        },
+        color: [k; 3],
+        blend: Some(2),
+    }
 }
+
+/// Hasta dónde llega, por cada lado, lo que tapa toda la vista.
+const FUERA: i16 = 0x2000;
 
 /// Un color plano sobre toda la vista del jugador, también lo que en una ventana más ancha o más alta que 4:3 queda
 /// fuera de la pantalla del original: mucho más grande que ella, y lo que sobra lo recorta la vista (la ventana o su
 /// mitad).
 pub fn toda_la_vista(color: [u8; 3], blend: u8) -> Prim2d {
-    const FUERA: i16 = 0x2000;
     let (a, b) = (-FUERA, FUERA);
     Prim2d::F4 {
         xy: [[a, a], [b, a], [a, b], [b, b]],

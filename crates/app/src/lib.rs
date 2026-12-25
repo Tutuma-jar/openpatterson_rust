@@ -1900,11 +1900,15 @@ impl Visor {
     /// Pone a pantalla completa una imagen fija de la shell ([`game::shell::FIJA`]).
     fn mostrar_fija(&mut self, rgba: Vec<u8>) {
         let (width, height) = game::shell::FIJA;
-        self.renderer.gpu().set_image(Some(&render::Image {
+        let mut img = render::Image {
             width,
             height,
             rgba,
-        }));
+        };
+        // Son dos `POLY_FT4` de color neutro (`Shell_ShowStill`), un téxel por píxel: van tramados. Las de fin de
+        // nivel no (`Screen_ShowImage`: sprites y `dtd` 0).
+        img.tramar();
+        self.renderer.gpu().set_image(Some(&img));
     }
 
     /// Lo que pide la shell en el último paso.
@@ -3531,8 +3535,8 @@ mod tests {
                 ..Default::default()
             },
         );
-        let tapa = |blend| hud::toda_la_vista([0x33; 3], blend);
-        assert!(v.contains(&tapa(2)) && v.contains(&tapa(1)));
+        assert!(v.contains(&hud::restar(0x33)));
+        assert!(v.contains(&hud::toda_la_vista([0x33; 3], 1)));
         // Con la mira telescópica, la máscara de la media pantalla: los lados, de 0x80, y la cruz por
         // (0x100, 0x3C).
         for j in &mut mundo.borrow_mut().jugadores {
