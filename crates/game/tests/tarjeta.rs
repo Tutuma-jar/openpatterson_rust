@@ -42,6 +42,8 @@ struct Banco {
     escrituras: Vec<usize>,
     lecturas: Vec<usize>,
     sonidos: Vec<u16>,
+    /// Los huecos donde se ha pedido el icono.
+    iconos: Vec<String>,
 }
 
 fn banco(pantalla: &str, bloques: &[Bloque]) -> Option<Banco> {
@@ -58,6 +60,7 @@ fn banco(pantalla: &str, bloques: &[Bloque]) -> Option<Banco> {
         escrituras: Vec::new(),
         lecturas: Vec::new(),
         sonidos: Vec::new(),
+        iconos: Vec::new(),
     };
     // El primer paso entra en la pantalla.
     b.paso(None);
@@ -92,6 +95,7 @@ impl Banco {
                         self.s.cargado(p);
                     }
                     Salida::Sonido { id, .. } => self.sonidos.push(id),
+                    Salida::IconoPartida(en) => self.iconos.push(en),
                     _ => {}
                 }
             }
@@ -267,6 +271,88 @@ fn guardar_con_la_lista_vacia() {
     assert_eq!(b.pulsar(Boton::Triangulo), [ATRAS]);
     b.quieto(40);
     assert_eq!(b.s.nombre(), "m_war");
+}
+
+/// El triángulo no hace nada mientras escribe, borra o lee (`SaveMenu_OnInput`, save_menu.c:760; `LoadMenu_OnInput`,
+/// load_menu.c:612). Acabada la espera, cada paso dura un fotograma: se pulsa en uno de cada dos, en los pares y en
+/// los impares.
+#[test]
+fn el_triangulo_mientras_trabaja() {
+    let antes = [datos(b"MANON", 3)];
+    for impar in [false, true] {
+        for (pantalla, linea, elegir, trabajando, hecha) in [
+            // Escribir en una línea libre; borrar y escribir, al sustituir; y leer.
+            (
+                "m_save",
+                1,
+                guardar::ELEGIR,
+                guardar::GUARDANDO,
+                guardar::GUARDADA,
+            ),
+            (
+                "m_save",
+                0,
+                guardar::ELEGIR,
+                guardar::GUARDANDO,
+                guardar::GUARDADA,
+            ),
+            (
+                "m_load",
+                0,
+                cargar::ELEGIR,
+                cargar::CARGANDO,
+                cargar::CARGADA,
+            ),
+        ] {
+            let Some(mut b) = banco(pantalla, &antes) else {
+                return;
+            };
+            b.lista(elegir);
+            if linea == 1 {
+                b.pulsar(Boton::Abajo);
+            }
+            b.pulsar(Boton::Cruz);
+            if pantalla == "m_save" && linea == 0 {
+                b.pulsar(Boton::Arriba);
+                b.pulsar(Boton::Cruz);
+            }
+            assert_eq!(b.ve(MARCA_MENSAJE), [trabajando]);
+            b.sonidos.clear();
+            if impar {
+                b.paso(None);
+            }
+            for _ in 0..100 {
+                b.paso(Some(Boton::Triangulo));
+                b.paso(None);
+                if b.ve(MARCA_MENSAJE) != [trabajando] {
+                    break;
+                }
+            }
+            let caso = (pantalla, linea, impar);
+            assert_eq!(b.ve(MARCA_MENSAJE), [hecha], "{caso:?}");
+            assert_eq!(b.sonidos, [ACEPTAR], "{caso:?}");
+            assert_eq!(b.escrituras.len() + b.lecturas.len(), 1, "{caso:?}");
+        }
+    }
+}
+
+/// Al entrar en las dos pantallas se pide el icono, una vez y en la imagen que se ve con el porcentaje.
+#[test]
+fn se_pide_el_icono() {
+    for (pantalla, elegir) in [("m_save", guardar::ELEGIR), ("m_load", cargar::ELEGIR)] {
+        let Some(mut b) = banco(pantalla, &[datos(b"MANON", 3)]) else {
+            return;
+        };
+        b.lista(elegir);
+        let f = &b.s.menus.pantallas[b.s.actual].fondo;
+        let hueco = f.as_ref().unwrap().opciones.iter();
+        let vistos: Vec<&str> = hueco
+            .filter(|o| o.w == MARCA_ICONO && !o.oculta)
+            .map(|o| o.nombre.as_str())
+            .collect();
+        assert_eq!(vistos.len(), 1, "{pantalla}");
+        assert_eq!(b.iconos, vistos, "{pantalla}");
+    }
 }
 
 /// Moverse por las quince líneas, con el porcentaje de cada una; guardar en cualquiera libre usa el primer bloque sin
