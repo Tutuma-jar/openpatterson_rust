@@ -1897,18 +1897,9 @@ impl Visor {
         }
     }
 
-    /// Pone a pantalla completa una imagen fija de la shell ([`game::shell::FIJA`]).
+    /// Pone a pantalla completa una imagen fija de la shell.
     fn mostrar_fija(&mut self, rgba: Vec<u8>) {
-        let (width, height) = game::shell::FIJA;
-        let mut img = render::Image {
-            width,
-            height,
-            rgba,
-        };
-        // Son dos `POLY_FT4` de color neutro (`Shell_ShowStill`), un téxel por píxel: van tramados. Las de fin de
-        // nivel no (`Screen_ShowImage`: sprites y `dtd` 0).
-        img.tramar();
-        self.renderer.gpu().set_image(Some(&img));
+        self.renderer.gpu().set_image(Some(&imagen_de_fija(rgba)));
     }
 
     /// Lo que pide la shell en el último paso.
@@ -2863,6 +2854,20 @@ fn con_mando(cfg: &sim::mando::Config, pad: &sim::mando::Pad, c: &mut Comando) {
     }
 }
 
+/// Una imagen fija de la shell ([`game::shell::FIJA`]) como la dibuja la GPU.
+fn imagen_de_fija(rgba: Vec<u8>) -> render::Image {
+    let (width, height) = game::shell::FIJA;
+    let mut img = render::Image {
+        width,
+        height,
+        rgba,
+    };
+    // Son dos `POLY_FT4` de color neutro (`Shell_ShowStill`), un téxel por píxel: van tramados. Las de fin de nivel
+    // no (`Screen_ShowImage`: sprites y `dtd` 0).
+    img.tramar();
+    img
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
@@ -3573,6 +3578,17 @@ mod tests {
                 blend: None,
             }));
         }
+    }
+
+    /// Las imágenes fijas de la shell salen tramadas: un gris de 13 baja a 12 donde la matriz de la GPU resta (−4 en
+    /// la primera celda) y se queda donde no (0 en la siguiente).
+    #[test]
+    fn la_imagen_fija_va_tramada() {
+        let (w, h) = game::shell::FIJA;
+        let img = imagen_de_fija([107, 107, 107, 255].repeat((w * h) as usize));
+        assert_eq!((img.width, img.height), (w, h));
+        assert_eq!(img.pixel(0, 0), [99, 99, 99, 255]);
+        assert_eq!(img.pixel(1, 0), [107, 107, 107, 255]);
     }
 
     #[test]

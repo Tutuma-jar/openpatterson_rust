@@ -1109,6 +1109,73 @@ fn el_tramado_en_las_dos_mitades() {
     }
 }
 
+/// Un `POLY_G3` de color liso que tapa toda la ventana.
+fn liso(color: [u8; 3]) -> [Prim2d; 1] {
+    [Prim2d::G3 {
+        xy: [[-2000, -2000], [4000, -2000], [-2000, 4000]],
+        colors: [color; 3],
+        blend: None,
+    }]
+}
+
+/// El patrón del HUD empieza en la esquina de su 4:3, también con barras a los lados o arriba y abajo, donde esa
+/// esquina no cae en un múltiplo de cuatro píxeles del original.
+#[test]
+fn el_tramado_del_hud_desde_su_esquina() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let color = [101, 75, 203];
+    for v in [(1280, 720), (1700, 1000), (900, 1075)] {
+        let img = draw_hud(&mut gpu, &liso(color), [0; 3], v.0, v.1);
+        // En una más estrecha que 4:3, las barras son de un número entero de píxeles.
+        let alto = v.1.min(v.0 * 3 / 4);
+        let arriba = (v.1 - alto) / 2;
+        for ((px, py), (x, y)) in enteros((v.0, alto)) {
+            let want = psx(color.map(i32::from), true, x, y).map(|v| v as u8);
+            let got = img.pixel(px, py + arriba);
+            assert_eq!(got[..3], want, "{v:?}: ({px}, {py}) es ({x}, {y})");
+        }
+    }
+}
+
+/// Con un alto impar, las dos mitades no miden lo mismo y el patrón de la segunda empieza en su primera línea, en el
+/// mundo y en el HUD.
+#[test]
+fn el_tramado_de_la_segunda_mitad_desde_su_primera_linea() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let color = [101, 75, 203];
+    let draws = [Draw {
+        mesh: gpu.create_mesh(&quad(None, color, None, 400)),
+        model: render::glam::Mat4::IDENTITY,
+    }];
+    let camera = Camera::default();
+    let vacio = Frame::vacio(&camera, [0; 3]);
+    let mundo = Frame {
+        draws: &draws,
+        ..Frame::vacio(&camera, [0; 3])
+    };
+    let hud = liso(color);
+    let (w, h) = (1700, 1001);
+    // El cuadro del mundo mide lo que la mitad de alto: se miran las columnas del centro.
+    for (que, frame, hud) in [("mundo", &mundo, &[][..]), ("hud", &vacio, &hud[..])] {
+        let vista = || Vista { frame, hud };
+        let img = gpu.capture_vistas(&[vista(), vista()], w, h);
+        for (desde, alto) in [(0, 500), (500, 501)] {
+            for ((px, py), (x, y)) in enteros((w, 2 * alto)) {
+                if py >= alto || !(700..1000).contains(&px) {
+                    continue;
+                }
+                let want = psx(color.map(i32::from), true, x, y).map(|v| v as u8);
+                let got = img.pixel(px, py + desde);
+                assert_eq!(got[..3], want, "{que}: ({px}, {py}) desde {desde}");
+            }
+        }
+    }
+}
+
 /// La imagen fija tramada en la CPU, como una cara con su textura y el color neutro.
 #[test]
 fn imagen_tramada() {
