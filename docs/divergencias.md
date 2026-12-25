@@ -549,7 +549,8 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   - Al sustituir no se borra antes el archivo viejo: se escribe el nuevo a un lado y se cambia de una vez, así que un
     fallo deja la partida que había. En el original, `Card_DeleteFile` va primero y un fallo al escribir la pierde.
   - Al sustituir, la partida se queda en su línea. En el original, el archivo borrado deja su bloque libre y el nuevo va
-    al primero que lo esté: si hay un hueco antes, la partida pasa a él y cambia de línea.
+    al primero que lo esté: si hay un hueco antes, la partida pasa a él, y cambia de línea solo si entre los dos hay
+    otro archivo (la lista no enseña huecos).
   - Si falla la escritura en una línea libre, sigue libre. En el original, `Card_SaveFile` ya ha creado el archivo
     (`CARD_CREATE` va antes que `CARD_WRITE`): queda una línea ocupada, sin nombre y con 0 %, que da error al cargarla.
   - Un archivo que no es una partida del juego ni tiene un título legible sale como «block used» y no se carga (suena que
