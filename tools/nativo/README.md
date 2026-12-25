@@ -52,6 +52,7 @@ nativo_level --mision 1 --nivel 1 --pasos 10000 --volcado volcado.txt --registro
 | `--pausa RUTA` | cada llamada a `Pause_Update`: lo que lee de los mandos (START, izquierda/derecha, X, analógico y los ejes lateral y de giro), lo que devuelve, el estado de la pausa al volver y los `Sound_Play` de la llamada (`parches/t1_pausa.txt`, `FORMATO.md`; la prueba `igual_que_la_del_nativo` de `crates/app/src/pausa.rs`) | — |
 | `--esquema`, `--invertir`, `--ayuda`, `--rapida`, `--zoom` (y con un 2 detrás, las del jugador 2) | LEVEL y LEVEL2P: las opciones del mando en `g_GameOpts` (`p1Config` 0-4, `p1InvertY`, `p1AutoAim`, `p1FastAim`, `p1ZoomAim`, y las `p2*`); la traza las dice en su cabecera (`mando1=E,I,A,R,Z`) si no son las de serie. Con la entrada sin ejes (mando digital) `PlayerApplyOptions` carga el esquema 5 sea cual sea | 1, 0, 1, 0, 0 (`Opts_SetDefaults`) |
 | `--vuelta ARCHIVO` | solo `nativo_shell`: la shell arranca como al volver de un nivel, con el resultado y el progreso del archivo (`FORMATO.md`, «Volcado») | como al encender |
+| `--tarjeta-falla N,M…` | solo `nativo_shell`: las lecturas y escrituras enteras de la tarjeta que fallan, contadas desde 1 (abajo, «Tarjeta de memoria») | ninguna |
 | `--ubsan` | avisos de UBSan (solo en el modo `ubsan`, `UBSAN.md`) | — |
 | `--png PASO:DIR` | la pantalla y la VRAM de ese paso en PNG (`src/visor.rs`) | — |
 | `--sdk-prueba N:ARCHIVO` | N entradas al azar de `rsin`, `rcos`, `ratan2`, `SquareRoot0/12`, `RotMatrix`, `RotMatrixYXZ`, `RotMatrixX`, `ApplyRotMatrix`, `ApplyMatrixLV`, `MulMatrix2`, `TransposeMatrix`, `VectorNormal`, `VectorNormalSS` y el lanzamiento de la granada (`RotMatrixX` y `ApplyMatrixLV`) del SLUS, con sus salidas (para `tests/gte_cruzado.rs`); no arranca el juego | — |
@@ -148,7 +149,9 @@ Lo que la shell pide además al arnés (`src/shell_sdk.rs`, modelo declarado):
   fotograma con la cabecera a cero, así que cada vídeo acaba en su primer fotograma por el camino normal
   (`g_Movie.done`, `Movie_Play` = 1). El modelo de «la lectura no arranca» (`Movie_Play` = 3), que en la consola no se
   da con el disco bueno, dejaba la shell con imágenes rotas tras el vídeo de demo del título: se descartó.
-- **Tarjeta de memoria** (`MemCard*`): no hay tarjeta; toda orden acaba con `McErrCardNotExist`.
+- **Tarjeta de memoria** (`MemCard*`, `src/shell_sdk.rs`): en la shell, una en el puerto 0, en memoria, con formato y
+  vacía al arrancar, y ninguna en el 1 (`McErrCardNotExist`). Las órdenes acaban en el acto. No avisa de tarjeta nueva
+  (`McErrNewCard`). `--tarjeta-falla` hace fallar las transferencias enteras que se le digan. LEVEL no la pide.
 - Se interpretan del SLUS, además: `MulMatrix`, `MulMatrix0`, `RotTransPers`, `SetColorMatrix`, `SetLightMatrix`,
   `SetRotMatrix`, `SetTransMatrix`, `SetTexWindow`, `LoadClut`, `LoadClut2`, `bzero`, `tolower`, `toupper`, `atol` y,
   solo en la shell (en LEVEL esos nombres o direcciones son de otras funciones), `SetBackColor` (de libgte, desde
@@ -249,7 +252,7 @@ que sigue a `_patch_gte` (que parchea el núcleo con la BIOS). La tarjeta de mem
 
 ## Lo que no hace
 
-El vídeo no se decodifica (cada STR acaba en su primer fotograma) y no hay tarjeta de memoria. No suena; solo dibuja el paso de `--png`. El ADSR no se modela (apagar una voz la
+El vídeo no se decodifica (cada STR acaba en su primer fotograma) y la tarjeta de memoria no guarda nada en disco. No suena; solo dibuja el paso de `--png`. El ADSR no se modela (apagar una voz la
 calla al momento). La lectura del CD no tarda: la carga de un nivel cuesta los VSync que el juego espera, no los del
 lector.
 

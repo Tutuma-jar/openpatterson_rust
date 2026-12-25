@@ -12,14 +12,44 @@
 //!   vídeo acaba ahí por su camino normal (`g_Movie.done`, `Movie_Play` devuelve 1), como al llegar al último
 //!   fotograma. `DecDCTvlc` no decodifica nada. (Primero se probó que la lectura no arrancase, `Movie_Play` = 3: ese
 //!   camino, que en la consola no se da con el disco bien, deja la shell con imágenes rotas tras el vídeo de demo.)
-//! - Tarjeta de memoria: no hay tarjeta en ningún puerto. Toda orden acaba con `McErrCardNotExist`.
+//! - Tarjeta de memoria (desde F13): una puesta en el puerto 0, con formato y vacía al empezar, en la memoria del
+//!   arnés; en el 0x10, ninguna. Cada orden acaba al momento: el `MemCardSync` siguiente ya da su resultado. No se da
+//!   el `McErrNewCard` de la primera vez ni ningún fallo que no se pida: `--tarjeta-falla N,M…` hace fallar con
+//!   `McErrCardInvalid` esas transferencias enteras (desde 1, contando juntas las lecturas y las escrituras de un
+//!   bloque; las cabeceras no cuentan).
 
 #![allow(clippy::too_many_arguments)]
 
 use std::sync::Mutex;
 
-/// La orden de libmcrd en curso (`McFunc*`), que da `MemCardSync` al acabar.
-static TARJETA: Mutex<Option<u32>> = Mutex::new(None);
+/// Un archivo de la tarjeta: su nombre (0x14 bytes, con el cero) y sus datos.
+struct Archivo {
+    nombre: Vec<u8>,
+    datos: Vec<u8>,
+}
+
+/// La tarjeta del puerto 0.
+struct Tarjeta {
+    /// La orden en curso (`McFunc*`) y su resultado (`McErr*`), que da `MemCardSync`.
+    orden: Option<(u32, u32)>,
+    /// Los archivos, cada uno en su primer bloque.
+    bloques: [Option<Archivo>; 15],
+    /// Las transferencias enteras que van y las que fallan.
+    transferencias: u32,
+    fallan: Vec<u32>,
+}
+
+static TARJETA: Mutex<Tarjeta> = Mutex::new(Tarjeta {
+    orden: None,
+    bloques: [const { None }; 15],
+    transferencias: 0,
+    fallan: Vec::new(),
+});
+
+/// `--tarjeta-falla`: las transferencias enteras que fallan.
+pub fn tarjeta_falla(v: Vec<u32>) {
+    TARJETA.lock().unwrap().fallan = v;
+}
 /// VAB abiertos (bit por número).
 static VABS: Mutex<u32> = Mutex::new(0);
 /// De cada VAB abierto, su cabecera (`SsVabOpenHead`) y dónde está su cuerpo en la RAM de sonido y cuánto ocupa.
@@ -28,7 +58,15 @@ static CUERPOS: Mutex<[(u32, u32, u32); 16]> = Mutex::new([(0, 0, 0); 16]);
 const MC_FUNC_ACCEPT: u32 = 2;
 const MC_FUNC_READ_FILE: u32 = 3;
 const MC_FUNC_WRITE_FILE: u32 = 4;
+// `McErr*` (shell.h).
+const MC_ERR_NONE: u32 = 0;
 const MC_ERR_CARD_NOT_EXIST: u32 = 1;
+const MC_ERR_CARD_INVALID: u32 = 2;
+const MC_ERR_FILE_NOT_EXIST: u32 = 5;
+const MC_ERR_ALREADY_EXIST: u32 = 6;
+const MC_ERR_BLOCK_FULL: u32 = 7;
+/// Los bytes de un bloque.
+const BLOQUE: u32 = 0x2000;
 
 /// El único fotograma del anillo: StHEADER (32 bytes) a cero y sitio para los datos.
 static mut FOTOGRAMA: [u32; 64] = [0; 64];
@@ -54,54 +92,140 @@ pub extern "C" fn MemCardCallback(_f: u32) -> u32 {
     0
 }
 
-fn empieza(f: u32) -> u32 {
-    *TARJETA.lock().unwrap() = Some(f);
+/// Deja la orden `f` acabada con `r`; 1, «arrancada».
+fn acaba(t: &mut Tarjeta, f: u32, r: u32) -> u32 {
+    t.orden = Some((f, r));
     1
 }
 
+/// El nombre de archivo que hay en `n` (hasta 0x14 bytes con el cero).
+fn nombre_de(n: u32) -> Vec<u8> {
+    (0..0x14)
+        .map(|i| unsafe { *((n + i) as usize as *const u8) })
+        .take_while(|&c| c != 0)
+        .collect()
+}
+
+impl Tarjeta {
+    fn archivo(&mut self, n: u32) -> Option<&mut Archivo> {
+        let n = nombre_de(n);
+        self.bloques.iter_mut().flatten().find(|a| a.nombre == n)
+    }
+
+    /// Si falla la transferencia de `tam` bytes que empieza.
+    fn falla(&mut self, tam: u32) -> bool {
+        if tam < BLOQUE {
+            return false;
+        }
+        self.transferencias += 1;
+        self.fallan.contains(&self.transferencias)
+    }
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn MemCardAccept(_canal: u32) -> u32 {
-    empieza(MC_FUNC_ACCEPT)
+pub extern "C" fn MemCardAccept(canal: u32) -> u32 {
+    let r = if canal == 0 { MC_ERR_NONE } else { MC_ERR_CARD_NOT_EXIST };
+    acaba(&mut TARJETA.lock().unwrap(), MC_FUNC_ACCEPT, r)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn MemCardReadFile(_c: u32, _n: u32, _b: u32, _o: u32, _t: u32) -> u32 {
-    empieza(MC_FUNC_READ_FILE)
+pub extern "C" fn MemCardReadFile(_c: u32, n: u32, b: u32, o: u32, tam: u32) -> u32 {
+    let mut t = TARJETA.lock().unwrap();
+    let r = if t.falla(tam) {
+        MC_ERR_CARD_INVALID
+    } else {
+        match t.archivo(n) {
+            Some(a) => {
+                let d = &a.datos[o as usize..(o + tam) as usize];
+                unsafe { std::ptr::copy_nonoverlapping(d.as_ptr(), b as usize as *mut u8, d.len()) };
+                MC_ERR_NONE
+            }
+            None => MC_ERR_FILE_NOT_EXIST,
+        }
+    };
+    acaba(&mut t, MC_FUNC_READ_FILE, r)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn MemCardWriteFile(_c: u32, _n: u32, _b: u32, _o: u32, _t: u32) -> u32 {
-    empieza(MC_FUNC_WRITE_FILE)
+pub extern "C" fn MemCardWriteFile(_c: u32, n: u32, b: u32, o: u32, tam: u32) -> u32 {
+    let mut t = TARJETA.lock().unwrap();
+    let r = if t.falla(tam) {
+        MC_ERR_CARD_INVALID
+    } else {
+        match t.archivo(n) {
+            Some(a) => {
+                let d = &mut a.datos[o as usize..(o + tam) as usize];
+                unsafe { std::ptr::copy_nonoverlapping(b as usize as *const u8, d.as_mut_ptr(), d.len()) };
+                MC_ERR_NONE
+            }
+            None => MC_ERR_FILE_NOT_EXIST,
+        }
+    };
+    acaba(&mut t, MC_FUNC_WRITE_FILE, r)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn MemCardFormat(_c: u32) -> u32 {
-    MC_ERR_CARD_NOT_EXIST
+    TARJETA.lock().unwrap().bloques = [const { None }; 15];
+    MC_ERR_NONE
 }
+/// `MemCardCreateFile(canal, nombre, bloques)`: en el primer bloque libre (el juego los pide de uno en uno).
 #[unsafe(no_mangle)]
-pub extern "C" fn MemCardCreateFile(_c: u32, _n: u32, _b: u32) -> u32 {
-    MC_ERR_CARD_NOT_EXIST
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn MemCardDeleteFile(_c: u32, _n: u32) -> u32 {
-    MC_ERR_CARD_NOT_EXIST
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn MemCardGetDirentry(_c: u32, _e: u32, _d: u32, cuenta: u32, _o: u32, _m: u32) -> u32 {
-    if cuenta != 0 {
-        unsafe { *(cuenta as usize as *mut u32) = 0 };
+pub extern "C" fn MemCardCreateFile(_c: u32, n: u32, bloques: u32) -> u32 {
+    assert_eq!(bloques, 1, "MemCardCreateFile de {bloques} bloques");
+    let mut t = TARJETA.lock().unwrap();
+    if t.archivo(n).is_some() {
+        return MC_ERR_ALREADY_EXIST;
     }
-    MC_ERR_CARD_NOT_EXIST
+    match t.bloques.iter_mut().find(|b| b.is_none()) {
+        Some(b) => {
+            *b = Some(Archivo {
+                nombre: nombre_de(n),
+                datos: vec![0; BLOQUE as usize],
+            });
+            MC_ERR_NONE
+        }
+        None => MC_ERR_BLOCK_FULL,
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn MemCardDeleteFile(_c: u32, n: u32) -> u32 {
+    let mut t = TARJETA.lock().unwrap();
+    let n = nombre_de(n);
+    match t.bloques.iter_mut().find(|b| b.as_ref().is_some_and(|a| a.nombre == n)) {
+        Some(b) => {
+            *b = None;
+            MC_ERR_NONE
+        }
+        None => MC_ERR_FILE_NOT_EXIST,
+    }
+}
+/// `MemCardGetDirentry(canal, patrón, DIRENTRY[], *cuenta, desde, máximo)`: los archivos por el orden de sus bloques
+/// (el juego los pide todos). `DIRENTRY`: el nombre (0x14 bytes), `attr`, `size` y doce bytes más (0x28).
+#[unsafe(no_mangle)]
+pub extern "C" fn MemCardGetDirentry(_c: u32, _e: u32, d: u32, cuenta: u32, o: u32, max: u32) -> u32 {
+    let t = TARJETA.lock().unwrap();
+    let mut n = 0;
+    for a in t.bloques.iter().flatten().skip(o as usize).take(max as usize) {
+        let mut e = [0u8; 0x28];
+        e[..a.nombre.len()].copy_from_slice(&a.nombre);
+        e[0x14..0x18].copy_from_slice(&0x50u32.to_le_bytes());
+        e[0x18..0x1C].copy_from_slice(&(a.datos.len() as u32).to_le_bytes());
+        unsafe { std::ptr::copy_nonoverlapping(e.as_ptr(), (d + n * 0x28) as usize as *mut u8, 0x28) };
+        n += 1;
+    }
+    unsafe { *(cuenta as usize as *mut u32) = n };
+    MC_ERR_NONE
 }
 
 /// `MemCardSync(modo, *cmd, *result)`: 1 y el resultado si había una orden; -1 si no había ninguna.
 #[unsafe(no_mangle)]
 pub extern "C" fn MemCardSync(_modo: u32, cmd: u32, res: u32) -> u32 {
-    match TARJETA.lock().unwrap().take() {
-        Some(f) => {
+    match TARJETA.lock().unwrap().orden.take() {
+        Some((f, r)) => {
             unsafe {
                 if cmd != 0 {
                     *(cmd as usize as *mut u32) = f;
                 }
                 if res != 0 {
-                    *(res as usize as *mut u32) = MC_ERR_CARD_NOT_EXIST;
+                    *(res as usize as *mut u32) = r;
                 }
             }
             1

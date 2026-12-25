@@ -34,6 +34,20 @@ extern s32 g_MultExitReason;
 extern u8 g_UniformLocked1;
 extern u8 g_UniformLocked2;
 
+/* Las pantallas de guardar y de cargar (save_menu.c, load_menu.c, F13). */
+extern u8 g_SaveListOn;
+extern s32 g_SaveStep;
+extern s32 g_SavePrompt;
+extern s32 g_SaveDelay;
+extern s32 g_SaveStepDelay;
+extern s32 g_SaveSlot;
+extern u8 g_LoadListOn;
+extern s32 g_LoadStep;
+extern s32 g_LoadPrompt;
+extern s32 g_LoadDelay;
+extern s32 g_LoadStepDelay;
+extern s32 g_LoadSlot;
+
 extern u32 nat_interpreta(u32 dir, u32 a0, u32 a1, u32 a2, u32 a3);
 
 /* SetBackColor de libgte (registros de control del GTE), interpretada del SLUS (src/sdk.rs). En LEVEL hay una
@@ -166,6 +180,77 @@ static u32 suma_misiones(void) {
         h = fnv(h, (u32) r->played, 4);
     }
     return h;
+}
+
+/* Lo que se ve de la pantalla actual (F13): los elementos deshabilitados y los ocultos (un bit por elemento, en orden)
+ * y las imágenes ocultas del fondo y luego de cada elemento (FNV-1a, un byte por imagen). */
+static char *visible(char *p, Menu *m) {
+    u32 deshabilitados = 0;
+    u32 ocultos = 0;
+    u32 imagenes = 0x811C9DC5;
+    MenuItem *it;
+    MenuImage *im;
+    s32 i;
+
+    if (m != NULL) {
+        if (m->backdrop != NULL) {
+            for (im = m->backdrop->firstOption; im != NULL; im = im->next) {
+                imagenes = fnv(imagenes, im->hidden != 0, 1);
+            }
+        }
+        for (i = 0, it = m->first; it != NULL; it = it->next, i++) {
+            deshabilitados |= (u32) (it->disabled != 0) << (i & 31);
+            ocultos |= (u32) (it->hidden != 0) << (i & 31);
+            for (im = it->firstOption; im != NULL; im = im->next) {
+                imagenes = fnv(imagenes, im->hidden != 0, 1);
+            }
+        }
+    }
+    p = texto(p, " deshabilitados=");
+    p = hex(p, deshabilitados);
+    p = texto(p, " ocultos=");
+    p = hex(p, ocultos);
+    p = texto(p, " imagenes=");
+    return hex(p, imagenes);
+}
+
+/* La pantalla de guardar o la de cargar, si es la actual (F13): el paso, el mensaje, si se dibuja la lista, la línea
+ * elegida, las dos esperas (la de la máquina abajo) y las líneas de la lista (FNV-1a de los 10 bytes del nombre y el
+ * número de cada una; 0 sin la lista a la vista). Sin la pantalla, o hasta que entra (OnEnter reserva `work`), ceros. */
+static char *tarjeta(char *p, Menu *m) {
+    s32 guardar = m != NULL && m == FindMenuByName("m_save");
+    s32 cargar = m != NULL && m == FindMenuByName("m_load");
+    u32 v[6];
+    static const char *const campos[6] = {" tar_paso=",    " tar_mensaje=", " tar_lista=",
+                                          " tar_elegida=", " tar_esperas=", " tar_lineas="};
+    s32 i, j;
+
+    for (i = 0; i < 6; i++) {
+        v[i] = 0;
+    }
+    if ((guardar && ((SaveData *) m->data)->work != NULL) || (cargar && ((LoadData *) m->data)->work != NULL)) {
+        SaveData *s = (SaveData *) m->data;
+        LoadData *c = (LoadData *) m->data;
+
+        v[0] = (u32) (guardar ? g_SaveStep : g_LoadStep);
+        v[1] = (u32) (guardar ? g_SavePrompt : g_LoadPrompt);
+        v[2] = guardar ? g_SaveListOn : g_LoadListOn;
+        v[3] = (u32) (guardar ? g_SaveSlot : g_LoadSlot);
+        v[4] = (u32) (guardar ? g_SaveStepDelay : g_LoadStepDelay) |
+               ((u32) (guardar ? g_SaveDelay : g_LoadDelay) << 16);
+        v[5] = v[2] ? 0x811C9DC5 : 0;
+        for (i = 0; v[2] && i < 15; i++) {
+            for (j = 0; j < 10; j++) {
+                v[5] = fnv(v[5], guardar ? s->lineName[i][j] : c->lineName[i][j], 1);
+            }
+            v[5] = fnv(v[5], (u32) (guardar ? s->lineNum[i] : c->lineNum[i]), 4);
+        }
+    }
+    for (i = 0; i < 6; i++) {
+        p = texto(p, campos[i]);
+        p = hex(p, v[i]);
+    }
+    return p;
 }
 
 /* Línea del volcado de la shell: fotograma, semilla de rand, pantalla, cursor (id y nombre del elemento), opción
@@ -359,6 +444,8 @@ s32 nat_volcado(char *out) {
     }
     p = texto(p, " razon_dos=");
     p = hex(p, (u32) g_MultExitReason);
+    p = tarjeta(p, m);
+    p = visible(p, m);
     *p = 0;
     return p - out;
 }

@@ -327,6 +327,16 @@ fn opciones() -> Result<Opciones, String> {
             "--vuelta" if PROGRAMA == Programa::Shell => {
                 o.vuelta = Some(leer_vuelta(std::path::Path::new(&v()?))?)
             }
+            "--tarjeta-falla" if PROGRAMA == Programa::Shell => {
+                let v = v()?
+                    .split(',')
+                    .map(|n| num(n.into()))
+                    .collect::<Result<_, _>>()?;
+                #[cfg(not(sin_decomp))]
+                shell_sdk::tarjeta_falla(v);
+                #[cfg(sin_decomp)]
+                let _: Vec<u32> = v;
+            }
             "--escenario" if PROGRAMA == Programa::Level2p => o.escenario = num(v()?)?,
             "--personaje1" if PROGRAMA == Programa::Level2p => o.personaje1 = num(v()?)?,
             "--personaje2" if PROGRAMA == Programa::Level2p => o.personaje2 = num(v()?)?,

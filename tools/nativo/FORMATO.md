@@ -82,8 +82,13 @@ fin (`fin <motivo> vsync=…`). Todos los números en hexadecimal de 8 cifras.
   abajo y `g_MultChar2` en los de arriba), `fijados` (`g_UniformLocked1` y `g_UniformLocked2`, un nibble cada uno),
   `marcados` (la opción de los dos elementos de `m_uniform`, como `personajes`; 0 sin la pantalla), `jugar` (el bit i,
   si se ve la imagen i del fondo de `m_play`: 3 a 8, el ventilador; 9 y 10, el aviso; 0 sin la pantalla) y `razon_dos`
-  (`g_MultExitReason`). Los volcados de antes no los traen y entonces no se
-  comparan.
+  (`g_MultExitReason`). Desde F13, las pantallas de guardar y de cargar, con ceros fuera de ellas y hasta que entran:
+  `tar_paso` (`g_SaveStep` o `g_LoadStep`), `tar_mensaje` (`g_SavePrompt`), `tar_lista` (`g_SaveListOn`), `tar_elegida`
+  (`g_SaveSlot`), `tar_esperas` (`g_SaveStepDelay` en los 16 bits de abajo y `g_SaveDelay` en los de arriba) y
+  `tar_lineas` (FNV-1a de las quince líneas, 10 bytes de nombre y 4 de número; 0 sin la lista a la vista); y de
+  cualquier pantalla, `deshabilitados` y `ocultos` (el bit i, el elemento i: `MenuItem.disabled` y `hidden`) e `imagenes`
+  (FNV-1a de `MenuImage.hidden`, un byte por imagen, del fondo y luego de cada elemento). Los volcados de antes no los
+  traen y entonces no se comparan.
 
   La línea del fotograma `n` se escribe en el primer VSync tras contar `g_ShellFrame` (`src/sistema.rs`, `tick`): de
   ordinario el de `Gfx_EndFrame`, ya hecho el `Menu_RunFrame` del fotograma, así que su estado es el que deja el
