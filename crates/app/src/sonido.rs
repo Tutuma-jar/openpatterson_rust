@@ -227,12 +227,7 @@ pub struct Sonidos {
 impl Sonidos {
     /// Abre la salida de audio; sin ella, todo sigue igual en silencio.
     pub fn new() -> Self {
-        let mezcla = Arc::new(Mutex::new(Mezcla {
-            voces: vec![None; VOCES],
-            musica: None,
-            pausa: false,
-            flujo: None,
-        }));
+        let mezcla = Self::mezcla_vacia();
         let m = Arc::clone(&mezcla);
         let audio = platform::audio::Audio::abrir(Box::new(move |s| match m.lock() {
             Ok(mut m) => m.rellenar(s),
@@ -241,6 +236,17 @@ impl Sonidos {
         if audio.is_none() {
             log::warn!("sin salida de audio: el juego sigue en silencio");
         }
+        Self::con(audio, mezcla)
+    }
+
+    fn mezcla_vacia() -> Arc<Mutex<Mezcla>> {
+        Arc::new(Mutex::new(Mezcla {
+            voces: vec![None; VOCES],
+            ..Default::default()
+        }))
+    }
+
+    fn con(audio: Option<platform::audio::Audio>, mezcla: Arc<Mutex<Mezcla>>) -> Self {
         Self {
             audio,
             mezcla,
@@ -450,10 +456,20 @@ impl Sonidos {
     pub fn paso(&mut self, nivel: &Nivel, mundo: &sim::Mundo, oyentes: &[(usize, Camera)]) {
         let Some(audio) = &self.audio else { return };
         let hz = f64::from(audio.frecuencia());
+        self.paso_a(hz, nivel, mundo, oyentes);
+    }
+
+    /// [`Self::paso`] con una salida de `hz` muestras por segundo.
+    fn paso_a(&mut self, hz: f64, nivel: &Nivel, mundo: &sim::Mundo, oyentes: &[(usize, Camera)]) {
         let oyentes: Vec<Oyente> = oyentes
             .iter()
             .filter_map(|(k, camara)| Oyente::new(mundo, *k, camara))
             .collect();
+        let pendientes = std::mem::take(&mut self.pendientes);
+        // Las muestras nuevas se decodifican antes de coger la mezcla: el hilo de audio no espera por ellas.
+        for s in mundo.sonidos.iter().chain(&pendientes) {
+            self.muestra(nivel, s);
+        }
         let compartida = Arc::clone(&self.mezcla);
         let Ok(mut mezcla) = compartida.lock() else {
             return;
@@ -510,7 +526,6 @@ impl Sonidos {
             self.voces[k] = Some(self.voz(&s));
             mezcla.voces[k] = Some(VozAudio::nueva(pcm, HZ_SPU * f64::from(tono) / 4096.0 / hz));
         }
-        let pendientes = std::mem::take(&mut self.pendientes);
         for (i, s) in mundo.sonidos.iter().chain(&pendientes).enumerate() {
             let Some(k) = self.voces.iter().position(Option::is_none) else {
                 break;
@@ -1122,6 +1137,183 @@ mod tests {
         assert_eq!(m.voces[0].as_ref().unwrap().cursor, 0.0);
         assert_eq!(m.musica.as_ref().unwrap().cursor, 0.0);
         assert_eq!(m.voces[1].as_ref().unwrap().cursor, 2.0);
+    }
+
+    /// Un nivel ya cargado para las pruebas con disco, o `None` si no hay.
+    fn nivel_del_disco(id: &str) -> Option<Nivel> {
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return None;
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        Some(game::nivel::cargar(&mut disc, id).expect("cargar el nivel"))
+    }
+
+    fn arranque(id: &str) -> sim::Arranque {
+        sim::Arranque {
+            nivel: id.into(),
+            semilla: 1,
+            jugadores: 1,
+            animacion: None,
+            vista: None,
+            partida: Default::default(),
+        }
+    }
+
+    const HZ: usize = 48_000;
+
+    /// Un paso del juego y su trigésima de segundo de mezcla. Con cada voz que sigue, su muestra pedida, por
+    /// dónde va (0–1), si se está apagando y su volumen.
+    fn avanzar(
+        s: &mut Sonidos,
+        nivel: &Nivel,
+        esc: &sim::escenario::Escenario,
+        m: &mut sim::Mundo,
+    ) -> Vec<([i16; 2], f64, bool, f32)> {
+        m.paso(esc, &[sim::Comando::default()]);
+        s.paso_a(HZ as f64, nivel, m, &[(0, Camera::default())]);
+        let mut mezcla = s.mezcla.lock().unwrap();
+        mezcla.rellenar(&mut vec![0.0; 2 * HZ / 30]);
+        let voces = s.voces.iter().zip(&mezcla.voces);
+        voces
+            .filter_map(|(v, a)| {
+                let (v, a) = (v.as_ref()?, a.as_ref()?);
+                let va = (a.cursor / a.pcm.len() as f64).min(1.0);
+                let volumen = a.meta[0].max(a.meta[1]);
+                Some((
+                    [v.pedido.banco, v.pedido.muestra],
+                    va,
+                    v.fundido != 0,
+                    volumen,
+                ))
+            })
+            .collect()
+    }
+
+    /// Con cada arma de cada nivel del disco: al sacarla vacía (la primera vez), la de recargar llega a la mezcla y
+    /// suena hasta el final sin apagarse, y la segunda vez, con el cargador lleno, no se pide. Con `--nocapture`, la
+    /// tabla de lo que suena cada vez.
+    #[test]
+    fn la_primera_vez_que_se_saca_cada_arma_suena_entera() {
+        let Some(path) = std::env::var_os("OPENPATTERSON_DISC") else {
+            eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
+            return;
+        };
+        let mut disc = disc::open_path(std::path::Path::new(&path)).expect("abrir la imagen");
+        let siguiente = i32::from(sim::anim::pvar::SIGUIENTE_ARMA);
+        let mut vistas = std::collections::BTreeMap::new();
+        for id in game::nivel::ids(&disc) {
+            let nivel = game::nivel::cargar(&mut disc, &id).expect("cargar el nivel");
+            let esc = game::escenario::escenario(&nivel);
+            let base = game::partida::crear(&nivel, &arranque(&id));
+            for (r, d) in esc.armas.iter().enumerate() {
+                let mut suena = Vec::new();
+                for lleno in [false, true] {
+                    let mut m = base.clone();
+                    let mut s = Sonidos::con(None, Sonidos::mezcla_vacia());
+                    s.nivel(&nivel);
+                    for _ in 0..90 {
+                        avanzar(&mut s, &nivel, &esc, &mut m);
+                    }
+                    // La anterior en la mano y solo esta por delante, con reserva.
+                    let a = &mut m.jugadores[0].armas;
+                    let n = a.municion.len();
+                    a.municion.fill(-1);
+                    a.municion[r] = d.municion_max.max(1);
+                    a.cargador[r] = if lleno { d.cargador.max(1) } else { 0 };
+                    a.ranura = ((r + n - 1) % n) as u8;
+                    a.anim.poner_var(siguiente, 1);
+                    let mut voces = avanzar(&mut s, &nivel, &esc, &mut m);
+                    assert_eq!(
+                        usize::from(m.jugadores[0].armas.ranura),
+                        r,
+                        "{id} {}",
+                        d.tipo
+                    );
+                    let yo = Some(m.jugadores[0].entidad);
+                    let corte = m.fundidos.iter().rfind(|f| Some(f.emisor) == yo);
+                    let corte = corte.expect("apaga las voces").antes;
+                    let pedidos = |v: &[Sonido]| -> Vec<[i16; 2]> {
+                        let v = v.iter().filter(|s| s.emisor == yo);
+                        v.map(|s| [s.banco, s.muestra]).collect()
+                    };
+                    let (antes, despues) = m.sonidos.split_at(corte);
+                    let (antes, despues) = (pedidos(antes), pedidos(despues));
+                    let recarga = sim::sonido::banco(d.sonido_recarga[1].into(), d.banco);
+                    let recarga = [recarga, d.sonido_recarga[0]];
+                    let gasta = !lleno && !d.sin_cargador() && !d.es_granada();
+                    if gasta && d.sonido_recarga[0] >= 0 {
+                        assert!(despues.contains(&recarga), "{id} {}: no recarga", d.tipo);
+                    }
+                    // Lo pedido después del apagado suena hasta el final, sin apagarse y con volumen.
+                    let mut faltan: Vec<_> = despues.iter().map(|k| (*k, 0.0)).collect();
+                    for paso in 0.. {
+                        faltan.retain_mut(|(k, va)| {
+                            let de = format!("{id}, arma {}, {k:?}, paso {paso}", d.tipo);
+                            let v = voces.iter().find(|v| v.0 == *k);
+                            let v = v.unwrap_or_else(|| panic!("{de}: se corta en {va}"));
+                            assert!(!v.2, "{de}: se apaga");
+                            assert!(v.3 > 0.0, "{de}: callada");
+                            *va = v.1;
+                            *va < 1.0
+                        });
+                        if faltan.is_empty() {
+                            break;
+                        }
+                        voces = avanzar(&mut s, &nivel, &esc, &mut m);
+                    }
+                    suena.push((antes, despues));
+                }
+                vistas
+                    .entry((d.tipo, suena[0].clone(), suena[1].clone()))
+                    .or_insert_with(Vec::new)
+                    .push(id.clone());
+            }
+        }
+        assert!(!vistas.is_empty());
+        for ((tipo, primera, segunda), niveles) in vistas {
+            println!(
+                "arma {tipo} | 1.ª {primera:?} | 2.ª {segunda:?} | {}",
+                niveles.join(" ")
+            );
+        }
+    }
+
+    /// Decodificar una muestra la primera vez no coge la mezcla: aquí la tiene otro y acaba igual. Con `--nocapture`,
+    /// lo que tarda.
+    #[test]
+    fn lo_que_tarda_en_decodificarse_cada_muestra() {
+        let Some(nivel) = nivel_del_disco("1_1") else {
+            return;
+        };
+        let mut s = Sonidos::con(None, Sonidos::mezcla_vacia());
+        s.nivel(&nivel);
+        let compartida = Arc::clone(&s.mezcla);
+        let cogida = compartida.lock().unwrap();
+        let (mut total, mut peor, mut cuantas) = (0.0f64, (0.0f64, 0), 0);
+        for (b, vab) in nivel.bancos.iter().enumerate() {
+            for k in 0..vab.vags.len() {
+                let t = std::time::Instant::now();
+                let p = Sonido::new(b as i16, k as i16, None, Default::default(), 0x1_0000);
+                let Some(pcm) = s.muestra(&nivel, &p) else {
+                    continue;
+                };
+                let ms = t.elapsed().as_secs_f64() * 1000.0;
+                total += ms;
+                cuantas += 1;
+                if ms > peor.0 {
+                    peor = (ms, pcm.len());
+                }
+            }
+        }
+        drop(cogida);
+        assert!(cuantas > 0);
+        println!(
+            "{cuantas} muestras: media {:.3} ms, la peor {:.3} ms ({} muestras de audio)",
+            total / f64::from(cuantas),
+            peor.0,
+            peor.1
+        );
     }
 
     #[test]
