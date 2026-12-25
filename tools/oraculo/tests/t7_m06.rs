@@ -116,7 +116,8 @@ fn play_sfx0() {
                 s.tono_azar,
                 s.bucle as i32,
                 s.alcance as i32,
-                s.banderas as i32,
+                // Por la voz 0, que en el port es una bandera aparte.
+                (s.banderas & !sim::sonido::voz::APARTE) as i32,
             )
         })
         .collect();

@@ -43,6 +43,9 @@ pub mod voz {
     pub const PLANO_AL_EMPEZAR: u8 = 0x4;
     /// Con [`PLANO_AL_EMPEZAR`], cada lado al azar hasta esa cuarta parte (`b & 2`).
     pub const PLANO_AL_AZAR: u8 = 0x8;
+    /// Por la voz 0, la de la música (`PlaySfx0`), que `Sound_Update`, `Sound_FadeOutObj` y `QRY_HEARS` no miran: no
+    /// la apaga nadie, no cambia de volumen y no la oyen los soldados. No es de `VOICE_*`: la pone el port.
+    pub const APARTE: u8 = 0x10;
 }
 
 /// Pasos que un sonido se puede oír (`voice->age < 0x3C`) y que se tiene por voz de quien lo
@@ -154,7 +157,7 @@ impl crate::Mundo {
         if pasos == 0 {
             return;
         }
-        if !s.bucle && s.banderas & (voz::PLANO | voz::CALLADO) == 0 {
+        if !s.bucle && s.banderas & (voz::PLANO | voz::CALLADO | voz::APARTE) == 0 {
             self.oidos.push(Oido {
                 emisor: s.emisor,
                 pos: s.pos,
@@ -212,7 +215,7 @@ impl crate::Mundo {
 
     /// `InitNewLife`: en la misión 9, nivel 4, el sonido de entrada desde el jugador al empezar el
     /// nivel y cada vida (`PlaySfx0(0, SND0_M9L4_START, g_pPlayerObj, 0x10000, …)`). Suena con lo que
-    /// pide el mundo recién hecho y lo oyen los soldados en su primer paso.
+    /// pide el mundo recién hecho, por la voz 0 ([`voz::APARTE`]): sacar el arma en el primer paso no lo apaga.
     pub fn sonar_entrada(&mut self, esc: &Escenario) {
         if esc.mision != 9 || esc.nivel != 4 {
             return;
@@ -225,7 +228,7 @@ impl crate::Mundo {
         };
         self.sonar(
             esc,
-            Sonido::new(0, snd0::ENTRADA_M9L4, Some(h), pos, 0x1_0000),
+            Sonido::new(0, snd0::ENTRADA_M9L4, Some(h), pos, 0x1_0000).banderas(voz::APARTE),
         );
     }
 

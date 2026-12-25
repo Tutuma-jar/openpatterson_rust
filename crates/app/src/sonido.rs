@@ -97,7 +97,7 @@ struct VozAudio {
 #[derive(Default)]
 struct Mezcla {
     voces: Vec<Option<VozAudio>>,
-    /// La música (la voz 0), en bucle.
+    /// La voz 0: la música, en bucle, o el sonido de entrada de 9_4 ([`voz::APARTE`]).
     musica: Option<VozAudio>,
     /// En pausa: todo calla y se queda donde estaba (`g_PauseVoicesMuted`, `g_PauseStreams`).
     pausa: bool,
@@ -527,6 +527,22 @@ impl Sonidos {
             mezcla.voces[k] = Some(VozAudio::nueva(pcm, HZ_SPU * f64::from(tono) / 4096.0 / hz));
         }
         for (i, s) in mundo.sonidos.iter().chain(&pendientes).enumerate() {
+            if s.banderas & voz::APARTE != 0 {
+                // La voz 0 es la de la música: si el guion ya la ha pedido, la pisa antes de sonar
+                // (`InitNewLife`, main_loop.c:403-425); y si llega después, la corta ([`Self::empezar`]).
+                if !self.con_musica
+                    && !mundo.guiones.musica
+                    && let Some(pcm) = self.muestra(nivel, s)
+                {
+                    let tono = self.tono(s);
+                    let v = volumen_oyentes(&self.voz(s), &oyentes, &self.opciones);
+                    let mut a = VozAudio::nueva(pcm, HZ_SPU * f64::from(tono) / 4096.0 / hz);
+                    a.meta = v.map(|c| c as f32 / VOL_SPU);
+                    a.actual = a.meta;
+                    mezcla.musica = Some(a);
+                }
+                continue;
+            }
             let Some(k) = self.voces.iter().position(Option::is_none) else {
                 break;
             };
@@ -1314,6 +1330,38 @@ mod tests {
             peor.0,
             peor.1
         );
+    }
+
+    /// El sonido de entrada de 9_4 va por la voz 0 (`PlaySfx0`): sacar el arma en el primer paso no lo apaga.
+    #[test]
+    fn la_entrada_de_9_4_no_se_apaga_al_sacar_el_arma() {
+        let Some(nivel) = nivel_del_disco("9_4") else {
+            return;
+        };
+        let esc = game::escenario::escenario(&nivel);
+        let mut m = game::partida::crear(&nivel, &arranque("9_4"));
+        assert_eq!(m.sonidos.len(), 1);
+        assert!(m.oidos.is_empty());
+        let mut s = Sonidos::con(None, Sonidos::mezcla_vacia());
+        s.nivel(&nivel);
+        s.paso_a(HZ as f64, &nivel, &m, &[(0, Camera::default())]);
+        println!(
+            "9_4: el guion pide la música al empezar: {}",
+            m.guiones.musica
+        );
+        let volumen = |s: &Sonidos| {
+            let mezcla = s.mezcla.lock().unwrap();
+            mezcla.musica.as_ref().map(|v| (v.meta, v.acabada))
+        };
+        let Some((antes, _)) = volumen(&s) else {
+            assert!(m.guiones.musica, "sin música, la entrada suena");
+            return;
+        };
+        assert!(antes[0] > 0.0);
+        for _ in 0..20 {
+            avanzar(&mut s, &nivel, &esc, &mut m);
+        }
+        assert_eq!(volumen(&s), Some((antes, false)));
     }
 
     #[test]
