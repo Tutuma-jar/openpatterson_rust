@@ -129,6 +129,14 @@ impl ShellApp {
             .paso_con(&pads_de_la_shell(input, plazas, teclas, tipo_de_mando()));
     }
 
+    /// Un paso con esos botones en el mando 1 (para capturas).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn paso_con(&mut self, botones: u16, sonidos: &crate::sonido::Sonidos) {
+        self.shell.voz_suena = self.vigilada.is_some_and(|k| sonidos.suena(k));
+        self.shell
+            .paso_con(&[PadShell::digital(botones), PadShell::default()]);
+    }
+
     /// Carga las texturas de la pantalla en curso (`Screen_Enter`): del primer `.rsc` de `rutas`
     /// que exista o, las marcadas, de `GLOBAL2.RSC`; cada TIM en su sitio de la VRAM.
     pub fn cargar<R: Read + Seek>(
@@ -219,6 +227,40 @@ impl ShellApp {
                     &b.data,
                 );
             }
+        }
+    }
+
+    /// Pone el icono de las partidas en el sitio de la VRAM de la textura `en`: el hueco de la lista de guardar y
+    /// cargar, al que el original sube el de la cabecera de cada archivo (`SaveMenu_OnDraw`, save_menu.c:687-694). Todas
+    /// las partidas llevan el mismo, el primero de los tres cuadros.
+    pub fn icono_partida<R: Read + Seek>(
+        &mut self,
+        disc: &mut Disc<R>,
+        gpu: &mut render::Gpu,
+        en: &str,
+    ) {
+        use game::shell::tarjeta::{ICONO, RECURSOS_ICONO};
+        let icono = RECURSOS_ICONO
+            .iter()
+            .find_map(|r| leer_rsc(disc, r))
+            .and_then(|(d, r)| game::shell::tim_de(&d, &r, ICONO));
+        let (Some(tim), Some(t)) = (icono, self.texturas.get(&en.to_ascii_lowercase())) else {
+            log::warn!("shell: sin el icono de las partidas");
+            return;
+        };
+        // La página (64 palabras de ancho) y la esquina; el icono y su hueco son de 4 bits.
+        let sitio = (
+            u32::from(t.tex.tpage & 0xF) * 64 + u32::from(t.u0) / 4,
+            u32::from(t.tex.tpage & 0x10) * 16 + u32::from(t.v0),
+        );
+        let paleta = (
+            u32::from(t.tex.clut & 0x3F) * 16,
+            u32::from(t.tex.clut >> 6),
+        );
+        let bloques =
+            std::iter::once((sitio, &tim.pixels)).chain(tim.clut.iter().map(|c| (paleta, c)));
+        for ((x, y), b) in bloques {
+            gpu.upload_vram(x, y, u32::from(b.w), u32::from(b.h), &b.data);
         }
     }
 

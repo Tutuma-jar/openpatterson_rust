@@ -112,7 +112,7 @@ compara todavía.
 
 Cada `shell_X` compara el estado de los menús, el progreso y las opciones fotograma a fotograma
 (`g_ShellFrame`); los vídeos acaban al momento en los dos lados (el nativo no decodifica STR:
-`tools/nativo/README.md`) y no hay tarjeta de memoria. Desde el arranque: `shell_1_1` (los vídeos de
+`tools/nativo/README.md`) y la tarjeta de memoria empieza vacía. Desde el arranque: `shell_1_1` (los vídeos de
 EA, DWI y MOH, START en el título, el vídeo de la misión y las tres páginas del informe hasta lanzar
 1_1), `shell_opciones` (opciones, sonido y créditos), `shell_guerra` (sala de guerra, condecoraciones,
 cargar), `shell_titulo` (el vídeo de espera y la opción 3) y `shell_enigma` (F4: las contraseñas, con el
@@ -129,7 +129,7 @@ diapositiva (`galeria`, `diapositivas`, `diapositiva`) y la prueba `f5_galeria` 
 sin nombre desde la sala de guerra y desde el fin de misión: la pantalla del nombre con las flechas, aceptar sin
 letras, once letras, borrar, el triángulo, un nombre aceptado y guardar ya con nombre (las entradas las hace
 `gen.py` de `oraculo_moh\f6`); sus volcados traen el nombre (`nombre`, `con_nombre`, `tecleado`, `largo`,
-`desde_mision`) y la prueba `f6_nombre` de `tools/oraculo` los compara con el cursor de guardar igualado.
+`desde_mision`) y la prueba `f6_nombre` de `tools/oraculo` los compara.
 `mando_0_1_1`, `mando_2_1_1`, `mando_3_1_1`, `mando_4_1_1` y `mando_level2p_12_1` (F7) son `apuntar_stick_1_1`,
 `apuntar_1_1` y `apuntar_level2p_12_1` con otros esquemas y opciones del mando, recortadas antes de donde la de
 base se separa del nativo por otra cosa: `oraculo mando <grabación> <salida> --esquema N --invertir 1 --zoom 1
@@ -142,8 +142,7 @@ analógico y el 2 digital, el jugador 2 con su mando, la calibración de los dos
 SELECT, el triángulo y la izquierda del stick que queda por leer) y la salida sola al volverse digital el mando 1
 (las entradas las hace `gen.py` de `oraculo_moh\f7`). Sus volcados traen los dos mandos (`mando2`, `conectados`,
 `tipos`, `sticks`), que el port repite, y el control (`jugador`, `control`, `calibracion`, `calib`), que se compara;
-la prueba es `f7_mando` de `tools/oraculo`. Las diferencias que quedan son de divergencias declaradas (`docs/divergencias.md`):
-el cursor de guardar y cargar (sin tarjeta) y el progreso que el port apunta al guardar sin tarjeta.
+la prueba es `f7_mando` de `tools/oraculo`.
 Desde F8, los volcados traen `cuenta_titulo` y `titulo` (`g_TitleCount` y `g_TitleVariant`), que se comparan en
 todas, y cada `shell_X.gt3` (de las que pasan por el título) los triángulos de los actores del nativo por paso:
 cuántos y su huella (`oraculo filtrar-modelos` de la presentación de `nativo_shell`, sin los datos del disco), que
@@ -161,7 +160,12 @@ negativa; los personajes, fijados, soltados y negados; todas las opciones; y emp
 prueba lo que el título deja al 2 y lo mueve todo con los sticks de los dos; y la tercera, lo que le dejan la sala de
 guerra y las misiones. `shell_vuelta_dos` (`modo 2`) vuelve de una partida a dos a `m_play` con lo elegido, pasa por
 todas y la lanza otra vez. Las entradas las hace `gen.py` de `oraculo_moh\f10b`; los volcados traen `limite`, `armas`,
-`escenario`, `personajes`, `fijados`, `marcados`, `jugar` y `razon_dos`, y la prueba es `f10_dos`. Regenerar una:
+`escenario`, `personajes`, `fijados`, `marcados`, `jugar` y `razon_dos`, y la prueba es `f10_dos`.
+`shell_tarjeta` (F13, desde el arranque, grabada con `--tarjeta-falla 5,7`) guarda tres partidas, sustituye una (antes
+dice que no), elige una línea libre en cargar, carga con un fallo y sin él, y acaba con un fallo al guardar;
+`shell_vuelta_tarjeta` guarda tras una misión y vuelve sola, y `shell_vuelta_trucos` recorre la pantalla de trucos con
+cinco ganados. Las entradas de las dos primeras las hace `gen.py` de `oraculo_moh\f13`. Desde F13 todos los volcados de la shell
+traen lo que cada pantalla tiene oculto y deshabilitado, y la prueba `f13_tarjeta` lo exige igual en todas. Regenerar una:
 
 ```text
 nativo_shell --pasos N --entrada grabaciones/oraculo/shell_X.entrada [--vuelta grabaciones/oraculo/shell_X.vuelta] --volcado <carpeta>/shell.vol

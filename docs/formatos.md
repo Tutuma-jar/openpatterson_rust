@@ -103,12 +103,13 @@ Hallazgos al leer el disco completo. Cada uno está comentado también junto a s
 
 ## Formatos propios
 
-- **Partida guardada** (`platform::almacen`, nombre `partida`): `OPMOH`, la versión (`u32` en little
-  endian, hoy 1) y `game::shell::progreso::Progreso` en postcard: los campos de `GameOpts` que usa la
-  campaña (totales, zonas de golpe, bajas por arma, medallas, trucos, desbloqueos, opciones de sonido,
-  misión y nivel en curso, el nivel de cada misión de `g_Missions` y los 10 `MisRec` con munición,
-  nota, salud y abierto de cada nivel). Una versión distinta no se lee. En el navegador va en
-  `localStorage` (`openpatterson/partida`) en base64.
+- **Partida guardada** (`platform::almacen`, nombres `partida`, `partida2`… `partida15`, uno por línea de la lista):
+  `OPMOH`, la versión (`u32` en little endian, hoy 4), el título de la lista (las 10 letras del nombre, con espacios detrás,
+  y un byte con el porcentaje), `game::shell::progreso::Progreso` en postcard y otra vez `OPMOH`, que delata un archivo
+  cortado. El progreso son los campos de `GameOpts` que usa la campaña (totales, zonas de golpe, bajas por arma,
+  medallas, trucos, desbloqueos, opciones de sonido y del mando, nombre, misión y nivel en curso, el nivel de cada misión
+  de `g_Missions` y los 10 `MisRec` con munición, nota, salud y abierto de cada nivel). Las versiones 1 a 3, sin título
+  ni firma final, se leen; una mayor, no. En el navegador van en `localStorage` (`openpatterson/partida`…) en base64.
 
 ## Pendiente para fases posteriores
 

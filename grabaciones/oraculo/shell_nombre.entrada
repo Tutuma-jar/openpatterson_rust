@@ -1,4 +1,4 @@
-# La pantalla del nombre desde la sala de guerra (F6): flechas por el teclado, aceptar sin letras, once letras, borrar, el triángulo, un nombre aceptado, guardar sin tarjeta y guardar ya con nombre.
+# La pantalla del nombre desde la sala de guerra (F6): flechas por el teclado, aceptar sin letras, once letras, borrar, el triángulo, un nombre aceptado, guardar con la tarjeta y guardar ya con nombre.
 # (nativo_shell, por fotogramas, VSync/2). Volcado: shell_nombre.nativo (oraculo filtrar-shell); se compara con la shell del port en replay oraculo.
 # La hace gen.py de oraculo_moh\f6.
 @fotogramas

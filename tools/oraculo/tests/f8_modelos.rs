@@ -83,8 +83,7 @@ fn los_actores_de_mtitle1_igual_que_el_nativo() {
 }
 
 /// Todas las grabaciones de la shell con triángulos (las de las tandas de antes pasan por el título): los mismos que
-/// el nativo, paso a paso. El estado no se mira aquí: `shell_guerra` y `shell_nombre` tienen las diferencias
-/// declaradas de guardar y cargar sin tarjeta (`replay oraculo` las guarda en su `.estado`).
+/// el nativo, paso a paso. El estado no se mira aquí: lo compara `replay oraculo`.
 #[test]
 fn todas_las_grabaciones_de_la_shell_con_los_actores_del_nativo() {
     if std::env::var_os("OPENPATTERSON_DISC").is_none() {
@@ -104,7 +103,7 @@ fn todas_las_grabaciones_de_la_shell_con_los_actores_del_nativo() {
             con += 1;
         }
     }
-    assert_eq!(con, 20);
+    assert_eq!(con, 23);
 }
 
 /// El sonido de las claves (`ActorTrack_Step`, actor_track.c:275-280, con `Screen_PlaySfx` de title_menu.c:69): en

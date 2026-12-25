@@ -8,10 +8,13 @@
 //! da un [`Shell::paso`] por fotograma con los botones de la línea `n` y se compara con la línea `n` ([`port`]).
 //!
 //! Lo que el port pide fuera se contesta como el modelo del nativo (`tools/nativo/src/shell_sdk.rs`): cada
-//! vídeo acaba al momento (el STR del nativo acaba en su primer fotograma) y no hay tarjeta (cargar y guardar
-//! fallan); la voz que vigila el título suena mientras el volcado lo diga (`voz`).
+//! vídeo acaba al momento (el STR del nativo acaba en su primer fotograma) y la tarjeta, vacía al empezar, está en
+//! memoria (una transferencia falla si el nativo enseña su mensaje de error en ese fotograma); la voz que vigila el título suena mientras el volcado lo diga (`voz`).
 
+use game::shell::Elemento;
 use game::shell::flujo::{PadShell, Razon, Salida, Shell};
+use game::shell::progreso::Progreso;
+use game::shell::tarjeta::{self, BLOQUES, Bloque};
 
 /// El estado de los menús en un fotograma.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +45,100 @@ pub struct EstadoShell {
     pub titulo: Option<[u32; 2]>,
     /// Las pantallas de dos jugadores (F10b); los volcados de antes no las traen.
     pub dos: Option<DosShell>,
+    /// Las pantallas de guardar y de cargar (F13); los volcados de antes no las traen.
+    pub tarjeta: Option<TarjetaShell>,
+    /// Lo que se ve de la pantalla (F13); los volcados de antes no lo traen.
+    pub visible: Option<VisibleShell>,
+}
+
+/// Los campos de las pantallas de guardar y de cargar que trae cada línea del volcado de `nativo_shell`, en el orden
+/// en que se escriben.
+pub const CAMPOS_TARJETA: [&str; 6] = [
+    "tar_paso",
+    "tar_mensaje",
+    "tar_lista",
+    "tar_elegida",
+    "tar_esperas",
+    "tar_lineas",
+];
+
+/// La pantalla de guardar o la de cargar (F13), campo a campo como [`CAMPOS_TARJETA`] (ceros fuera de ellas y hasta
+/// que entran): el paso (`g_SaveStep`, `g_LoadStep`), el mensaje (`g_SavePrompt`), si se dibuja la lista
+/// (`g_SaveListOn`), la línea elegida (`g_SaveSlot`), las esperas (`g_SaveStepDelay` en los 16 bits de abajo y
+/// `g_SaveDelay` en los de arriba) y las quince líneas (nombre y número, en FNV-1a; cero sin la lista a la vista).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TarjetaShell(pub [u32; 6]);
+
+/// Los campos de lo que se ve de la pantalla actual, en el orden en que se escriben.
+pub const CAMPOS_VISIBLE: [&str; 3] = ["deshabilitados", "ocultos", "imagenes"];
+
+/// Lo que se ve de la pantalla actual (F13), campo a campo como [`CAMPOS_VISIBLE`]: los elementos deshabilitados y los
+/// ocultos (un bit por elemento) y las imágenes ocultas del fondo y de cada elemento (FNV-1a, un byte por imagen).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VisibleShell(pub [u32; 3]);
+
+fn leer_visible(l: &str) -> Result<Option<VisibleShell>, String> {
+    if campo(l, CAMPOS_VISIBLE[0]).is_none() {
+        return Ok(None);
+    }
+    let mut v = [0; 3];
+    for (k, d) in CAMPOS_VISIBLE.iter().zip(&mut v) {
+        *d = hex(l, k)?;
+    }
+    Ok(Some(VisibleShell(v)))
+}
+
+/// Lo que se ve de la pantalla actual del port como lo vuelca el nativo.
+fn visible_port(s: &Shell) -> VisibleShell {
+    let p = &s.menus.pantallas[s.actual];
+    let bits = |f: fn(&Elemento) -> bool| {
+        let v = p.elementos.iter().enumerate();
+        v.fold(0, |v, (i, e)| v | u32::from(f(e)) << (i & 31))
+    };
+    let imagenes = p
+        .fondo
+        .iter()
+        .chain(&p.elementos)
+        .flat_map(|e| &e.opciones)
+        .fold(0x811C_9DC5, |h, o| fnv(h, u32::from(o.oculta), 1));
+    VisibleShell([bits(|e| e.deshabilitado), bits(|e| e.oculto), imagenes])
+}
+
+fn leer_tarjeta(l: &str) -> Result<Option<TarjetaShell>, String> {
+    if campo(l, CAMPOS_TARJETA[0]).is_none() {
+        return Ok(None);
+    }
+    let mut v = [0; 6];
+    for (k, d) in CAMPOS_TARJETA.iter().zip(&mut v) {
+        *d = hex(l, k)?;
+    }
+    Ok(Some(TarjetaShell(v)))
+}
+
+/// Las pantallas de guardar y de cargar del port como las vuelca el nativo.
+fn tarjeta_port(s: &Shell) -> TarjetaShell {
+    let p = &s.menus.pantallas[s.actual];
+    if !["m_save", "m_load"].contains(&p.nombre.as_str()) || s.por_entrar() {
+        return TarjetaShell([0; 6]);
+    }
+    let t = &s.tarjeta;
+    let mut lineas = if t.lista { 0x811C_9DC5 } else { 0 };
+    for i in (0..BLOQUES).filter(|_| t.lista) {
+        let l = t.lineas.get(i);
+        for &c in l.map_or(&[0; 10], |l| l.nombre()) {
+            lineas = fnv(lineas, u32::from(c), 1);
+        }
+        let n = l.and_then(|l| l.titulo);
+        lineas = fnv(lineas, n.map_or(u32::MAX, |t| t.porcentaje.into()), 4);
+    }
+    TarjetaShell([
+        t.paso as u32,
+        t.mensaje as u32,
+        u32::from(t.lista),
+        t.elegida as u32,
+        t.espera_paso as u32 | (t.espera_mando as u32) << 16,
+        lineas,
+    ])
 }
 
 /// Los campos de las pantallas de dos jugadores que trae cada línea del volcado de `nativo_shell`, en el orden en
@@ -474,6 +571,16 @@ fn linea_filtrada(e: &EstadoShell) -> String {
             t.push_str(&format!(" {k}={v:08X}"));
         }
     }
+    if let Some(d) = &e.tarjeta {
+        for (k, v) in CAMPOS_TARJETA.iter().zip(d.0) {
+            t.push_str(&format!(" {k}={v:08X}"));
+        }
+    }
+    if let Some(d) = &e.visible {
+        for (k, v) in CAMPOS_VISIBLE.iter().zip(d.0) {
+            t.push_str(&format!(" {k}={v:08X}"));
+        }
+    }
     t.push('\n');
     t
 }
@@ -531,6 +638,8 @@ pub fn leer_nativo(texto: &str) -> Result<Vec<EstadoShell>, String> {
                 None => None,
             },
             dos: leer_dos(l)?,
+            tarjeta: leer_tarjeta(l)?,
+            visible: leer_visible(l)?,
         });
     }
     if v.is_empty() {
@@ -597,6 +706,8 @@ fn estado(s: &Shell, paso: u32, hecho: bool) -> EstadoShell {
         control: Some(control_port(s)),
         titulo: Some([s.cuenta_titulo, u32::from(s.variante)]),
         dos: Some(dos_port(s)),
+        tarjeta: Some(tarjeta_port(s)),
+        visible: Some(visible_port(s)),
     }
 }
 
@@ -635,6 +746,7 @@ pub fn port_con<R: std::io::Read + std::io::Seek>(
     }
     let mut v = Vec::new();
     let mut voz = false;
+    let mut bloques = vec![Bloque::Libre; BLOQUES];
     for n in nativo {
         // La voz que vigila el título suena si sonaba al acabar el fotograma anterior.
         s.voz_suena = voz;
@@ -643,6 +755,8 @@ pub fn port_con<R: std::io::Read + std::io::Seek>(
         visto_paso(&s, n.paso);
         let mut hecho = false;
         let mut visto = None;
+        // El mensaje del nativo dice si la transferencia de este fotograma falla.
+        let falla = |mensaje: i32| n.tarjeta.is_some_and(|t| t.0[1] == mensaje as u32);
         // Lo pedido puede encadenar otra petición (un vídeo que acaba en otro vídeo): se atiende hasta que no
         // quede nada.
         let mut salidas = std::mem::take(&mut s.salidas);
@@ -655,12 +769,23 @@ pub fn port_con<R: std::io::Read + std::io::Seek>(
                         s.video_acabado(false);
                         mas = true;
                     }
-                    Salida::Cargar => {
-                        s.cargado(None);
+                    Salida::LeerTarjeta => {
+                        s.tarjeta_leida(&bloques);
                         mas = true;
                     }
-                    Salida::Guardar => {
-                        s.guardado(false);
+                    Salida::Cargar(b) => {
+                        s.cargado(match &bloques[b] {
+                            Bloque::Datos(d) if !falla(tarjeta::cargar::FALLO) => Progreso::leer(d),
+                            _ => None,
+                        });
+                        mas = true;
+                    }
+                    Salida::Guardar(b) => {
+                        let ok = !falla(tarjeta::guardar::FALLO);
+                        if ok {
+                            bloques[b] = Bloque::Datos(s.progreso.guardar());
+                        }
+                        s.guardado(ok);
                         mas = true;
                     }
                     Salida::Jugar(_) | Salida::JugarDos(_) => hecho = true,
@@ -933,6 +1058,22 @@ fn diferencia(n: &EstadoShell, p: &EstadoShell) -> Option<String> {
             .collect(),
         _ => Vec::new(),
     };
+    let tarjeta: Vec<(&str, String, String)> = match (&n.tarjeta, &p.tarjeta) {
+        (Some(a), Some(b)) => CAMPOS_TARJETA
+            .into_iter()
+            .zip(a.0.into_iter().zip(b.0))
+            .map(|(k, (x, y))| (k, format!("{x:08X}"), format!("{y:08X}")))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let visible: Vec<(&str, String, String)> = match (&n.visible, &p.visible) {
+        (Some(a), Some(b)) => CAMPOS_VISIBLE
+            .into_iter()
+            .zip(a.0.into_iter().zip(b.0))
+            .map(|(k, (x, y))| (k, format!("{x:08X}"), format!("{y:08X}")))
+            .collect(),
+        _ => Vec::new(),
+    };
     campos
         .into_iter()
         .chain(progreso)
@@ -941,6 +1082,8 @@ fn diferencia(n: &EstadoShell, p: &EstadoShell) -> Option<String> {
         .chain(control)
         .chain(titulo)
         .chain(dos)
+        .chain(tarjeta)
+        .chain(visible)
         .find(|(_, a, b)| a != b)
         .map(|(k, a, b)| format!("fotograma {} campo {k}: nativo {a}, port {b}", n.paso))
 }

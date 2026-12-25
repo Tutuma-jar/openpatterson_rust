@@ -534,16 +534,26 @@ Las funciones y direcciones son las del decomp (`moh99_decomp`).
   compartimentos con el color de su plaza, como `Compartment_DrawWire` (free_later.c:82: rojo, verde,
   azul, amarillo y negro las demás), pero de todas las caras de los compartimentos visibles, sin la
   lista de nodos visibles (`g_VisNodes`) ni su recorte; los objetos y el cielo van como siempre.
-- **Partidas guardadas**: una sola ranura con el progreso (`GameOpts`, con las opciones del mando de los dos jugadores salvo
-  `pNDualShock`, que el original solo imprime) en
-  postcard con firma y versión propias, en vez de los bloques de 8 KB de la tarjeta de memoria; no se
-  leen partidas de tarjeta reales. `m_save` y `m_load` guardan o cargan al aceptar, sin la lista de
-  bloques de la tarjeta. El nombre del jugador (`GameOpts.name`, de la pantalla del nombre) va en la partida, pero
-  no da nombre ni título al archivo (el original usa sus seis primeras letras y un número en el nombre del archivo
-  de la tarjeta y el nombre con el porcentaje en su título: `Save_MakeTitle`, save_menu.c:547-632). Las partidas de la versión 1
-  del formato (anteriores a la pantalla del nombre) se siguen leyendo, con «noname»; las de la 1 y la 2, con las opciones
-  del mando de serie. Si no se puede escribir o leer, suena atrás y todo sigue igual (la partida,
-  sin guardar), como en el original, pero sin el aviso de la tarjeta ni la espera de 0x3C pasos.
+- **Partidas guardadas**: las pantallas de guardar y de cargar son las del original (`save_menu.c`, `load_menu.c`: la
+  lista de quince líneas, los pasos, los mensajes, las esperas y los sonidos), comparadas fotograma a fotograma con el
+  nativo, sobre quince archivos del almacén de la aplicación en vez de los quince bloques de la tarjeta de memoria.
+  Lo que no es igual:
+  - Cada partida es un archivo (`partida`, `partida2`… `partida15`) en postcard con firma y versión propias, no 8 KB
+    de tarjeta; no se leen partidas de tarjeta reales ni se da al archivo el nombre que le da el original (seis letras y un número). El
+    nombre y el porcentaje de la lista son los de `Save_MakeTitle`. `partida` es el archivo que había antes de la lista:
+    sale en ella como una más y se sigue leyendo con cualquier versión del formato (la 1, con «noname»; la 1 y la 2, con
+    las opciones del mando de serie). Nada la borra ni la pisa si no se elige sustituirla.
+  - Solo hay una tarjeta, que siempre está puesta, con formato y bien: no se dan los mensajes de tarjeta que falta, sin
+    formato o mala, ni la pregunta de darle formato. Las órdenes acaban en el acto (en la consola, la tarjeta tarda): los
+    mensajes duran solo las esperas que pone el juego.
+  - Al sustituir no se borra antes el archivo viejo: se escribe el nuevo a un lado y se cambia de una vez, así que un
+    fallo deja la partida que había. En el original, `Card_DeleteFile` va primero y un fallo al escribir la pierde.
+  - Un archivo que no es una partida del juego ni tiene un título legible sale como «block used», igual que en el original
+    los de otros juegos; no se carga (suena que no). Uno estropeado con el título legible sale con su nombre y da el
+    mensaje de error al cargarlo.
+  - El icono es siempre el del disco (`msave\icon1.tim`): no se guarda en la partida.
+- **La pantalla de vídeo** (`m_video`): el original la esconde en las opciones (`OptionMenu_OnEnter`) y no se llega a ella.
+  Aquí solo se ve con `--pantalla m_video`, sin el parpadeo de ejemplo de `VideoMenu_OnDraw`.
 - **Opciones de sonido**: se guardan y en la shell se aplican: el volumen de efectos, el silencio de
   `sfxStatus` 2 (también a lo que ya suena, `Snd_ApplyOptions`) y la mezcla en mono del audio de los
   vídeos con `sfxStatus` 1 (`Snd_SetCdMix`). Los efectos de la shell van al centro, así que en mono

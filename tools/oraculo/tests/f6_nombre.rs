@@ -4,17 +4,16 @@
 //! `oraculo_moh\f6`. Los volcados traen el nombre (`GameOpts.name`), `g_PlayerNamed`, lo tecleado y
 //! `g_SaveFromMission`.
 //!
-//! La única diferencia es el cursor de `m_save` (sin tarjeta el nativo lo pone en `m_save_null`; el port no tiene la
-//! lista de la tarjeta: `docs/divergencias.md`, «Partidas guardadas»), que se iguala antes de comparar. Con el port de
-//! 8c310e9, sin la pantalla, guardar iba directo a `m_save`: `shell_nombre` daba 2309 de 3270 fotogramas distintos
-//! desde el 634 y `shell_vuelta_nombre`, 1590 de 1928 desde el 339 (campo menu: el nativo en `m_pname`).
+//! Con el port de 8c310e9, sin la pantalla, guardar iba directo a `m_save`: `shell_nombre` daba 2309 de 3270
+//! fotogramas distintos desde el 634 y `shell_vuelta_nombre`, 1590 de 1928 desde el 339 (campo menu: el nativo en
+//! `m_pname`). Hasta F13, sin la lista de la tarjeta, difería además el cursor de `m_save`.
 
 use std::path::Path;
 
 use oraculo::shell::{EstadoShell, cifrado, comparar, leer_nativo, port};
 
-/// Compara con el cursor de `m_save` igualado; devuelve cuántos fotogramas se igualaron.
-fn comparar_sin_tarjeta(nombre: &str, vuelta: bool) -> (Vec<EstadoShell>, usize) {
+/// Exige que el port sea igual que el nativo en todos los fotogramas; devuelve los del nativo.
+fn igual_que_el_nativo(nombre: &str, vuelta: bool) -> Vec<EstadoShell> {
     let carpeta = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../grabaciones/oraculo");
     let nativo = std::fs::read_to_string(carpeta.join(format!("shell_{nombre}.nativo"))).unwrap();
     let nativo = leer_nativo(&nativo).unwrap();
@@ -22,22 +21,12 @@ fn comparar_sin_tarjeta(nombre: &str, vuelta: bool) -> (Vec<EstadoShell>, usize)
         .then(|| std::fs::read_to_string(carpeta.join(format!("shell_{nombre}.vuelta"))).unwrap());
     let path = std::env::var_os("OPENPATTERSON_DISC").unwrap();
     let mut disco = disc::open_path(Path::new(&path)).unwrap();
-    let mut p = port(&mut disco, &nativo, vuelta.as_deref()).unwrap();
+    let p = port(&mut disco, &nativo, vuelta.as_deref()).unwrap();
     assert_eq!(p.len(), nativo.len());
-    let guardar = cifrado("m_save");
-    let mut igualados = 0;
-    for (n, q) in nativo.iter().zip(&mut p) {
-        // Al entrar, los dos en la primera casilla; luego el nativo, sin tarjeta, en `m_save_null`.
-        if n.menu == guardar && n.cursor == cifrado("m_save_null") {
-            assert_eq!(q.cursor, "m_save_i_chkbox1", "fotograma {}", n.paso);
-            q.cursor = n.cursor.clone();
-            igualados += 1;
-        }
-    }
     let inf = comparar(&nativo, &p);
     assert_eq!(inf.primera, None, "{}", inf.texto());
     assert_eq!(inf.distintos, 0);
-    (nativo, igualados)
+    nativo
 }
 
 #[test]
@@ -46,9 +35,8 @@ fn el_nombre_desde_la_sala_de_guerra_igual_que_el_nativo() {
         eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
         return;
     }
-    let (nativo, igualados) = comparar_sin_tarjeta("nombre", false);
+    let nativo = igual_que_el_nativo("nombre", false);
     assert_eq!(nativo.len(), 3270);
-    assert_eq!(igualados, 169);
     let pname = cifrado("m_pname");
     // Dos visitas a la pantalla del nombre: once letras con la décima sustituida («PATTERSONI»), y luego «JIMMY»
     // aceptado, que pasa a `GameOpts.name` con `g_PlayerNamed` a 1.
@@ -82,9 +70,8 @@ fn el_nombre_desde_el_fin_de_mision_igual_que_el_nativo() {
         eprintln!("prueba saltada: falta OPENPATTERSON_DISC");
         return;
     }
-    let (nativo, igualados) = comparar_sin_tarjeta("vuelta_nombre", true);
+    let nativo = igual_que_el_nativo("vuelta_nombre", true);
     assert_eq!(nativo.len(), 1928);
-    assert_eq!(igualados, 169);
     let n = |e: &EstadoShell| e.nombre.clone().unwrap();
     let pname = cifrado("m_pname");
     let postmis = cifrado("m_postmis");

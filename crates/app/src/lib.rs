@@ -17,7 +17,8 @@
 //! `semilla` (del generador de la simulación, 1 por defecto) y `reproducir` (una grabación:
 //! escritorio, su archivo; web, una dirección). En escritorio además `grabar` (guarda la sesión en ese archivo al salir o al cambiar de
 //! nivel), `traza` (escribe la traza de la sesión o de la reproducción), `captura` (dibuja un
-//! fotograma en ese PNG y sale) y `pasos` (pasos de lógica antes de la captura). `bot` (con una
+//! fotograma en ese PNG y sale), `pasos` (pasos de lógica antes de la captura) y `botones` (los que se
+//! pulsan solos en la shell antes de la captura: `45:abajo,60:x`). `bot` (con una
 //! semilla) hace que el jugador propio juegue solo con comandos al azar, para probar la red sin manos.
 //! `desarrollo` (sin valor) deja las herramientas de desarrollo también en la partida de la shell.
 //!
@@ -558,6 +559,45 @@ fn parse_vista(s: &str) -> Option<[i32; 5]> {
         ang(*yaw),
         ang(*pitch),
     ])
+}
+
+/// `botones` (para capturas de la shell): los pasos en que se pulsa cada botón del mando 1, como `45:abajo,60:x`; cada
+/// uno, dos pasos. Lo que no se entiende se deja.
+#[cfg(not(target_arch = "wasm32"))]
+fn botones_de_captura(texto: &str) -> Vec<(u32, u16)> {
+    use game::shell::flujo::pad;
+    texto
+        .split(',')
+        .filter_map(|t| {
+            let (paso, b) = t.trim().split_once(':')?;
+            let b = match b {
+                "arriba" => pad::ARRIBA,
+                "abajo" => pad::ABAJO,
+                "izquierda" => pad::IZQUIERDA,
+                "derecha" => pad::DERECHA,
+                "x" => pad::CRUZ,
+                "triangulo" => pad::TRIANGULO,
+                "start" => pad::START,
+                _ => return None,
+            };
+            Some((paso.parse().ok()?, b))
+        })
+        .collect()
+}
+
+/// Lo que hay en los quince bloques de las partidas guardadas.
+fn leer_tarjeta() -> Vec<game::shell::tarjeta::Bloque> {
+    use game::shell::tarjeta::{BLOQUES, Bloque, archivo};
+    (0..BLOQUES)
+        .map(|b| match platform::almacen::leer(&archivo(b)) {
+            Ok(Some(d)) => Bloque::Datos(d),
+            Ok(None) => Bloque::Libre,
+            Err(e) => {
+                log::warn!("partida ilegible: {e}");
+                Bloque::Ilegible
+            }
+        })
+        .collect()
 }
 
 /// Guarda una captura en PNG.
@@ -1870,6 +1910,7 @@ impl Visor {
     /// Lo que pide la shell en el último paso.
     fn atender_shell(&mut self) {
         use game::shell::flujo::Salida;
+        use game::shell::tarjeta;
         loop {
             let Some(sh) = &mut self.shell else { return };
             let salidas = std::mem::take(&mut sh.shell.salidas);
@@ -1913,27 +1954,32 @@ impl Visor {
                         let a = arranque_de_dos(&self.base, p, &d, mando_digital());
                         self.lanzar(a, None, game::shell::Fija::MisionNueva);
                     }
-                    Salida::Guardar => {
+                    Salida::LeerTarjeta => sh.shell.tarjeta_leida(&leer_tarjeta()),
+                    Salida::Guardar(b) => {
                         let datos = sh.shell.progreso.guardar();
-                        let ok = match platform::almacen::guardar("partida", &datos) {
-                            Ok(()) => {
-                                log::info!("partida guardada ({} bytes)", datos.len());
-                                true
-                            }
-                            Err(e) => {
-                                log::warn!("no se pudo guardar: {e}");
-                                false
-                            }
-                        };
-                        sh.shell.guardado(ok);
-                    }
-                    Salida::Cargar => {
-                        let p = platform::almacen::leer("partida")
-                            .and_then(|d| game::shell::progreso::Progreso::leer(&d));
-                        if p.is_none() {
-                            log::warn!("no hay partida guardada");
+                        let nombre = tarjeta::archivo(b);
+                        let r = platform::almacen::guardar(&nombre, &datos);
+                        match &r {
+                            Ok(()) => log::info!("{nombre} guardada ({} bytes)", datos.len()),
+                            Err(e) => log::warn!("no se pudo guardar: {e}"),
                         }
-                        sh.shell.cargado(p);
+                        sh.shell.guardado(r.is_ok());
+                    }
+                    Salida::Cargar(b) => {
+                        let nombre = tarjeta::archivo(b);
+                        let p = platform::almacen::leer(&nombre)
+                            .and_then(|d| d.ok_or_else(|| format!("{nombre}: ya no está")))
+                            .and_then(|d| {
+                                game::shell::progreso::Progreso::leer(&d)
+                                    .ok_or_else(|| format!("{nombre}: dañada"))
+                            });
+                        if let Err(e) = &p {
+                            log::warn!("no se pudo cargar: {e}");
+                        }
+                        sh.shell.cargado(p.ok());
+                    }
+                    Salida::IconoPartida(en) => {
+                        sh.icono_partida(&mut self.disc, self.renderer.gpu(), &en)
                     }
                     Salida::Opciones => sh.aplicar_opciones(&mut self.sonidos),
                 }
@@ -2170,10 +2216,14 @@ impl Visor {
             std::process::exit(0);
         }
         if let Pantalla::Shell = self.pantalla {
-            let vacio = Input::default();
-            for _ in 0..pasos {
+            let botones = botones_de_captura(&platform::arg("botones").unwrap_or_default());
+            for n in 0..pasos {
                 if let Some(sh) = &mut self.shell {
-                    sh.paso(&vacio, [None; 2], &self.sonidos);
+                    let b = botones
+                        .iter()
+                        .filter(|(p, _)| (*p..p + 2).contains(&n))
+                        .fold(0, |a, (_, b)| a | b);
+                    sh.paso_con(b, &self.sonidos);
                 }
                 self.atender_shell();
             }

@@ -6,6 +6,8 @@
 //! las texturas de una pantalla, un sonido, un vídeo, jugar un nivel, guardar o cargar) y la aplicación
 //! se lo da. Cada paso (30 por segundo, como el original) deja en [`Shell::dibujos`] lo que se ve.
 
+mod guardar;
+
 use std::collections::HashMap;
 
 use super::control::{self, Control};
@@ -19,6 +21,7 @@ use super::nombre::{self, NombreJugador};
 use super::progreso::{
     Lanzado, MEDALLA_DWI, MEDALLA_HONOR, MEDALLA_PLATA, MISIONES, Progreso, TRUCO_INVENCIBLE,
 };
+use super::tarjeta::Tarjeta;
 use crate::partida::ResultadoNivel;
 
 /// Los botones comunes de la shell que usan las pantallas de siempre (los de los dos mandos: `BTN_*`).
@@ -384,10 +387,15 @@ pub enum Salida {
     Jugar(Lanzado),
     /// Jugar la partida a dos y llamar luego a [`Shell::volver`].
     JugarDos(PartidaDos),
-    /// Guardar [`Shell::progreso`] y dar el resultado a [`Shell::guardado`].
-    Guardar,
-    /// Leer la partida guardada y dársela a [`Shell::cargado`].
-    Cargar,
+    /// Leer los quince bloques de las partidas guardadas y darlos a [`Shell::tarjeta_leida`].
+    LeerTarjeta,
+    /// Guardar [`Shell::progreso`] en ese bloque ([`super::tarjeta::archivo`]), en lugar de lo que hubiera, y dar el
+    /// resultado a [`Shell::guardado`].
+    Guardar(usize),
+    /// Leer la partida de ese bloque y dársela a [`Shell::cargado`].
+    Cargar(usize),
+    /// Poner el icono de las partidas ([`super::tarjeta::ICONO`]) en el sitio de la textura con ese nombre.
+    IconoPartida(String),
     /// Cambiaron las opciones de sonido.
     Opciones,
 }
@@ -616,6 +624,8 @@ pub struct Shell {
     pub razon_dos: Razon,
     /// La pantalla del nombre del jugador.
     pub jugador: NombreJugador,
+    /// Las pantallas de guardar y de cargar.
+    pub tarjeta: Tarjeta,
     /// La partida tiene nombre, tecleado o cargado (`g_PlayerNamed`, del SLUS: sigue al volver de un nivel); sin
     /// él, guardar pide antes el nombre.
     pub con_nombre: bool,
@@ -629,6 +639,23 @@ impl Shell {
         // condecoraciones empieza en el segundo elemento (`menu->cur = menu->first->next`).
         if let Some(i) = menus.buscar("m_commend") {
             menus.pantallas[i].cursor = 1;
+        }
+        // Dos imágenes del fondo de la de sonido, ocultas desde que se crea (`AudioMenu_Create`, audio_menu.c:61-67).
+        if let Some(i) = menus.buscar("m_audio")
+            && let Some(f) = &mut menus.pantallas[i].fondo
+        {
+            for o in f.opciones.iter_mut().skip(3).take(2) {
+                o.oculta = true;
+            }
+        }
+        // Las del fondo de la de vídeo de menos de 4 de ancho (`VideoMenu_Create`, video_menu.c:54-64). El original no
+        // llega a esa pantalla (la esconde en las opciones): su parpadeo de ejemplo no está portado.
+        if let Some(i) = menus.buscar("m_video")
+            && let Some(f) = &mut menus.pantallas[i].fondo
+        {
+            for o in f.opciones.iter_mut().filter(|o| (0..4).contains(&o.w)) {
+                o.oculta = true;
+            }
         }
         let mut s = Self {
             iniciales: menus.clone(),
@@ -685,6 +712,7 @@ impl Shell {
             dos: Dos::default(),
             razon_dos: Razon::Ganado,
             jugador: NombreJugador::default(),
+            tarjeta: Tarjeta::default(),
             control: Control::default(),
             // `Opts_SetDefaults` (shell_main.c:377).
             con_nombre: false,
@@ -717,6 +745,11 @@ impl Shell {
     /// La nota de la última evaluación (`g_OverallRating`).
     pub fn nota(&self) -> i16 {
         self.nota
+    }
+
+    /// La pantalla es la actual pero aún no ha entrado (`onEnter`): lo hará al empezar el fotograma siguiente.
+    pub fn por_entrar(&self) -> bool {
+        self.entrar
     }
 
     /// Se guarda desde el fin de misión (`g_SaveFromMission`): al acabar, se vuelve a él.
@@ -832,6 +865,9 @@ impl Shell {
         self.antes_de_dibujar();
         let mut l = Lista::default();
         self.numeros_a(&mut l);
+        if ["m_save", "m_load"].contains(&self.nombre()) {
+            self.tarjeta_letras(&mut l);
+        }
         let i = self.actual;
         l.pantalla(&mut self.menus.pantallas[i], &self.vista);
         self.dibujos = l.ordenar();
@@ -952,43 +988,6 @@ impl Shell {
             self.ir("m_play");
         } else {
             self.ir("m_title");
-        }
-    }
-
-    /// La partida leída tras [`Salida::Cargar`] (`Load_ApplyGame`).
-    pub fn cargado(&mut self, p: Option<Progreso>) {
-        if let Some(p) = p {
-            self.progreso = p;
-            self.razon = Razon::Hecho;
-            self.sin_guardar = false;
-            self.lanzado = Lanzado {
-                mision: self.progreso.mision,
-                nivel: self.progreso.nivel,
-            };
-            let m = self.progreso.mision;
-            self.progreso.nivel_de[m] = self.progreso.nivel;
-            self.cargada = true;
-            // `Load_ApplyGame` (load_menu.c:378).
-            self.con_nombre = true;
-            self.salidas.push(Salida::Opciones);
-            self.sonido(SFX_ACEPTAR);
-            self.fundir_salida();
-        } else {
-            // `Load_Step`: sin partida o con una que no vale, atrás.
-            self.sonido(SFX_ATRAS);
-        }
-    }
-
-    /// El resultado de [`Salida::Guardar`] (`Save_Step`, `STEP_TRANSFER`): con la partida escrita, ya no
-    /// queda nada sin guardar, suena aceptar y se sale; si no, suena atrás y todo sigue igual.
-    pub fn guardado(&mut self, ok: bool) {
-        if ok {
-            self.sin_guardar = false;
-            self.guardado = true;
-            self.sonido(SFX_ACEPTAR);
-            self.fundir_salida();
-        } else {
-            self.sonido(SFX_ATRAS);
         }
     }
 
@@ -1158,13 +1157,6 @@ impl Shell {
                 for (e, v) in p.elementos.iter_mut().zip(v) {
                     e.opcion = usize::from(v).min(e.opciones.len().saturating_sub(1));
                 }
-                if let Some(f) = &mut p.fondo {
-                    for k in [3, 4] {
-                        if let Some(o) = f.opciones.get_mut(k) {
-                            o.oculta = true;
-                        }
-                    }
-                }
             }
             "m_commend" => {
                 self.recursos("MCOMMEND");
@@ -1244,8 +1236,14 @@ impl Shell {
                 self.recursos(dos::RECURSOS_OPCIONES);
                 self.opciones_dos_entrar();
             }
-            "m_save" => self.recursos("MSAVE"),
-            "m_load" => self.recursos("MLOAD"),
+            "m_save" => {
+                self.recursos("MSAVE");
+                self.tarjeta_entrar();
+            }
+            "m_load" => {
+                self.recursos("MLOAD");
+                self.tarjeta_entrar();
+            }
             otra => {
                 let base = format!("M{}", otra.trim_start_matches("m_").to_uppercase());
                 self.recursos(&base);
@@ -1259,6 +1257,9 @@ impl Shell {
     // ---- dibujar ------------------------------------------------------------------------------
 
     fn antes_de_dibujar(&mut self) {
+        if ["m_save", "m_load"].contains(&self.nombre()) {
+            self.tarjeta_dibujar();
+        }
         if self.nombre() == "m_calib" {
             self.calib_dibujar();
         }
@@ -1686,16 +1687,8 @@ impl Shell {
                 }
                 0
             }
-            "m_save" | "m_load" => {
-                if self.aceptar() {
-                    return ESPECIAL;
-                }
-                if self.mando.pulsado(Triangulo) {
-                    self.sonido(SFX_ATRAS);
-                    return VOLVER;
-                }
-                0
-            }
+            "m_save" => self.tarjeta_leer(true),
+            "m_load" => self.tarjeta_leer(false),
             _ => {
                 // `OptionMenu_OnInput`.
                 if self.aceptar() {
@@ -1744,6 +1737,8 @@ impl Shell {
             "m_ctrl" => return self.ctrl_orden(orden),
             "m_config" => return self.esquema_orden(orden),
             "m_calib" => return self.calib_orden(orden),
+            "m_save" => return self.guardar_orden(orden),
+            "m_load" => return self.cargar_orden(orden),
             _ => {}
         }
         if nombre == "m_gallery" {
@@ -1890,14 +1885,6 @@ impl Shell {
                 });
                 self.fundir_salida();
             }
-            ("m_save", ESPECIAL) => {
-                if self.guardar_desde_mision {
-                    self.apuntar(true);
-                }
-                // Lo demás, según cómo vaya (`Save_Step`, [`Shell::guardado`]).
-                self.salidas.push(Salida::Guardar);
-            }
-            ("m_load", ESPECIAL) => self.salidas.push(Salida::Cargar),
             (_, SALIR) => self.fundir_salida(),
             (_, VOLVER) => {
                 self.dejando = true;
@@ -2190,15 +2177,12 @@ impl Shell {
             None => Vec::new(),
         };
         let p = self.p();
-        // `Mission_HideAll`.
+        // `Mission_HideAll` (mission_menu.c:186-215): solo las imágenes; la fila de los niveles no.
         for e in p.elementos.iter_mut().take(5) {
             for o in &mut e.opciones {
                 o.oculta = true;
-                o.deshabilitada = true;
             }
         }
-        p.elementos[1].oculto = true;
-        p.elementos[1].deshabilitado = true;
         if let Some(f) = &mut p.fondo {
             for o in f.opciones.iter_mut().skip(3) {
                 o.oculta = true;

@@ -250,7 +250,7 @@ local (con CORS) en vez de pedirlo.
 | parámetro | qué hace |
 |---|---|
 | `nivel` | nivel con el que empieza, `misión_nivel`; el registro lista los que hay. Sin él (ni `reproducir`, `video` o `servidor`) se arranca en la shell, como el juego: vídeos de arranque, título y campaña |
-| `pantalla` | arranca la shell en esa pantalla (`m_title`, `m_war`, `m_mission`, `m_brief`, `m_option`, `m_play`…); `m_pmeval` y `m_postmis`, tras ganar el 1_1 con unas estadísticas de ejemplo (para capturas) |
+| `pantalla` | arranca la shell en esa pantalla (`m_title`, `m_war`, `m_mission`, `m_brief`, `m_option`, `m_save`, `m_load`, `m_play`…); `m_pmeval` y `m_postmis`, tras ganar el 1_1 con unas estadísticas de ejemplo (para capturas) |
 | `disco` | escritorio: la imagen (`.cue`, `.bin` o `.iso`); navegador: una dirección de donde descargarla |
 | `vista` | posición y orientación de la cámara: `x,y,z,guiñada,cabeceo` (unidades del mundo y grados); el jugador arranca ahí en modo vuelo |
 | `animacion` | en un nivel sin guiones, número de la animación de pose con la que arrancan los objetos con esqueleto, que la repiten (con guiones, los crean ellos y corren su programa) |
@@ -266,6 +266,7 @@ local (con CORS) en vez de pedirlo.
 | `pausa` | empieza con el menú de pausa abierto (para capturas) |
 | `video` | antes del nivel, ese vídeo del disco (`MOVIE\INTRO\MEDAL.STR`); se salta con Intro, espacio o Esc |
 | `pasos` | solo escritorio, con `captura`: pasos de lógica (1/29,97 s) que se avanzan antes (en red, se espera a que la partida llegue a ese paso) |
+| `botones` | solo escritorio, con `captura` en la shell: botones que se pulsan solos, `paso:botón` separados por comas (`45:abajo,60:x`; `arriba`, `abajo`, `izquierda`, `derecha`, `x`, `triangulo`, `start`) |
 | `servidor` | juega en red con el servidor de esa dirección (`ws://equipo:7777`); el nivel y la semilla los pone él |
 | `bot` | los jugadores de este equipo juegan solos con comandos al azar desde esa semilla, para probar la red o la pantalla partida sin manos |
 | `mando` | `analogico`: en la shell, el mando es un analógico sin modo DualShock (el que se calibra; sin el parámetro es un DualShock). `digital`: el mando cuenta como uno digital, sin sticks: el nivel carga el esquema 5 (el del mando digital del original: X disparar, triángulo saltar, círculo cambiar de arma, cuadrado usar, L2 agacharse, R2 apuntar —mantenido, la cruceta mira arriba y abajo—, L1 y R1 de lado; cada vez que se pulsa L2 o R2 la vista se queda a la altura que tiene o se suelta) |
@@ -296,13 +297,18 @@ flechas eligen entre su vídeo y sus diapositivas (la serie de la última misió
 suena que no) y la X o START lo abren; el triángulo vuelve a las series y, desde ellas, al título. En las diapositivas (`m_slide`), la X o
 START pasan a la siguiente (tras la décima, a la galería) y el triángulo vuelve. Como en el original, entrar
 en la galería no cambia la serie de las diapositivas: hasta que no se cambia de serie, se ven las de la
-primera misión. La partida se guarda desde el cuartel o tras una misión, en una sola ranura; si aún no tiene
+primera misión. La partida se guarda desde el cuartel o tras una misión, en una lista de quince; si aún no tiene
 nombre (partida nueva), antes se pide (`m_pname`): las flechas recorren el teclado, la X pulsa la tecla (la flecha
 borra, la de la derecha acepta; como mucho diez letras, y la undécima sustituye a la décima) y el triángulo vuelve
 sin nombre a donde se vino; aceptado (con al menos una letra), se pasa a guardar. Una partida cargada ya tiene
-nombre. La ranura está, en
-escritorio, en `%APPDATA%\openpatterson\partida` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
-`OPENPATTERSON_DATOS` cambia la carpeta); en el navegador, en `localStorage`.
+nombre.
+
+En las pantallas de guardar y de cargar (`m_save`, `m_load`), arriba y abajo recorren las quince líneas (con el nombre de
+cada partida y, de la elegida, el porcentaje hecho), la X elige y el triángulo vuelve. Guardar en una línea libre crea una partida
+nueva, en la primera libre; en una ocupada pregunta antes si sustituirla, con «no» marcado. Cargar una libre suena que no.
+Las partidas están, en escritorio, en `%APPDATA%\openpatterson\` (o `$XDG_DATA_HOME`, `~/.local/share`; la variable
+`OPENPATTERSON_DATOS` cambia la carpeta), en los archivos `partida`, `partida2`… `partida15`; en el navegador, en
+`localStorage`. `partida` es la de las versiones con una sola ranura: sale en la lista como las demás.
 
 **Partida a dos desde la shell**: el jugador 1 lleva el teclado (y el ratón en el nivel) y un mando si hay dos; el
 2, un mando. En el título, la opción de dos jugadores (con la X o START de cualquiera de los dos)

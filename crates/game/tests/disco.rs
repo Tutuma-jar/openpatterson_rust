@@ -2246,8 +2246,8 @@ fn la_mascara_de_la_mira() {
 }
 
 /// Los arreglos de la shell de la auditoría M12: el marco de los vídeos (`Movie_DrawBorder`), el fondo
-/// sonoro del título y la espera de su voz, la pregunta de partida nueva, el guardado que falla y el
-/// triángulo del fin de misión.
+/// sonoro del título y la espera de su voz, la pregunta de partida nueva y el triángulo
+/// del fin de misión.
 #[test]
 fn arreglos_de_la_shell_m12() {
     use game::shell::flujo::{Boton, Salida, Shell, botones};
@@ -2362,32 +2362,6 @@ fn arreglos_de_la_shell_m12() {
     assert_eq!(marcado(&s), (false, false));
     pulsar(&mut s, Boton::Cruz);
     assert_eq!(marcado(&s), (true, false));
-
-    // Guardar: solo con la partida escrita queda guardado; si falla, suena atrás.
-    let mut s = nueva();
-    s.sin_guardar = true;
-    s.empezar_en("m_save");
-    quieto(&mut s, 40);
-    assert!(pulsar(&mut s, Boton::Cruz).contains(&Salida::Guardar));
-    s.salidas.clear();
-    s.guardado(false);
-    assert!(s.sin_guardar);
-    assert!(s.salidas.contains(&Salida::Sonido {
-        id: 7,
-        tono: 0x10000
-    }));
-    s.guardado(true);
-    assert!(!s.sin_guardar);
-    // Cargar sin partida que valga también suena atrás (`Load_Step`).
-    s.salidas.clear();
-    s.cargado(None);
-    assert_eq!(
-        s.salidas,
-        [Salida::Sonido {
-            id: 7,
-            tono: 0x10000
-        }]
-    );
 
     // Fin de misión: el triángulo pulsado en una opción normal se gasta y no cierra luego la
     // pregunta.
@@ -2881,10 +2855,8 @@ fn la_pantalla_del_nombre() {
     assert!(s.con_nombre);
     assert_eq!(&s.progreso.nombre, b"PATTERSON\0\0");
     quieto(&mut s, 40);
-    // Al enlace del teclado: guardar, que guarda la partida con el nombre.
+    // Al enlace del teclado: guardar, y la partida lleva el nombre.
     assert_eq!(s.nombre(), "m_save");
-    s.paso(botones(|x| x == Boton::Cruz));
-    assert!(s.salidas.contains(&Salida::Guardar));
     let datos = s.progreso.guardar();
     let leido = game::shell::progreso::Progreso::leer(&datos).unwrap();
     assert_eq!(leido.nombre_texto(), "PATTERSON");
@@ -2922,6 +2894,8 @@ fn la_pantalla_del_nombre() {
     assert_eq!(&s.progreso.nombre, b"QWERTZUIO\0\0");
     quieto(&mut s, 40);
     assert_eq!(s.nombre(), "m_save");
+    // Hasta que acaba la espera de la tarjeta no se lee el mando.
+    quieto(&mut s, 40);
     assert_eq!(pulsar(&mut s, Boton::Triangulo), [7]);
     quieto(&mut s, 40);
     assert_eq!(s.nombre(), "m_postmis");

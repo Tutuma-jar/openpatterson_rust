@@ -5,8 +5,9 @@
 //! `OPENPATTERSON_DATOS` la cambia). En el navegador, `localStorage` en base64, con la clave
 //! `openpatterson/<nombre>`.
 
-/// Lo guardado con `nombre`, si hay algo.
-pub fn leer(nombre: &str) -> Option<Vec<u8>> {
+/// Lo guardado con `nombre`; `None` si no hay nada (o no hay dónde guardar) y el fallo si hay algo que no se puede
+/// leer.
+pub fn leer(nombre: &str) -> Result<Option<Vec<u8>>, String> {
     imp::leer(nombre)
 }
 
@@ -55,8 +56,8 @@ mod imp {
         base.map(|b| b.join("openpatterson"))
     }
 
-    pub fn leer(nombre: &str) -> Option<Vec<u8>> {
-        leer_en(&carpeta()?, nombre)
+    pub fn leer(nombre: &str) -> Result<Option<Vec<u8>>, String> {
+        carpeta().map_or(Ok(None), |d| leer_en(&d, nombre))
     }
 
     pub fn guardar(nombre: &str, datos: &[u8]) -> Result<(), String> {
@@ -67,9 +68,14 @@ mod imp {
         borrar_en(&carpeta().ok_or("sin carpeta de datos")?, nombre)
     }
 
-    pub fn leer_en(dir: &Path, nombre: &str) -> Option<Vec<u8>> {
-        valido(nombre).ok()?;
-        std::fs::read(dir.join(nombre)).ok()
+    pub fn leer_en(dir: &Path, nombre: &str) -> Result<Option<Vec<u8>>, String> {
+        valido(nombre)?;
+        let f = dir.join(nombre);
+        match std::fs::read(&f) {
+            Ok(d) => Ok(Some(d)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{}: {e}", f.display())),
+        }
     }
 
     pub fn guardar_en(dir: &Path, nombre: &str, datos: &[u8]) -> Result<(), String> {
@@ -106,10 +112,14 @@ mod imp {
         format!("openpatterson/{nombre}")
     }
 
-    pub fn leer(nombre: &str) -> Option<Vec<u8>> {
-        valido(nombre).ok()?;
-        let s = almacen()?.get_item(&clave(nombre)).ok()??;
-        super::base64::decodificar(&s)
+    pub fn leer(nombre: &str) -> Result<Option<Vec<u8>>, String> {
+        valido(nombre)?;
+        let Some(a) = almacen() else { return Ok(None) };
+        let s = a
+            .get_item(&clave(nombre))
+            .map_err(|e| format!("localStorage: {e:?}"))?;
+        s.map(|s| super::base64::decodificar(&s).ok_or_else(|| format!("{nombre}: no es base64")))
+            .transpose()
     }
 
     pub fn guardar(nombre: &str, datos: &[u8]) -> Result<(), String> {
@@ -192,15 +202,18 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("openpatterson-almacen-{}", std::process::id()));
         let d = dir.as_path();
-        assert_eq!(leer_en(d, "prueba"), None);
+        assert_eq!(leer_en(d, "prueba"), Ok(None));
         guardar_en(d, "prueba", b"hola").unwrap();
-        assert_eq!(leer_en(d, "prueba").as_deref(), Some(&b"hola"[..]));
+        assert_eq!(leer_en(d, "prueba"), Ok(Some(b"hola".to_vec())));
         guardar_en(d, "prueba", b"adios").unwrap();
-        assert_eq!(leer_en(d, "prueba").as_deref(), Some(&b"adios"[..]));
+        assert_eq!(leer_en(d, "prueba"), Ok(Some(b"adios".to_vec())));
         borrar_en(d, "prueba").unwrap();
         borrar_en(d, "prueba").unwrap();
-        assert_eq!(leer_en(d, "prueba"), None);
+        assert_eq!(leer_en(d, "prueba"), Ok(None));
         assert!(guardar_en(d, "../fuera", b"x").is_err());
+        // Algo que está y no se puede leer no es lo mismo que nada.
+        std::fs::create_dir_all(d.join("carpeta")).unwrap();
+        assert!(leer_en(d, "carpeta").is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

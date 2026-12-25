@@ -10,6 +10,7 @@ pub mod menus;
 pub mod modelo;
 pub mod nombre;
 pub mod progreso;
+pub mod tarjeta;
 
 use std::io::{Read, Seek};
 

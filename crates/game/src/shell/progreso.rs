@@ -298,29 +298,82 @@ impl Lanzado {
     }
 }
 
-impl Progreso {
-    /// La versión del formato guardado: la 3 lleva las opciones del mando; la 2, el nombre como `GameOpts.name`
-    /// (once bytes); la 1, como texto (siempre «noname», antes de la pantalla del nombre).
-    pub const VERSION: u32 = 3;
+/// El título de una partida guardada, lo que enseña la lista de guardar y cargar: `MOH-%s (%d%%)`, de donde
+/// `Save_BuildList` (save_menu.c:437-468) saca las diez letras del nombre (con espacios detrás) y el porcentaje.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Titulo {
+    pub nombre: [u8; LARGO_NOMBRE - 1],
+    pub porcentaje: u8,
+}
 
-    /// En bytes, con la firma y la versión delante.
+impl Progreso {
+    /// La versión del formato guardado: la 4 lleva delante el título ([`Titulo`]) y al final la firma otra vez; la 3,
+    /// las opciones del mando; la 2, el nombre como `GameOpts.name` (once bytes); la 1, como texto (siempre «noname»,
+    /// antes de la pantalla del nombre).
+    pub const VERSION: u32 = 4;
+
+    /// La firma, al principio y al final (`GameOpts.magic` y `magicEnd`, que mira `Load_Step`, load_menu.c:320).
+    const FIRMA: &[u8; 5] = b"OPMOH";
+
+    /// En bytes: la firma, la versión, el título, el progreso y la firma.
     pub fn guardar(&self) -> Vec<u8> {
-        let mut v = b"OPMOH".to_vec();
+        let mut v = Self::FIRMA.to_vec();
         v.extend_from_slice(&Self::VERSION.to_le_bytes());
+        let t = self.titulo();
+        v.extend_from_slice(&t.nombre);
+        v.push(t.porcentaje);
         v.extend(postcard::to_allocvec(self).expect("serializar el progreso"));
+        v.extend_from_slice(Self::FIRMA);
         v
     }
 
-    /// Desde lo guardado (versión 3, la 2 o la 1); `None` si no es una partida o es de otra versión. Las de antes
-    /// de la 3 traen las opciones del mando de serie.
+    /// El título de la partida (`Save_MakeTitle`, save_menu.c:547-632).
+    pub fn titulo(&self) -> Titulo {
+        let mut nombre = [b' '; LARGO_NOMBRE - 1];
+        for (d, &c) in nombre
+            .iter_mut()
+            .zip(self.nombre.iter().take_while(|&&c| c != 0))
+        {
+            *d = c;
+        }
+        Titulo {
+            nombre,
+            porcentaje: self.porcentaje() as u8,
+        }
+    }
+
+    /// Solo el título de lo guardado, como la lista de la tarjeta, que lee la cabecera de cada archivo
+    /// (`Card_LoadNextHeader`): en la versión 4 está aparte y se ve aunque el resto esté dañado; en las de antes sale
+    /// del progreso. `None` si no se reconoce.
+    pub fn leer_titulo(datos: &[u8]) -> Option<Titulo> {
+        let resto = datos.strip_prefix(Self::FIRMA)?;
+        let (v, resto) = resto.split_first_chunk::<4>()?;
+        if u32::from_le_bytes(*v) != Self::VERSION {
+            return Self::leer(datos).map(|p| p.titulo());
+        }
+        let (nombre, resto) = resto.split_first_chunk()?;
+        let &porcentaje = resto.first().filter(|&&p| p <= 99)?;
+        Some(Titulo {
+            nombre: *nombre,
+            porcentaje,
+        })
+    }
+
+    /// Desde lo guardado (versión 4, la 3, la 2 o la 1); `None` si no es una partida, está dañada o es de otra
+    /// versión. Las de antes de la 3 traen las opciones del mando de serie.
     pub fn leer(datos: &[u8]) -> Option<Self> {
-        let resto = datos.strip_prefix(b"OPMOH")?;
+        let resto = datos.strip_prefix(Self::FIRMA)?;
         let (v, resto) = resto.split_first_chunk::<4>()?;
         // Lo que la 3 añade al final, de serie, para leer las de antes.
         let mandos_de_serie =
             || postcard::to_allocvec(&([MandoJugador::default(); 2], 0u8)).expect("serializar");
         let p: Self = match u32::from_le_bytes(*v) {
-            Self::VERSION => postcard::from_bytes(resto).ok()?,
+            Self::VERSION => {
+                let resto = resto.strip_suffix(Self::FIRMA)?;
+                let (p, sobra) = postcard::take_from_bytes(resto.get(LARGO_NOMBRE..)?).ok()?;
+                sobra.is_empty().then_some(p)?
+            }
+            3 => postcard::from_bytes(resto).ok()?,
             2 => {
                 let mut v3 = resto.to_vec();
                 v3.extend(mandos_de_serie());
@@ -594,17 +647,15 @@ impl Progreso {
         }
     }
 
-    /// Lo que va de campaña, para el título de la partida guardada (`save_menu.c`): niveles con nota
-    /// sobre 24, como mucho 99.
+    /// Lo que va de campaña, para el título de la partida guardada (`Save_MakeTitle`, save_menu.c:568-588): los
+    /// niveles con nota sobre 24, como mucho 99. Cuenta los cuatro registros de cada misión de `g_Missions`, también
+    /// el cuarto de las de tres niveles.
     pub fn porcentaje(&self) -> u32 {
-        let n: u32 = (0..8)
-            .filter(|&m| m != 6)
-            .map(|m| {
-                (0..MISIONES[m].niveles)
-                    .filter(|&k| self.nota(m, k) >= 0)
-                    .count() as u32
-            })
-            .sum();
+        let n = MISIONES
+            .iter()
+            .flat_map(|m| &self.misiones[m.slot].niveles)
+            .filter(|l| l.nota >= 0)
+            .count() as u32;
         (n * 100 / 24).min(99)
     }
 }
@@ -657,6 +708,52 @@ mod tests {
         assert_eq!(p, q);
         assert!(Progreso::leer(b"OPMOH\x02\0\0\0").is_none());
         assert!(Progreso::leer(b"OPMOH\x03\0\0\0").is_none());
+        assert!(Progreso::leer(b"OPMOH\x04\0\0\0").is_none());
+    }
+
+    /// `Save_MakeTitle`: las diez letras con espacios y los niveles con nota de los 24, sin decimales; el cuarto
+    /// registro de una misión de tres niveles también cuenta (save_menu.c:573 mira siempre cuatro).
+    #[test]
+    fn el_titulo_de_la_partida() {
+        let mut p = Progreso::default();
+        p.poner_nombre(b"JIMMY");
+        assert_eq!(
+            p.titulo(),
+            Titulo {
+                nombre: *b"JIMMY     ",
+                porcentaje: 0
+            }
+        );
+        p.misiones[0].niveles[0].nota = 0;
+        assert_eq!(p.titulo().porcentaje, 4);
+        p.misiones[8].niveles[2].nota = 2;
+        p.misiones[8].niveles[3].nota = 2;
+        assert_eq!(p.titulo().porcentaje, 12);
+        // El registro 5 no es de ninguna misión de la tabla.
+        p.misiones[5].niveles[0].nota = 2;
+        assert_eq!(p.titulo().porcentaje, 12);
+        assert_eq!(Progreso::leer_titulo(&p.guardar()), Some(p.titulo()));
+    }
+
+    /// Una partida cortada o sin la firma del final no se carga, pero su título se sigue leyendo, como en la tarjeta
+    /// (la cabecera va aparte de los datos).
+    #[test]
+    fn el_titulo_de_una_partida_danada() {
+        let mut p = Progreso::default();
+        p.poner_nombre(b"PATTERSON");
+        let datos = p.guardar();
+        assert_eq!(Progreso::leer(&datos), Some(p.clone()));
+        for n in 20..datos.len() {
+            assert_eq!(Progreso::leer(&datos[..n]), None);
+            assert_eq!(Progreso::leer_titulo(&datos[..n]), Some(p.titulo()));
+        }
+        for n in 0..20 {
+            assert_eq!(Progreso::leer_titulo(&datos[..n]), None);
+        }
+        let mut de_mas = datos[..datos.len() - 5].to_vec();
+        de_mas.extend(b"xOPMOH");
+        assert_eq!(Progreso::leer(&de_mas), None);
+        assert_eq!(Progreso::leer_titulo(b"otra cosa cualquiera"), None);
     }
 
     /// Con el código de medalla, la salud de cada vida es la guardada del nivel (la que dejó el anterior de la
@@ -683,7 +780,7 @@ mod tests {
     /// curso la misión 2, nivel 1) se lee con el nombre en sus once bytes y el resto igual.
     /// Una partida de la versión 2 (escrita por el port de d8e7f8c: «JIMMY», las medallas 0x205, efectos a 6, en curso
     /// la misión 2, nivel 1, con la misión del registro 2 hecha y la nota 2 en su segundo nivel) se lee con las
-    /// opciones del mando de serie (`Opts_SetDefaults`); guardada otra vez es de la 3 y guarda las que se cambien.
+    /// opciones del mando de serie (`Opts_SetDefaults`); guardada otra vez es de la 4 y guarda las que se cambien.
     #[test]
     fn lee_la_version_2() {
         let h = concat!(
@@ -742,9 +839,14 @@ mod tests {
             calibracion: [[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], CALIBRACION],
         };
         p.jugador_mando = 1;
-        let v3 = p.guardar();
-        assert_eq!(&v3[5..9], &3u32.to_le_bytes());
-        assert_eq!(Progreso::leer(&v3), Some(p));
+        // La 3, que solo llevaba detrás de la versión el progreso, y la que se guarda ahora.
+        let mut v3 = b"OPMOH\x03\0\0\0".to_vec();
+        v3.extend(postcard::to_allocvec(&p).unwrap());
+        assert_eq!(Progreso::leer(&v3).as_ref(), Some(&p));
+        assert_eq!(Progreso::leer_titulo(&v3), Some(p.titulo()));
+        let v4 = p.guardar();
+        assert_eq!(&v4[5..9], &4u32.to_le_bytes());
+        assert_eq!(Progreso::leer(&v4), Some(p));
     }
 
     /// Las opciones de la partida que salen de las del mando (`PlayerApplyOptions`, player.c:346-377): el esquema
@@ -802,10 +904,17 @@ mod tests {
         q.misiones[2].niveles[1].municion[3] = 40;
         assert_eq!(p, q);
         assert_eq!(&p.nombre, b"noname\0\0\0\0\0");
-        // Guardada otra vez, ya es de la 3 y se lee igual.
-        let v3 = p.guardar();
-        assert_eq!(&v3[5..9], &3u32.to_le_bytes());
-        assert_eq!(Progreso::leer(&v3), Some(q));
+        assert_eq!(
+            Progreso::leer_titulo(&datos),
+            Some(Titulo {
+                nombre: *b"noname    ",
+                porcentaje: 4
+            })
+        );
+        // Guardada otra vez, ya es de la 4 y se lee igual.
+        let v4 = p.guardar();
+        assert_eq!(&v4[5..9], &4u32.to_le_bytes());
+        assert_eq!(Progreso::leer(&v4), Some(q));
         // Un texto de más de diez letras se corta en diez y el 0.
         let mut largo = datos[..9].to_vec();
         largo.push(12);

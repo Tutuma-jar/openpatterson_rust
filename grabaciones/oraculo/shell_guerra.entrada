@@ -1,4 +1,4 @@
-# La sala de guerra desde el título: sus cinco elementos, las condecoraciones (medallas y evaluación), cargar sin tarjeta.
+# La sala de guerra desde el título: sus cinco elementos, las condecoraciones (medallas y evaluación), cargar con la tarjeta vacía (X en una línea libre).
 # (nativo_shell, por fotogramas, VSync/2). Volcado: shell_guerra.nativo (oraculo filtrar-shell); se compara con la shell del port en replay oraculo.
 @fotogramas
 400*0000
