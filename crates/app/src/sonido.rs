@@ -1232,7 +1232,7 @@ mod tests {
                 let mut suena = Vec::new();
                 for lleno in [false, true] {
                     let mut m = base.clone();
-                    let mut s = Sonidos::con(None, Sonidos::mezcla_vacia());
+                    let mut s = Sonidos::mudos();
                     s.nivel(&nivel);
                     for _ in 0..90 {
                         avanzar(&mut s, &nivel, &esc, &mut m);
@@ -1301,17 +1301,46 @@ mod tests {
         }
     }
 
-    /// Decodificar una muestra la primera vez no coge la mezcla: aquí la tiene otro y acaba igual. Con `--nocapture`,
-    /// lo que tarda.
+    /// [`Sonidos::paso_a`] decodifica las muestras nuevas antes de coger la mezcla. Aquí no la puede coger (la dejó
+    /// envenenada un hilo que se cayó con ella) y se vuelve al intentarlo: lo que haya decodificado va antes.
+    #[test]
+    fn el_paso_decodifica_antes_de_coger_la_mezcla() {
+        let Some(nivel) = nivel_del_disco("5_1") else {
+            return;
+        };
+        let esc = game::escenario::escenario(&nivel);
+        let mut m = game::partida::crear(&nivel, &arranque("5_1"));
+        m.paso(&esc, &[sim::Comando::default()]);
+        assert!(!m.sonidos.is_empty());
+        let mut s = Sonidos::mudos();
+        s.nivel(&nivel);
+        let compartida = Arc::clone(&s.mezcla);
+        let hilo = std::thread::spawn(move || {
+            let _cogida = compartida.lock().unwrap();
+            // Sin pasar por el aviso de pánico.
+            std::panic::resume_unwind(Box::new(()));
+        });
+        assert!(hilo.join().is_err());
+        assert!(s.mezcla.lock().is_err());
+        s.paso_a(HZ as f64, &nivel, &m, &[(0, Camera::default())]);
+        assert!(
+            s.voces.iter().all(Option::is_none),
+            "no ha cogido la mezcla"
+        );
+        for p in &m.sonidos {
+            let pcm = &s.bancos[p.banco as usize].pcm[p.muestra as usize];
+            assert!(pcm.is_some(), "{}/{} sin decodificar", p.banco, p.muestra);
+        }
+    }
+
+    /// Solo una medida: con `--nocapture`, lo que tarda en decodificarse cada muestra del nivel la primera vez.
     #[test]
     fn lo_que_tarda_en_decodificarse_cada_muestra() {
         let Some(nivel) = nivel_del_disco("1_1") else {
             return;
         };
-        let mut s = Sonidos::con(None, Sonidos::mezcla_vacia());
+        let mut s = Sonidos::mudos();
         s.nivel(&nivel);
-        let compartida = Arc::clone(&s.mezcla);
-        let cogida = compartida.lock().unwrap();
         let (mut total, mut peor, mut cuantas) = (0.0f64, (0.0f64, 0), 0);
         for (b, vab) in nivel.bancos.iter().enumerate() {
             for k in 0..vab.vags.len() {
@@ -1328,7 +1357,6 @@ mod tests {
                 }
             }
         }
-        drop(cogida);
         assert!(cuantas > 0);
         println!(
             "{cuantas} muestras: media {:.3} ms, la peor {:.3} ms ({} muestras de audio)",
@@ -1348,7 +1376,7 @@ mod tests {
         let mut m = game::partida::crear(&nivel, &arranque("9_4"));
         assert_eq!(m.sonidos.len(), 1);
         assert!(m.oidos.is_empty());
-        let mut s = Sonidos::con(None, Sonidos::mezcla_vacia());
+        let mut s = Sonidos::mudos();
         s.nivel(&nivel);
         s.paso_a(HZ as f64, &nivel, &m, &[(0, Camera::default())]);
         println!(
