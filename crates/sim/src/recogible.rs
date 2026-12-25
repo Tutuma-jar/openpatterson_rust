@@ -636,6 +636,8 @@ impl Mundo {
                 w.guardar(&esc.armas);
             }
             self.jugadores[k].armas = w;
+            // La de guardarla suena en este paso (`Powerup_OnTouchSwapAmmo`, powerup.c:365-370).
+            self.sonar_armas(esc, k);
         }
     }
 }

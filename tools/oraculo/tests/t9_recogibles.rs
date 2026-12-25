@@ -2315,26 +2315,10 @@ fn on_touch_potenciador(funcion: &str, otro: &str, efecto: Efecto) -> (usize, us
             }
             mm.recogibles = vec![r];
             mm.sonidos.clear();
-            for j in &mut mm.jugadores {
-                j.armas.guardada = false;
-            }
             let sigue = mm.tocar_partida(&esc, k, 0);
             let cogido = !sigue || mm.recogibles.first().is_some_and(|r| r.oculto > 0);
             assert_eq!(i64::from(cogido), vuelve, "{donde}: lo coge");
-            let mut sonidos = mm.sonidos.clone();
-            for j in &mm.jugadores {
-                if j.armas.guardada
-                    && let Some(d) = j.armas.arma(&esc.armas)
-                {
-                    sonidos.extend(sim::mundo::sonidos_guardar_recargar(
-                        d,
-                        true,
-                        false,
-                        j.entidad,
-                        Vec3Fx::CERO,
-                    ));
-                }
-            }
+            let sonidos = mm.sonidos.clone();
             let entidades: Vec<_> = mm.jugadores.iter().map(|j| j.entidad).collect();
             voces += comparar_voces(
                 &sonidos,

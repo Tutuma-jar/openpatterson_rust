@@ -131,6 +131,12 @@ pub fn sonidos_guardar_recargar(
     sonidos
 }
 
+/// Algo que un jugador pide a las voces en su paso: un sonido, o apagar las que ya tiene.
+enum Voces {
+    Suena(crate::sonido::Sonido),
+    Apaga(Handle, u8),
+}
+
 /// Lo que suena al sacar el arma `d` (`Player_SelectWeapon`) del jugador del objeto `h`, en `pos`: de su banco
 /// o del de su modelo; callada con las armas silenciosas; nada si no tiene. Pública para las pruebas del
 /// oráculo.
@@ -147,6 +153,33 @@ pub fn sonido_sacar(
     let banderas = ((d.banderas >> 3) & 2) as u8;
     let s = crate::sonido::Sonido::new(b, n, Some(h), pos, 0x1_0000);
     Some(s.tono(0x8000, 0x3334).banderas(banderas))
+}
+
+/// Saca de `a` lo que las armas del jugador del objeto `h`, en `pos`, han pedido a las voces ([`Armas::sonidos`]), en
+/// su orden y cada cosa con el banco del arma que la pidió.
+///
+/// [`Armas::sonidos`]: crate::armas::Armas::sonidos
+fn voces_del_arma(
+    a: &mut crate::armas::Armas,
+    esc: &Escenario,
+    h: Handle,
+    pos: Vec3Fx,
+) -> Vec<Voces> {
+    use crate::armas::PideArma;
+    let voz = |(r, p): (u8, PideArma)| {
+        let d = esc.armas.get(usize::from(r))?;
+        match p {
+            PideArma::Anim(p) => Some(p.sonido(d.banco, Some(h), pos)),
+            PideArma::Guardar => sonidos_guardar_recargar(d, true, false, h, pos).pop(),
+            PideArma::Recargar => sonidos_guardar_recargar(d, false, true, h, pos).pop(),
+            PideArma::Sacar => sonido_sacar(d, h, pos),
+            PideArma::Apagar => {
+                return Some(Voces::Apaga(h, crate::sonido::PASOS_FUNDIDO_ARMA));
+            }
+        }
+        .map(Voces::Suena)
+    };
+    a.sonidos.drain(..).filter_map(voz).collect()
 }
 
 /// `Enemy_AlertOthers`: mientras le dan (`ST_HIT_FRONT` o `ST_HIT_BACK`), el personaje `yo` rehace la voz de alerta
@@ -308,9 +341,8 @@ impl Mundo {
         let mut siguiente = false;
         let mut disparos = Vec::new();
         let mut actua = Vec::new();
-        let mut sonidos = Vec::new();
-        // Los `Sound_FadeOutObj` de los jugadores: de quién, en cuántos pasos y cuántos de `sonidos` iban antes.
-        let mut fundir: Vec<(usize, Handle, u8)> = Vec::new();
+        // Lo que piden a las voces los jugadores, en su orden.
+        let mut voces = Vec::new();
         let mut usar = Vec::with_capacity(self.jugadores.len());
         let varios = self.jugadores.len() > 1;
         let mut sucesos = Vec::new();
@@ -437,37 +469,24 @@ impl Mundo {
             self.estadisticas.golpes += std::mem::take(&mut j.armas.golpes);
             // Lo que sonó el cuerpo de la partida, del banco 0.
             for c in j.partida.sonidos_cuerpo.drain(..) {
-                sonidos.push(crate::partida::sonido_cuerpo(c, j.entidad, e.pos));
+                voces.push(Voces::Suena(crate::partida::sonido_cuerpo(
+                    c, j.entidad, e.pos,
+                )));
             }
             // Lo que pidió sonar la cámara de la muerte, con el banco de su modelo.
             if let (Some(c), Some(m)) = (&mut j.camara, &esc.camara) {
                 for p in c.sonidos.drain(..) {
-                    sonidos.push(p.sonido(m.actor.banco, Some(j.entidad), e.pos));
+                    voces.push(Voces::Suena(p.sonido(
+                        m.actor.banco,
+                        Some(j.entidad),
+                        e.pos,
+                    )));
                 }
             }
-            // Lo que pidió sonar la animación del arma, con el banco del modelo del arma.
-            let banco = j.armas.arma(&esc.armas).map_or(0, |d| d.banco);
-            for p in j.armas.sonidos.drain(..) {
-                sonidos.push(p.sonido(banco, Some(j.entidad), e.pos));
-            }
-            // La de guardar el arma (como la de sacarla) y la de recargar (más fuerte y sin azar en
-            // el tono), de su banco o del de su modelo; calladas con las armas silenciosas.
-            let guardada = std::mem::take(&mut j.armas.guardada);
-            let recargada = std::mem::take(&mut j.armas.recargada);
-            if let Some(d) = j.armas.arma(&esc.armas) {
-                sonidos.extend(sonidos_guardar_recargar(
-                    d, guardada, recargada, j.entidad, e.pos,
-                ));
-            }
-            // Y la de sacar el arma nueva, de su banco o del de su modelo; callada con las armas
-            // silenciosas ([`sonido_sacar`]). Antes, todas las voces del jugador, las de este paso
-            // incluidas, se apagan en 10 pasos (`Sound_FadeOutObj(obj, 0xA)`, player.c:1859).
-            if std::mem::take(&mut j.armas.sacada)
-                && let Some(d) = j.armas.arma(&esc.armas)
-            {
-                fundir.push((sonidos.len(), j.entidad, crate::sonido::PASOS_FUNDIDO_ARMA));
-                sonidos.extend(sonido_sacar(d, j.entidad, e.pos));
-            }
+            // Lo que pidió el arma, en el orden del C: su programa, guardarla, apagar las voces y sacar la nueva
+            // (`Player_SelectWeapon`), y recargarla (`Player_Reload`), que va después y suena entera. Cada cosa, con
+            // el banco del arma que la pidió.
+            voces.extend(voces_del_arma(&mut j.armas, esc, j.entidad, e.pos));
             // Apoyado solo hasta la pasada de choques siguiente, que lo vuelve a poner si sigue encima.
             j.sobre = false;
             // El muerto queda `OBJ_FROZEN`: ni mira volúmenes ni actúa en ellos.
@@ -475,16 +494,7 @@ impl Mundo {
                 actua.push((j.entidad, e.pos, pulsadas & accion::USAR != 0));
             }
         }
-        let n = sonidos.len();
-        for (k, s) in sonidos.into_iter().enumerate() {
-            for &(_, h, pasos) in fundir.iter().filter(|f| f.0 == k) {
-                self.fundir_voces(h, pasos);
-            }
-            self.sonar(esc, s);
-        }
-        for &(_, h, pasos) in fundir.iter().filter(|f| f.0 == n) {
-            self.fundir_voces(h, pasos);
-        }
+        self.a_las_voces(esc, voces);
         self.partida_jugadores(esc, &sucesos);
         // `prevPos` de cada jugador, para `Obj_TrackBounds` y la pasada de choques.
         let antes: Vec<Vec3Fx> = self.jugadores.iter().map(|j| j.pos_previa).collect();
@@ -587,6 +597,23 @@ impl Mundo {
         if self.jugadores.len() > 1 {
             self.estadisticas = crate::estadisticas::Estadisticas::default();
         }
+    }
+
+    /// Lo que han pedido los jugadores a las voces, en su orden.
+    fn a_las_voces(&mut self, esc: &Escenario, voces: Vec<Voces>) {
+        for v in voces {
+            match v {
+                Voces::Suena(s) => self.sonar(esc, s),
+                Voces::Apaga(h, pasos) => self.fundir_voces(h, pasos),
+            }
+        }
+    }
+
+    /// Suena ya lo que han pedido las armas del jugador `i` fuera de su paso.
+    pub(crate) fn sonar_armas(&mut self, esc: &Escenario, i: usize) {
+        let (h, pos) = (self.jugadores[i].entidad, self.pos_jugador(i));
+        let voces = voces_del_arma(&mut self.jugadores[i].armas, esc, h, pos);
+        self.a_las_voces(esc, voces);
     }
 
     /// La pasada de choques después de mover a todos (`Obj_CollideAll`): cada jugador con los que le
@@ -1564,6 +1591,167 @@ mod tests {
             }],
         });
         m
+    }
+
+    /// Las muestras de cada arma de [`con_armas`]: sacar, recargar, guardar, y las que piden sus programas de sacar,
+    /// de recargar y de reposo.
+    const SACAR: i16 = 1;
+    const RECARGAR: i16 = 2;
+    const GUARDAR: i16 = 3;
+    const PROGRAMA_SACAR: i16 = 4;
+    const PROGRAMA_RECARGAR: i16 = 5;
+    const PROGRAMA_REPOSO: i16 = 6;
+
+    /// Un mundo con un jugador ya armado, en reposo con el arma `ranura` en la mano, en un escenario con el Garand, la
+    /// granada y otra arma: cada una suena con las muestras de arriba en el banco de su modelo (0, 1 y 2).
+    fn con_armas(ranura: u8, municion: [i16; 3], cargador: [i16; 3]) -> (Mundo, Escenario) {
+        let mut armas = crate::armas::pruebas::ranuras();
+        armas.push(crate::armas::pruebas::arma(
+            crate::armas::tipo::THOMPSON,
+            3,
+            30,
+            0,
+        ));
+        let pide = |n: i16| [(2 << 24) | n as u32, 0x1_0000, 0, 0x1_0000, 0, u32::MAX];
+        for (k, d) in armas.iter_mut().enumerate() {
+            d.banco = k as i32;
+            d.sonido_sacar = [SACAR, -1];
+            d.sonido_recarga = [RECARGAR, -1];
+            d.sonido_guardar = [GUARDAR, -1];
+            let p = &mut d.anim.programas;
+            p[9].ordenes = [&pide(PROGRAMA_RECARGAR)[..], &[1, 2 << 16, 0x1D << 24]].concat();
+            p[2].ordenes.splice(0..0, pide(PROGRAMA_SACAR));
+            p[0].ordenes = [&pide(PROGRAMA_REPOSO)[..], &[0, 0, 7 << 24]].concat();
+        }
+        let esc = Escenario {
+            armas,
+            duraciones: vec![vec![40; 8]; 3],
+            ..escenario()
+        };
+        let mut m = Mundo::new(1);
+        m.add_jugador(esc.inicio(0));
+        m.paso(&esc, &[Comando::default()]);
+        let a = &mut m.jugadores[0].armas;
+        a.ranura = ranura;
+        a.municion = municion.to_vec();
+        a.cargador = cargador.to_vec();
+        a.anim.cambiar_modelo(&esc.armas[usize::from(ranura)].anim);
+        a.poner_anim(&esc.armas, 0, true);
+        m.oidos.clear();
+        (m, esc)
+    }
+
+    /// Lo que pide sonar el paso en su orden, (banco, muestra), con `None` donde se apagan las voces del jugador.
+    fn orden_de_sonidos(m: &Mundo) -> Vec<Option<(i16, i16)>> {
+        let mut v = Vec::new();
+        for k in 0..=m.sonidos.len() {
+            v.extend(m.fundidos.iter().filter(|f| f.antes == k).map(|_| None));
+            v.extend(m.sonidos.get(k).map(|s| Some((s.banco, s.muestra))));
+        }
+        v
+    }
+
+    /// `Player_Update` con un arma que se saca sin cargador y con reserva (la primera vez): `Player_SelectWeapon` da un
+    /// paso de la animación de sacar, apaga las voces (`Sound_FadeOutObj`, player.c:1850-1870) y suena la de sacar;
+    /// después, `Player_Reload` (player.c:726-729) suena, y al final el programa de recargar (`Obj_UpdateAnim`,
+    /// player.c:786). Lo de después del apagado suena entero, y los soldados lo oyen entero.
+    #[test]
+    fn la_recarga_al_sacar_un_arma_vacia_suena_entera() {
+        let (mut m, esc) = con_armas(0, [10, -1, 40], [8, 0, 0]);
+        let pide = crate::anim::pvar::SIGUIENTE_ARMA;
+        m.jugadores[0].armas.anim.poner_var(i32::from(pide), 1);
+        m.paso(&esc, &[Comando::default()]);
+        let a = &m.jugadores[0].armas;
+        assert_eq!((a.ranura, a.cargador[2], a.municion[2]), (2, 30, 10));
+        assert_eq!(
+            orden_de_sonidos(&m),
+            [
+                Some((2, PROGRAMA_SACAR)),
+                None,
+                Some((2, SACAR)),
+                Some((2, RECARGAR)),
+                Some((2, PROGRAMA_RECARGAR)),
+            ]
+        );
+        let vidas: Vec<u8> = m.oidos.iter().map(|o| o.vida).collect();
+        // Las de sacar y recargar, a medio tono, duran el doble (hasta el tope de [`crate::sonido::PASOS_OIDO`]).
+        assert_eq!(vidas, [10, 60, 60, 40]);
+    }
+
+    /// Lo mismo con la tecla de recargar pulsada en el paso en que se saca (player.c:572-578), y la segunda vez, con el
+    /// cargador lleno, sin recarga.
+    #[test]
+    fn recargar_con_la_tecla_al_sacar_y_la_segunda_vez() {
+        let pide = i32::from(crate::anim::pvar::SIGUIENTE_ARMA);
+        let usar = Comando {
+            acciones: accion::USAR,
+            ..Default::default()
+        };
+        let (mut m, esc) = con_armas(0, [10, -1, 40], [8, 0, 12]);
+        m.jugadores[0].armas.anim.poner_var(pide, 1);
+        m.paso(&esc, &[usar]);
+        assert_eq!(
+            orden_de_sonidos(&m),
+            [
+                Some((2, PROGRAMA_SACAR)),
+                None,
+                Some((2, SACAR)),
+                Some((2, RECARGAR)),
+                Some((2, PROGRAMA_RECARGAR)),
+            ]
+        );
+        let (mut m, esc) = con_armas(0, [10, -1, 40], [8, 0, 30]);
+        m.jugadores[0].armas.anim.poner_var(pide, 1);
+        m.paso(&esc, &[Comando::default()]);
+        assert_eq!(
+            orden_de_sonidos(&m),
+            [Some((2, PROGRAMA_SACAR)), None, Some((2, SACAR))]
+        );
+    }
+
+    /// Una granada sin ninguna salta a la siguiente arma (player.c:564-570). Si en ese paso se pulsa cambiar de arma, la
+    /// de guardar suena antes (player.c:542) y es de la granada: con su banco, no con el de la que se saca.
+    #[test]
+    fn la_granada_vacia_guarda_con_su_banco() {
+        let (mut m, esc) = con_armas(1, [10, 0, -1], [0, 0, 0]);
+        let enfundar = Comando {
+            acciones: accion::ENFUNDAR,
+            ..Default::default()
+        };
+        m.paso(&esc, &[enfundar]);
+        assert_eq!(m.jugadores[0].armas.ranura, 0);
+        assert_eq!(
+            orden_de_sonidos(&m),
+            [
+                Some((1, GUARDAR)),
+                Some((0, PROGRAMA_SACAR)),
+                None,
+                Some((0, SACAR)),
+                Some((0, RECARGAR)),
+                Some((0, PROGRAMA_RECARGAR)),
+            ]
+        );
+    }
+
+    /// Vida nueva: `Player_Restart` corre un paso del programa del arma de antes (`ST_RESTARTED`, main_loop.c:283-290)
+    /// y saca la elegida; con reserva, el `Player_Update` siguiente (el mismo paso del port) la recarga.
+    #[test]
+    fn la_vida_nueva_suena_en_orden() {
+        let (mut m, mut esc) = con_armas(2, [10, -1, 40], [8, 0, 12]);
+        esc.armas[0].municion = 20;
+        m.jugadores[0].armas.nueva_vida();
+        m.paso(&esc, &[Comando::default()]);
+        assert_eq!(
+            orden_de_sonidos(&m),
+            [
+                Some((2, PROGRAMA_REPOSO)),
+                Some((0, PROGRAMA_SACAR)),
+                None,
+                Some((0, SACAR)),
+                Some((0, RECARGAR)),
+                Some((0, PROGRAMA_RECARGAR)),
+            ]
+        );
     }
 
     /// Comandos pseudoaleatorios de `n` jugadores para `pasos` pasos.

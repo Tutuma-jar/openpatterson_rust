@@ -1087,7 +1087,7 @@ fn player_throw_grenade() {
 /// `Player_HolsterWeapon` (player.c:3460): si hay otra ranura con arma (`Player_NextSlot`), empieza a guardar la
 /// actual: `PL_HOLSTERING`, la animación de guardar (`PANIM_HOLSTER`) y `switching` a 1; si no, nada. El port:
 /// [`sim::armas::Armas::guardar`] con la ranura y la munición de la llamada, sobre las armas del jugador del mundo que
-/// crea el juego tras su primer paso: `cambiando` es `switching` y `guardada`, el `PL_HOLSTERING` que pone. Y el
+/// crea el juego tras su primer paso: `cambiando` es `switching` y [`sim::armas::PideArma::Guardar`], el `PL_HOLSTERING` que pone. Y el
 /// sonido de guardar el arma, frente a la voz que escribe el nativo (ver dentro); tiene que haber 45 o más.
 #[test]
 fn player_holster_weapon() {
@@ -1107,11 +1107,12 @@ fn player_holster_weapon() {
             let donde = format!("{g} llamada {} (paso {})", l.n, l.paso);
             let mut j = m.jugadores[jugador_de(l, "obj", &p0)].clone();
             armas_de(l, &mut j, "ctl");
-            j.armas.guardada = false;
+            j.armas.sonidos.clear();
             j.armas.guardar(&esc.armas);
+            let guardada = j.armas.ha_pedido(sim::armas::PideArma::Guardar);
             let antes_ = antes(l, "ctl.flags") & pl::HOLSTERING != 0;
             assert_eq!(
-                j.armas.guardada || antes_,
+                guardada || antes_,
                 despues(l, "ctl.flags") & pl::HOLSTERING != 0,
                 "{donde}: PL_HOLSTERING"
             );
@@ -1127,16 +1128,16 @@ fn player_holster_weapon() {
                     "{donde}: chan[0].animIdx"
                 );
             }
-            if j.armas.guardada {
+            if guardada {
                 guardan += 1;
             }
             // El sonido de guardar (`Sound_Play(bank, holsterSnd, obj, 0x10000, 0, 0x8000, 0x3334, 0, 0, 0, fl)`,
             // player.c:3478): lo que suena en el port al guardar ([`sim::mundo::sonidos_guardar_recargar`], lo que hace
-            // `Mundo::paso` con `guardada`) frente a la voz que escribe el nativo en `g_Voices` ([`voz_escrita`]).
+            // `Mundo::paso` con `PideArma::Guardar`) frente a la voz que escribe el nativo en `g_Voices` ([`voz_escrita`]).
             let d = j.armas.arma(&esc.armas).expect("el arma de la ranura");
             let s = sim::mundo::sonidos_guardar_recargar(
                 d,
-                j.armas.guardada,
+                guardada,
                 false,
                 j.entidad,
                 sim::fijo::Vec3Fx::CERO,

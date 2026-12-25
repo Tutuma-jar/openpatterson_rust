@@ -549,8 +549,11 @@ fn player_select_weapon() {
             vacias += usize::from(despues(l, "obj.vars[16]") != 0);
             // El sonido de sacar el arma (`Sound_Play(bank, drawSnd, obj, 0x10000, 0, 0x8000, 0x3334, 0, 0, 0, fl)`,
             // player.c:2601): lo que suena en el port al sacarla ([`sim::mundo::sonido_sacar`], lo que hace
-            // `Mundo::paso` con `sacada`) frente a la voz que escribe el nativo en `g_Voices` ([`voz_escrita`]).
-            assert!(a.sacada, "{donde}: el port saca el arma");
+            // `Mundo::paso` con `PideArma::Sacar`) frente a la voz que escribe el nativo en `g_Voices` ([`voz_escrita`]).
+            assert!(
+                a.ha_pedido(sim::armas::PideArma::Sacar),
+                "{donde}: el port saca el arma"
+            );
             let h = m.jugadores[k].entidad;
             let s = sim::mundo::sonido_sacar(d, h, sim::fijo::Vec3Fx::CERO);
             match voz_escrita(l) {

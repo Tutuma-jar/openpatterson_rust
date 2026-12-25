@@ -201,6 +201,21 @@ pub fn poner_piezas(
     }
 }
 
+/// Lo que el arma pide a las voces del jugador ([`Armas::sonidos`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PideArma {
+    /// La orden 2 de su programa (`AnimCmd_PlaySound`).
+    Anim(PideSonido),
+    /// La de guardarla (`Player_HolsterWeapon`).
+    Guardar,
+    /// Apagar poco a poco las voces que el jugador ya tiene (`Sound_FadeOutObj`, `Player_SelectWeapon`).
+    Apagar,
+    /// La de sacarla (`Player_SelectWeapon`).
+    Sacar,
+    /// La de recargarla (`Player_Reload`).
+    Recargar,
+}
+
 /// El entorno del programa del arma: las variables de sistema, lo que pide sonar (orden 2) y las
 /// piezas que cambia la orden 12 (`AnimCmd_SetPartKinds`), que también se reponen al arrancar otra
 /// animación en el canal 0 (`Obj_SetAnim`).
@@ -308,7 +323,7 @@ impl DefArma {
         self.tipo == tipo::GRANADA || self.tipo == tipo::GRANADA_ALEMANA
     }
 
-    fn sin_cargador(&self) -> bool {
+    pub fn sin_cargador(&self) -> bool {
         self.banderas & banderas::SIN_CARGADOR != 0
     }
 }
@@ -376,8 +391,9 @@ pub struct Armas {
     pub fogonazo: bool,
     /// El objeto del arma: su animación, sus variables y sus disparadores.
     pub anim: Animador,
-    /// Lo que la animación del arma pidió sonar en este paso.
-    pub sonidos: Vec<crate::anim::PideSonido>,
+    /// Lo que el arma pidió a las voces en este paso, en el orden del C, con la ranura del arma que lo pidió: al
+    /// cambiar de arma, lo de antes es de la anterior y suena con su banco. [`crate::Mundo::paso`] lo vacía.
+    pub sonidos: Vec<(u8, PideArma)>,
     /// Las piezas de golpe del arma en la mano ([`DefArma::partes`]).
     pub piezas: Vec<PiezaArma>,
     /// Pasos que quedan con las piezas gastadas (`spentTimer`).
@@ -402,19 +418,10 @@ pub struct Armas {
     /// Golpes que ha dado en este paso (`Player_CountMelee`), para las estadísticas.
     #[serde(skip)]
     pub golpes: u32,
-    /// Ha sacado un arma en este paso: suena la de sacarla (`Player_SelectWeapon`).
-    #[serde(skip)]
-    pub sacada: bool,
     /// La altura del modelo del arma que acaba de sacar (`Player_SelectWeapon`), que el jugador recoge en el
     /// mismo paso ([`crate::jugador::Jugador`]).
     #[serde(skip)]
     pub alto_nuevo: Option<i32>,
-    /// Ha empezado a guardar el arma (`Player_HolsterWeapon`) o a recargarla (`Player_Reload`) en este
-    /// paso: suenan las de guardar y recargar.
-    #[serde(skip)]
-    pub guardada: bool,
-    #[serde(skip)]
-    pub recargada: bool,
     /// El daño de la pieza del culatazo al sacar un arma: [`DANO_CULATAZO`], o
     /// [`DANO_CULATAZO_PARTIDA`] en los mapas de partida.
     pub culatazo: i32,
@@ -453,10 +460,7 @@ impl Default for Armas {
             infinita: false,
             fuego_rapido: false,
             golpes: 0,
-            sacada: false,
             alto_nuevo: None,
-            guardada: false,
-            recargada: false,
             culatazo: DANO_CULATAZO,
         }
     }
@@ -599,6 +603,16 @@ impl Armas {
         self.anim.flags2 = 0;
     }
 
+    /// El arma en la mano pide `p` a las voces, detrás de lo ya pedido.
+    fn pedir(&mut self, p: PideArma) {
+        self.sonidos.push((self.ranura, p));
+    }
+
+    /// Si en este paso el arma ha pedido `p`.
+    pub fn ha_pedido(&self, p: PideArma) -> bool {
+        self.sonidos.iter().any(|s| s.1 == p)
+    }
+
     /// Los disparadores (si `disparadores`) y un paso de la animación del arma en la mano, con lo que
     /// pide sonar y las piezas que cambia.
     fn correr(&mut self, defs: &[DefArma], s: &Sistema, rand: &mut Rand, disparadores: bool) {
@@ -619,7 +633,9 @@ impl Armas {
         let EntornoArma {
             sonidos, golpes, ..
         } = e;
-        self.sonidos.extend(sonidos);
+        for p in sonidos {
+            self.pedir(PideArma::Anim(p));
+        }
         self.golpes += golpes;
     }
 
@@ -669,7 +685,10 @@ impl Armas {
             .poner_var(i32::from(pvar::VACIO), i32::from(vacio));
         self.anim.poner_var(i32::from(pvar::SIGUIENTE_ARMA), 0);
         self.cambiando = false;
-        self.sacada = true;
+        // Lo que ya sonaba, lo de este paso incluido, se apaga; la de sacar y lo que venga después, no
+        // (player.c:1859-1871).
+        self.pedir(PideArma::Apagar);
+        self.pedir(PideArma::Sacar);
         // El daño de la pieza del culatazo.
         if let Some(p) = self.piezas.first_mut() {
             p.dano = self.culatazo;
@@ -695,7 +714,7 @@ impl Armas {
         }
         self.poner_anim(defs, ANIM_GUARDAR, false);
         self.cambiando = true;
-        self.guardada = true;
+        self.pedir(PideArma::Guardar);
     }
 
     /// Pasa munición de la reserva al cargador (`Player_Reload`). Devuelve si queda algo en él.
@@ -725,7 +744,7 @@ impl Armas {
                 }
             } else if !self.cambiando {
                 self.poner_anim(defs, ANIM_RECARGAR, true);
-                self.recargada = true;
+                self.pedir(PideArma::Recargar);
             }
         }
         true
@@ -1261,14 +1280,15 @@ pub(crate) mod pruebas {
     fn recarga_lo_que_falta_o_lo_que_queda() {
         let defs = ranuras();
         let (mut a, _) = nuevo(&defs);
+        a.sonidos.clear();
         a.municion[0] = 11;
         a.cargador[0] = 5;
         assert!(a.recargar(&defs));
         assert_eq!((a.cargador[0], a.municion[0]), (8, 8));
         // Suena la de recargar; con el cargador lleno, no.
-        assert!(std::mem::take(&mut a.recargada));
+        assert_eq!(std::mem::take(&mut a.sonidos), [(0, PideArma::Recargar)]);
         assert!(a.recargar(&defs));
-        assert!(!a.recargada);
+        assert!(a.sonidos.is_empty());
         a.cargador[0] = 0;
         a.municion[0] = 3;
         assert!(a.recargar(&defs));
@@ -1434,11 +1454,12 @@ pub(crate) mod pruebas {
         );
         assert!(a.cambiando);
         // Suena la de guardarla, una vez.
-        assert!(std::mem::take(&mut a.guardada));
+        assert!(a.ha_pedido(PideArma::Guardar));
+        a.sonidos.clear();
         for _ in 0..5 {
             paso(&mut a, &defs, Mandos::default(), &mut rand);
         }
-        assert!(!a.guardada);
+        assert!(!a.ha_pedido(PideArma::Guardar));
         assert_eq!(a.ranura, 1);
         assert!(!a.cambiando);
         assert_eq!(a.anim.programa(0), Some(2));
