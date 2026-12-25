@@ -2,8 +2,8 @@
 
 use assets::tim::{Block, Vram, rgba5551};
 use render::{
-    Camera, Draw, FACE_LIT, Fog, Frame, Gpu, HudViewport, Image, MeshData, Prim2d, Tex2d, Tri,
-    TriTex, Vista,
+    Camera, Draw, FACE_LIT, FACE_SKY, Fog, Frame, Gpu, HudViewport, Image, MULTIPLICA, MeshData,
+    Prim2d, Tex2d, Tri, TriTex, Vista, cielo::SkyBands,
 };
 
 const W: u32 = 256;
@@ -93,6 +93,64 @@ fn draw(gpu: &mut Gpu, mesh: &MeshData, clear: [u8; 3], fog: Option<Fog>) -> Ima
 /// Píxel de la imagen donde cae el téxel (u, v) del cuadro.
 fn at(u: u32, v: u32) -> (u32, u32) {
     ((u * W + W / 2) / 255, (v * H + H / 2) / 255)
+}
+
+/// La matriz de tramado de la GPU de la PS1, por líneas (psx-spx, «24bit RGB to 15bit RGB Dithering»).
+const MATRIZ: [[i32; 4]; 4] = [
+    [-4, 0, -3, 1],
+    [2, -2, 3, -1],
+    [-3, 1, -4, 0],
+    [3, -1, 2, -2],
+];
+
+/// Lo que deja la GPU de la PS1 en su píxel (x, y) con el color de 8 bits `c`: la matriz si va `tramado`, saturar y
+/// quitar 3 bits; de vuelta a 8.
+fn psx(c: [i32; 3], tramado: bool, x: i32, y: i32) -> [i32; 3] {
+    let d = MATRIZ[y.rem_euclid(4) as usize][x.rem_euclid(4) as usize];
+    c.map(|v| {
+        let m = (v + if tramado { d } else { 0 }).clamp(0, 255) >> 3;
+        (m << 3) | (m >> 2)
+    })
+}
+
+/// Lo que tapa de la pantalla del original (512 × 240) el píxel (px, py) de una ventana de `w` × `h`: x y y, de dónde
+/// a dónde. El alto son las 240 líneas; la columna 256, el centro.
+fn tapa((w, h): (u32, u32), (px, py): (u32, u32)) -> [[f64; 2]; 2] {
+    let (w, h) = (f64::from(w), f64::from(h));
+    let (ancho, alto) = (h * 4.0 / 3.0 / 512.0, h / 240.0);
+    let x = (f64::from(px) - w / 2.0) / ancho + 256.0;
+    let y = f64::from(py) / alto;
+    [[x, x + 1.0 / ancho], [y, y + 1.0 / alto]]
+}
+
+/// El píxel (px, py) de una ventana `v` con el color de 8 bits `c` tramado: la media de los píxeles del original que
+/// tapa, según cuánto.
+fn tramado(c: [i32; 3], v: (u32, u32), en: (u32, u32)) -> [u8; 4] {
+    let [[x0, x1], [y0, y1]] = tapa(v, en);
+    let mut suma = [0.0; 3];
+    for y in y0.floor() as i32..y1.ceil() as i32 {
+        for x in x0.floor() as i32..x1.ceil() as i32 {
+            let (fx, fy) = (f64::from(x), f64::from(y));
+            let parte = ((fx + 1.0).min(x1) - fx.max(x0)).max(0.0)
+                * ((fy + 1.0).min(y1) - fy.max(y0)).max(0.0);
+            let p = psx(c, true, x, y);
+            suma = std::array::from_fn(|i| suma[i] + parte * f64::from(p[i]));
+        }
+    }
+    let area = (x1 - x0) * (y1 - y0);
+    let [r, g, b] = suma.map(|s| (s / area).round() as u8);
+    [r, g, b, 255]
+}
+
+/// Los 8 bits por canal del téxel `t` por el color `color`, antes de tramar.
+fn modulado(t: u16, color: [u8; 3]) -> [i32; 3] {
+    std::array::from_fn(|i| ((i32::from((t >> (5 * i)) & 31) * i32::from(color[i])) >> 4).min(255))
+}
+
+/// Un color de 8 bits en los 5 del búfer, sin tramar.
+fn plano(c: [u8; 3]) -> [u8; 4] {
+    let [r, g, b] = psx(c.map(i32::from), false, 0, 0).map(|v| v as u8);
+    [r, g, b, 255]
 }
 
 fn near(a: [u8; 4], b: [u8; 4], tol: i32) -> bool {
@@ -203,10 +261,11 @@ fn texeles_como_la_vram_de_assets() {
             for bu in 0..16u32 {
                 let (u, v) = (bu * 16 + 8, bv * 16 + 8);
                 let (x, y) = at(u, v);
-                let want = rgba5551(vram.texel(tpage, clut, u as u8, v as u8));
+                let t = vram.texel(tpage, clut, u as u8, v as u8);
+                let want = tramado(modulado(t, [128; 3]), (W, H), (x, y));
                 let got = img.pixel(x, y);
                 assert!(
-                    near(got, want, 2),
+                    near(got, want, 1),
                     "tpage {tpage:#x}, téxel ({u}, {v}) en ({x}, {y}): {got:?}, se esperaba {want:?}"
                 );
             }
@@ -231,17 +290,10 @@ fn color_de_vertice_modula_x2() {
     );
     let (u, v) = (8, 8);
     let t = vram.texel(tpage, clut, u, v);
-    let ch = |s: u16| u32::from((t >> s) & 31);
-    let exp = |c: u32| ((c * 255) / 31) as u8;
-    let want = [
-        exp(ch(0) * 64 / 128),
-        exp((ch(5) * 255 / 128).min(31)),
-        exp(ch(10)),
-        255,
-    ];
     let (x, y) = at(u.into(), v.into());
+    let want = tramado(modulado(t, [64, 255, 128]), (W, H), (x, y));
     let got = img.pixel(x, y);
-    assert!(near(got, want, 2), "{got:?} ≠ {want:?}");
+    assert!(near(got, want, 1), "{got:?} ≠ {want:?}");
 }
 
 #[test]
@@ -258,7 +310,7 @@ fn caras_de_espaldas_no_se_ven() {
         blend: None,
     });
     let img = draw(&mut gpu, &m, [10, 20, 30], None);
-    assert_eq!(img.pixel(20, 20), [10, 20, 30, 255]);
+    assert_eq!(img.pixel(20, 20), plano([10, 20, 30]));
     // De frente sí.
     let img = draw(
         &mut gpu,
@@ -266,7 +318,9 @@ fn caras_de_espaldas_no_se_ven() {
         [10, 20, 30],
         None,
     );
-    assert!(near(img.pixel(W / 2, H / 2), [200, 100, 50, 255], 1));
+    let medio = (W / 2, H / 2);
+    let want = tramado([200, 100, 50], (W, H), medio);
+    assert!(near(img.pixel(medio.0, medio.1), want, 1));
 }
 
 #[test]
@@ -275,9 +329,17 @@ fn mezclas_semitransparentes() {
         return;
     };
     let clear = [100, 100, 100];
-    // Sin textura, color 60: media, suma, resta y suma de un cuarto.
-    let cases = [(0, 80), (1, 160), (2, 40), (3, 115)];
+    // Sin textura, color 60, tramado antes de mezclarlo: media, suma, resta y suma de un cuarto.
+    let fondo = f32::from(plano(clear)[0]);
+    let cara = f32::from(tramado([60; 3], (W, H), (W / 2, H / 2))[0]);
+    let cases = [
+        (0, (fondo + cara) / 2.0),
+        (1, fondo + cara),
+        (2, fondo - cara),
+        (3, fondo + cara / 4.0),
+    ];
     for (mode, want) in cases {
+        let want = want.round() as u8;
         let img = draw(&mut gpu, &quad(None, [60; 3], Some(mode), 400), clear, None);
         let got = img.pixel(W / 2, H / 2);
         assert!(
@@ -309,27 +371,40 @@ fn texeles_stp_solo_se_mezclan_en_caras_semitransparentes() {
     });
     upload(&gpu, &vram);
     let tex = Some((0, 2 << 7));
-    // 0x2108: 8 en cada canal (66 en 8 bits). Suma sobre fondo 100 a la izquierda; opaco a la derecha.
+    // 0x2108: 8 en cada canal. Suma sobre fondo 100 a la izquierda; opaco a la derecha.
+    let cara = |en| tramado([64; 3], (W, H), en);
+    let suma = |en| {
+        let mut p = cara(en);
+        for c in &mut p[..3] {
+            *c += plano([100; 3])[0];
+        }
+        p
+    };
     let img = draw(&mut gpu, &quad(tex, [128; 3], Some(1), 400), [100; 3], None);
     let (lx, ly) = at(64, 128);
     let (rx, ry) = at(192, 128);
     assert!(
-        near(img.pixel(lx, ly), [166, 166, 166, 255], 2),
+        near(img.pixel(lx, ly), suma((lx, ly)), 1),
         "{:?}",
         img.pixel(lx, ly)
     );
     assert!(
-        near(img.pixel(rx, ry), [65, 65, 65, 255], 2),
+        near(img.pixel(rx, ry), cara((rx, ry)), 1),
         "{:?}",
         img.pixel(rx, ry)
     );
     // La misma cara opaca: el STP no cuenta.
     let img = draw(&mut gpu, &quad(tex, [128; 3], None, 400), [100; 3], None);
     assert!(
-        near(img.pixel(lx, ly), [65, 65, 65, 255], 2),
+        near(img.pixel(lx, ly), cara((lx, ly)), 1),
         "{:?}",
         img.pixel(lx, ly)
     );
+}
+
+/// El color de 8 bits `c`, tramado, en el píxel del centro.
+fn medio(c: [i32; 3]) -> [u8; 4] {
+    tramado(c, (W, H), (W / 2, H / 2))
 }
 
 #[test]
@@ -345,7 +420,7 @@ fn niebla_hacia_el_color_lejano() {
         near_z: 250,
     });
     let img = draw(&mut gpu, &quad(None, white, None, 400), [0; 3], fog);
-    assert!(near(img.pixel(W / 2, H / 2), [40, 80, 120, 255], 1));
+    assert!(near(img.pixel(W / 2, H / 2), medio([40, 80, 120]), 1));
     // Con fogDist 640: p = 1,25 · (1 − 640/800) = 0,25.
     let fog = Some(Fog {
         dist: 640,
@@ -353,9 +428,9 @@ fn niebla_hacia_el_color_lejano() {
         near_z: 250,
     });
     let img = draw(&mut gpu, &quad(None, white, None, 400), [0; 3], fog);
-    let want = (255.0 + 0.25 * (55.0 - 255.0)) as u8;
+    let want = (255.0 + 0.25 * (55.0 - 255.0)) as i32;
     assert!(
-        near(img.pixel(W / 2, H / 2), [want, want, want, 255], 2),
+        near(img.pixel(W / 2, H / 2), medio([want; 3]), 1),
         "{:?}",
         img.pixel(W / 2, H / 2)
     );
@@ -379,26 +454,26 @@ fn niebla_de_los_compartimentos() {
     let img = draw(&mut gpu, &mesh, [0; 3], fog(288, 100));
     let want = 255 - 200 / 4;
     assert!(
-        near(img.pixel(W / 2, H / 2), [want, want, want, 255], 1),
+        near(img.pixel(W / 2, H / 2), medio([want; 3]), 1),
         "{:?}",
         img.pixel(W / 2, H / 2)
     );
     // Partido (SZ 800 bajo g_TspNearZ × 4 = 1000): sin niebla.
     let img = draw(&mut gpu, &mesh, [0; 3], fog(288, 250));
-    assert!(near(img.pixel(W / 2, H / 2), [255, 255, 255, 255], 1));
+    assert!(near(img.pixel(W / 2, H / 2), medio([255; 3]), 1));
     // La profundidad de orden × 4 (800) no pasa de fogDist: sin niebla.
     let img = draw(&mut gpu, &mesh, [0; 3], fog(800, 100));
-    assert!(near(img.pixel(W / 2, H / 2), [255, 255, 255, 255], 1));
+    assert!(near(img.pixel(W / 2, H / 2), medio([255; 3]), 1));
     // Con fogDist 0 los compartimentos llegan al color lejano a SZ 2048, y los modelos no tienen niebla.
     let img = draw(&mut gpu, &mesh, [0; 3], fog(0, 100));
-    let want = (255.0 - 200.0 * 1600.0 / 4096.0) as u8;
+    let want = (255.0 - 200.0 * 1600.0 / 4096.0) as i32;
     assert!(
-        near(img.pixel(W / 2, H / 2), [want, want, want, 255], 1),
+        near(img.pixel(W / 2, H / 2), medio([want; 3]), 1),
         "{:?}",
         img.pixel(W / 2, H / 2)
     );
     let img = draw(&mut gpu, &quad(None, white, None, 400), [0; 3], fog(0, 100));
-    assert!(near(img.pixel(W / 2, H / 2), [255, 255, 255, 255], 1));
+    assert!(near(img.pixel(W / 2, H / 2), medio([255; 3]), 1));
 }
 
 #[test]
@@ -500,14 +575,20 @@ fn hud_cuadro_linea_y_sprite() {
         let (wx, wy) = vp.to_window(x as f32 + 0.5, y as f32 + 0.5);
         img.pixel(wx as u32, wy as u32)
     };
-    let fondo = [10, 20, 30, 255];
+    let fondo = plano(clear);
+    // Un píxel del HUD, tramado, donde lo mira `px`.
+    let tram = |c: [i32; 3], x: u32, y: u32| {
+        let (wx, wy) = vp.to_window(x as f32 + 0.5, y as f32 + 0.5);
+        tramado(c, (640, 480), (wx as u32, wy as u32))
+    };
+    // El cuadro de color plano no se trama.
     assert!(
-        near(px(100, 50), [200, 40, 40, 255], 1),
+        near(px(100, 50), plano([200, 40, 40]), 0),
         "{:?}",
         px(100, 50)
     );
     assert!(
-        near(px(139, 69), [200, 40, 40, 255], 1),
+        near(px(139, 69), plano([200, 40, 40]), 0),
         "{:?}",
         px(139, 69)
     );
@@ -516,7 +597,7 @@ fn hud_cuadro_linea_y_sprite() {
     // La línea: sus 11 píxeles y nada por encima, por debajo ni más allá de los extremos.
     for x in 10..=20 {
         assert!(
-            near(px(x, 100), [40, 200, 40, 255], 1),
+            near(px(x, 100), tram([40, 200, 40], x, 100), 1),
             "x {x}: {:?}",
             px(x, 100)
         );
@@ -525,7 +606,7 @@ fn hud_cuadro_linea_y_sprite() {
     assert_eq!(px(21, 100), fondo);
     assert_eq!(px(15, 99), fondo);
     assert_eq!(px(15, 101), fondo);
-    // El sprite, un téxel por píxel.
+    // El sprite, un téxel por píxel y sin tramar.
     for (x, y) in [(200, 100), (204, 104), (231, 115)] {
         let (u, v) = ((x - 200 + 16) as u8, (y - 100) as u8);
         let want = rgba5551(vram.texel(tpage, clut, u, v));
@@ -537,8 +618,12 @@ fn hud_cuadro_linea_y_sprite() {
     }
     assert_eq!(px(232, 104), fondo);
     assert_eq!(px(204, 116), fondo);
-    // Suma: fondo + 50.
-    assert!(near(px(320, 20), [60, 70, 80, 255], 1), "{:?}", px(320, 20));
+    // Suma: fondo + 50, los dos en 5 bits.
+    let suma: [u8; 4] = std::array::from_fn(|i| match i {
+        3 => 255,
+        _ => fondo[i] + plano([50; 3])[i],
+    });
+    assert!(near(px(320, 20), suma, 1), "{:?}", px(320, 20));
 }
 
 /// `POLY_GT3`: la textura por el color de cada vértice (0x80 la deja igual, 0x40 a la mitad) y nada fuera del
@@ -567,18 +652,14 @@ fn hud_triangulo_texturizado_con_color_por_vertice() {
         let (wx, wy) = vp.to_window(x as f32 + 0.5, y as f32 + 0.5);
         img.pixel(wx as u32, wy as u32)
     };
-    let t = rgba5551(vram.texel(tpage, clut, 0, 0));
-    assert!(near(px(110, 110), t, 2), "{:?} ≠ {t:?}", px(110, 110));
-    // En 5 bits, como la GPU: `(c · 0x40) >> 7`.
-    let m = |c: u8| ((u32::from(c) / 8 * 0x40) >> 7) as u8 * 8;
-    let mitad = [m(t[0]), m(t[1]), m(t[2]), 255];
-    assert!(
-        near(px(310, 110), mitad, 2),
-        "{:?} ≠ {mitad:?}",
-        px(310, 110)
-    );
+    let t = vram.texel(tpage, clut, 0, 0);
+    for (x, c) in [(110, 0x80), (310, 0x40)] {
+        let (wx, wy) = vp.to_window(x as f32 + 0.5, 110.5);
+        let want = tramado(modulado(t, [c; 3]), (640, 480), (wx as u32, wy as u32));
+        assert!(near(px(x, 110), want, 1), "{:?} ≠ {want:?}", px(x, 110));
+    }
     // Al otro lado de la hipotenusa, el fondo.
-    assert_eq!(px(170, 170), [10, 20, 30, 255]);
+    assert_eq!(px(170, 170), plano(clear));
 }
 
 #[test]
@@ -621,13 +702,13 @@ fn imagen_a_pantalla_completa() {
         blend: None,
     }];
     let out = gpu.capture_with_hud(&Frame::vacio(&camera, [10, 10, 10]), &hud, 320, 192);
-    assert_eq!(out.pixel(5, 100)[..3], [10, 10, 10], "margen");
+    assert_eq!(out.pixel(5, 100), plano([10; 3]), "margen");
     assert_eq!(out.pixel(40, 100)[..3], [255, 0, 0], "izquierda");
     assert_eq!(out.pixel(280, 100)[..3], [0, 0, 255], "derecha");
     assert_eq!(out.pixel(33, 1)[..3], [0, 255, 0], "el HUD encima");
     gpu.set_image(None);
     let out = gpu.capture_with_hud(&Frame::vacio(&camera, [10, 10, 10]), &[], 320, 192);
-    assert_eq!(out.pixel(40, 100)[..3], [10, 10, 10]);
+    assert_eq!(out.pixel(40, 100), plano([10; 3]));
 }
 
 /// La pantalla partida de LEVEL2P: cada vista en su mitad, con su cámara y su HUD, sin salirse de ella y
@@ -699,4 +780,334 @@ fn dos_vistas_en_sus_mitades() {
     assert_eq!(img.pixel(130, 288), azul);
     assert_eq!(img.pixel(126, 288), verde);
     assert_eq!(img.pixel(10, 193), verde);
+}
+
+/// Tamaños de ventana: el de la pantalla del original por un número entero, otros que no son múltiplo, anchas y una
+/// más estrecha que 4:3.
+const VENTANAS: [(u32, u32); 6] = [
+    (2560, 1920),
+    (1920, 1080),
+    (1440, 1080),
+    (1280, 720),
+    (1700, 1000),
+    (900, 1000),
+];
+
+/// Los píxeles de una ventana que caen enteros dentro de uno del original: cuál y en cuál.
+fn enteros(v: (u32, u32)) -> impl Iterator<Item = ((u32, u32), (i32, i32))> {
+    let dentro = |[a, b]: [f64; 2]| {
+        let c = (a + 1e-6).floor();
+        (b <= c + 1.0 + 1e-6).then_some(c as i32)
+    };
+    (0..v.1).flat_map(move |py| {
+        (0..v.0).filter_map(move |px| {
+            let [x, y] = tapa(v, (px, py));
+            Some(((px, py), (dentro(x)?, dentro(y)?)))
+        })
+    })
+}
+
+/// El degradado del cielo da, píxel a píxel, lo que un cálculo aparte de la GPU de la PS1 (ocho `POLY_G4` de 30 líneas
+/// tramados), y lo mismo a cualquier tamaño de ventana, también a los lados del 4:3.
+#[test]
+fn el_cielo_tramado_como_la_gpu_de_la_ps1() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let mut bandas: SkyBands = [[[0; 3]; 2]; 8];
+    for (i, b) in bandas.iter_mut().enumerate() {
+        let i = i as u8;
+        // Casi planas, como las de 1_1, menos una que cambia mucho.
+        *b = [[3 * i, 40 + 2 * i, 41], [3 * i + 3, 42 + 2 * i, 47 - i]];
+    }
+    bandas[2] = [[255, 0, 200], [0, 255, 7]];
+    let camera = Camera::default();
+    let frame = Frame {
+        sky: Some(bandas),
+        ..Frame::vacio(&camera, [0; 3])
+    };
+    for v in VENTANAS {
+        let img = gpu.capture(&frame, v.0, v.1);
+        let mut vistos = std::collections::HashSet::new();
+        for ((px, py), (x, y)) in enteros(v) {
+            let [abajo, arriba] = bandas[(7 - y / 30) as usize];
+            let k = f64::from(y % 30) / 30.0;
+            let c = [0, 1, 2].map(|i| {
+                let (a, b) = (f64::from(arriba[i]), f64::from(abajo[i]));
+                (a + (b - a) * k + 0.5 + 1e-9).floor() as i32
+            });
+            let want = psx(c, true, x, y).map(|v| v as u8);
+            let got = img.pixel(px, py);
+            assert_eq!(got[..3], want, "{v:?}: ({px}, {py}) es ({x}, {y})");
+            vistos.insert((x, y));
+        }
+        // Todas las celdas de las 240 líneas y de las columnas que se ven, menos las de los bordes.
+        let columnas = f64::from(v.0) * 384.0 / f64::from(v.1);
+        assert!(vistos.len() as f64 >= (columnas - 2.0) * 240.0, "{v:?}");
+    }
+}
+
+/// Un color liso no hace rayas ni muaré en una ventana que no es múltiplo de la del original: la media de cada trozo
+/// de la ventana es la de la matriz entera. Tampoco en una más pequeña que 240 líneas.
+#[test]
+fn el_tramado_no_hace_muare() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let camera = Camera::default();
+    let c = [36, 45, 131];
+    let frame = Frame {
+        sky: Some([[c; 2]; 8]),
+        ..Frame::vacio(&camera, [0; 3])
+    };
+    let want: [f64; 3] = std::array::from_fn(|i| {
+        let suma: i32 = (0..16)
+            .map(|k| psx(c.map(i32::from), true, k % 4, k / 4)[i])
+            .sum();
+        f64::from(suma) / 16.0
+    });
+    for (w, h) in [
+        (1700, 1000),
+        (1366, 768),
+        (1001, 701),
+        (900, 1000),
+        (320, 200),
+        (160, 90),
+    ] {
+        let img = gpu.capture(&frame, w, h);
+        // Trozos de unos 16 × 16 píxeles del original.
+        let (tx, ty) = (
+            (h as f64 / 24.0).ceil() as u32,
+            (h as f64 / 15.0).ceil() as u32,
+        );
+        for y0 in (0..=h - ty).step_by(ty as usize) {
+            for x0 in (0..=w - tx).step_by(tx as usize) {
+                for (i, want) in want.iter().enumerate() {
+                    let mut suma = 0.0;
+                    for y in y0..y0 + ty {
+                        for x in x0..x0 + tx {
+                            suma += f64::from(img.pixel(x, y)[i]);
+                        }
+                    }
+                    let media = suma / f64::from(tx * ty);
+                    assert!(
+                        (media - want).abs() < 1.0,
+                        "{w} × {h}, trozo ({x0}, {y0}), canal {i}: {media} ≠ {want}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// El mundo trama las caras con Gouraud y con textura por color, sumando la matriz a los 8 bits del producto; las
+/// estrellas (`TILE_1`) no, y salen truncadas.
+#[test]
+fn el_mundo_tramado_como_la_gpu_de_la_ps1() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let mut vram = Vram::new();
+    // Un téxel liso (13, 20, 7).
+    let t = 13 | (20 << 5) | (7 << 10);
+    vram.upload(&Block {
+        x: 0,
+        y: 0,
+        w: 256,
+        h: 256,
+        data: vec![t; 256 * 256],
+    });
+    upload(&gpu, &vram);
+    let tex = Some((0, 2 << 7));
+    let color = [101, 75, 203];
+    let v = (1280, 960);
+    let casos = [
+        (quad(None, color, None, 400), color.map(i32::from), true),
+        (quad(tex, color, None, 400), modulado(t, color), true),
+        (quad(tex, [128; 3], None, 400), modulado(t, [128; 3]), true),
+        (
+            quad_flags(None, color, None, 400, FACE_SKY),
+            color.map(i32::from),
+            false,
+        ),
+    ];
+    let camera = Camera::default();
+    for (n, (malla, c, trama)) in casos.into_iter().enumerate() {
+        let draws = [Draw {
+            mesh: gpu.create_mesh(&malla),
+            model: render::glam::Mat4::IDENTITY,
+        }];
+        let frame = Frame {
+            draws: &draws,
+            ..Frame::vacio(&camera, [0; 3])
+        };
+        let img = gpu.capture(&frame, v.0, v.1);
+        for ((px, py), (x, y)) in enteros(v) {
+            // Los bordes del cuadro caen en los de la ventana.
+            if px < 2 || py < 2 || px > v.0 - 3 || py > v.1 - 3 {
+                continue;
+            }
+            let want = psx(c, trama, x, y).map(|v| v as u8);
+            assert_eq!(img.pixel(px, py)[..3], want, "caso {n}, ({x}, {y})");
+        }
+    }
+}
+
+/// En el HUD se traman las caras de Gouraud o con textura y las líneas; no, las de color plano ni los `SPRT`. El
+/// apagado, que no es de la PS1, conserva los 8 bits.
+#[test]
+fn que_se_trama_en_el_hud() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let mut vram = Vram::new();
+    let t = 13 | (20 << 5) | (7 << 10);
+    vram.upload(&Block {
+        x: 0,
+        y: 0,
+        w: 256,
+        h: 256,
+        data: vec![t; 256 * 256],
+    });
+    upload(&gpu, &vram);
+    let tex = Tex2d {
+        clut: 0,
+        tpage: 2 << 7,
+    };
+    let color = [101, 75, 203];
+    let xy = [[0, 0], [512, 0], [0, 240], [512, 240]];
+    let c = color.map(i32::from);
+    let m = modulado(t, color);
+    let casos = [
+        (
+            Prim2d::F4 {
+                xy,
+                color,
+                blend: None,
+            },
+            c,
+            false,
+        ),
+        (
+            Prim2d::G3 {
+                xy: [[0, 0], [1023, 0], [0, 480]],
+                colors: [color; 3],
+                blend: None,
+            },
+            c,
+            true,
+        ),
+        (
+            Prim2d::Ft4 {
+                xy,
+                uv: [[0, 0], [255, 0], [0, 239], [255, 239]],
+                tex,
+                color,
+                blend: None,
+            },
+            m,
+            true,
+        ),
+        (
+            Prim2d::Sprt {
+                xy: [0, 0],
+                size: [512, 240],
+                uv: [0, 0],
+                tex,
+                color,
+                blend: None,
+            },
+            m,
+            false,
+        ),
+        (
+            Prim2d::LineF2 {
+                a: [0, 101],
+                b: [511, 101],
+                color,
+                blend: None,
+            },
+            c,
+            true,
+        ),
+    ];
+    let v = (1280, 960);
+    for (n, (prim, c, trama)) in casos.into_iter().enumerate() {
+        let linea = matches!(prim, Prim2d::LineF2 { .. });
+        let img = draw_hud(&mut gpu, &[prim], [0; 3], v.0, v.1);
+        for ((px, py), (x, y)) in enteros(v) {
+            // La hipotenusa del triángulo y los bordes, aparte.
+            if (linea && y != 101) || x + y > 700 {
+                continue;
+            }
+            let want = psx(c, trama, x, y).map(|v| v as u8);
+            assert_eq!(img.pixel(px, py)[..3], want, "caso {n}, ({x}, {y})");
+        }
+    }
+    let blanco = Prim2d::F4 {
+        xy,
+        color: [255; 3],
+        blend: None,
+    };
+    let apagado = Prim2d::F4 {
+        xy,
+        color,
+        blend: Some(MULTIPLICA),
+    };
+    let img = draw_hud(&mut gpu, &[blanco, apagado], [0; 3], 640, 480);
+    assert_eq!(img.pixel(300, 300)[..3], color);
+}
+
+/// En la pantalla partida, cada mitad (512 × 120) lleva la matriz desde su primera línea.
+#[test]
+fn el_tramado_en_las_dos_mitades() {
+    let Some((_turno, mut gpu)) = gpu() else {
+        return;
+    };
+    let color = [101, 75, 203];
+    let draws = [Draw {
+        mesh: gpu.create_mesh(&quad(None, color, None, 400)),
+        model: render::glam::Mat4::IDENTITY,
+    }];
+    let camera = Camera::default();
+    let frame = Frame {
+        draws: &draws,
+        ..Frame::vacio(&camera, [0; 3])
+    };
+    let linea = |y: i16| {
+        [Prim2d::LineF2 {
+            a: [0, y],
+            b: [511, y],
+            color,
+            blend: None,
+        }]
+    };
+    let (h0, h1) = (linea(30), linea(31));
+    let v = (1280, 960);
+    let vistas = [&h0, &h1].map(|hud| Vista { frame: &frame, hud });
+    let img = gpu.capture_vistas(&vistas, v.0, v.1);
+    for ((px, py), (x, y)) in enteros(v) {
+        if (2..v.0 - 2).contains(&px) {
+            let want = psx(color.map(i32::from), true, x, y).map(|v| v as u8);
+            assert_eq!(img.pixel(px, py)[..3], want, "({x}, {y})");
+        }
+    }
+}
+
+/// La imagen fija tramada en la CPU, como una cara con su textura y el color neutro.
+#[test]
+fn imagen_tramada() {
+    let t = 13 | (20 << 5) | (31 << 10);
+    let mut img = Image {
+        width: 5,
+        height: 6,
+        rgba: rgba5551(t).repeat(30),
+    };
+    img.tramar();
+    for y in 0..6 {
+        for x in 0..5 {
+            let want = psx(modulado(t, [128; 3]), true, x as i32, y as i32).map(|v| v as u8);
+            assert_eq!(img.pixel(x, y)[..3], want, "({x}, {y})");
+        }
+    }
 }

@@ -52,4 +52,18 @@ impl Franja {
     pub fn rect(&self) -> Rect {
         Rect::franja(self.size, self.k, self.n)
     }
+
+    /// De píxeles de la superficie a la pantalla del original (512 × 240), para tramar el mundo: escala y origen en
+    /// x y en y. La franja lleva 240 / `n` líneas de alto y, en su centro, la columna 256; en pantalla ancha, las
+    /// columnas siguen a los lados. Coincide con la del HUD ([`crate::HudViewport::trama`]) si cabe el 4:3.
+    pub fn trama(&self) -> [f32; 4] {
+        let rect = self.rect();
+        let lineas = 240.0 / self.n.max(1) as f32;
+        let ey = lineas / rect.alto.max(1) as f32;
+        // Un píxel del original mide 4/3 · 240/512 de ancho por uno de alto.
+        let ex = ey * 512.0 * 3.0 / (240.0 * 4.0);
+        let centro = rect.x as f32 + rect.ancho as f32 / 2.0;
+        // Cada franja tiene su origen, y 240 / n es múltiplo de 4: no hace falta sumar las de encima.
+        [ex, ey, 256.0 - centro * ex, -(rect.y as f32) * ey]
+    }
 }

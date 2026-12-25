@@ -1,8 +1,12 @@
 // Primitivas 2D del HUD en el espacio de pantalla del original (512 × 240). Va detrás de `psx.wgsl`.
 
+const CARA_TRAMADA: u32 = 4u;
+
 struct Pantalla {
     // NDC = (x · m.x + m.y, y · m.z + m.w).
     m: vec4<f32>,
+    // De píxeles del destino a la pantalla del original (`celdas`).
+    trama: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> pantalla: Pantalla;
@@ -43,7 +47,9 @@ fn vs_main(in: VsIn) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let p = pixel_psx(in.flags, in.color, in.uv, in.bounds, in.tex);
+    let tramada = (in.flags & CARA_TRAMADA) != 0u;
+    let trozo = celdas(in.clip.xy, pantalla.trama);
+    let p = pixel_psx(in.flags, in.color, in.uv, in.bounds, in.tex, tramada, trozo);
     if p.a < 0.0 {
         discard;
     }

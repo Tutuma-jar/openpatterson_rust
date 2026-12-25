@@ -23,6 +23,8 @@ struct Frame {
     // La luz dinámica: posición y radio al cuadrado; color y, en w, 1 si la hay.
     luz_pos: vec4<f32>,
     luz_color: vec4<f32>,
+    // De píxeles del destino a la pantalla del original (`celdas`).
+    trama: vec4<f32>,
     anim_colors: array<vec4<f32>, 40>,
 }
 
@@ -136,15 +138,13 @@ fn vs_main(in: VsIn) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let p = pixel_psx(in.flags, in.color, in.uv, in.bounds, in.tex);
+    // Todo va tramado (`InitLevel` pone `dtd`, main_loop.c:529-534): caras con textura por color, con Gouraud o
+    // líneas. Menos las estrellas (del cielo y sin textura), que son `TILE_1` (`Sky_DrawStars`).
+    let estrella = (in.flags & (CARA_CIELO | CARA_SIN_TEXTURA)) == (CARA_CIELO | CARA_SIN_TEXTURA);
+    let trozo = celdas(in.clip.xy, frame.trama);
+    let p = pixel_psx(in.flags, in.color, in.uv, in.bounds, in.tex, !estrella, trozo);
     if p.a < 0.0 {
         discard;
-    }
-    // Las estrellas (sin textura) también salen a 5 bits por canal, truncados, como en el búfer de 15
-    // bits (`Sky_DrawStars`, sin tramado).
-    if (in.flags & (CARA_CIELO | CARA_SIN_TEXTURA)) == (CARA_CIELO | CARA_SIN_TEXTURA) {
-        let c = vec3<u32>(clamp(floor(p.rgb * 255.0 + 0.5), vec3<f32>(0.0), vec3<f32>(255.0)));
-        return vec4<f32>(a_8_bits(c >> vec3<u32>(3u)), p.a);
     }
     return p;
 }

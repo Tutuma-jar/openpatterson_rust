@@ -22,6 +22,12 @@ pub const HUD_HEIGHT: f32 = 240.0;
 
 const SEMI: u8 = 1;
 const UNTEXTURED: u8 = 2;
+/// La GPU trama la primitiva: las de Gouraud, las caras con textura (por su color) y las líneas; no las caras de
+/// color plano ni los `SPRT`. En el HUD del nivel el tramado está puesto (`InitLevel`) salvo tras el panel de la
+/// pausa (`Panel_DrawAll`, un `DR_MODE` sin `dtd`) hasta los textos (`Text_Draw`, otro con él): ahí en medio no se
+/// dibuja nada que se trame, porque con un fundido no hay pausa. En la shell lo deja puesto `SetDefDrawEnv`
+/// (0x8001BB28).
+const TRAMADA: u8 = 4;
 
 /// Textura de una primitiva 2D: CLUT y página en el formato de la GPU (como en [`crate::TriTex`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,6 +146,12 @@ impl HudViewport {
         }
     }
 
+    /// De píxeles de la ventana a los de la pantalla del HUD, para tramar: escala y origen en x y en y.
+    pub(crate) fn trama(&self) -> [f32; 4] {
+        let (ex, ey) = (HUD_WIDTH / self.width, self.lineas / self.height);
+        [ex, ey, -self.x * ex, -self.y * ey]
+    }
+
     /// De un punto de la pantalla del HUD a píxeles de la ventana.
     pub fn to_window(&self, x: f32, y: f32) -> (f32, f32) {
         (
@@ -256,7 +268,7 @@ fn emit(prim: &Prim2d, verts: &mut Vec<HudVertex>) -> (Option<u8>, bool) {
             (blend, false)
         }
         Prim2d::G3 { xy, colors, blend } => {
-            let f = flags(blend, false);
+            let f = flags(blend, false) | TRAMADA;
             verts.extend([0, 1, 2].map(|k| plain(pos(xy[k]), colors[k], f)));
             (blend, false)
         }
@@ -280,7 +292,7 @@ fn emit(prim: &Prim2d, verts: &mut Vec<HudVertex>) -> (Option<u8>, bool) {
                 u.iter().copied().max().unwrap_or(0),
                 v.iter().copied().max().unwrap_or(0),
             ];
-            let f = flags(blend, true);
+            let f = flags(blend, true) | TRAMADA;
             let vert = |i: usize| HudVertex {
                 pos: pos(xy[i]),
                 color: [color[0], color[1], color[2], f],
@@ -306,7 +318,7 @@ fn emit(prim: &Prim2d, verts: &mut Vec<HudVertex>) -> (Option<u8>, bool) {
                 u.iter().copied().max().unwrap_or(0),
                 v.iter().copied().max().unwrap_or(0),
             ];
-            let f = flags(blend, true);
+            let f = flags(blend, true) | TRAMADA;
             verts.extend([0, 1, 2].map(|i| HudVertex {
                 pos: pos(xy[i]),
                 color: [colors[i][0], colors[i][1], colors[i][2], f],
@@ -354,7 +366,7 @@ fn emit(prim: &Prim2d, verts: &mut Vec<HudVertex>) -> (Option<u8>, bool) {
             (blend, true)
         }
         Prim2d::LineF2 { a, b, color, blend } => {
-            let f = flags(blend, false);
+            let f = flags(blend, false) | TRAMADA;
             quad(verts, line(a, b).map(|p| plain(p, color, f)));
             (blend, false)
         }
@@ -415,7 +427,7 @@ impl Hud {
         let shader = psx_shader(device, "hud", include_str!("hud.wgsl"));
         let screen_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("hud: pantalla"),
-            size: 16,
+            size: 32,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -424,7 +436,7 @@ impl Hud {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -549,7 +561,7 @@ impl Hud {
             -2.0 * vp.height / (vp.lineas * h),
             1.0 - 2.0 * vp.y / h,
         ];
-        queue.write_buffer(&self.screen_buf, 0, bytemuck::bytes_of(&m));
+        queue.write_buffer(&self.screen_buf, 0, bytemuck::cast_slice(&[m, vp.trama()]));
 
         let bytes: &[u8] = bytemuck::cast_slice(&verts);
         let buf = match &self.vertices {

@@ -125,7 +125,29 @@ impl Image {
             self.rgba[i + 3],
         ]
     }
+
+    /// Trama una imagen de 15 bits de color (téxeles pasados a 8 bits por canal) como la GPU una cara con esa textura
+    /// y el color neutro, con un téxel por píxel de la pantalla: `téxel · 8` más la matriz, saturado y entre 8.
+    pub fn tramar(&mut self) {
+        let ancho = self.width.max(1) as usize;
+        for (i, p) in self.rgba.chunks_exact_mut(4).enumerate() {
+            let d = TRAMA[i / ancho % 4][i % ancho % 4];
+            for c in &mut p[..3] {
+                let v = (i32::from(*c & 0xF8) + d).clamp(0, 255);
+                *c = mundo::a_5_bits(v as u8);
+            }
+        }
+    }
 }
+
+/// La matriz de tramado de la GPU de la PS1 (la de `tramado.wgsl`): lo que se suma al color de 8 bits según la línea
+/// y la columna, módulo 4.
+pub const TRAMA: [[i32; 4]; 4] = [
+    [-4, 0, -3, 1],
+    [2, -2, 3, -1],
+    [-3, 1, -4, 0],
+    [3, -1, 2, -2],
+];
 
 /// El dispositivo gráfico con la VRAM, las mallas y los pipelines.
 pub struct Gpu {

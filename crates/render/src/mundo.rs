@@ -255,7 +255,7 @@ pub struct LuzDinamica {
 #[derive(Debug, Clone, Copy)]
 pub struct Frame<'a> {
     pub camera: &'a Camera,
-    /// Color de fondo (r, g, b).
+    /// Color de fondo (r, g, b), que sale con 5 bits por canal.
     pub clear: [u8; 3],
     /// El degradado del cielo, si la escena lo tiene.
     pub sky: Option<SkyBands>,
@@ -297,6 +297,7 @@ struct FrameUniforms {
     /// x, y, z y el radio al cuadrado; color y, en w, 1 si hay luz.
     luz_pos: [f32; 4],
     luz_color: [f32; 4],
+    trama: [f32; 4],
     anim_colors: [[f32; 4]; 40],
 }
 
@@ -305,14 +306,22 @@ struct FrameUniforms {
 struct SkyUniforms {
     colors: [[f32; 4]; 16],
     size: [f32; 4],
+    trama: [f32; 4],
 }
 
-/// Un módulo con `psx.wgsl` (VRAM, téxel y mezcla de la PS1) delante de `src`.
+/// Un módulo con `tramado.wgsl` (el paso a 5 bits) y `psx.wgsl` (VRAM, téxel y mezcla de la PS1) delante de `src`.
 pub(crate) fn psx_shader(device: &wgpu::Device, label: &str, src: &str) -> wgpu::ShaderModule {
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
-        source: wgpu::ShaderSource::Wgsl([include_str!("psx.wgsl"), src].concat().into()),
+        source: wgpu::ShaderSource::Wgsl([TRAMADO, include_str!("psx.wgsl"), src].concat().into()),
     })
+}
+
+const TRAMADO: &str = include_str!("tramado.wgsl");
+
+/// El canal de 8 bits `c` en los 5 del búfer de la PS1, truncado, y de vuelta a 8.
+pub(crate) fn a_5_bits(c: u8) -> u8 {
+    (c & 0xF8) | (c >> 5)
 }
 
 /// Mezcla del pipeline para el modo semitransparente `modo` (0–3) de la PS1; el shader da el alfa
@@ -407,7 +416,7 @@ impl World {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -541,7 +550,10 @@ impl World {
         });
 
         // El degradado del cielo: a pantalla completa, antes que nada y sin tocar la profundidad.
-        let sky_shader = device.create_shader_module(wgpu::include_wgsl!("cielo.wgsl"));
+        let sky_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("cielo"),
+            source: wgpu::ShaderSource::Wgsl([TRAMADO, include_str!("cielo.wgsl")].concat().into()),
+        });
         let sky_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cielo"),
             size: std::mem::size_of::<SkyUniforms>() as u64,
@@ -770,6 +782,7 @@ impl World {
             anim: [0; 4],
             luz_pos: [0.0; 4],
             luz_color: [0.0; 4],
+            trama: franja.trama(),
             anim_colors: [[0.0; 4]; 40],
         };
         if let Some(l) = frame.luz.filter(|l| l.radio2 > 0.0) {
@@ -798,6 +811,7 @@ impl World {
             let mut sky = SkyUniforms {
                 colors: [[0.0; 4]; 16],
                 size: [rect.ancho as f32, rect.alto as f32, 0.0, rect.y as f32],
+                trama: franja.trama(),
             };
             for (i, band) in bands.iter().enumerate() {
                 for (j, c) in band.iter().enumerate() {
@@ -828,7 +842,8 @@ impl World {
         }
         queue.write_buffer(&self.object_buf, 0, &objects);
 
-        let [r, g, b] = frame.clear.map(|c| f64::from(c) / 255.0);
+        // El fondo es un relleno (`isbg`): 5 bits por canal, sin tramar.
+        let [r, g, b] = frame.clear.map(|c| f64::from(a_5_bits(c)) / 255.0);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("mundo"),
         });
